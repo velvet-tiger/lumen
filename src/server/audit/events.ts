@@ -74,16 +74,27 @@ export const AUDIT_EVENTS = {
     target: 'workspace',
     details: z.object({ slug: z.string().min(1), name: z.string().min(1) }).strict(),
   },
+  // The names before and after. The slug never changes, because it is in URLs.
+  'workspace.renamed': {
+    target: 'workspace',
+    details: z.object({ from: z.string().min(1), to: z.string().min(1) }).strict(),
+  },
   'workspace.invitation_created': {
     target: 'workspace_invitation',
     details: z.object({ email, role: workspaceRoleSchema }).strict(),
   },
   // `expired`: cancelled by Lumen so the address could be invited again.
+  // `resent`: cancelled so a new invitation, with a fresh expiry, could replace it.
   'workspace.invitation_cancelled': {
     target: 'workspace_invitation',
-    details: z.object({ email, reason: z.enum(['cancelled', 'expired']) }).strict(),
+    details: z.object({ email, reason: z.enum(['cancelled', 'expired', 'resent']) }).strict(),
   },
   'workspace.invitation_accepted': { target: 'workspace_invitation', details: z.object({ role: workspaceRoleSchema }).strict() },
+  // The person invited said no. The actor is that person.
+  'workspace.invitation_declined': {
+    target: 'workspace_invitation',
+    details: z.object({ email, role: workspaceRoleSchema }).strict(),
+  },
   // Member events are about the account, which outlives the membership row.
   'workspace.member_added': { target: 'account', details: z.object({ role: workspaceRoleSchema }).strict() },
   'workspace.member_role_changed': {

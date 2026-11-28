@@ -1,5 +1,6 @@
 import { z } from 'zod'
 
+import type { AuditActor, AuditSurface } from '../audit/events.ts'
 import { recordAuditEntry } from '../audit/record.ts'
 import { drizzleAuditWriter } from '../db/auditWrites.ts'
 import type { Database } from '../db/connection.ts'
@@ -7,8 +8,9 @@ import { createInvitation, findInvitation } from './invitations.ts'
 import { isAllowedDomain, normaliseEmail } from './signInPolicy.ts'
 
 /**
- * Invites one address, for `make invite` until the admin screens (LIT-16)
- * exist.
+ * Invites one address to sign in. `make invite` and a platform admin's
+ * screens (`services/platformAdmin.ts`) both call it, each naming itself as
+ * the actor and surface for the audit log.
  *
  * It refuses an address outside AUTH_ALLOWED_DOMAINS. Sign-in would refuse
  * that address anyway, so inviting it can only be a typo, and saying so now
@@ -27,10 +29,15 @@ export type InviteOutcome =
 
 const emailSchema = z.email()
 
-export async function inviteAddress(
-  db: Database,
-  input: { readonly email: string; readonly allowedDomains: readonly string[] },
-): Promise<InviteOutcome> {
+export interface InviteAddressInput {
+  readonly email: string
+  readonly allowedDomains: readonly string[]
+  /** Who is inviting. An account is also stored as the inviter. */
+  readonly actor: AuditActor
+  readonly surface: AuditSurface
+}
+
+export async function inviteAddress(db: Database, input: InviteAddressInput): Promise<InviteOutcome> {
   const email = normaliseEmail(input.email)
 
   if (!emailSchema.safeParse(email).success) {
@@ -50,7 +57,7 @@ export async function inviteAddress(
   }
 
   return db.transaction(async (tx): Promise<InviteOutcome> => {
-    const result = await createInvitation(tx, { email, invitedBy: null })
+    const result = await createInvitation(tx, { email, invitedBy: input.actor.kind === 'account' ? input.actor.accountId : null })
 
     if (result.kind === 'already_invited') {
       return { kind: 'already_invited', email }
@@ -58,8 +65,8 @@ export async function inviteAddress(
 
     await recordAuditEntry(drizzleAuditWriter(tx), {
       action: 'invitation.created',
-      actor: { kind: 'operator' },
-      surface: 'cli',
+      actor: input.actor,
+      surface: input.surface,
       workspaceId: null,
       targetId: result.id,
       details: { email },

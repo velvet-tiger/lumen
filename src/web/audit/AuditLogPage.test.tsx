@@ -9,6 +9,7 @@ const session: Session = {
   account: { name: 'Test Person', email: 'test.person@example.invalid' },
   workspaces: [{ id: 'ws-1', slug: 'alpha', name: 'Alpha', role: 'owner' }],
   canViewAuditLog: true,
+  platformAdmin: false,
 }
 
 function entry(id: string, action: string) {
@@ -113,12 +114,39 @@ describe('the audit log page', () => {
     expect(within(filter).getAllByRole('option').map((option) => option.textContent)).toEqual(['All entries you can see', 'Alpha'])
   })
 
-  it('offers no filter to a platform admin who owns no workspace', async () => {
+  it('offers no filter to someone who owns no workspace and is not a platform admin', async () => {
     stubAuditApi(() => Response.json({ entries: [entry('e-1', 'auth.signed_in')], nextCursor: null }))
     renderApp(fakeSessionSource({ session: { ...session, workspaces: [] } }), '/audit')
 
     expect(await screen.findByText('auth.signed_in')).toBeInTheDocument()
     expect(screen.queryByRole('combobox', { name: 'Workspace' })).not.toBeInTheDocument()
+  })
+
+  it('offers a platform admin every workspace as a filter', async () => {
+    const urls: string[] = []
+    vi.stubGlobal(
+      'fetch',
+      vi.fn((input: string | URL | Request) => {
+        const url = input instanceof Request ? input.url : input.toString()
+        urls.push(url)
+
+        if (url === '/v1/admin/workspaces') {
+          return Promise.resolve(
+            Response.json({ workspaces: [{ id: 'ws-9', slug: 'gamma', name: 'Gamma', memberCount: 0, createdAt: '2026-11-01T00:00:00.000Z' }] }),
+          )
+        }
+
+        return Promise.resolve(Response.json({ entries: [], nextCursor: null }))
+      }),
+    )
+    const { user } = renderApp(fakeSessionSource({ session: { ...session, workspaces: [], platformAdmin: true } }), '/audit')
+
+    const filter = await screen.findByRole('combobox', { name: 'Workspace' })
+    expect(within(filter).getAllByRole('option').map((option) => option.textContent)).toEqual(['All entries you can see', 'Gamma'])
+    await user.selectOptions(filter, 'gamma')
+
+    expect(await screen.findByText('No entries yet.')).toBeInTheDocument()
+    expect(urls).toContain(`${AUDIT_API_URL}?workspace=gamma`)
   })
 
   it('drops an older page that arrives after the filter changed', async () => {

@@ -1,0 +1,73 @@
+import type { Context } from 'hono'
+import { createMiddleware } from 'hono/factory'
+import { z } from 'zod'
+
+import { WORKSPACE_SLUG_PATTERN } from '../db/schema/workspaces.ts'
+import type { SessionVariables } from './requireSession.ts'
+
+/**
+ * Checks shared by the routes that change workspaces and accounts: the
+ * workspace routes (`routes/workspaces.ts`) and the platform admin routes
+ * (`routes/admin.ts`). Each is the same rule in both places, so it lives here
+ * once.
+ */
+
+type Env = { Variables: SessionVariables }
+
+// The slug rule in src/web/session/session.ts is the same.
+export const slugSchema = z.string().regex(new RegExp(WORKSPACE_SLUG_PATTERN, 'u')).max(100)
+export const idSchema = z.string().min(1).max(200)
+
+/** The request's JSON body checked against `schema`, or null when it is not JSON or does not match. */
+export async function readBody<Schema extends z.ZodType>(c: Context, schema: Schema): Promise<z.infer<Schema> | null> {
+  let body: unknown
+
+  try {
+    body = await c.req.json()
+  } catch (error: unknown) {
+    // Only a body that is not JSON is expected here.
+    if (!(error instanceof SyntaxError)) {
+      throw error
+    }
+
+    return null
+  }
+
+  const parsed = schema.safeParse(body)
+
+  return parsed.success ? parsed.data : null
+}
+
+export function invalidRequest(c: Context): Response {
+  return c.json({ error: 'invalid_request' }, 400)
+}
+
+/** Methods that change nothing. Every other method is a change. */
+const SAFE_METHODS = new Set(['GET', 'HEAD', 'OPTIONS'])
+
+/**
+ * Refuses a change made with a session cookie unless its Origin is Lumen's
+ * own. A browser sends the cookie whatever page started the request, so the
+ * Origin is what shows the page was Lumen's. A missing Origin, or the literal
+ * "null" a sandboxed page sends, is refused too. Other credentials, such as
+ * API keys (LIT-36), are not sent by browsers on their own, so they skip this.
+ */
+export function requireSameOriginForCookies(publicOrigin: string) {
+  const origin = new URL(publicOrigin).origin
+
+  return createMiddleware<Env>(async (c, next) => {
+    const isChange = !SAFE_METHODS.has(c.req.method)
+
+    if (isChange && c.get('credential') === 'session_cookie' && c.req.header('origin') !== origin) {
+      c.header('Cache-Control', 'no-store')
+      return c.json({ error: 'forbidden_origin' }, 403)
+    }
+
+    await next()
+  })
+}
+
+export const noStore = createMiddleware(async (c, next) => {
+  await next()
+  c.header('Cache-Control', 'no-store')
+})

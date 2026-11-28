@@ -1,0 +1,43 @@
+/**
+ * What to tell a person when the API refuses a change. Each key is an
+ * `error` code a Lumen route answers with: the refusals in
+ * `src/server/routes/workspaces.ts`, `src/server/routes/admin.ts` and the
+ * shared request checks.
+ *
+ * An unknown code still gets a message, with the code, so nothing is hidden.
+ */
+
+const MESSAGE_TABLE: Readonly<Record<string, string>> = {
+  unauthenticated: 'Your session has ended. Reload the page and sign in again.',
+  not_found: 'Lumen could not find that. It may have been removed, or you may no longer have access.',
+  forbidden: 'Only an owner of this workspace can do that.',
+  forbidden_origin: 'Lumen refused the change because it did not come from a Lumen page. Reload and try again.',
+  invalid_request: 'Lumen could not read that request. Check the form and try again.',
+  invalid_role: 'Choose owner, editor or viewer.',
+  invalid_email: 'That is not an email address.',
+  domain_not_allowed: 'That address is not in an allowed company domain, so it could never sign in.',
+  already_member: 'That person is already a member of this workspace.',
+  already_invited: 'That address already has a pending invitation with another role. Cancel it first.',
+  last_owner: 'A workspace with members must keep an owner. Make someone else an owner first.',
+  limit_reached: 'This workspace has reached its limit of members or pending invitations.',
+  revoked: 'That address had its access revoked. A platform admin must reinstate it first.',
+  email_unverified: 'Google has not verified this address, so Lumen cannot accept it.',
+  invalid_slug: 'A short name may use lower-case letters, digits and single hyphens only.',
+  invalid_name: 'Enter a name of 1 to 100 characters.',
+  slug_taken: 'Another workspace already uses that short name.',
+  unknown_account: 'There is no account for that person. They must sign in once first.',
+  not_invited: 'That address has no invitation to sign in.',
+  cannot_revoke_self: 'You cannot revoke your own access.',
+  last_platform_admin: 'That is the last platform admin who can sign in. Make someone else a platform admin first.',
+}
+
+// A Map, so a code such as `constructor` cannot reach Object's prototype.
+const MESSAGES: ReadonlyMap<string, string> = new Map(Object.entries(MESSAGE_TABLE))
+
+/** Every code with its own message. */
+export const KNOWN_REFUSAL_CODES: readonly string[] = [...MESSAGES.keys()]
+
+/** A readable message for a refusal code. */
+export function refusalMessage(code: string): string {
+  return MESSAGES.get(code) ?? `Lumen refused that change. (Code: ${code}.)`
+}

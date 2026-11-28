@@ -8,12 +8,15 @@ import { createApp } from '../app.ts'
 import { createAuth } from '../auth/createAuth.ts'
 import type { Authenticator } from '../auth/createAuth.ts'
 import { createInvitationLookup } from '../auth/invitations.ts'
+import type { AccessChangeActor } from '../auth/revocation.ts'
 import type { AuthConfig } from '../config.ts'
 import type { Database } from '../db/connection.ts'
 import { createDatabaseProbe } from '../db/probe.ts'
 import type { Logger } from '../logger.ts'
 import { createAuditService } from '../services/audit.ts'
 import type { AuditService } from '../services/audit.ts'
+import { createPlatformAdminService } from '../services/platformAdmin.ts'
+import type { PlatformAdminService } from '../services/platformAdmin.ts'
 import type { SessionAccessRules } from '../services/session.ts'
 import { createWorkspaceService } from '../services/workspaces.ts'
 import type { WorkspaceService } from '../services/workspaces.ts'
@@ -33,6 +36,9 @@ import type { WorkspaceService } from '../services/workspaces.ts'
  */
 
 export const TEST_ALLOWED_DOMAIN = 'example.com'
+
+/** The actor and surface the `make` commands record, for tests that call their functions directly. */
+export const FROM_COMMAND_LINE = { actor: { kind: 'operator' }, surface: 'cli' } as const satisfies AccessChangeActor
 
 export const testAuthConfig: AuthConfig = {
   secret: 'test-only-secret-at-least-32-characters-long',
@@ -171,6 +177,7 @@ export function createTestApp(db: Database, logger: Logger, config: AuthConfig =
       now: () => new Date(),
     }),
     audit: createAuditService({ db }),
+    admin: createPlatformAdminService({ db, changes: auth.workspaces, logger, allowedDomains: config.allowedDomains, now: () => new Date() }),
     publicOrigin: config.url,
     webDirectory: null,
   })
@@ -267,6 +274,8 @@ export const signedOutAuthenticator: Authenticator = {
     createInvitation: noWorkspaceChanges,
     cancelInvitation: noWorkspaceChanges,
     acceptInvitation: noWorkspaceChanges,
+    rejectInvitation: noWorkspaceChanges,
+    replaceInvitation: noWorkspaceChanges,
   },
 }
 
@@ -285,8 +294,12 @@ export const noWorkspaces: WorkspaceService = {
   changeMemberRole: noWorkspaceChanges,
   removeMember: noWorkspaceChanges,
   invite: noWorkspaceChanges,
+  listInvitations: noWorkspaceChanges,
   cancelInvitation: noWorkspaceChanges,
+  resendInvitation: noWorkspaceChanges,
+  listReceivedInvitations: () => Promise.resolve([]),
   acceptInvitation: noWorkspaceChanges,
+  declineInvitation: noWorkspaceChanges,
   grantRole: noWorkspaceChanges,
 }
 
@@ -294,4 +307,18 @@ export const noWorkspaces: WorkspaceService = {
 export const noAuditLog: AuditService = {
   listEntries: () => Promise.resolve({ kind: 'refused', refusal: 'not_found' }),
   canViewAuditLog: () => Promise.resolve(false),
+}
+
+/** A platform admin service for tests that do not exercise it: nobody is an admin. Pairs with signedOutAuthenticator. */
+export const noPlatformAdmins: PlatformAdminService = {
+  isPlatformAdmin: () => Promise.resolve(false),
+  listWorkspaces: () => Promise.resolve({ kind: 'refused', refusal: 'not_found' }),
+  getWorkspace: () => Promise.resolve({ kind: 'refused', refusal: 'not_found' }),
+  createWorkspace: () => Promise.resolve({ kind: 'refused', refusal: 'not_found' }),
+  renameWorkspace: () => Promise.resolve({ kind: 'refused', refusal: 'not_found' }),
+  setMemberRole: () => Promise.resolve({ kind: 'refused', refusal: 'not_found' }),
+  listAccounts: () => Promise.resolve({ kind: 'refused', refusal: 'not_found' }),
+  inviteToSignIn: () => Promise.resolve({ kind: 'refused', refusal: 'not_found' }),
+  revokeAccess: () => Promise.resolve({ kind: 'refused', refusal: 'not_found' }),
+  reinstateAccess: () => Promise.resolve({ kind: 'refused', refusal: 'not_found' }),
 }

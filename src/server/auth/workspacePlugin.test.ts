@@ -3,15 +3,16 @@ import { eq } from 'drizzle-orm'
 import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from 'vitest'
 
 import { user, workspaceInvitation, workspaceMember } from '../db/schema/index.ts'
-import { createTestApp, testAuthConfig } from '../testing/auth.ts'
+import { auditEntriesAbout, auditEntriesIn } from '../testing/audit.ts'
+import { createTestApp, createTestAuth, signInWithGoogle, testAuthConfig, workspaceClaims } from '../testing/auth.ts'
 import { connectTestDatabase } from '../testing/database.ts'
 import type { TestDatabase } from '../testing/database.ts'
 import { silentLogger } from '../testing/logger.ts'
 import { addMembership, createTestWorkspace, signInPerson } from '../testing/workspaces.ts'
 import { createBetterAuth } from './createAuth.ts'
-import { createInvitationLookup } from './invitations.ts'
+import { createInvitation, createInvitationLookup } from './invitations.ts'
 import { grantPlatformAdmin } from './platformAdmins.ts'
-import { classifyWorkspaceError, workspacePlugin, workspacePluginPaths } from './workspacePlugin.ts'
+import { classifyWorkspaceError, WORKSPACE_INVITATION_LIFETIME_SECONDS, workspacePlugin, workspacePluginPaths } from './workspacePlugin.ts'
 
 /**
  * Better Auth 1.7.28's organization plugin, as Lumen configures it (ADR-0003).
@@ -142,7 +143,7 @@ describe('the plugin behind disabledPaths', () => {
     expect(created?.members[0]?.role).toBe('owner')
   })
 
-  it('gives a new invitation the plugin default lifetime of 48 hours', async () => {
+  it('gives a new invitation a lifetime of seven days', async () => {
     const { owner, workspace, headers } = await ownedWorkspace('expiry')
 
     const invited = await betterAuth().api.createInvitation({
@@ -151,7 +152,8 @@ describe('the plugin behind disabledPaths', () => {
     })
     const seconds = (new Date(invited.expiresAt).getTime() - Date.now()) / 1000
 
-    expect(Math.abs(seconds - 48 * 60 * 60)).toBeLessThan(60)
+    expect(WORKSPACE_INVITATION_LIFETIME_SECONDS).toBe(7 * 24 * 60 * 60)
+    expect(Math.abs(seconds - WORKSPACE_INVITATION_LIFETIME_SECONDS)).toBeLessThan(60)
   })
 })
 
@@ -246,5 +248,94 @@ describe('Better Auth endpoints Lumen closes', () => {
     expect(response.status).toBe(404)
     const [row] = await database.db.select({ name: user.name }).from(user).where(eq(user.id, viewer.accountId))
     expect(row?.name).not.toBe('Someone Else')
+  })
+})
+
+describe('workspace invitation changes once the invitation is no longer pending', () => {
+  // The service checks the status first, outside the transaction. These call
+  // the changes directly, as a change racing another would reach them.
+  function changes() {
+    return createTestAuth(database.db, silentLogger).workspaces
+  }
+
+  async function invitationIn(label: string, status: 'accepted' | 'canceled' | 'rejected') {
+    const owned = await ownedWorkspace(label)
+    const email = `${label}-${owned.owner.accountId}@example.com`
+    const invited = await betterAuth().api.createInvitation({
+      headers: owned.headers,
+      body: { email, role: 'viewer', organizationId: owned.workspace.id },
+    })
+    await database.db.update(workspaceInvitation).set({ status }).where(eq(workspaceInvitation.id, invited.id))
+
+    return { ...owned, email, invitationId: invited.id }
+  }
+
+  async function statusOf(invitationId: string): Promise<string | undefined> {
+    const [row] = await database.db.select({ status: workspaceInvitation.status }).from(workspaceInvitation).where(eq(workspaceInvitation.id, invitationId))
+    return row?.status
+  }
+
+  const audit = (invitationId: string, workspaceId: string) => () =>
+    ({
+      action: 'workspace.invitation_cancelled',
+      actor: { kind: 'operator' },
+      surface: 'cli',
+      workspaceId,
+      targetId: invitationId,
+      details: { email: 'x@example.com', reason: 'cancelled' },
+    }) as const
+
+  it('refuses to cancel an accepted invitation, which the plugin alone would allow, and writes nothing', async () => {
+    const { headers, invitationId, workspace } = await invitationIn('lock-cancel', 'accepted')
+
+    const result = await changes().cancelInvitation({ headers }, { invitationId }, audit(invitationId, workspace.id))
+
+    expect(result).toEqual({ kind: 'refused', refusal: 'not_found' })
+    expect(await statusOf(invitationId)).toBe('accepted')
+    expect(await auditEntriesAbout(database.db, invitationId)).toEqual([])
+  })
+
+  it('refuses to resend a cancelled invitation, and creates no new one', async () => {
+    const { headers, invitationId, workspace, email } = await invitationIn('lock-resend', 'canceled')
+
+    const result = await changes().replaceInvitation(
+      { headers },
+      { invitationId, workspaceId: workspace.id, email, role: 'viewer' },
+      {
+        cancelled: audit(invitationId, workspace.id),
+        created: (created) => ({
+          action: 'workspace.invitation_created',
+          actor: { kind: 'operator' },
+          surface: 'cli',
+          workspaceId: workspace.id,
+          targetId: created.invitationId,
+          details: { email, role: 'viewer' },
+        }),
+      },
+    )
+
+    expect(result).toEqual({ kind: 'refused', refusal: 'not_found' })
+    expect(await database.db.select().from(workspaceInvitation).where(eq(workspaceInvitation.workspaceId, workspace.id))).toHaveLength(1)
+    expect(await auditEntriesIn(database.db, workspace.id)).toEqual([])
+  })
+
+  it('refuses to accept or decline a cancelled invitation', async () => {
+    const { invitationId, email, app, workspace } = await invitationIn('lock-accept', 'canceled')
+    await createInvitation(database.db, { email, invitedBy: null })
+    const signIn = await signInWithGoogle(app, workspaceClaims(email))
+    const headers = new Headers({ cookie: signIn.jar.header() })
+    const none = () =>
+      ({
+        action: 'workspace.invitation_accepted',
+        actor: { kind: 'operator' },
+        surface: 'cli',
+        workspaceId: workspace.id,
+        targetId: invitationId,
+        details: { role: 'viewer' },
+      }) as const
+
+    expect(await changes().acceptInvitation({ headers }, { invitationId }, none)).toEqual({ kind: 'refused', refusal: 'not_found' })
+    expect(await changes().rejectInvitation({ headers }, { invitationId }, none)).toEqual({ kind: 'refused', refusal: 'not_found' })
+    expect(await statusOf(invitationId)).toBe('canceled')
   })
 })

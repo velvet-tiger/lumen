@@ -13,6 +13,11 @@ import type { WorkspaceScope } from './workspaceScope.ts'
  * Reads of the workspace tables. Every one takes its workspace condition from
  * the scope module, so none can return a row outside the caller's reach.
  * Nothing here writes: changes go through the organization plugin.
+ *
+ * The exceptions say so in their names and comments: reads for trusted code
+ * (the seed and the command line), and reads for a platform admin's screens,
+ * which show a workspace's name, members and invitations and nothing else
+ * (ADR-0005).
  */
 
 export interface MemberRow {
@@ -46,6 +51,15 @@ async function selectMembers(db: Database, where: SQL | undefined): Promise<read
 
 export function listMembers(db: Database, scope: WorkspaceScope, workspaceId: string): Promise<readonly MemberRow[]> {
   return selectMembers(db, withinScope(scope, workspaceMember, workspaceId))
+}
+
+/**
+ * Any workspace's members, whoever is asking. For a platform admin's screens
+ * only: the caller checks the admin first. Members are names, addresses and
+ * roles, never workspace content.
+ */
+export function listMembersForAdministration(db: Database, workspaceId: string): Promise<readonly MemberRow[]> {
+  return selectMembers(db, eq(workspaceMember.workspaceId, workspaceId))
 }
 
 export async function findMember(
@@ -114,6 +128,32 @@ export async function findInvitation(
   return row === undefined ? null : toInvitation(row)
 }
 
+/**
+ * Every invitation still "pending" in one of the caller's workspaces, oldest
+ * first. Expired ones are included: the plugin leaves them pending, and an
+ * owner may resend or cancel them.
+ */
+export async function listPendingInvitations(db: Database, scope: WorkspaceScope, workspaceId: string): Promise<readonly InvitationRow[]> {
+  const rows = await db
+    .select(invitationColumns)
+    .from(workspaceInvitation)
+    .where(and(withinScope(scope, workspaceInvitation, workspaceId), eq(workspaceInvitation.status, 'pending')))
+    .orderBy(asc(workspaceInvitation.createdAt), asc(workspaceInvitation.id))
+
+  return rows.map(toInvitation)
+}
+
+/** Any workspace's pending invitations, oldest first. For a platform admin's screens only, like `listMembersForAdministration`. */
+export async function listPendingInvitationsForAdministration(db: Database, workspaceId: string): Promise<readonly InvitationRow[]> {
+  const rows = await db
+    .select(invitationColumns)
+    .from(workspaceInvitation)
+    .where(and(eq(workspaceInvitation.workspaceId, workspaceId), eq(workspaceInvitation.status, 'pending')))
+    .orderBy(asc(workspaceInvitation.createdAt), asc(workspaceInvitation.id))
+
+  return rows.map(toInvitation)
+}
+
 /** A pending, unexpired invitation for an address in one of the caller's workspaces. */
 export async function findPendingInvitation(
   db: Database,
@@ -163,6 +203,21 @@ export async function findInvitationForRecipient(
 }
 
 /**
+ * The pending, unexpired invitations addressed to `email`, with their
+ * workspace, oldest first. What the recipient sees before they are a member.
+ */
+export async function listLiveInvitationsForRecipient(db: Database, email: string, now: Date): Promise<readonly RecipientInvitationRow[]> {
+  const rows = await db
+    .select({ ...invitationColumns, workspaceSlug: workspace.slug, workspaceName: workspace.name })
+    .from(workspaceInvitation)
+    .innerJoin(workspace, eq(workspace.id, workspaceInvitation.workspaceId))
+    .where(and(invitationAddressedTo(email), eq(workspaceInvitation.status, 'pending'), gt(workspaceInvitation.expiresAt, now)))
+    .orderBy(asc(workspaceInvitation.createdAt), asc(workspaceInvitation.id))
+
+  return rows.map((row) => ({ ...row, ...toInvitation(row) }))
+}
+
+/**
  * Pending invitations for an address that have expired. The plugin leaves
  * them "pending", and one would block a new invitation to the same address.
  */
@@ -199,7 +254,38 @@ export async function hasLiveInvitationAddressedTo(db: Database, email: string, 
   return row !== undefined
 }
 
-/** A workspace by slug, whoever is asking. For trusted code only: the seed and the command line. */
+export interface WorkspaceWithMemberCount {
+  readonly id: string
+  readonly slug: string
+  readonly name: string
+  readonly memberCount: number
+  readonly createdAt: Date
+}
+
+/** Every workspace, by name, with how many members it has. For a platform admin's screens only. */
+export async function listWorkspacesForAdministration(db: Database): Promise<readonly WorkspaceWithMemberCount[]> {
+  return db
+    .select({
+      id: workspace.id,
+      slug: workspace.slug,
+      name: workspace.name,
+      memberCount: count(workspaceMember.id),
+      createdAt: workspace.createdAt,
+    })
+    .from(workspace)
+    .leftJoin(workspaceMember, eq(workspaceMember.workspaceId, workspace.id))
+    .groupBy(workspace.id)
+    .orderBy(asc(workspace.name), asc(workspace.slug))
+}
+
+/** How many members a workspace has. For trusted code and a platform admin's screens only. */
+export async function countMembersForAdministration(db: Database, workspaceId: string): Promise<number> {
+  const [row] = await db.select({ members: count() }).from(workspaceMember).where(eq(workspaceMember.workspaceId, workspaceId))
+
+  return row?.members ?? 0
+}
+
+/** A workspace by slug, whoever is asking. For trusted code only: the seed, the command line and a platform admin's screens. */
 export async function findWorkspaceBySlug(
   db: Database,
   slug: string,

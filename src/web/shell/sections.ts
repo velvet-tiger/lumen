@@ -1,4 +1,4 @@
-import { BookOpenIcon, BoxesIcon, FolderKanbanIcon, SearchIcon, ServerIcon, UsersIcon } from 'lucide-react'
+import { BookOpenIcon, BoxesIcon, FolderKanbanIcon, SearchIcon, ServerIcon, SettingsIcon, UsersIcon } from 'lucide-react'
 import type { LucideIcon } from 'lucide-react'
 
 /**
@@ -18,7 +18,12 @@ export const sections: readonly Section[] = [
   { slug: 'systems', label: 'Systems', icon: ServerIcon },
   { slug: 'people', label: 'People', icon: UsersIcon },
   { slug: 'search', label: 'Search', icon: SearchIcon },
+  // Members and invitations. Every member sees it; only owners change anything.
+  { slug: 'settings', label: 'Settings', icon: SettingsIcon },
 ]
+
+/** The section with a screen of its own today. The others are placeholders until L1. */
+export const settingsSectionSlug = 'settings'
 
 /** The section a person lands on when they open a workspace. */
 export const defaultSectionSlug = 'handbook'

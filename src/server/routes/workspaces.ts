@@ -1,12 +1,12 @@
 import type { Context } from 'hono'
 import { Hono } from 'hono'
-import { createMiddleware } from 'hono/factory'
 import { z } from 'zod'
 
-import type { InvitationView, WorkspaceCaller, WorkspaceService, WorkspaceServiceRefusal } from '../services/workspaces.ts'
+import type { InvitationView, ReceivedInvitationView, WorkspaceCaller, WorkspaceService, WorkspaceServiceRefusal } from '../services/workspaces.ts'
 import { workspaceRoleSchema } from '../workspaceRole.ts'
 import { requireSession, surfaceOf } from './requireSession.ts'
 import type { SessionCheckDependencies, SessionVariables } from './requireSession.ts'
+import { idSchema, invalidRequest, noStore, readBody, requireSameOriginForCookies, slugSchema } from './requestRules.ts'
 
 /**
  * Workspace routes: thin adapters over `services/workspaces.ts`. Each one
@@ -33,14 +33,11 @@ export interface WorkspaceRouteDependencies extends SessionCheckDependencies {
 
 type Env = { Variables: SessionVariables }
 
-// Matches the slug rule in src/web/session/session.ts.
-const slugSchema = z.string().regex(/^[a-z0-9]+(?:-[a-z0-9]+)*$/u).max(100)
-const idSchema = z.string().min(1).max(200)
-
 const roleBodySchema = z.object({ role: workspaceRoleSchema }).strict()
 const invitationBodySchema = z.object({ email: z.string().min(1).max(320), role: workspaceRoleSchema }).strict()
 
-const STATUS_BY_REFUSAL = {
+/** The HTTP status for each refusal. Exported so a test can check the UI has a message for each. */
+export const WORKSPACE_REFUSAL_STATUSES = {
   not_found: 404,
   forbidden: 403,
   invalid_role: 400,
@@ -55,7 +52,7 @@ const STATUS_BY_REFUSAL = {
 } as const satisfies Record<WorkspaceServiceRefusal, number>
 
 function refusal(c: Context, reason: WorkspaceServiceRefusal): Response {
-  return c.json({ error: reason }, STATUS_BY_REFUSAL[reason])
+  return c.json({ error: reason }, WORKSPACE_REFUSAL_STATUSES[reason])
 }
 
 function notFound(c: Context): Response {
@@ -77,59 +74,9 @@ function invitationJson(invitation: InvitationView): InvitationJson {
   return { id: invitation.id, email: invitation.email, role: invitation.role, expiresAt: invitation.expiresAt.toISOString() }
 }
 
-/** The request's JSON body checked against `schema`, or null when it is not JSON or does not match. */
-async function readBody<Schema extends z.ZodType>(c: Context, schema: Schema): Promise<z.infer<Schema> | null> {
-  let body: unknown
-
-  try {
-    body = await c.req.json()
-  } catch (error: unknown) {
-    // Only a body that is not JSON is expected here.
-    if (!(error instanceof SyntaxError)) {
-      throw error
-    }
-
-    return null
-  }
-
-  const parsed = schema.safeParse(body)
-
-  return parsed.success ? parsed.data : null
+function receivedInvitationJson(invitation: ReceivedInvitationView) {
+  return { id: invitation.id, role: invitation.role, expiresAt: invitation.expiresAt.toISOString(), workspace: invitation.workspace }
 }
-
-function invalidRequest(c: Context): Response {
-  return c.json({ error: 'invalid_request' }, 400)
-}
-
-/** Methods that change nothing. Every other method is a change. */
-const SAFE_METHODS = new Set(['GET', 'HEAD', 'OPTIONS'])
-
-/**
- * Refuses a change made with a session cookie unless its Origin is Lumen's
- * own. A browser sends the cookie whatever page started the request, so the
- * Origin is what shows the page was Lumen's. A missing Origin, or the literal
- * "null" a sandboxed page sends, is refused too. Other credentials, such as
- * API keys (LIT-36), are not sent by browsers on their own, so they skip this.
- */
-function requireSameOriginForCookies(publicOrigin: string) {
-  const origin = new URL(publicOrigin).origin
-
-  return createMiddleware<Env>(async (c, next) => {
-    const isChange = !SAFE_METHODS.has(c.req.method)
-
-    if (isChange && c.get('credential') === 'session_cookie' && c.req.header('origin') !== origin) {
-      c.header('Cache-Control', 'no-store')
-      return c.json({ error: 'forbidden_origin' }, 403)
-    }
-
-    await next()
-  })
-}
-
-const noStore = createMiddleware(async (c, next) => {
-  await next()
-  c.header('Cache-Control', 'no-store')
-})
 
 export function workspaceRoutes(dependencies: WorkspaceRouteDependencies): Hono<Env> {
   const routes = new Hono<Env>()
@@ -140,6 +87,12 @@ export function workspaceRoutes(dependencies: WorkspaceRouteDependencies): Hono<
   for (const path of [`${WORKSPACES_PATH}/*`, `${INVITATIONS_PATH}/*`]) {
     routes.use(path, noStore, requireSession(dependencies), requireSameOriginForCookies(dependencies.publicOrigin))
   }
+
+  routes.get(INVITATIONS_PATH, async (c) => {
+    const invitations = await workspaces.listReceivedInvitations(caller(c))
+
+    return c.json({ invitations: invitations.map(receivedInvitationJson) }, 200)
+  })
 
   routes.get(`${WORKSPACES_PATH}/:slug`, async (c) => {
     const slug = slugSchema.safeParse(c.req.param('slug'))
@@ -231,6 +184,31 @@ export function workspaceRoutes(dependencies: WorkspaceRouteDependencies): Hono<
     return c.json({ invitation: invitationJson(outcome.value.invitation) }, outcome.value.created ? 201 : 200)
   })
 
+  routes.get(`${WORKSPACES_PATH}/:slug/invitations`, async (c) => {
+    const slug = slugSchema.safeParse(c.req.param('slug'))
+
+    if (!slug.success) {
+      return notFound(c)
+    }
+
+    const outcome = await workspaces.listInvitations(caller(c), slug.data)
+
+    return outcome.kind === 'refused' ? refusal(c, outcome.refusal) : c.json({ invitations: outcome.value.map(invitationJson) }, 200)
+  })
+
+  routes.post(`${WORKSPACES_PATH}/:slug/invitations/:id/resend`, async (c) => {
+    const slug = slugSchema.safeParse(c.req.param('slug'))
+    const id = idSchema.safeParse(c.req.param('id'))
+
+    if (!slug.success || !id.success) {
+      return notFound(c)
+    }
+
+    const outcome = await workspaces.resendInvitation(caller(c), slug.data, id.data)
+
+    return outcome.kind === 'refused' ? refusal(c, outcome.refusal) : c.json({ invitation: invitationJson(outcome.value) }, 201)
+  })
+
   routes.delete(`${WORKSPACES_PATH}/:slug/invitations/:id`, async (c) => {
     const slug = slugSchema.safeParse(c.req.param('slug'))
     const id = idSchema.safeParse(c.req.param('id'))
@@ -254,6 +232,18 @@ export function workspaceRoutes(dependencies: WorkspaceRouteDependencies): Hono<
     const outcome = await workspaces.acceptInvitation(caller(c), id.data)
 
     return outcome.kind === 'refused' ? refusal(c, outcome.refusal) : c.json({ workspace: outcome.value }, 200)
+  })
+
+  routes.post(`${INVITATIONS_PATH}/:id/decline`, async (c) => {
+    const id = idSchema.safeParse(c.req.param('id'))
+
+    if (!id.success) {
+      return notFound(c)
+    }
+
+    const outcome = await workspaces.declineInvitation(caller(c), id.data)
+
+    return outcome.kind === 'refused' ? refusal(c, outcome.refusal) : c.body(null, 204)
   })
 
   return routes

@@ -227,6 +227,22 @@ export interface WorkspaceChanges {
     input: { readonly invitationId: string },
     audit: AuditEntryFor<null>,
   ) => Promise<WorkspaceChange<null>>
+  /** The person invited declines. The plugin marks the invitation rejected. */
+  readonly rejectInvitation: (
+    caller: CallerCredentials,
+    input: { readonly invitationId: string },
+    audit: AuditEntryFor<null>,
+  ) => Promise<WorkspaceChange<null>>
+  /**
+   * Cancels an invitation and creates a new one for the same address and
+   * role, with a fresh expiry. Both changes and both entries are one
+   * transaction, so a failure leaves the old invitation as it was.
+   */
+  readonly replaceInvitation: (
+    caller: CallerCredentials,
+    input: { readonly invitationId: string; readonly workspaceId: string; readonly email: string; readonly role: WorkspaceRole },
+    audit: { readonly cancelled: AuditEntryFor<null>; readonly created: AuditEntryFor<CreatedInvitation> },
+  ) => Promise<WorkspaceChange<CreatedInvitation>>
 }
 
 export interface CreatedInvitation {
@@ -452,6 +468,11 @@ async function change<Value>(call: () => Promise<Value>): Promise<WorkspaceChang
   try {
     return { kind: 'done', value: await call() }
   } catch (error: unknown) {
+    // Another change got to the invitation first. To the caller it is gone.
+    if (error instanceof InvitationNotPendingError) {
+      return { kind: 'refused', refusal: 'not_found' }
+    }
+
     const refusal = classifyWorkspaceError(error)
 
     if (refusal === null) {
@@ -459,6 +480,45 @@ async function change<Value>(call: () => Promise<Value>): Promise<WorkspaceChang
     }
 
     return { kind: 'refused', refusal }
+  }
+}
+
+/** Thrown inside a change when its invitation is no longer pending. The change rolls back. */
+class InvitationNotPendingError extends Error {
+  override readonly name = 'InvitationNotPendingError'
+}
+
+/**
+ * Locks a workspace invitation row until the transaction ends, and throws
+ * unless it is still pending. Call it first inside a change's transaction.
+ *
+ * The service checks the status before the change, outside the transaction,
+ * and the plugin's `cancelInvitation` does not check it at all (1.7.28,
+ * `routes/crud-invites.mjs:414`). Without the lock, a cancel and an accept at
+ * the same moment could leave a cancelled invitation with a membership, and a
+ * resend could undo another owner's cancel.
+ *
+ * The lock is an update that sets the status to what it already is, with
+ * `status = 'pending'` in its condition. Postgres locks the row and, if
+ * another transaction changed it first, waits and checks the condition again
+ * against the committed row. The adapter returns no row when it matched none.
+ */
+async function lockPendingInvitation(auth: BetterAuthInstance, invitationId: string): Promise<void> {
+  const { adapter } = await auth.$context
+
+  requireActiveTransaction((await getCurrentDBAdapterAsyncLocalStorage()).getStore(), 'invitation lock')
+
+  const locked = await (await getCurrentAdapter(adapter)).update<{ readonly id: string }>({
+    model: 'invitation',
+    where: [
+      { field: 'id', value: invitationId },
+      { field: 'status', value: 'pending' },
+    ],
+    update: { status: 'pending' },
+  })
+
+  if (locked === null || locked === undefined) {
+    throw new InvitationNotPendingError(`Workspace invitation ${invitationId} is no longer pending`)
   }
 }
 
@@ -502,21 +562,35 @@ async function changeRecorded<Value>(
   call: () => Promise<Value>,
   audit: AuditEntryFor<Value>,
 ): Promise<WorkspaceChange<Value>> {
+  return changesRecorded(auth, async (record) => {
+    const value = await call()
+
+    await record(audit(value))
+    return value
+  })
+}
+
+/** Writes one audit entry into the transaction that is active. */
+type RecordInTransaction = (entry: AuditEntry) => Promise<void>
+
+/**
+ * Runs several plugin calls, and writes their audit entries, in one
+ * transaction. `changeRecorded` explains why each write joins it. `run`
+ * records each entry after the call it belongs to.
+ */
+async function changesRecorded<Value>(
+  auth: BetterAuthInstance,
+  run: (record: RecordInTransaction) => Promise<Value>,
+): Promise<WorkspaceChange<Value>> {
   const { adapter } = await auth.$context
+  const record: RecordInTransaction = async (entry) => {
+    requireActiveTransaction((await getCurrentDBAdapterAsyncLocalStorage()).getStore(), entry.action)
+    await recordAuditEntry(adapterAuditWriter(await getCurrentAdapter(adapter)), entry)
+  }
 
   // runWithTransaction's declared type wraps an async callback's promise in
   // another; awaiting it here gives the value it resolves with.
-  return change(
-    async () =>
-      await runWithTransaction(adapter, async () => {
-        const value = await call()
-        const entry = audit(value)
-
-        requireActiveTransaction((await getCurrentDBAdapterAsyncLocalStorage()).getStore(), entry.action)
-        await recordAuditEntry(adapterAuditWriter(await getCurrentAdapter(adapter)), entry)
-        return value
-      }),
-  )
+  return change(async () => await runWithTransaction(adapter, () => run(record)))
 }
 
 function workspaceChanges(auth: BetterAuthInstance): WorkspaceChanges {
@@ -582,6 +656,7 @@ function workspaceChanges(auth: BetterAuthInstance): WorkspaceChanges {
       changeRecorded(
         auth,
         async () => {
+          await lockPendingInvitation(auth, input.invitationId)
           await auth.api.cancelInvitation({ headers: caller.headers, body: { invitationId: input.invitationId } })
           return null
         },
@@ -592,11 +667,46 @@ function workspaceChanges(auth: BetterAuthInstance): WorkspaceChanges {
       changeRecorded(
         auth,
         async () => {
+          await lockPendingInvitation(auth, input.invitationId)
           await auth.api.acceptInvitation({ headers: caller.headers, body: { invitationId: input.invitationId } })
           return null
         },
         audit,
       ),
+
+    // `rejectInvitation` in 1.7.28 (`routes/crud-invites.mjs:357`) checks the
+    // caller is the recipient and the invitation is pending, then sets its
+    // status to "rejected". It does not check expiry; the service does.
+    rejectInvitation: (caller, input, audit) =>
+      changeRecorded(
+        auth,
+        async () => {
+          await lockPendingInvitation(auth, input.invitationId)
+          await auth.api.rejectInvitation({ headers: caller.headers, body: { invitationId: input.invitationId } })
+          return null
+        },
+        audit,
+      ),
+
+    // Cancel first, so the partial unique index (one pending invitation per
+    // address) allows the new one. The plugin reads through the same
+    // transaction adapter as it writes (`adapter.mjs`), so its own "already
+    // invited" check sees the cancellation.
+    replaceInvitation: (caller, input, audit) =>
+      changesRecorded(auth, async (record) => {
+        await lockPendingInvitation(auth, input.invitationId)
+        await auth.api.cancelInvitation({ headers: caller.headers, body: { invitationId: input.invitationId } })
+        await record(audit.cancelled(null))
+
+        const created = await auth.api.createInvitation({
+          headers: caller.headers,
+          body: { email: input.email, role: input.role, organizationId: input.workspaceId },
+        })
+        const replacement = { invitationId: created.id, expiresAt: new Date(created.expiresAt) }
+
+        await record(audit.created(replacement))
+        return replacement
+      }),
   }
 }
 

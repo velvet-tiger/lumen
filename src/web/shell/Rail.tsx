@@ -55,7 +55,12 @@ export function Rail({ session, workspace, section, onSignOut, onNavigate }: Rai
         </ul>
       </nav>
       <Separator className="bg-sidebar-border" />
-      <AccountMenu account={session.account} canViewAuditLog={session.canViewAuditLog} onSignOut={onSignOut} />
+      <AccountMenu
+        account={session.account}
+        canViewAuditLog={session.canViewAuditLog}
+        platformAdmin={session.platformAdmin}
+        onSignOut={onSignOut}
+      />
     </div>
   )
 }

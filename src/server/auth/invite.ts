@@ -22,7 +22,13 @@ async function main(argv: readonly string[]): Promise<number> {
   const connection = connectDatabase(config.databaseUrl)
 
   try {
-    const outcome = await inviteAddress(connection.db, { email, allowedDomains: config.allowedDomains })
+    const outcome = await inviteAddress(connection.db, {
+      email,
+      allowedDomains: config.allowedDomains,
+      // The command line has no account.
+      actor: { kind: 'operator' },
+      surface: 'cli',
+    })
     const ok = outcome.kind === 'invited' || outcome.kind === 'already_invited'
     const stream = ok ? process.stdout : process.stderr
 

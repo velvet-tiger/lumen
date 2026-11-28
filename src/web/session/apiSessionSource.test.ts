@@ -7,6 +7,7 @@ const session = {
   account: { name: 'Test Person', email: 'test.person@example.invalid' },
   workspaces: [],
   canViewAuditLog: false,
+  platformAdmin: false,
 }
 
 /** A fetch that answers every call with `response`, and records the calls. */

@@ -22,7 +22,7 @@ import {
   failAuditEntriesIn,
 } from '../testing/audit.ts'
 import type { StoredAuditEntry } from '../testing/audit.ts'
-import { createTestApp, createTestAuth, signInWithGoogle, testAuthConfig, testClientIp, uniqueEmail, workspaceClaims } from '../testing/auth.ts'
+import { createTestApp, createTestAuth, FROM_COMMAND_LINE, signInWithGoogle, testAuthConfig, testClientIp, uniqueEmail, workspaceClaims } from '../testing/auth.ts'
 import { connectTestDatabase } from '../testing/database.ts'
 import type { TestDatabase } from '../testing/database.ts'
 import { silentLogger } from '../testing/logger.ts'
@@ -180,8 +180,8 @@ describe('the command line', () => {
   it('records `make invite` once, and a repeat not at all', async () => {
     const email = uniqueEmail('cli-invite')
 
-    await inviteAddress(database.db, { email, allowedDomains: testAuthConfig.allowedDomains })
-    await inviteAddress(database.db, { email, allowedDomains: testAuthConfig.allowedDomains })
+    await inviteAddress(database.db, { email, allowedDomains: testAuthConfig.allowedDomains, ...FROM_COMMAND_LINE })
+    await inviteAddress(database.db, { email, allowedDomains: testAuthConfig.allowedDomains, ...FROM_COMMAND_LINE })
 
     const created = only(await auditEntriesMentioning(database.db, email), 'invitation.created')
     expect(created).toMatchObject({
@@ -197,12 +197,12 @@ describe('the command line', () => {
 
   it('records `make revoke` and `make reinstate` once each', async () => {
     const email = uniqueEmail('cli-revoke')
-    await inviteAddress(database.db, { email, allowedDomains: testAuthConfig.allowedDomains })
+    await inviteAddress(database.db, { email, allowedDomains: testAuthConfig.allowedDomains, ...FROM_COMMAND_LINE })
 
-    await revokeAccess(database.db, { email, now: new Date() })
-    await revokeAccess(database.db, { email, now: new Date() })
-    await reinstateAccess(database.db, { email })
-    await reinstateAccess(database.db, { email })
+    await revokeAccess(database.db, { allowedDomains: testAuthConfig.allowedDomains, email, now: new Date(), ...FROM_COMMAND_LINE })
+    await revokeAccess(database.db, { allowedDomains: testAuthConfig.allowedDomains, email, now: new Date(), ...FROM_COMMAND_LINE })
+    await reinstateAccess(database.db, { email, ...FROM_COMMAND_LINE })
+    await reinstateAccess(database.db, { email, ...FROM_COMMAND_LINE })
 
     const entries = await auditEntriesMentioning(database.db, email)
     expect(only(entries, 'invitation.revoked')).toMatchObject({ actorKind: 'operator', surface: 'cli', details: { email, sessionsEnded: 0 } })
@@ -408,7 +408,86 @@ describe('workspace changes through the API', () => {
   })
 })
 
+describe('resending and declining invitations through the API', () => {
+  it('records a resend as the old invitation cancelled and a new one created, once each', async () => {
+    const t = await team('api-resend')
+    const email = uniqueEmail('api-resent')
+    const invited = await inviteThroughApi(t, email)
+
+    const response = await t.app.request(`/v1/workspaces/${t.workspace.slug}/invitations/${invited.id}/resend`, as(t.owner, { method: 'POST' }))
+
+    expect(response.status).toBe(201)
+    const replacement = invitationBodySchema.parse(await response.json()).invitation.id
+    const entries = (await auditEntriesMentioning(database.db, email)).filter((entry) => entry.workspaceId === t.workspace.id)
+    expect(entries).toHaveLength(3)
+    expect(only(entries, 'workspace.invitation_cancelled')).toMatchObject({
+      actorAccountId: t.owner.accountId,
+      surface: 'ui',
+      targetId: invited.id,
+      details: { email, reason: 'resent' },
+    })
+    expect(entries.filter((entry) => entry.action === 'workspace.invitation_created').map((entry) => entry.targetId)).toEqual([invited.id, replacement])
+  })
+
+  it('records an invitation declined by the person invited', async () => {
+    const t = await team('api-decline')
+    const email = uniqueEmail('api-decliner')
+    const invited = await inviteThroughApi(t, email)
+    const signIn = await signInWithGoogle(t.app, workspaceClaims(email))
+    const decliner: SignedInPerson = { accountId: await accountIdOf(email), email, cookie: signIn.jar.header() }
+
+    expect((await t.app.request(`/v1/invitations/${invited.id}/decline`, as(decliner, { method: 'POST' }))).status).toBe(204)
+
+    expect(only(await auditEntriesAbout(database.db, invited.id), 'workspace.invitation_declined')).toMatchObject({
+      actorKind: 'account',
+      actorAccountId: decliner.accountId,
+      actorEmail: email,
+      surface: 'ui',
+      workspaceId: t.workspace.id,
+      targetType: 'workspace_invitation',
+      details: { email, role: 'viewer' },
+    })
+  })
+})
+
 describe('a change and its audit entry commit together', () => {
+  it('undoes a resend, cancellation included, when the new invitation’s entry cannot be written', async () => {
+    const t = await team('rollback-resend')
+    const email = uniqueEmail('rollback-resent')
+    const invited = await inviteThroughApi(t, email)
+    const restore = await failAuditEntries(database.db, { action: 'workspace.invitation_created', email })
+
+    try {
+      expect((await t.app.request(`/v1/workspaces/${t.workspace.slug}/invitations/${invited.id}/resend`, as(t.owner, { method: 'POST' }))).status).toBe(500)
+    } finally {
+      await restore()
+    }
+
+    const rows = await database.db.select({ id: workspaceInvitation.id, status: workspaceInvitation.status }).from(workspaceInvitation).where(eq(workspaceInvitation.workspaceId, t.workspace.id))
+    expect(rows).toEqual([{ id: invited.id, status: 'pending' }])
+    expect((await auditEntriesAbout(database.db, invited.id)).filter((entry) => entry.action === 'workspace.invitation_cancelled')).toEqual([])
+    // Once the audit log works again, the same resend goes through.
+    expect((await t.app.request(`/v1/workspaces/${t.workspace.slug}/invitations/${invited.id}/resend`, as(t.owner, { method: 'POST' }))).status).toBe(201)
+  })
+
+  it('undoes declining an invitation when its entry cannot be written', async () => {
+    const t = await team('rollback-decline')
+    const email = uniqueEmail('rollback-decliner')
+    const invited = await inviteThroughApi(t, email)
+    const signIn = await signInWithGoogle(t.app, workspaceClaims(email))
+    const decliner: SignedInPerson = { accountId: await accountIdOf(email), email, cookie: signIn.jar.header() }
+    const restore = await failAuditEntries(database.db, { action: 'workspace.invitation_declined', targetId: invited.id })
+
+    try {
+      expect((await t.app.request(`/v1/invitations/${invited.id}/decline`, as(decliner, { method: 'POST' }))).status).toBe(500)
+    } finally {
+      await restore()
+    }
+
+    const [row] = await database.db.select({ status: workspaceInvitation.status }).from(workspaceInvitation).where(eq(workspaceInvitation.id, invited.id))
+    expect(row?.status).toBe('pending')
+  })
+
   it('undoes a role change made through the plugin when its entry cannot be written', async () => {
     const t = await team('rollback-plugin')
     const restore = await failAuditEntriesIn(database.db, t.workspace.id)
@@ -571,7 +650,7 @@ describe('a change and its audit entry commit together', () => {
     const restore = await failAuditEntries(database.db, { action: 'invitation.created', email })
 
     try {
-      await expect(inviteAddress(database.db, { email, allowedDomains: testAuthConfig.allowedDomains })).rejects.toThrow()
+      await expect(inviteAddress(database.db, { email, allowedDomains: testAuthConfig.allowedDomains, ...FROM_COMMAND_LINE })).rejects.toThrow()
     } finally {
       await restore()
     }
@@ -585,7 +664,7 @@ describe('a change and its audit entry commit together', () => {
     const restore = await failAuditEntries(database.db, { action: 'invitation.revoked', email: person.email })
 
     try {
-      await expect(revokeAccess(database.db, { email: person.email, now: new Date() })).rejects.toThrow()
+      await expect(revokeAccess(database.db, { allowedDomains: testAuthConfig.allowedDomains, email: person.email, now: new Date(), ...FROM_COMMAND_LINE })).rejects.toThrow()
     } finally {
       await restore()
     }
@@ -597,12 +676,12 @@ describe('a change and its audit entry commit together', () => {
 
   it('undoes `make reinstate` when its entry cannot be written', async () => {
     const email = uniqueEmail('rollback-reinstate')
-    await inviteAddress(database.db, { email, allowedDomains: testAuthConfig.allowedDomains })
-    await revokeAccess(database.db, { email, now: new Date() })
+    await inviteAddress(database.db, { email, allowedDomains: testAuthConfig.allowedDomains, ...FROM_COMMAND_LINE })
+    await revokeAccess(database.db, { allowedDomains: testAuthConfig.allowedDomains, email, now: new Date(), ...FROM_COMMAND_LINE })
     const restore = await failAuditEntries(database.db, { action: 'invitation.reinstated', email })
 
     try {
-      await expect(reinstateAccess(database.db, { email })).rejects.toThrow()
+      await expect(reinstateAccess(database.db, { email, ...FROM_COMMAND_LINE })).rejects.toThrow()
     } finally {
       await restore()
     }

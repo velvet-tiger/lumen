@@ -49,6 +49,14 @@ const WORKSPACE_SCHEMA = {
   invitation: { modelName: 'workspaceInvitation', fields: { organizationId: 'workspaceId' } },
 } as const
 
+/**
+ * How long a workspace invitation lasts: seven days, long enough to cover a
+ * weekend and a week of leave. The plugin reads `invitationExpiresIn` in
+ * seconds (`getDate(..., "sec")`, `adapter.mjs:738` and
+ * `routes/crud-invites.mjs:141` in 1.7.28). Its default is 48 hours.
+ */
+export const WORKSPACE_INVITATION_LIFETIME_SECONDS = 7 * 24 * 60 * 60
+
 export interface WorkspacePluginDependencies {
   /** True when the account may create workspaces: platform admins only (plan §3). */
   readonly mayCreateWorkspace: (accountId: string) => Promise<boolean>
@@ -60,6 +68,7 @@ export function workspacePlugin(dependencies: WorkspacePluginDependencies) {
     roles: workspaceRolePermissions,
     creatorRole: 'owner',
     allowUserToCreateOrganization: (account: { readonly id: string }) => dependencies.mayCreateWorkspace(account.id),
+    invitationExpiresIn: WORKSPACE_INVITATION_LIFETIME_SECONDS,
     teams: { enabled: false },
     dynamicAccessControl: { enabled: false },
     // No sendInvitationEmail: Lumen sends no email. The person invited learns

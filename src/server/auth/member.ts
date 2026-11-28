@@ -10,8 +10,8 @@ import { createInvitationLookup } from './invitations.ts'
 
 /**
  * Entry point for `npm run member -- <email> <workspace> <role>` and
- * `make member EMAIL=... WORKSPACE=... ROLE=...`, until the admin screens
- * (LIT-16) exist. Adds an existing account to a workspace through the
+ * `make member EMAIL=... WORKSPACE=... ROLE=...`, the command-line form of
+ * setting a role on the admin screens. Adds an existing account to a workspace through the
  * organization plugin, or changes an existing role with --change-role.
  * Exits 0 when the account has that role afterwards, including when it
  * already had, and 1 otherwise.

@@ -13,6 +13,7 @@ const session: Session = {
     { id: 'ws-2', slug: 'beta', name: 'Beta', role: 'viewer' },
   ],
   canViewAuditLog: false,
+  platformAdmin: false,
 }
 
 type User = ReturnType<typeof renderApp>['user']
@@ -99,6 +100,7 @@ describe('the app shell', () => {
       '/w/beta/systems',
       '/w/beta/people',
       '/w/beta/search',
+      '/w/beta/settings',
     ])
   })
 

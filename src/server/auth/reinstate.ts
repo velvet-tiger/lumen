@@ -23,7 +23,7 @@ async function main(argv: readonly string[]): Promise<number> {
   const connection = connectDatabase(config.databaseUrl)
 
   try {
-    const outcome = await reinstateAccess(connection.db, { email })
+    const outcome = await reinstateAccess(connection.db, { email, actor: { kind: 'operator' }, surface: 'cli' })
     const ok = outcome.kind !== 'not_invited'
     const stream = ok ? process.stdout : process.stderr
 

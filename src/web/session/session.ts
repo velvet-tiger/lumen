@@ -26,6 +26,8 @@ export const sessionSchema = z.object({
   account: accountSchema,
   // Whether to offer the audit log. The server decides what it shows.
   canViewAuditLog: z.boolean(),
+  // Whether to offer the admin screens. The server answers 404 to anyone else.
+  platformAdmin: z.boolean(),
   workspaces: z
     .array(workspaceSchema)
     .readonly()
