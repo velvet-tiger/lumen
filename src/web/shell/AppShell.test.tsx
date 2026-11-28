@@ -4,8 +4,8 @@ import { afterEach, describe, expect, it, vi } from 'vitest'
 import type { Session } from '../session/session.ts'
 import { fakeSessionSource, renderApp } from '../testing/renderApp.tsx'
 
-// Deliberately not the placeholder's workspaces, so a test cannot pass by
-// accident against the placeholder data.
+// Deliberately not the decided workspaces (Company, Nextrad, Literad), so a
+// test cannot pass by accident against real names.
 const session: Session = {
   account: { name: 'Test Person', email: 'test.person@example.invalid' },
   workspaces: [
@@ -140,7 +140,9 @@ describe('the app shell', () => {
   it('shows an error when the session cannot be read, and the shell after a retry', async () => {
     const source = fakeSessionSource({ session })
     let apiUp = false
-    source.getSession.mockImplementation(() => (apiUp ? Promise.resolve(session) : Promise.reject(new Error('the API is down'))))
+    source.getSession.mockImplementation(() =>
+      apiUp ? Promise.resolve({ kind: 'signedIn', session }) : Promise.reject(new Error('the API is down')),
+    )
     const { user } = renderApp(source, '/w/alpha/handbook')
 
     expect(await screen.findByRole('alert')).toHaveTextContent('the API is down')
@@ -165,14 +167,16 @@ describe('the app shell', () => {
     expect(await screen.findByRole('heading', { name: 'You have signed out' })).toBeInTheDocument()
   })
 
-  it('returns to the shell after signing in again', async () => {
-    const { user } = renderApp(fakeSessionSource({ session }), '/w/alpha/vendors')
+  it('starts Google sign-in again from the signed-out page', async () => {
+    const source = fakeSessionSource({ session })
+    const { user } = renderApp(source, '/w/alpha/vendors')
 
     const menu = await openAccountMenu(user)
     await user.click(within(menu).getByRole('menuitem', { name: 'Sign out' }))
-    await user.click(await screen.findByRole('button', { name: 'Sign in again' }))
+    await user.click(await screen.findByRole('button', { name: 'Sign in with Google' }))
 
-    expect(await screen.findByRole('heading', { level: 1, name: 'Vendors in Alpha' })).toBeInTheDocument()
+    expect(source.signIn).toHaveBeenCalledTimes(1)
+    expect(screen.getByRole('heading', { name: 'You have signed out' })).toBeInTheDocument()
   })
 
   it('retries sign-out, not sign-in, when sign-out fails', async () => {
@@ -262,14 +266,6 @@ describe('the app shell', () => {
     await user.click(within(menu).getByRole('menuitemradio', { name: 'Beta' }))
 
     await waitFor(() => expect(screen.getByRole('heading', { level: 1, name: 'Vendors in Beta' })).toHaveFocus())
-  })
-
-  it('shows no placeholder badge for a real session source', async () => {
-    renderApp(fakeSessionSource({ session }), '/w/alpha/handbook')
-
-    await screen.findByRole('heading', { level: 1, name: 'Handbook in Alpha' })
-
-    expect(screen.queryByText('Placeholder session')).not.toBeInTheDocument()
   })
 })
 

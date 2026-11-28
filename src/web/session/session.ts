@@ -4,8 +4,8 @@ import { z } from 'zod'
  * Who is signed in, and which workspaces they can see.
  *
  * The UI never decides which workspaces a person may see. It shows what the
- * session source returns. Once sign-in (LIT-12) and workspaces (LIT-15) exist,
- * the server decides, and a real source reads it from `/v1`.
+ * session source returns. The server decides, and `apiSessionSource.ts` reads
+ * its answer from `/v1/session`.
  */
 
 const workspaceSchema = z.object({
@@ -50,25 +50,32 @@ export function parseSession(input: unknown): Session {
   return parsed.data
 }
 
+/** The answer to "who is signed in?": a session, or nobody. */
+export type SessionLookup =
+  | { readonly kind: 'signedIn'; readonly session: Session }
+  | { readonly kind: 'signedOut' }
+
 /**
  * Where the UI gets its session from. The app takes one as a dependency, so
- * tests pass a fake and the real source can replace the placeholder without
- * touching any screen.
+ * tests pass a fake and no screen knows about HTTP.
  *
  * Every implementation must run what it receives through `parseSession`
- * before returning it. The `Session` return type only describes the shape. It
- * cannot stop a source from casting an unchecked response body to `Session`,
- * and the UI trusts the workspace list it gets.
+ * before returning it. The `Session` type only describes the shape. It cannot
+ * stop a source from casting an unchecked response body to `Session`, and the
+ * UI trusts the workspace list it gets.
  */
 export interface SessionSource {
   /**
-   * True for a stand-in that is not backed by sign-in. The UI shows a badge
-   * while it is true, so nobody mistakes the data for real.
+   * Resolves with the current session, or with `signedOut` when nobody is
+   * signed in. Rejects only when the answer cannot be read.
    */
-  readonly isPlaceholder: boolean
+  getSession(signal: AbortSignal): Promise<SessionLookup>
 
-  /** Resolves with the current session, or rejects if it cannot be read. */
-  getSession(signal: AbortSignal): Promise<Session>
+  /**
+   * Starts Google sign-in. On success the browser leaves the app for Google,
+   * so the promise may never settle. Rejects if sign-in could not start.
+   */
+  signIn(): Promise<void>
 
   /** Ends the session. Resolves once the person is signed out. */
   signOut(): Promise<void>

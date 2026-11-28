@@ -8,7 +8,6 @@ export const SessionSourceContext = createContext<SessionSource | null>(null)
 /** What a signed-in screen can use: the session, and a way to end it. */
 export type SignedInSession = {
   readonly session: Session
-  readonly isPlaceholder: boolean
   readonly signOut: () => void
 }
 

@@ -1,10 +1,11 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
-import { Outlet } from 'react-router'
+import { Outlet, useSearchParams } from 'react-router'
 
-import { SessionFailedPage, SessionLoadingPage, SignedOutPage, SignOutFailedPage } from '../pages/SessionStatePages.tsx'
+import { SessionFailedPage, SessionLoadingPage, SignInPage, SignOutFailedPage } from '../pages/SessionStatePages.tsx'
 import type { Session } from './session.ts'
 import { SignedInSessionContext, useSessionSource } from './sessionContext.ts'
 import type { SignedInSession } from './sessionContext.ts'
+import { signInErrorMessage } from './signInErrors.ts'
 
 type SessionState =
   | { readonly kind: 'loading' }
@@ -19,7 +20,14 @@ type SessionState =
       readonly session: Session
       readonly retrying: boolean
     }
-  | { readonly kind: 'signedOut' }
+  // Nobody is signed in. `afterSignOut` is true when the person has just
+  // signed out here, rather than arriving without a session.
+  | {
+      readonly kind: 'signedOut'
+      readonly afterSignOut: boolean
+      readonly signingIn: boolean
+      readonly failure: string | null
+    }
 
 function messageOf(error: unknown): string {
   return error instanceof Error ? error.message : String(error)
@@ -27,11 +35,14 @@ function messageOf(error: unknown): string {
 
 /**
  * Loads the session before any signed-in screen renders, and gives those
- * screens the session through context. While it loads, fails or after
- * sign-out it shows a page that says so, never a blank screen.
+ * screens the session through context. While it loads, fails, or when nobody
+ * is signed in, it shows a page that says so, never a blank screen.
  */
 export function SessionRoot() {
   const source = useSessionSource()
+  // Better Auth sends a refused sign-in back here with `?error=<code>`.
+  const [searchParams] = useSearchParams()
+  const refusal = signInErrorMessage(searchParams.get('error'))
   const [state, setState] = useState<SessionState>({ kind: 'loading' })
   // Bumped to load the session again, after a failure or a sign-out.
   const [attempt, setAttempt] = useState(0)
@@ -40,10 +51,16 @@ export function SessionRoot() {
     const controller = new AbortController()
 
     source.getSession(controller.signal).then(
-      (session) => {
-        if (!controller.signal.aborted) {
-          setState({ kind: 'signedIn', session })
+      (lookup) => {
+        if (controller.signal.aborted) {
+          return
         }
+
+        setState(
+          lookup.kind === 'signedIn'
+            ? { kind: 'signedIn', session: lookup.session }
+            : { kind: 'signedOut', afterSignOut: false, signingIn: false, failure: null },
+        )
       },
       (error: unknown) => {
         if (!controller.signal.aborted) {
@@ -60,6 +77,27 @@ export function SessionRoot() {
     setAttempt((previous) => previous + 1)
   }, [])
 
+  // True while a signIn call is unanswered, for the same reason as below.
+  const signInInFlight = useRef(false)
+
+  const signIn = useCallback(
+    (afterSignOut: boolean) => {
+      if (signInInFlight.current) {
+        return
+      }
+
+      signInInFlight.current = true
+      setState({ kind: 'signedOut', afterSignOut, signingIn: true, failure: null })
+      // On success the browser leaves for Google and this page goes with it,
+      // so only a failure needs handling.
+      source.signIn().catch((error: unknown) => {
+        signInInFlight.current = false
+        setState({ kind: 'signedOut', afterSignOut, signingIn: false, failure: messageOf(error) })
+      })
+    },
+    [source],
+  )
+
   // True while a signOut call is unanswered. A ref, not state, so a second
   // click in the same frame sees it before React re-renders.
   const signOutInFlight = useRef(false)
@@ -74,7 +112,7 @@ export function SessionRoot() {
       source.signOut().then(
         () => {
           signOutInFlight.current = false
-          setState({ kind: 'signedOut' })
+          setState({ kind: 'signedOut', afterSignOut: true, signingIn: false, failure: null })
         },
         (error: unknown) => {
           signOutInFlight.current = false
@@ -96,9 +134,9 @@ export function SessionRoot() {
   const signedIn = useMemo<SignedInSession | null>(
     () =>
       state.kind === 'signedIn'
-        ? { session: state.session, isPlaceholder: source.isPlaceholder, signOut: () => signOutOf(state.session) }
+        ? { session: state.session, signOut: () => signOutOf(state.session) }
         : null,
-    [state, source, signOutOf],
+    [state, signOutOf],
   )
 
   switch (state.kind) {
@@ -116,7 +154,17 @@ export function SessionRoot() {
         />
       )
     case 'signedOut':
-      return <SignedOutPage onSignIn={reload} />
+      return (
+        <SignInPage
+          signedOut={state.afterSignOut}
+          // A refusal belongs to the sign-in that just came back. Once the
+          // person has signed out here, it is stale.
+          refusal={state.afterSignOut ? null : refusal}
+          signingIn={state.signingIn}
+          failure={state.failure}
+          onSignIn={() => signIn(state.afterSignOut)}
+        />
+      )
     case 'signedIn':
       return (
         <SignedInSessionContext value={signedIn}>

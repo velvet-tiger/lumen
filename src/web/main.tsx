@@ -4,14 +4,16 @@ import { createBrowserRouter } from 'react-router'
 
 import { LumenApp } from './LumenApp.tsx'
 import { createRoutes } from './routes.tsx'
-import { createPlaceholderSessionSource } from './session/placeholderSessionSource.ts'
+import { createApiSessionSource } from './session/apiSessionSource.ts'
 import './styles.css'
 
 const router = createBrowserRouter(createRoutes())
 
-// TODO(LIT-12, LIT-15): swap for a session source backed by `/v1` once
-// sign-in and workspaces exist. The placeholder enforces no isolation.
-const sessionSource = createPlaceholderSessionSource()
+const sessionSource = createApiSessionSource({
+  // Bound, because calling a detached `fetch` throws in some browsers.
+  fetch: window.fetch.bind(window),
+  redirectTo: (url) => window.location.assign(url),
+})
 
 const rootElement = document.getElementById('root')
 

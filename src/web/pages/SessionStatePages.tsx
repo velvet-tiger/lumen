@@ -75,15 +75,41 @@ export function SignOutFailedPage({
 }
 
 /**
- * Shown after sign-out. TODO(LIT-12): "Sign in again" only reloads the
- * session. With real sign-in it should start the Google sign-in flow.
+ * Shown when nobody is signed in: on first visit, after sign-out, and after a
+ * refused sign-in, which `refusal` explains. The button starts Google sign-in.
  */
-export function SignedOutPage({ onSignIn }: { readonly onSignIn: () => void }) {
+export function SignInPage({
+  signedOut,
+  refusal,
+  signingIn,
+  failure,
+  onSignIn,
+}: {
+  /** True straight after the person signed out, so the page says so. */
+  readonly signedOut: boolean
+  /** Why the last sign-in was refused, or null. */
+  readonly refusal: string | null
+  /** True while sign-in is starting. The browser then leaves for Google. */
+  readonly signingIn: boolean
+  /** Why sign-in could not start, or null. */
+  readonly failure: string | null
+  readonly onSignIn: () => void
+}) {
   return (
-    <StatePanel title="You have signed out">
-      <p>Sign in again to keep using Lumen.</p>
-      <Button className="mt-4" onClick={onSignIn}>
-        Sign in again
+    <StatePanel title={signedOut ? 'You have signed out' : 'Sign in to Lumen'}>
+      <p>Use your company Google account. Lumen is open to invited people only.</p>
+      {refusal === null ? null : (
+        <p role="alert" className="mt-3 rounded-md bg-danger-soft p-3 text-sm text-danger">
+          {refusal}
+        </p>
+      )}
+      {failure === null ? null : (
+        <p role="alert" className="mt-3 rounded-md bg-danger-soft p-3 text-sm text-danger">
+          {failure}
+        </p>
+      )}
+      <Button className="mt-4" onClick={onSignIn} disabled={signingIn} aria-busy={signingIn}>
+        {signingIn ? 'Opening Google…' : 'Sign in with Google'}
       </Button>
     </StatePanel>
   )

@@ -10,21 +10,37 @@ import type { Mock } from 'vitest'
 
 import { LumenApp } from '../LumenApp.tsx'
 import { createRoutes } from '../routes.tsx'
-import type { Session, SessionSource } from '../session/session.ts'
+import type { Session, SessionLookup, SessionSource } from '../session/session.ts'
 
-/** A session source for tests, with spies on both methods. */
+/** A session source for tests, with spies on every method. */
 export type FakeSessionSource = SessionSource & {
   readonly getSession: Mock<SessionSource['getSession']>
+  readonly signIn: Mock<SessionSource['signIn']>
   readonly signOut: Mock<SessionSource['signOut']>
 }
 
-/** Makes a fake source that answers with `session`, or fails with `failure`. */
-export function fakeSessionSource(outcome: { readonly session: Session } | { readonly failure: Error }): FakeSessionSource {
+export type FakeSessionOutcome =
+  | { readonly session: Session }
+  | { readonly signedOut: true }
+  | { readonly failure: Error }
+
+function lookupFor(outcome: FakeSessionOutcome): Promise<SessionLookup> {
+  if ('session' in outcome) {
+    return Promise.resolve({ kind: 'signedIn', session: outcome.session })
+  }
+
+  return 'signedOut' in outcome ? Promise.resolve({ kind: 'signedOut' }) : Promise.reject(outcome.failure)
+}
+
+/**
+ * Makes a fake source that answers with `session`, says nobody is signed in,
+ * or fails with `failure`. Its signIn never settles, like the real one, which
+ * leaves the page for Google.
+ */
+export function fakeSessionSource(outcome: FakeSessionOutcome): FakeSessionSource {
   return {
-    isPlaceholder: false,
-    getSession: vi.fn<SessionSource['getSession']>(() =>
-      'session' in outcome ? Promise.resolve(outcome.session) : Promise.reject(outcome.failure),
-    ),
+    getSession: vi.fn<SessionSource['getSession']>(() => lookupFor(outcome)),
+    signIn: vi.fn<SessionSource['signIn']>(() => new Promise<void>(() => undefined)),
     signOut: vi.fn<SessionSource['signOut']>(() => Promise.resolve()),
   }
 }

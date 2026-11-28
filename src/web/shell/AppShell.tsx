@@ -7,7 +7,6 @@ import { Button } from '../components/ui/button.tsx'
 import { Sheet, SheetContent, SheetTrigger } from '../components/ui/sheet.tsx'
 import type { Workspace } from '../session/session.ts'
 import { useSignedInSession } from '../session/sessionContext.ts'
-import { PlaceholderSessionBadge } from './PlaceholderSessionBadge.tsx'
 import { Rail } from './Rail.tsx'
 import type { Section } from './sections.ts'
 
@@ -74,7 +73,7 @@ function useFocusHeadingOnNavigation(main: RefObject<HTMLElement | null>): void 
  * drawer, so the content gets the full width of a phone.
  */
 export function AppShell({ workspace, section, children }: AppShellProps) {
-  const { session, isPlaceholder, signOut } = useSignedInSession()
+  const { session, signOut } = useSignedInSession()
   const [drawerOpen, setDrawerOpen] = useState(false)
   // Set when the drawer closes because the person navigated. Radix would
   // otherwise return focus to the menu button, over the new page's heading.
@@ -103,7 +102,7 @@ export function AppShell({ workspace, section, children }: AppShellProps) {
 
       <aside className="fixed inset-y-0 left-0 hidden w-64 flex-col bg-sidebar text-sidebar-ink md:flex">
         <p className="px-5 pt-5 pb-2 text-lg font-semibold tracking-tight">Lumen</p>
-        <Rail {...railProps} showPlaceholderBadge={isPlaceholder} />
+        <Rail {...railProps} />
       </aside>
 
       <div className="flex min-h-dvh flex-col md:pl-64">
@@ -126,12 +125,10 @@ export function AppShell({ workspace, section, children }: AppShellProps) {
                 }
               }}
             >
-              {/* The top bar already shows the placeholder badge on phones. */}
-              <Rail {...railProps} showPlaceholderBadge={false} onNavigate={navigateFromDrawer} />
+              <Rail {...railProps} onNavigate={navigateFromDrawer} />
             </SheetContent>
           </Sheet>
           <span className="min-w-0 flex-1 truncate font-semibold text-ink">{workspace.name}</span>
-          {isPlaceholder ? <PlaceholderSessionBadge /> : null}
         </header>
 
         <main ref={main} id={mainContentId} tabIndex={-1} className="flex-1 p-4 outline-none sm:p-6 md:p-10">

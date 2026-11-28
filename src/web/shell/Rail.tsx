@@ -4,7 +4,6 @@ import { Separator } from '../components/ui/separator.tsx'
 import { cn } from '../lib/cn.ts'
 import type { Session, Workspace } from '../session/session.ts'
 import { AccountMenu } from './AccountMenu.tsx'
-import { PlaceholderSessionBadge } from './PlaceholderSessionBadge.tsx'
 import type { Section } from './sections.ts'
 import { sectionPath, sections } from './sections.ts'
 import { WorkspaceSwitcher } from './WorkspaceSwitcher.tsx'
@@ -13,8 +12,6 @@ export type RailProps = {
   readonly session: Session
   readonly workspace: Workspace
   readonly section: Section
-  /** Show the placeholder-session warning. Off where another copy is already visible. */
-  readonly showPlaceholderBadge: boolean
   readonly onSignOut: () => void
   /** Called after any navigation, so a mobile drawer can close. */
   readonly onNavigate?: () => void
@@ -25,7 +22,7 @@ export type RailProps = {
  * menu. The same component fills the fixed rail on wide screens and the
  * drawer on phones.
  */
-export function Rail({ session, workspace, section, showPlaceholderBadge, onSignOut, onNavigate }: RailProps) {
+export function Rail({ session, workspace, section, onSignOut, onNavigate }: RailProps) {
   return (
     <div className="flex min-h-0 flex-1 flex-col gap-2 p-2">
       <WorkspaceSwitcher
@@ -57,11 +54,6 @@ export function Rail({ session, workspace, section, showPlaceholderBadge, onSign
           ))}
         </ul>
       </nav>
-      {showPlaceholderBadge ? (
-        <div className="px-3">
-          <PlaceholderSessionBadge />
-        </div>
-      ) : null}
       <Separator className="bg-sidebar-border" />
       <AccountMenu account={session.account} onSignOut={onSignOut} />
     </div>
