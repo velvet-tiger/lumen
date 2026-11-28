@@ -6,7 +6,7 @@ Lumen is an internal tool. It is not part of the Literad product, and Literad's 
 
 ## Current state
 
-**The app scaffold is built (LIT-9), with the app shell (LIT-17), Google sign-in (LIT-12) and workspaces (LIT-15).** It has a Hono server, Postgres with Drizzle migrations, pg-boss jobs, a React UI with a workspace switcher, and a health check. Sign-in is Better Auth with Google only, limited to invited addresses in `AUTH_ALLOWED_DOMAINS`. The code is in `src/server/auth/`. Workspaces, memberships, roles and workspace invitations run on Better Auth's organization plugin, behind Lumen's own `/v1/workspaces` routes ([ADR-0003](docs/adr/0003-workspaces-on-better-auth-organization-plugin.md)). Isolation is in `src/server/db/workspaceScope.ts`. Real Google sign-in is confirmed in a browser. There are no records yet. The record schema waits on D3 (LIT-19).
+**The app scaffold is built (LIT-9), with the app shell (LIT-17), Google sign-in (LIT-12) and workspaces (LIT-15).** It has a Hono server, Postgres with Drizzle migrations, pg-boss jobs, a React UI with a workspace switcher, and a health check. Sign-in is Better Auth with Google only, limited to invited addresses in `AUTH_ALLOWED_DOMAINS`. The code is in `src/server/auth/`. Workspaces, memberships, roles and workspace invitations run on Better Auth's organization plugin, behind Lumen's own `/v1/workspaces` routes ([ADR-0003](docs/adr/0003-workspaces-on-better-auth-organization-plugin.md)). Isolation is in `src/server/db/workspaceScope.ts`. Database rules on the workspace tables, including the trigger that keeps an owner, are mapped to refusals in `src/server/db/workspaceConstraints.ts`. Real Google sign-in is confirmed in a browser. There are no records yet. The record schema waits on D3 (LIT-19).
 
 - What is built, and what to work on next: [`docs/plans/state-tracker.md`](docs/plans/state-tracker.md). Read it first.
 - The full plan, with every decision so far: [`docs/plans/plan.md`](docs/plans/plan.md). Only items in its §12 "Decided" table are decided. Everything else is a proposal.
@@ -78,7 +78,9 @@ Run `make help` for the full list. Docker must be running.
 | `make invite EMAIL=...` | Invites an address to sign in. Refuses an address outside `AUTH_ALLOWED_DOMAINS`. Inviting again changes nothing. Also `npm run invite -- <email>` |
 | `make seed` | Creates the Company, Nextrad and Literad workspaces if they are missing. Safe to re-run. Also `npm run seed` |
 | `make admin EMAIL=...` | Makes an existing account a platform admin. Gives no workspace access by itself. Also `npm run admin -- <email>` |
-| `make member EMAIL=... WORKSPACE=... ROLE=...` | Gives an existing account a role (owner, editor or viewer) in a workspace, by slug. Never changes an existing role. Also `npm run member -- <email> <workspace> <role>` |
+| `make member EMAIL=... WORKSPACE=... ROLE=... [CHANGE=yes]` | Gives an existing account a role (owner, editor or viewer) in a workspace, by slug. Changes an existing role only with `CHANGE=yes`. A workspace with members always keeps an owner. Also `npm run member -- <email> <workspace> <role> [--change-role]` |
+| `make revoke EMAIL=...` | Marks an address's invitation revoked and ends its sessions. Inviting it again is refused until `make reinstate`. Never delete the invitation row instead. Also `npm run revoke -- <email>` |
+| `make reinstate EMAIL=...` | Clears a revocation. The person gets back the workspace roles they had. Also `npm run reinstate -- <email>` |
 | `make db-generate` | Generates a migration from `src/server/db/schema/` |
 | `make build` | Builds the UI into `dist/web`. The server serves it when it exists |
 

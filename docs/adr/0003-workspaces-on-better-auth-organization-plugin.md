@@ -15,7 +15,7 @@ related:
 
 ## Status
 
-Accepted, 2026-11-28, by the owner, for LIT-15. It builds on ADR-0002, which is still provisional. If D2 (LIT-7) picks another auth library, this decision is revisited with it.
+Accepted with the LIT-15 plan approval, 2026-11-28. It builds on ADR-0002, which is still provisional. If D2 (LIT-7) picks another auth library, this decision is revisited with it.
 
 ## Context
 
@@ -33,9 +33,15 @@ Use the plugin as the engine. Lumen owns the surface.
 - **404, never 403, for an unreachable workspace.** A workspace the caller is not in, or one that does not exist, answers 404 `not_found` with the same body. A workspace the caller can reach, where their role is too low, answers 403 `forbidden`. The service checks scope and role first. One function (`classifyWorkspaceError`) maps the plugin's errors to Lumen's refusals. An invitation for someone else maps to `not_found` too.
 - **Model and field names.** The plugin's models are renamed `workspace`, `workspaceMember` and `workspaceInvitation`, because Lumen already has an `invitation` table for sign-in. Its `organizationId` field is renamed `workspaceId`, so every workspace-owned table has a `workspace_id` column.
 - **Roles.** Custom owner, editor and viewer roles, through `createAccessControl`. `creatorRole: 'owner'`. Only owners manage members and invitations. Teams and dynamic access control are off.
-- **Lumen guards the roles itself, in two places:** one zod enum (`src/server/workspaceRole.ts`) shared by routes, services and the command line, and CHECK constraints on `workspace_member.role` and `workspace_invitation.role`. The constraints allow exactly one of the three, which also rules out the plugin's comma-separated multi-role values. A violation maps to `invalid_role`, never a 500 with SQL in it.
+- **Lumen guards the roles itself, in two places.** These are one zod enum (`src/server/workspaceRole.ts`), shared by routes, services and the command line, and CHECK constraints on `workspace_member.role` and `workspace_invitation.role`. The constraints allow exactly one of the three, which also rules out the plugin's comma-separated multi-role values. A violation maps to `invalid_role`, never a 500 with SQL in it.
+- **A workspace with members always has an owner.** The service refuses to remove or demote the last owner. The plugin writes on its own connection, so two owners acting on each other at once could both pass that check. A deferred constraint trigger (migration 0003, `workspace_member_owner_required`) checks at commit, after locking the workspace row, and refuses a commit that leaves members with no owner. Its error maps to `last_owner`. It also means the first member of a workspace must be an owner, and deleting the account of a workspace's only owner fails while others are members. Account deletion otherwise cascades to the account's memberships.
+- **Revoking access keeps the row.** `make revoke` marks the sign-in invitation revoked (`invitation.revoked_at`) and ends every session. Sign-in and the per-request re-check treat a revoked invitation as no invitation. Inviting the address again, to sign in or to a workspace, is refused (409 `revoked`) and never clears it. Only `make reinstate` does, and the person gets back exactly the memberships they had. Deleting the row instead, as the first version of the README said, would let any workspace owner's invitation restore those memberships.
 - **Creating workspaces.** `allowUserToCreateOrganization` returns true only for platform admins (Lumen's `platform_admin` table). Creating and renaming workspaces through the API is LIT-16. `make seed` writes the three starting workspaces straight into the table.
-- **Two invitations.** Inviting someone to a workspace also creates their sign-in invitation, in the same service call. The sign-in gate is unchanged. The sign-in invitation is written first and is idempotent, so a retry after a partial failure completes both. A retry of a request that already went through returns the same pending invitation with 200. A pending invitation with a different role answers 409.
+- **Two invitations.** Inviting someone to a workspace also creates their sign-in invitation, in the same service call. The sign-in gate is unchanged. The workspace invitation is created first, and the sign-in invitation only once that succeeds, so a refused invitation leaves nothing behind. If the second write fails, a retry finds the pending workspace invitation, writes the sign-in invitation (idempotent) and returns the same invitation with 200. A pending invitation with a different role answers 409. A partial unique index allows one pending invitation per address per workspace. The plugin leaves an expired invitation "pending", so the service cancels it before inviting the address again.
+- **Cancelling.** Cancelling a workspace invitation also deletes the person's sign-in invitation, but only when it was never accepted, is not revoked, and the address has no other live workspace invitation and no membership.
+- **Changes made with a session cookie must come from Lumen's own origin.** The workspace routes refuse a POST, PUT or DELETE authenticated by the session cookie whose `Origin` is missing, `null` or another site. GET, HEAD and OPTIONS are reads. A future API-key credential (LIT-36) skips the check, because browsers do not send it on their own.
+- **Names come from Google.** Better Auth's `/update-user` is in `disabledPaths` too, so a member cannot set a display name that others then see.
+- **Limits.** Lumen keeps the plugin's defaults: 100 members and 100 pending invitations per workspace. About 5 people use Lumen (plan §3). Reaching either answers 409 `limit_reached`.
 - **The platform admin sees no workspace content without a membership.** Scope comes only from memberships.
 
 ## What was verified, and what was assumed
@@ -53,6 +59,9 @@ Verified against the installed package (`node_modules/better-auth/dist/plugins/o
 - **Invitation lifetime is 48 hours by default** (`invitationExpiresIn`, 172800 seconds, `adapter.mjs:738`). Measured in a test. Lumen does not change it. Expiry settings are LIT-16.
 - **The platform admin check applies only to calls with a session.** A server-side `createOrganization` with `userId` and no session is a "system action" that skips `allowUserToCreateOrganization` (`routes/crud-org.mjs`). Only trusted server code can make one, because the HTTP path is closed.
 - **The plugin's own last-owner check is partial.** It refuses to remove the last owner. On a role change it checks only when an owner demotes themselves (`routes/crud-members.mjs:284-298`). Lumen's service checks every removal and demotion of the last owner.
+- **The plugin tolerates a null inviter.** `workspace_invitation.inviter_id` is nullable with `ON DELETE SET NULL`, so deleting the inviter's account keeps the invitation. The plugin reads `inviterId` only in get-invitation, a closed path. Accepting an invitation whose inviter was deleted works (test in `routes/workspaces.test.ts`).
+- **Some plugin refusals carry only a message.** `createInvitation` throws `new APIError("BAD_REQUEST", { message: "ROLE_NOT_FOUND: x" })` with no code. `classifyWorkspaceError` also matches the message prefix.
+- **The owner trigger closes a real race.** With the trigger disabled, two owners removing or demoting each other at once left zero owners in every round of the test. With it, one request succeeds and the other answers 409 (`routes/workspaces.test.ts`, "concurrent owner changes").
 - **Accepting an invitation writes `session.activeOrganizationId`.** The plugin requires the column. Lumen keeps the workspace in the URL, so the column goes unused.
 
 Assumed, not verified:
@@ -71,12 +80,14 @@ Assumed, not verified:
 
 - Two invitation tables: Lumen's sign-in `invitation` and the plugin's `workspace_invitation`.
 - The plugin's error codes are mapped by hand. A new code in a later version is rethrown, and fails the request as a 500, until it is mapped.
-- `make member` cannot change an existing member's role: the plugin's role change needs an owner's session. An owner changes it through the API.
+- `make member` changes an existing role only with `CHANGE=yes` (`--change-role`). That write bypasses the plugin, because the plugin's role change needs an owner's session. The role constraint and the owner trigger still hold. It is the recovery path when no owner can use the API. An explicit flag was chosen over "only when the workspace has no owner", because the trigger means that state cannot arise, so that path could never be tested.
+- Revocation is a command-line step until the admin screens (LIT-16).
+- Workspace changes, including invitees' addresses, go to the log stream until the audit log exists (LIT-13). Whether logs may hold that personal data is decided then.
 
 ### Risks
 
 - A Better Auth upgrade could add endpoints, change error codes or change role handling. Reading the paths from the plugin covers new endpoints. The tests cover the rest.
-- Changes with a session cookie are new. The workspace routes also refuse a change whose `Origin` is not Lumen's own, on top of SameSite=Lax cookies. Non-browser clients will use API keys (LIT-36), not cookies.
+- Someone who deletes a sign-in invitation row by hand, instead of using `make revoke`, reopens the gap revocation closes: a later invitation would restore the old memberships. The README says to use `make revoke`.
 
 ## Alternatives considered
 

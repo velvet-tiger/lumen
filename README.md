@@ -38,31 +38,31 @@ Only invited addresses in an allowed domain can sign in. Personal Google account
 A fresh database has no workspaces, so the app says you are not in any. After you have signed in once:
 
 1. Create the three workspaces: `make seed`. Re-running it changes nothing.
-2. Make yourself a workspace owner, once per workspace: `make member EMAIL=you@your-domain WORKSPACE=company ROLE=owner`. The workspaces are `company`, `nextrad` and `literad`. `ROLE` is `owner`, `editor` or `viewer`.
+2. Make yourself a workspace owner, once per workspace: `make member EMAIL=you@your-domain WORKSPACE=company ROLE=owner`. The workspaces are `company`, `nextrad` and `literad`. `ROLE` is `owner`, `editor` or `viewer`. The first member of a workspace must be an owner. `make member` leaves an existing different role alone unless you add `CHANGE=yes`. A workspace with members always keeps at least one owner.
 3. Optionally, make yourself a platform admin: `make admin EMAIL=you@your-domain`. That lets you create workspaces later (LIT-16). It gives no access to a workspace by itself.
 4. Reload the app. The workspace switcher lists your workspaces.
 
-An owner then invites other people through `POST /v1/workspaces/:slug/invitations`, which also invites their address to sign in. They accept with `POST /v1/invitations/:id/accept`. The admin screens (LIT-16) will put these in the UI.
+An owner then invites other people through `POST /v1/workspaces/:slug/invitations`, which also invites their address to sign in. They accept with `POST /v1/invitations/:id/accept`. An invitation lasts 48 hours. Cancelling one also removes the person's sign-in invitation if that was all it was for. The admin screens (LIT-16) will put these in the UI.
 
 ### Sessions and taking access away
 
 A session lasts 12 hours from sign-in. Using Lumen does not extend it, so everyone signs in with Google at least once a day.
 
-To take someone's access away before then, delete their invitation:
+To take someone's access away before then:
 
 ```bash
-make psql
+make revoke EMAIL=person@example.com
 ```
 
-```sql
-delete from invitation where email = 'person@example.com';
+This marks their invitation revoked and ends all of their sessions at once. They cannot sign in again, and inviting the address again, to sign in or to a workspace, is refused. Their workspace roles are kept. To let them back in with those roles:
+
+```bash
+make reinstate EMAIL=person@example.com
 ```
 
-Lumen checks the invitation again on every request that uses a session: `GET /v1/session`, which the app calls each time it loads, and every `/v1/auth` endpoint except starting sign-in, Google's callback and sign-out. The first such request after the invitation is deleted ends all of that person's sessions, clears the session cookie in their browser and answers 401. Sign-in then refuses them. Until they make such a request, their session row stays in the database, and only sign-out and starting sign-in accept it. Removing a domain from `AUTH_ALLOWED_DOMAINS` and restarting has the same effect for everyone in that domain. To end someone's sessions without removing their invitation:
+Do not delete the `invitation` row instead. A later invitation from any workspace owner would then let the person back in with all their old roles.
 
-```sql
-delete from session where user_id = (select id from "user" where email = 'person@example.com');
-```
+Lumen checks the invitation on every request that uses a session: `GET /v1/session`, the workspace routes, and every `/v1/auth` endpoint except starting sign-in, Google's callback and sign-out. Removing a domain from `AUTH_ALLOWED_DOMAINS` and restarting ends the sessions of everyone in that domain on their next such request, clears the session cookie and answers 401.
 
 The admin screens (LIT-16) will replace these steps.
 
