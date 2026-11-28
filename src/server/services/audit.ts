@@ -51,9 +51,20 @@ export interface AuditService {
 
 const positionSchema = z.object({ t: z.string().regex(AUDIT_POSITION_TIME_PATTERN), id: z.string().min(1).max(200) }).strict()
 
-/** True when `time` (to the microsecond, in UTC) names a moment that exists. Pure. */
+/**
+ * True when `time` (to the microsecond, in UTC) names a moment that exists
+ * and Postgres reads. Pure.
+ *
+ * The pattern allows years 0000 to 9999. JavaScript reads year 0000 (1 BC),
+ * but Postgres has no year 0 and refuses it. Years 0001 to 9999 are well
+ * inside both ranges (Postgres reads up to 294276 AD).
+ */
 function isRealTime(time: string): boolean {
   const parsed = new Date(time)
+
+  if (Number(time.slice(0, 4)) < 1) {
+    return false
+  }
 
   // Date keeps milliseconds only, so compare up to those.
   return !Number.isNaN(parsed.getTime()) && parsed.toISOString().slice(0, 23) === time.slice(0, 23)

@@ -177,12 +177,22 @@ describe('GET /v1/audit', () => {
 
   it('answers 400 invalid_cursor to a cursor naming a date that does not exist', async () => {
     const w = await world('audit-impossible-cursor')
-    const cursor = Buffer.from(JSON.stringify({ t: '2024-99-99T99:99:99.000000Z', id: 'x' })).toString('base64url')
 
-    const response = await w.app.request(`/v1/audit?cursor=${cursor}`, as(w.admin))
+    // Month 99 exists nowhere. Year 0000 exists for JavaScript (1 BC) but not for Postgres.
+    for (const time of ['2024-99-99T99:99:99.000000Z', '0000-01-01T00:00:00.000000Z']) {
+      const cursor = Buffer.from(JSON.stringify({ t: time, id: 'x' })).toString('base64url')
+      const response = await w.app.request(`/v1/audit?cursor=${cursor}`, as(w.admin))
 
-    expect(response.status).toBe(400)
-    expect(await response.json()).toEqual({ error: 'invalid_cursor' })
+      expect(response.status, time).toBe(400)
+      expect(await response.json()).toEqual({ error: 'invalid_cursor' })
+    }
+
+    // The earliest and latest years the cursor's form allows both work.
+    for (const time of ['0001-01-01T00:00:00.000000Z', '9999-12-31T23:59:59.999999Z']) {
+      const cursor = Buffer.from(JSON.stringify({ t: time, id: 'x' })).toString('base64url')
+
+      expect((await w.app.request(`/v1/audit?cursor=${cursor}`, as(w.admin))).status, time).toBe(200)
+    }
   })
 
   it("names the stored IP as the client's own claim", async () => {

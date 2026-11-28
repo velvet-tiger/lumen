@@ -638,4 +638,41 @@ describe('a change and its audit entry commit together', () => {
     // Put it back for the rest of the suite.
     await seedWorkspaces(database.db)
   })
+
+  it('keeps the sessions when the entry for ending them after a failed re-check cannot be written', async () => {
+    const app = createTestApp(database.db, silentLogger)
+    const person = await signInPerson(database.db, app, 'rollback-ended')
+    await database.db.delete(invitation).where(eq(invitation.email, person.email))
+    const restore = await failAuditEntries(database.db, { action: 'auth.sessions_ended', targetId: person.accountId })
+
+    try {
+      expect((await app.request('/v1/session', { headers: { cookie: person.cookie } })).status).toBe(500)
+    } finally {
+      await restore()
+    }
+
+    expect(await database.db.select().from(session).where(eq(session.userId, person.accountId))).toHaveLength(1)
+    // Once the audit log works again, the next request ends them and records it.
+    expect((await app.request('/v1/session', { headers: { cookie: person.cookie } })).status).toBe(401)
+    only(await auditEntriesAbout(database.db, person.accountId), 'auth.sessions_ended')
+  })
+
+  it('writes no sign-in invitation for a workspace invitation when its entry cannot be written', async () => {
+    const t = await team('rollback-sign-in-invite')
+    const email = uniqueEmail('rollback-sign-in-invitee')
+    const restore = await failAuditEntries(database.db, { action: 'invitation.created', email })
+
+    try {
+      // The workspace invitation commits in its own transaction first.
+      expect((await inviteThroughApi(t, email)).status).toBe(500)
+    } finally {
+      await restore()
+    }
+
+    expect(await findInvitation(database.db, email)).toBeNull()
+    // A retry finds the pending workspace invitation and writes the sign-in invitation (services/workspaces.ts, invite).
+    expect((await inviteThroughApi(t, email)).status).toBe(200)
+    expect(await findInvitation(database.db, email)).not.toBeNull()
+    only(await auditEntriesMentioning(database.db, email), 'invitation.created')
+  })
 })

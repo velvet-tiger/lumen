@@ -462,6 +462,23 @@ async function change<Value>(call: () => Promise<Value>): Promise<WorkspaceChang
   }
 }
 
+/** The part of Better Auth's transaction store this module checks. */
+interface TransactionStore {
+  readonly isTransactionActive: boolean
+}
+
+/**
+ * Throws unless a transaction is active. `getCurrentAdapter` falls back to
+ * the plain adapter when no transaction is in the store (`context/
+ * transaction.mjs:22`), which would write the audit row on its own and let
+ * it commit without the change. Better to fail loudly. Pure.
+ */
+export function requireActiveTransaction(store: TransactionStore | undefined, action: string): void {
+  if (store?.isTransactionActive !== true) {
+    throw new Error(`No Better Auth transaction is active, so the ${action} audit entry would not commit with its change`)
+  }
+}
+
 /**
  * Runs one plugin call and writes its audit entry, in one transaction.
  *
@@ -480,23 +497,6 @@ async function change<Value>(call: () => Promise<Value>): Promise<WorkspaceChang
  * it refuses, the commit fails, the audit row rolls back with the change, and
  * `change` turns the error into a `last_owner` refusal.
  */
-/** The part of Better Auth's transaction store this module checks. */
-interface TransactionStore {
-  readonly isTransactionActive: boolean
-}
-
-/**
- * Throws unless a transaction is active. `getCurrentAdapter` falls back to
- * the plain adapter when no transaction is in the store (`context/
- * transaction.mjs:22`), which would write the audit row on its own and let
- * it commit without the change. Better to fail loudly. Pure.
- */
-export function requireActiveTransaction(store: TransactionStore | undefined, action: string): void {
-  if (store?.isTransactionActive !== true) {
-    throw new Error(`No Better Auth transaction is active, so the ${action} audit entry would not commit with its change`)
-  }
-}
-
 async function changeRecorded<Value>(
   auth: BetterAuthInstance,
   call: () => Promise<Value>,
