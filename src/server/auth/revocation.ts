@@ -50,7 +50,12 @@ async function findAccountId(db: DatabaseExecutor, email: string): Promise<strin
 
 export async function revokeAccess(
   db: Database,
-  input: AccessChangeActor & { readonly email: string; readonly now: Date },
+  input: AccessChangeActor & {
+    readonly email: string
+    readonly now: Date
+    /** AUTH_ALLOWED_DOMAINS: an admin outside them cannot sign in, so does not count as another admin. */
+    readonly allowedDomains: readonly string[]
+  },
 ): Promise<RevokeOutcome> {
   const email = normaliseEmail(input.email)
 
@@ -67,7 +72,7 @@ export async function revokeAccess(
       // Two admins revoking each other at once would otherwise both pass.
       await lockPlatformAdmins(tx)
 
-      if ((await countOtherAdminsWithAccess(tx, accountId)) === 0) {
+      if ((await countOtherAdminsWithAccess(tx, accountId, input.allowedDomains)) === 0) {
         return { kind: 'last_platform_admin', email }
       }
     }

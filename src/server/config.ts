@@ -226,7 +226,7 @@ export function parseMemberToolConfig(source: EnvironmentSource): MemberToolConf
   }
 }
 
-/** Config for the invitation script. */
+/** Config for the scripts that need AUTH_ALLOWED_DOMAINS: `make invite` and `make revoke`. */
 export function parseInvitationConfig(source: EnvironmentSource): InvitationConfig {
   const parsed = parse(invitationSchema, source)
 

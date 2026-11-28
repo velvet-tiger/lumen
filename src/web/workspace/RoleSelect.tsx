@@ -8,11 +8,15 @@ export function RoleSelect({
   label,
   value,
   disabled,
+  busy,
   onChange,
 }: {
   readonly label: string
   readonly value: Role
+  /** True while any change on the screen is in flight, so a second one is never silently dropped. */
   readonly disabled: boolean
+  /** True while this member's own change is in flight. */
+  readonly busy: boolean
   readonly onChange: (role: Role) => void
 }) {
   return (
@@ -21,7 +25,7 @@ export function RoleSelect({
       className="w-32"
       value={value}
       disabled={disabled}
-      aria-busy={disabled}
+      aria-busy={busy}
       onChange={(event) => {
         const role = ROLES.find((candidate) => candidate === event.target.value)
 

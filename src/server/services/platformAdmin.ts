@@ -275,7 +275,13 @@ export function createPlatformAdminService(dependencies: PlatformAdminDependenci
           return refused('cannot_revoke_self')
         }
 
-        const outcome = await revokeAccess(db, { email, now: dependencies.now(), actor: actorOf(caller), surface: caller.surface })
+        const outcome = await revokeAccess(db, {
+          email,
+          now: dependencies.now(),
+          allowedDomains: dependencies.allowedDomains,
+          actor: actorOf(caller),
+          surface: caller.surface,
+        })
 
         if (outcome.kind === 'not_invited' || outcome.kind === 'last_platform_admin') {
           return refused(outcome.kind)

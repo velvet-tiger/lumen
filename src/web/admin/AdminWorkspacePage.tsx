@@ -197,7 +197,8 @@ function MembersSection({
                   <RoleSelect
                     label={`Role for ${member.name}`}
                     value={member.role}
-                    disabled={busy === member.accountId}
+                    disabled={busy !== null}
+                    busy={busy === member.accountId}
                     onChange={(role) => void onSetRole(member.accountId, member.name, member.email, role)}
                   />
                 </TableCell>

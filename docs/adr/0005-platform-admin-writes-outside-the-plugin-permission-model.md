@@ -82,7 +82,8 @@ Assumed, not verified:
 Lumen is internal, with about 5 users. These are accepted:
 
 - Inviting a revoked address answers 409 `revoked`, so any workspace owner can tell that an address's access was revoked (ADR-0003). Kept as a low-impact known limit.
-- Revoking another platform admin is allowed while another admin can still sign in. A platform admin whose sign-in invitation was deleted by hand does not count.
+- Revoking another platform admin is allowed while another admin can still sign in. A platform admin whose sign-in invitation was deleted by hand, or whose address is outside AUTH_ALLOWED_DOMAINS, does not count.
+- If owner A invites an address and co-owner B cancels the invitation, the unused sign-in invitation A created stays, because only its sender removes it. The address can then sign in to a Lumen with no workspace for it, which gives no access to any content. Both the invitation and the cancellation are in the audit log, and a platform admin can revoke the address.
 - Two admins creating the same new slug at the same moment can both pass the "unfinished workspace" check after the first insert, and each add a different first owner. Both are owners, both additions are in the audit log, and either can step down. Not fixed: it needs two admins acting within milliseconds on the same new slug.
 
 ## Alternatives considered

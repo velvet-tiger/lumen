@@ -1,4 +1,4 @@
-import { screen, within } from '@testing-library/react'
+import { screen, waitFor, within } from '@testing-library/react'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 
 import type { Session } from '../session/session.ts'
@@ -122,6 +122,21 @@ describe('one workspace, for a platform admin', () => {
 
     const row = (await screen.findByText('late@example.invalid')).closest('tr')
     expect(within(row as HTMLElement).getByText('Expired')).toBeInTheDocument()
+  })
+
+  it('disables every role picker while one role change is pending', async () => {
+    const two = { ...detail, members: [...detail.members, { accountId: 'acc-sam', name: 'Sam Person', email: 'sam@example.invalid', role: 'viewer', joinedAt: '2026-11-02T00:00:00.000Z' }] }
+    const api = stubApi({ 'GET /v1/admin/workspaces/nextrad': () => Response.json(two), 'GET /v1/admin/accounts': () => Response.json(accounts) })
+    let answer: (response: Response) => void = () => undefined
+    api.on('PUT', '/v1/admin/workspaces/nextrad/members/acc-sam', () => new Promise<Response>((resolve) => (answer = resolve)))
+    const { user } = renderApp(fakeSessionSource({ session: admin }), '/admin/workspaces/nextrad')
+
+    await user.selectOptions(await screen.findByRole('combobox', { name: 'Role for Sam Person' }), 'editor')
+
+    const other = screen.getByRole('combobox', { name: 'Role for Owner Person' })
+    expect(other).toBeDisabled()
+    answer(Response.json({ result: 'changed', role: 'editor' }))
+    await waitFor(() => expect(other).not.toBeDisabled())
   })
 
   it('shows "Page not found" for a workspace the server does not show', async () => {

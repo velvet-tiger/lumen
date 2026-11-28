@@ -194,6 +194,39 @@ describe('workspace settings, while a change is in flight', () => {
   })
 })
 
+describe('workspace settings, while one member change is pending', () => {
+  it('disables every other row’s role picker and Remove button, then enables them again', async () => {
+    const api = ownerApi()
+    let answer: (response: Response) => void = () => undefined
+    api.on('PUT', '/v1/workspaces/alpha/members/acc-editor', () => new Promise<Response>((resolve) => (answer = resolve)))
+    const { user } = renderApp(fakeSessionSource({ session }), '/w/alpha/settings')
+
+    await user.selectOptions(await screen.findByRole('combobox', { name: 'Role for Editor Person' }), 'viewer')
+
+    expect(screen.getByRole('combobox', { name: 'Role for Owner Person' })).toBeDisabled()
+    expect(screen.getByRole('button', { name: 'Remove Owner Person' })).toBeDisabled()
+    expect(screen.getByRole('button', { name: 'Remove Editor Person' })).toBeDisabled()
+
+    answer(noContent())
+    await waitFor(() => expect(screen.getByRole('combobox', { name: 'Role for Owner Person' })).not.toBeDisabled())
+    expect(screen.getByRole('button', { name: 'Remove Owner Person' })).not.toBeDisabled()
+  })
+
+  it('disables every Resend while one resend is pending', async () => {
+    const api = ownerApi()
+    let answer: (response: Response) => void = () => undefined
+    api.on('POST', '/v1/workspaces/alpha/invitations/inv-old/resend', () => new Promise<Response>((resolve) => (answer = resolve)))
+    const { user } = renderApp(fakeSessionSource({ session }), '/w/alpha/settings')
+
+    await user.click(await screen.findByRole('button', { name: 'Resend the invitation to old@example.invalid' }))
+
+    const other = screen.getByRole('button', { name: 'Resend the invitation to live@example.invalid' })
+    expect(other).toBeDisabled()
+    answer(Response.json({ invitation: { id: 'inv-fresh', email: 'old@example.invalid', role: 'editor', expiresAt: future } }, { status: 201 }))
+    await waitFor(() => expect(other).not.toBeDisabled())
+  })
+})
+
 describe('workspace settings, for a viewer', () => {
   it('shows the members read-only, and never asks for invitations', async () => {
     const api = stubApi({ 'GET /v1/workspaces/beta/members': () => Response.json({ members }) })

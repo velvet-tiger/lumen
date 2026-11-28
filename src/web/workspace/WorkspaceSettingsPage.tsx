@@ -197,6 +197,7 @@ function MembersList({
   )
 }
 
+/** One member. While any member change is in flight, every row's controls wait for it. */
 function MemberRow({
   workspace,
   member,
@@ -217,7 +218,8 @@ function MemberRow({
           <RoleSelect
             label={`Role for ${member.name}`}
             value={member.role}
-            disabled={changes.busy === member.accountId}
+            disabled={changes.busy !== null}
+            busy={changes.busy === member.accountId}
             onChange={(role) => void changes.setRole(member, role)}
           />
         ) : (
@@ -228,7 +230,7 @@ function MemberRow({
         <TableCell className="text-right">
           <ConfirmDialog
             trigger={
-              <Button variant="ghost" size="sm" aria-label={`Remove ${member.name}`}>
+              <Button variant="ghost" size="sm" aria-label={`Remove ${member.name}`} disabled={changes.busy !== null}>
                 Remove
               </Button>
             }
@@ -356,7 +358,7 @@ function InvitationsList({
                 variant="secondary"
                 size="sm"
                 aria-label={`Resend the invitation to ${invitation.email}`}
-                disabled={busy === invitation.id}
+                disabled={busy !== null}
                 aria-busy={busy === invitation.id}
                 onClick={() => void resend(invitation)}
               >

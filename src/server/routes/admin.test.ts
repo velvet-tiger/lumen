@@ -6,7 +6,7 @@ import { z } from 'zod'
 import { createInvitation, findInvitation as findSignInInvitation } from '../auth/invitations.ts'
 import { revokeAccess } from '../auth/revocation.ts'
 import { grantPlatformAdmin } from '../auth/platformAdmins.ts'
-import { platformAdmin, session, user, workspace, workspaceMember } from '../db/schema/index.ts'
+import { invitation, platformAdmin, session, user, workspace, workspaceMember } from '../db/schema/index.ts'
 import { SEED_WORKSPACES } from '../db/seedWorkspaces.ts'
 import { auditEntriesAbout, auditEntriesMentioning, failAuditEntries } from '../testing/audit.ts'
 import type { StoredAuditEntry } from '../testing/audit.ts'
@@ -493,10 +493,26 @@ describe('the last platform admin', () => {
     expect(revoked.status).toBe(200)
 
     // Only `first` can still sign in. Nothing may revoke them, whoever asks.
-    expect(await revokeAccess(database.db, { email: first.email, now: new Date(), ...actorOf(second) })).toEqual({ kind: 'last_platform_admin', email: first.email })
+    expect(await revokeAccess(database.db, { allowedDomains: testAuthConfig.allowedDomains, email: first.email, now: new Date(), ...actorOf(second) })).toEqual({ kind: 'last_platform_admin', email: first.email })
     const kept = await findSignInInvitation(database.db, first.email)
     expect(kept?.revokedAt).toBeNull()
     expect((await auditEntriesAbout(database.db, kept?.id ?? '')).filter((entry) => entry.action === 'invitation.revoked')).toEqual([])
+  })
+
+  it('does not count an admin whose domain is no longer allowed, because they cannot sign in', async () => {
+    const { first, second } = await twoAdminsOnly('last-admin-domain')
+    // `second`'s address moves to a domain outside AUTH_ALLOWED_DOMAINS. Their invitation stays unrevoked.
+    const moved = uniqueEmail('moved', 'example.net')
+    await database.db.update(invitation).set({ email: moved }).where(eq(invitation.email, second.email))
+    await database.db.update(user).set({ email: moved }).where(eq(user.id, second.accountId))
+
+    expect(await revokeAccess(database.db, { allowedDomains: testAuthConfig.allowedDomains, email: first.email, now: new Date(), ...actorOf(second) })).toEqual({
+      kind: 'last_platform_admin',
+      email: first.email,
+    })
+    expect((await findSignInInvitation(database.db, first.email))?.revokedAt).toBeNull()
+    // With that domain allowed, `second` counts again.
+    expect((await revokeAccess(database.db, { allowedDomains: [...testAuthConfig.allowedDomains, 'example.net'], email: first.email, now: new Date(), ...actorOf(second) })).kind).toBe('revoked')
   })
 
   it('is kept when two admins revoke each other at once', async () => {
@@ -504,8 +520,8 @@ describe('the last platform admin', () => {
       const { first, second } = await twoAdminsOnly(`admin-race-${round}`)
 
       const outcomes = await Promise.all([
-        revokeAccess(database.db, { email: second.email, now: new Date(), ...actorOf(first) }),
-        revokeAccess(database.db, { email: first.email, now: new Date(), ...actorOf(second) }),
+        revokeAccess(database.db, { allowedDomains: testAuthConfig.allowedDomains, email: second.email, now: new Date(), ...actorOf(first) }),
+        revokeAccess(database.db, { allowedDomains: testAuthConfig.allowedDomains, email: first.email, now: new Date(), ...actorOf(second) }),
       ])
 
       expect(outcomes.map((outcome) => outcome.kind).sort()).toEqual(['last_platform_admin', 'revoked'])

@@ -199,8 +199,8 @@ describe('the command line', () => {
     const email = uniqueEmail('cli-revoke')
     await inviteAddress(database.db, { email, allowedDomains: testAuthConfig.allowedDomains, ...FROM_COMMAND_LINE })
 
-    await revokeAccess(database.db, { email, now: new Date(), ...FROM_COMMAND_LINE })
-    await revokeAccess(database.db, { email, now: new Date(), ...FROM_COMMAND_LINE })
+    await revokeAccess(database.db, { allowedDomains: testAuthConfig.allowedDomains, email, now: new Date(), ...FROM_COMMAND_LINE })
+    await revokeAccess(database.db, { allowedDomains: testAuthConfig.allowedDomains, email, now: new Date(), ...FROM_COMMAND_LINE })
     await reinstateAccess(database.db, { email, ...FROM_COMMAND_LINE })
     await reinstateAccess(database.db, { email, ...FROM_COMMAND_LINE })
 
@@ -664,7 +664,7 @@ describe('a change and its audit entry commit together', () => {
     const restore = await failAuditEntries(database.db, { action: 'invitation.revoked', email: person.email })
 
     try {
-      await expect(revokeAccess(database.db, { email: person.email, now: new Date(), ...FROM_COMMAND_LINE })).rejects.toThrow()
+      await expect(revokeAccess(database.db, { allowedDomains: testAuthConfig.allowedDomains, email: person.email, now: new Date(), ...FROM_COMMAND_LINE })).rejects.toThrow()
     } finally {
       await restore()
     }
@@ -677,7 +677,7 @@ describe('a change and its audit entry commit together', () => {
   it('undoes `make reinstate` when its entry cannot be written', async () => {
     const email = uniqueEmail('rollback-reinstate')
     await inviteAddress(database.db, { email, allowedDomains: testAuthConfig.allowedDomains, ...FROM_COMMAND_LINE })
-    await revokeAccess(database.db, { email, now: new Date(), ...FROM_COMMAND_LINE })
+    await revokeAccess(database.db, { allowedDomains: testAuthConfig.allowedDomains, email, now: new Date(), ...FROM_COMMAND_LINE })
     const restore = await failAuditEntries(database.db, { action: 'invitation.reinstated', email })
 
     try {

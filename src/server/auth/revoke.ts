@@ -1,4 +1,4 @@
-import { ConfigError, parseDatabaseConfig } from '../config.ts'
+import { ConfigError, parseInvitationConfig } from '../config.ts'
 import { connectDatabase } from '../db/connection.ts'
 import { describeRevokeOutcome, revokeAccess } from './revocation.ts'
 
@@ -19,11 +19,18 @@ async function main(argv: readonly string[]): Promise<number> {
     return 1
   }
 
-  const config = parseDatabaseConfig(process.env)
+  // AUTH_ALLOWED_DOMAINS too: revoking refuses to leave no admin who can sign in.
+  const config = parseInvitationConfig(process.env)
   const connection = connectDatabase(config.databaseUrl)
 
   try {
-    const outcome = await revokeAccess(connection.db, { email, now: new Date(), actor: { kind: 'operator' }, surface: 'cli' })
+    const outcome = await revokeAccess(connection.db, {
+      email,
+      now: new Date(),
+      allowedDomains: config.allowedDomains,
+      actor: { kind: 'operator' },
+      surface: 'cli',
+    })
     const ok = outcome.kind === 'revoked' || outcome.kind === 'already_revoked'
     const stream = ok ? process.stdout : process.stderr
 

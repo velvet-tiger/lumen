@@ -1,7 +1,8 @@
-import { and, count, eq, isNull, ne, sql } from 'drizzle-orm'
+import { and, eq, isNull, ne, sql } from 'drizzle-orm'
 
 import type { Database, DatabaseExecutor } from '../db/connection.ts'
 import { invitation, platformAdmin, user } from '../db/schema/index.ts'
+import { isAllowedDomain, normaliseEmail } from './signInPolicy.ts'
 
 /**
  * Platform admins (plan §3). Each function reads or writes, never both.
@@ -45,19 +46,27 @@ export async function lockPlatformAdmins(tx: DatabaseExecutor): Promise<void> {
 
 /**
  * How many platform admins other than `exceptAccountId` can still sign in:
- * their sign-in invitation exists and is not revoked. Read after
- * `lockPlatformAdmins`, in the same transaction, so the answer holds until it
- * commits.
+ * their sign-in invitation exists and is not revoked, and their address is
+ * in AUTH_ALLOWED_DOMAINS. An admin whose domain was removed counts for
+ * nothing, because sign-in would refuse them. Read after
+ * `lockPlatformAdmins`, in the same transaction, so the answer holds until
+ * it commits.
  */
-export async function countOtherAdminsWithAccess(tx: DatabaseExecutor, exceptAccountId: string): Promise<number> {
-  const [row] = await tx
-    .select({ admins: count() })
+export async function countOtherAdminsWithAccess(
+  tx: DatabaseExecutor,
+  exceptAccountId: string,
+  allowedDomains: readonly string[],
+): Promise<number> {
+  const rows = await tx
+    .select({ email: user.email })
     .from(platformAdmin)
     .innerJoin(user, eq(user.id, platformAdmin.accountId))
     .innerJoin(invitation, sql`lower(trim(${invitation.email})) = lower(trim(${user.email}))`)
     .where(and(ne(platformAdmin.accountId, exceptAccountId), isNull(invitation.revokedAt)))
 
-  return row?.admins ?? 0
+  // A handful of admins at most, so the domain rule is applied here, by the
+  // same function sign-in uses.
+  return rows.filter((row) => isAllowedDomain(normaliseEmail(row.email), allowedDomains)).length
 }
 
 /** True when the account is a platform admin. For use inside a transaction. */

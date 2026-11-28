@@ -394,7 +394,7 @@ describe('workspace invitations', () => {
     // A revoked address keeps its revoked invitation.
     const revoked = uniqueEmail('revoked-after-invite')
     const forRevoked = await inviteTo(w, w.workspace, w.owner, revoked, 'viewer')
-    await revokeAccess(database.db, { email: revoked, now: new Date(), ...FROM_COMMAND_LINE })
+    await revokeAccess(database.db, { allowedDomains: testAuthConfig.allowedDomains, email: revoked, now: new Date(), ...FROM_COMMAND_LINE })
     expect((await w.app.request(`/v1/workspaces/${w.workspace.slug}/invitations/${forRevoked}`, as(w.owner, { method: 'DELETE' }))).status).toBe(204)
     expect((await findSignInInvitation(database.db, revoked))?.revokedAt).toBeInstanceOf(Date)
   })
@@ -492,7 +492,7 @@ describe('pending invitations, for the workspace owner', () => {
     const w = await world('resend-revoked')
     const email = uniqueEmail('resend-revoked')
     const invitation = await inviteTo(w, w.workspace, w.owner, email, 'viewer')
-    await revokeAccess(database.db, { email, now: new Date(), ...FROM_COMMAND_LINE })
+    await revokeAccess(database.db, { allowedDomains: testAuthConfig.allowedDomains, email, now: new Date(), ...FROM_COMMAND_LINE })
     const before = await rowsOf(w.workspace.id)
 
     const response = await w.app.request(`/v1/workspaces/${w.workspace.slug}/invitations/${invitation}/resend`, as(w.owner, { method: 'POST' }))
@@ -572,7 +572,7 @@ describe('revoked access', () => {
     const a = w.other
     const ownerOfA = w.outsider
 
-    await revokeAccess(database.db, { email: x.email, now: new Date(), ...FROM_COMMAND_LINE })
+    await revokeAccess(database.db, { allowedDomains: testAuthConfig.allowedDomains, email: x.email, now: new Date(), ...FROM_COMMAND_LINE })
 
     const invited = await w.app.request(`/v1/workspaces/${a.slug}/invitations`, as(ownerOfA, { method: 'POST', body: { email: x.email, role: 'viewer' } }))
     expect(invited.status).toBe(409)
@@ -590,7 +590,7 @@ describe('revoked access', () => {
 
   it('is not cleared by inviting the address to sign in again', async () => {
     const w = await world('revoked-invite')
-    await revokeAccess(database.db, { email: w.viewer.email, now: new Date(), ...FROM_COMMAND_LINE })
+    await revokeAccess(database.db, { allowedDomains: testAuthConfig.allowedDomains, email: w.viewer.email, now: new Date(), ...FROM_COMMAND_LINE })
 
     expect(await createInvitation(database.db, { email: w.viewer.email, invitedBy: null })).toEqual({ kind: 'already_invited' })
     expect((await findSignInInvitation(database.db, w.viewer.email))?.revokedAt).toBeInstanceOf(Date)
