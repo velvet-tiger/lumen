@@ -27,11 +27,33 @@ The placeholders in `.env.example` let the API start, but Google rejects them. T
 3. Add `http://localhost:5173` under "Authorised JavaScript origins".
 4. Add `http://localhost:5173/v1/auth/callback/google` under "Authorised redirect URIs". It must match `BETTER_AUTH_URL` followed by `/v1/auth/callback/google`.
 5. Put the client ID and secret in `.env` as `GOOGLE_CLIENT_ID` and `GOOGLE_CLIENT_SECRET`. Never commit them.
-6. Set `AUTH_ALLOWED_DOMAINS` in `.env` to your Google Workspace domain or domains, lowercase and comma-separated.
+6. Set `AUTH_ALLOWED_DOMAINS` in `.env` to your Google Workspace's primary domain, lowercase. To allow addresses on a secondary domain of that Workspace, list it as well, comma-separated.
 7. Invite yourself: `make invite EMAIL=you@your-domain`.
 8. Run `make dev`, open `http://localhost:5173` and choose "Sign in with Google".
 
 Only invited addresses in an allowed domain can sign in. Personal Google accounts are refused.
+
+### Sessions and taking access away
+
+A session lasts 12 hours from sign-in. Using Lumen does not extend it, so everyone signs in with Google at least once a day.
+
+To take someone's access away before then, delete their invitation:
+
+```bash
+make psql
+```
+
+```sql
+delete from invitation where email = 'person@example.com';
+```
+
+Their next request to Lumen ends every session they have, and they cannot sign in again. Removing their domain from `AUTH_ALLOWED_DOMAINS` and restarting has the same effect for everyone in that domain. To end someone's sessions without removing their invitation:
+
+```sql
+delete from session where user_id = (select id from "user" where email = 'person@example.com');
+```
+
+The admin screens (LIT-16) will replace these steps.
 
 `make help` lists every command. [`AGENTS.md`](AGENTS.md) explains them.
 

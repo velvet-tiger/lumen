@@ -79,7 +79,7 @@ Run `make help` for the full list. Docker must be running.
 | `make db-generate` | Generates a migration from `src/server/db/schema/` |
 | `make build` | Builds the UI into `dist/web`. The server serves it when it exists |
 
-Postgres has no fixed host port. `make up` reads the port Docker assigned and writes `DATABASE_URL` and `TEST_DATABASE_URL` into `.env.local`, which overrides `.env`. Read configuration through `src/server/config.ts`. Nothing else reads `process.env`. Better Auth reads a few variables itself, such as `NODE_ENV` and `BETTER_AUTH_TELEMETRY`. `src/server/auth/createAuth.ts` passes every setting it can explicitly, so those reads change nothing it relies on.
+Postgres has no fixed host port. `make up` reads the port Docker assigned and writes `DATABASE_URL` and `TEST_DATABASE_URL` into `.env.local`, which overrides `.env`. Read configuration through `src/server/config.ts`. Nothing else reads `process.env`. Better Auth also reads some variables itself. `parseServerConfig` refuses to start when one that would override Lumen's settings is set: `BETTER_AUTH_SECRETS`, `BETTER_AUTH_TRUSTED_ORIGINS`, `BETTER_AUTH_TELEMETRY` or `BETTER_AUTH_TELEMETRY_ENDPOINT`. It still reads `NODE_ENV` and `TEST`. `src/server/auth/createAuth.ts` sets the settings those change explicitly (secure cookies, origin checks, rate limiting), so they no longer change behaviour Lumen relies on. It reads `BETTER_AUTH_SECRET` and `BETTER_AUTH_URL` only as fallbacks, and Lumen always passes both.
 
 ## Repository layout
 
