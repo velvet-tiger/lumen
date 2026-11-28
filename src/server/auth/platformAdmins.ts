@@ -75,3 +75,19 @@ export async function isPlatformAdminIn(tx: DatabaseExecutor, accountId: string)
 
   return rows.length > 0
 }
+
+/**
+ * True when the account is a platform admin, with its row locked for share
+ * until the transaction ends. For a write only an admin may make: removing
+ * the admin waits for the write, and a write after a removal sees it. Pass
+ * the transaction that makes the change.
+ */
+export async function lockPlatformAdminForShare(tx: DatabaseExecutor, accountId: string): Promise<boolean> {
+  const rows = await tx
+    .select({ accountId: platformAdmin.accountId })
+    .from(platformAdmin)
+    .where(eq(platformAdmin.accountId, accountId))
+    .for('share')
+
+  return rows.length > 0
+}

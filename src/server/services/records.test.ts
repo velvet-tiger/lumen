@@ -5,13 +5,13 @@ import { afterAll, beforeAll, describe, expect, it } from 'vitest'
 
 import { grantPlatformAdmin } from '../auth/platformAdmins.ts'
 import { classifyRecordConstraint } from '../db/recordConstraints.ts'
-import { record, workspaceMember } from '../db/schema/index.ts'
+import { platformAdmin as platformAdminTable, record, workspaceMember } from '../db/schema/index.ts'
 import { RECORD_BODY_MAX_CHARACTERS, RECORD_FIELDS_MAX_BYTES } from '../records/recordRules.ts'
 import { auditEntriesAbout } from '../testing/audit.ts'
 import { connectTestDatabase } from '../testing/database.ts'
 import type { TestDatabase } from '../testing/database.ts'
 import { createRecordingLogger } from '../testing/logger.ts'
-import { createRecordTeam, okValue, recordCaller, testNote, testRecordService, testRecordTypes, withStepBeforeTransaction } from '../testing/records.ts'
+import { createRecordTeam, okValue, recordCaller, testNote, testRecordService, testRecordTypes, withStepBeforeTransaction, withTransactionSteps } from '../testing/records.ts'
 import { createRecordService, encodeRecordCursor, StoredRecordMismatchError } from './records.ts'
 import type { RecordCaller } from './records.ts'
 
@@ -437,6 +437,19 @@ describe('hard-deleting a Person who owns records', () => {
     expect((await auditEntriesAbout(database.db, company.person.id)).map((entry) => entry.action)).toEqual(['record.created', 'record.archived'])
   })
 
+  it('deletes a Person who names themselves as owner', async () => {
+    const t = await team('self-owned')
+    const records = service()
+    const admin = await platformAdmin('self-owned-admin')
+    // The service cannot make this, because a new record's id is not known
+    // to its caller. A hand-made row or a later type could.
+    await database.db.update(record).set({ ownerId: t.person.id }).where(eq(record.id, t.person.id))
+    okValue(await records.archive(t.editor, t.workspace.slug, t.person.id, { expectedRevision: 1 }))
+
+    expect(await records.hardDelete(admin, t.person.id, { expectedRevision: 2 })).toEqual({ kind: 'ok', value: null })
+    expect(await storedRow(t.person.id)).toBeUndefined()
+  })
+
   it('deletes a Person who owns nothing', async () => {
     const t = await team('owner-free')
     const records = service()
@@ -569,6 +582,69 @@ describe('a role lost between the scope check and the write', () => {
     expect(okValue(await service().list(t.viewer, t.workspace.slug, { type: 'test_note' })).records).toEqual([])
   })
 
+  /**
+   * Waits until another connection to this test database is blocked on a
+   * lock while updating a membership. Polls the database's own view of its
+   * backends, so it does not guess a time. Fails after five seconds.
+   */
+  async function membershipUpdateIsWaitingOnALock(): Promise<void> {
+    const deadline = Date.now() + 5_000
+
+    while (Date.now() < deadline) {
+      const [row] = await database.db.execute<{ waiting: number }>(
+        sql`select count(*)::int as waiting from pg_stat_activity
+            where datname = current_database() and wait_event_type = 'Lock' and query ilike 'update "workspace_member"%'`,
+      )
+
+      if ((row?.waiting ?? 0) > 0) {
+        return
+      }
+
+      await new Promise((resolve) => setTimeout(resolve, 10))
+    }
+
+    throw new Error('No membership update waited on a lock within five seconds')
+  }
+
+  it('makes a role change wait until a write that has checked the role commits', async () => {
+    const t = await team('lock-held')
+    const created = okValue(await service().create(t.editor, t.workspace.slug, testNote(t)))
+    const demotions: Promise<void>[] = []
+    let demoted = false
+
+    // Runs inside the update's transaction, after its membership check, before it commits.
+    const demoteWhileWriteIsOpen = async () => {
+      demotions.push(
+        database.db
+          .update(workspaceMember)
+          .set({ role: 'viewer' })
+          .where(membershipOf(t.editor, t.workspace.id))
+          .then(() => {
+            demoted = true
+          }),
+      )
+      await membershipUpdateIsWaitingOnALock()
+      expect(demoted).toBe(false)
+    }
+
+    const outcome = await testRecordService(withTransactionSteps(database.db, { beforeCommit: demoteWhileWriteIsOpen })).update(
+      t.editor,
+      t.workspace.slug,
+      created.id,
+      { expectedRevision: 1, changes: { body: 'written before the demotion' } },
+    )
+
+    expect(outcome.kind).toBe('ok')
+    await Promise.all(demotions)
+    expect(demotions).toHaveLength(1)
+    expect(demoted).toBe(true)
+    expect(await storedRow(created.id)).toMatchObject({ revision: 2, body: 'written before the demotion' })
+    // The demotion committed after the write, so the next write is refused.
+    expect(refusalOf(await service().update(t.editor, t.workspace.slug, created.id, { expectedRevision: 2, changes: { body: 'x' } }))).toBe(
+      'forbidden',
+    )
+  })
+
   it('stops an archive and a restore the same way', async () => {
     const t = await team('demoted-move')
     const created = okValue(await service().create(t.editor, t.workspace.slug, testNote(t)))
@@ -592,6 +668,26 @@ describe('a role lost between the scope check and the write', () => {
     })
     expect(restore).toMatchObject({ kind: 'refused', refusal: 'forbidden' })
     expect(await storedRow(created.id)).toMatchObject({ revision: 2 })
+  })
+})
+
+describe('a platform admin removed during a hard delete', () => {
+  it('answers not_found when the admin row goes between the first check and the delete, and deletes nothing', async () => {
+    const t = await team('admin-removed')
+    const admin = await platformAdmin('admin-removed-admin')
+    const created = okValue(await service().create(t.editor, t.workspace.slug, testNote(t)))
+    okValue(await service().archive(t.editor, t.workspace.slug, created.id, { expectedRevision: 1 }))
+    const removeAdmin = async () => {
+      await database.db.delete(platformAdminTable).where(eq(platformAdminTable.accountId, admin.account.id))
+    }
+
+    const outcome = await testRecordService(withStepBeforeTransaction(database.db, removeAdmin)).hardDelete(admin, created.id, {
+      expectedRevision: 2,
+    })
+
+    expect(outcome).toMatchObject({ kind: 'refused', refusal: 'not_found' })
+    expect(await storedRow(created.id)).toMatchObject({ revision: 2 })
+    expect((await auditEntriesAbout(database.db, created.id)).map((entry) => entry.action)).toEqual(['record.created', 'record.archived'])
   })
 })
 

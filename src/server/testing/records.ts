@@ -119,15 +119,23 @@ export function testNote(team: RecordTeam, overrides: Partial<CreateRecordInput>
   }
 }
 
+/** Steps a test runs inside the service's one write transaction. Each must use the real database, not the wrapped one. */
+export interface TransactionSteps {
+  /** Runs just before the transaction starts: after the service's checks, before its write. */
+  readonly before?: () => Promise<void>
+  /** Runs after the service's work in the transaction, before it commits, so its locks are still held. */
+  readonly beforeCommit?: () => Promise<void>
+}
+
 /**
- * The database, with `step` run once just before the first transaction
- * starts. For tests of a change made by someone else between the service's
- * checks and its write: the service reads first, then writes in one
- * transaction, so `step` lands exactly in that gap. `step` must use the real
- * database, not this one.
+ * The database, with `steps` run around the service's one write
+ * transaction. For tests of a change made by someone else in the gap
+ * between the service's checks and its write, or while its write is still
+ * open. A second transaction throws, so a future change that opens another
+ * one first cannot silently move the steps.
  */
-export function withStepBeforeTransaction(db: Database, step: () => Promise<void>): Database {
-  let pending = true
+export function withTransactionSteps(db: Database, steps: TransactionSteps): Database {
+  let opened = 0
 
   return new Proxy(db, {
     get(target, property, receiver) {
@@ -135,14 +143,27 @@ export function withStepBeforeTransaction(db: Database, step: () => Promise<void
         return Reflect.get(target, property, receiver)
       }
 
-      return async (...args: Parameters<Database['transaction']>) => {
-        if (pending) {
-          pending = false
-          await step()
+      return async (...[work, config]: Parameters<Database['transaction']>) => {
+        opened += 1
+
+        if (opened > 1) {
+          throw new Error('withTransactionSteps: the service opened a second transaction, so the steps no longer mark one place')
         }
 
-        return target.transaction(...args)
+        await steps.before?.()
+
+        return target.transaction(async (tx) => {
+          const result = await work(tx)
+
+          await steps.beforeCommit?.()
+          return result
+        }, config)
       }
     },
   })
+}
+
+/** The database, with `step` run just before the service's one write transaction starts. */
+export function withStepBeforeTransaction(db: Database, step: () => Promise<void>): Database {
+  return withTransactionSteps(db, { before: step })
 }

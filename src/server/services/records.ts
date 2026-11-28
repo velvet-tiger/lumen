@@ -4,7 +4,7 @@ import { z } from 'zod'
 
 import type { AuditActor, AuditSurface } from '../audit/events.ts'
 import { recordAuditEntry } from '../audit/record.ts'
-import { isPlatformAdmin } from '../auth/platformAdmins.ts'
+import { isPlatformAdmin, lockPlatformAdminForShare } from '../auth/platformAdmins.ts'
 import { drizzleAuditWriter } from '../db/auditWrites.ts'
 import type { Database, DatabaseExecutor } from '../db/connection.ts'
 import { classifyRecordConstraint } from '../db/recordConstraints.ts'
@@ -860,7 +860,8 @@ async function moveRecord(
 
 /**
  * Deletes an archived record for good. Platform admins only: anyone else
- * gets `not_found` before anything about the record is read. No membership
+ * gets `not_found` before anything about the record is read. The admin is
+ * checked again inside the delete's transaction, with the row locked. No membership
  * is needed (ADR-0005), so nothing here shows the admin the record's content.
  */
 async function hardDeleteRecord(
@@ -890,6 +891,12 @@ async function hardDeleteRecord(
 
   const deleted = await refusingOnConstraint('delete', () =>
     db.transaction(async (tx): Promise<Committed<RecordRow | null>> => {
+      // The check above may be stale. An admin removed since then gets the
+      // same answer as anyone else.
+      if (!(await lockPlatformAdminForShare(tx, caller.account.id))) {
+        return { kind: 'refused', refusal: 'not_found' }
+      }
+
       // The owner foreign key would refuse anyway. Checking first gives the
       // clear answer; a record made owner after this check still fails the
       // delete on the key, which answers the same.
