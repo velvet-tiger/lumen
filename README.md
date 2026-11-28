@@ -47,7 +47,7 @@ make psql
 delete from invitation where email = 'person@example.com';
 ```
 
-Their next request to Lumen ends every session they have, and they cannot sign in again. Removing their domain from `AUTH_ALLOWED_DOMAINS` and restarting has the same effect for everyone in that domain. To end someone's sessions without removing their invitation:
+Lumen checks the invitation again on every request that uses a session: `GET /v1/session`, which the app calls each time it loads, and every `/v1/auth` endpoint except starting sign-in, Google's callback and sign-out. The first such request after the invitation is deleted ends all of that person's sessions, clears the session cookie in their browser and answers 401. Sign-in then refuses them. Until they make such a request, their session row stays in the database, but nothing accepts it. Removing a domain from `AUTH_ALLOWED_DOMAINS` and restarting has the same effect for everyone in that domain. To end someone's sessions without removing their invitation:
 
 ```sql
 delete from session where user_id = (select id from "user" where email = 'person@example.com');
