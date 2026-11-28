@@ -435,6 +435,25 @@ describe('concurrent owner changes', () => {
     return (await rowsOf(workspaceId)).members.filter((member) => member.role === 'owner').length
   }
 
+  /**
+   * One request wins. The other is refused: 409 `last_owner` when both
+   * passed the service's checks before either committed (the race the
+   * trigger closes). On a slow runner the two can run one after the other
+   * instead, and then the loser is no longer an owner (403) or no longer a
+   * member (404). Either way exactly one owner must remain.
+   */
+  async function expectOneWinner(responses: readonly Response[]): Promise<void> {
+    const statuses = responses.map((response) => response.status).sort()
+
+    expect(statuses[0]).toBe(204)
+    expect([403, 404, 409]).toContain(statuses[1])
+
+    const raced = responses.find((response) => response.status === 409)
+    if (raced !== undefined) {
+      expect(await raced.json()).toEqual({ error: 'last_owner' })
+    }
+  }
+
   it('never leaves a workspace without an owner when both are removed at once', async () => {
     for (let round = 0; round < ROUNDS; round += 1) {
       const { w, first, second } = await twoOwners(`race-delete-${round}`)
@@ -444,12 +463,9 @@ describe('concurrent owner changes', () => {
         w.app.request(path(second), as(first, { method: 'DELETE' })),
         w.app.request(path(first), as(second, { method: 'DELETE' })),
       ])
-      const statuses = responses.map((response) => response.status).sort()
 
       expect(await owners(w.workspace.id)).toBe(1)
-      expect(statuses).toEqual([204, 409])
-      const refused = responses.find((response) => response.status === 409)
-      expect(await refused?.json()).toEqual({ error: 'last_owner' })
+      await expectOneWinner(responses)
     }
   })
 
@@ -464,7 +480,7 @@ describe('concurrent owner changes', () => {
       ])
 
       expect(await owners(w.workspace.id)).toBe(1)
-      expect(responses.map((response) => response.status).sort()).toEqual([204, 409])
+      await expectOneWinner(responses)
     }
   })
 })

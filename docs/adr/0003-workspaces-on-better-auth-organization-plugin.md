@@ -80,7 +80,7 @@ Assumed, not verified:
 
 - Two invitation tables: Lumen's sign-in `invitation` and the plugin's `workspace_invitation`.
 - The plugin's error codes are mapped by hand. A new code in a later version is rethrown, and fails the request as a 500, until it is mapped.
-- `make member` changes an existing role only with `CHANGE=yes` (`--change-role`). That write bypasses the plugin, because the plugin's role change needs an owner's session. The role constraint and the owner trigger still hold. It is the recovery path when no owner can use the API. An explicit flag was chosen over "only when the workspace has no owner", because the trigger means that state cannot arise, so that path could never be tested.
+- `make member` changes an existing role only with `CHANGE=yes` (`--change-role`). That write bypasses the plugin, because the plugin's role change needs an owner's session. The role constraint and the owner trigger still hold. It is the recovery path when no owner can use the API. An explicit flag was chosen over "only when the workspace has no owner", because the trigger means that state cannot arise for a workspace with members, so that path could never be tested.
 - Revocation is a command-line step until the admin screens (LIT-16).
 - Workspace changes, including invitees' addresses, go to the log stream until the audit log exists (LIT-13). Whether logs may hold that personal data is decided then.
 
@@ -88,6 +88,14 @@ Assumed, not verified:
 
 - A Better Auth upgrade could add endpoints, change error codes or change role handling. Reading the paths from the plugin covers new endpoints. The tests cover the rest.
 - Someone who deletes a sign-in invitation row by hand, instead of using `make revoke`, reopens the gap revocation closes: a later invitation would restore the old memberships. The README says to use `make revoke`.
+
+### Known limits
+
+Lumen is internal, with about 5 users. These edge cases are accepted, not fixed:
+
+- The trigger requires an owner only while a workspace has members. If the only two members are both owners and remove each other at the same moment, the workspace is left empty. `make member EMAIL=… WORKSPACE=… ROLE=owner` adds an owner again.
+- Cancelling a workspace invitation can delete a sign-in invitation that a platform admin made with `make invite`, if it was never used. The admin can invite the person again.
+- Inviting a revoked address answers 409 `revoked`, so any workspace owner can tell that an address's access was revoked. Revisit this with the admin screens (LIT-16).
 
 ## Alternatives considered
 
