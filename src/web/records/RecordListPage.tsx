@@ -1,0 +1,350 @@
+import { useState } from 'react'
+import { Link } from 'react-router'
+
+import { useApiRead } from '../api/useApiRead.ts'
+import { Notice } from '../components/Notice.tsx'
+import type { NoticeValue } from '../components/Notice.tsx'
+import { ReadStatus } from '../components/ReadStatus.tsx'
+import { Badge } from '../components/ui/badge.tsx'
+import { Button } from '../components/ui/button.tsx'
+import { buttonVariants } from '../components/ui/button-variants.ts'
+import { Input } from '../components/ui/input.tsx'
+import { Label } from '../components/ui/label.tsx'
+import { Select } from '../components/ui/select.tsx'
+import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '../components/ui/table.tsx'
+import { messageOf } from '../api/request.ts'
+import type { Workspace } from '../session/session.ts'
+import type { Section } from '../shell/sections.ts'
+import { filterableControls, humanise } from './fieldControls.ts'
+import type { ScalarControl } from './fieldControls.ts'
+import { clearListPreferences, DEFAULT_LIST_PREFERENCES, loadListPreferences, saveListPreferences } from './listPreferences.ts'
+import type { ListPreferences } from './listPreferences.ts'
+import { listRecords, RECORD_SORTS } from './recordApi.ts'
+import type { LumenRecord, OwnerCandidate, RecordListQuery, RecordSort } from './recordApi.ts'
+import { formatCalendarDate, formatTime, statusLabel } from './recordLabels.ts'
+import { recordRefusalMessage } from './recordMessages.ts'
+import { newRecordPath, recordPath } from './recordSections.ts'
+import type { LoadedType } from './useRecordType.ts'
+import { canWriteIn, ownerName, useOwnerCandidates, useRecordType } from './useRecordType.ts'
+
+/** How each sort reads in the picker. */
+const SORT_LABELS: Readonly<Record<RecordSort, string>> = {
+  updated: 'Recently updated',
+  title: 'Title, A to Z',
+  review_by: 'Review date, soonest first',
+}
+
+const ANY = ''
+
+/**
+ * A section's list of records, for any type. Filters, sort and the archived
+ * toggle come from the type: its statuses, and its text, choice and yes/no
+ * fields. A person can save their choice as this browser's default for the
+ * type.
+ */
+export function RecordListPage({ workspace, section, typeName }: { readonly workspace: Workspace; readonly section: Section; readonly typeName: string }) {
+  const type = useRecordType(typeName)
+  const candidates = useOwnerCandidates()
+
+  return (
+    <div className="mx-auto flex max-w-5xl flex-col gap-6">
+      <div className="flex flex-wrap items-center justify-between gap-3">
+        {/* Focusable from script only: the shell moves focus here after navigation. */}
+        <h1 tabIndex={-1} className="text-2xl font-semibold text-ink outline-none">
+          {section.label} in {workspace.name}
+        </h1>
+        {canWriteIn(workspace) ? (
+          <Link className={buttonVariants()} to={newRecordPath(workspace.slug, section.slug)}>
+            New
+          </Link>
+        ) : null}
+      </div>
+      {type.kind !== 'loaded' ? (
+        <ReadStatus state={type} what="this kind of record" />
+      ) : candidates.kind !== 'loaded' ? (
+        <ReadStatus state={candidates} what="the people who can own records" />
+      ) : (
+        <RecordList
+          key={`${workspace.slug}:${typeName}`}
+          workspace={workspace}
+          section={section}
+          type={type.value}
+          candidates={candidates.value}
+        />
+      )}
+    </div>
+  )
+}
+
+interface ListProps {
+  readonly workspace: Workspace
+  readonly section: Section
+  readonly type: LoadedType
+  readonly candidates: readonly OwnerCandidate[]
+}
+
+/** Pages loaded after the first, for the query they were loaded for. */
+interface MorePages {
+  readonly key: string
+  readonly records: readonly LumenRecord[]
+  readonly nextCursor: string | null
+}
+
+function RecordList({ workspace, section, type, candidates }: ListProps) {
+  const typeName = type.described.type.name
+  const [preferences, setPreferences] = useState<ListPreferences>(() => loadListPreferences(typeName))
+  const [notice, setNotice] = useState<NoticeValue | null>(null)
+  const [more, setMore] = useState<MorePages | null>(null)
+  const [loadingMore, setLoadingMore] = useState(false)
+  const query: RecordListQuery = { type: typeName, ...preferences, cursor: null }
+  const key = `${workspace.slug}:${JSON.stringify(query)}`
+  const first = useApiRead((signal) => listRecords(workspace.slug, query, signal), key)
+  const extra = more?.key === key ? more : null
+
+  const loadMore = async (cursor: string): Promise<void> => {
+    setLoadingMore(true)
+
+    try {
+      const result = await listRecords(workspace.slug, { ...query, cursor })
+
+      if (result.kind === 'refused') {
+        setNotice({ tone: 'error', text: recordRefusalMessage(result.error) })
+        return
+      }
+
+      setMore({ key, records: [...(extra?.records ?? []), ...result.value.records], nextCursor: result.value.nextCursor })
+    } catch (error: unknown) {
+      setNotice({ tone: 'error', text: `Could not load more records: ${messageOf(error)}` })
+    } finally {
+      setLoadingMore(false)
+    }
+  }
+
+  const records = first.state.kind === 'loaded' ? [...first.state.value.records, ...(extra?.records ?? [])] : []
+  const nextCursor = extra === null ? (first.state.kind === 'loaded' ? first.state.value.nextCursor : null) : extra.nextCursor
+
+  return (
+    <>
+      <ListControls
+        type={type}
+        candidates={candidates}
+        preferences={preferences}
+        onChange={(next) => {
+          setNotice(null)
+          setPreferences(next)
+        }}
+        onSave={() =>
+          setNotice(
+            saveListPreferences(typeName, preferences)
+              ? { tone: 'success', text: 'Saved as your default for this list, in this browser.' }
+              : { tone: 'error', text: 'This browser would not save your default.' },
+          )
+        }
+        onReset={() => {
+          clearListPreferences(typeName)
+          setPreferences(DEFAULT_LIST_PREFERENCES)
+          setNotice({ tone: 'success', text: 'Back to Lumen’s default for this list.' })
+        }}
+      />
+      <Notice notice={notice} />
+      {first.state.kind !== 'loaded' ? (
+        <ReadStatus state={first.state} what="the records" />
+      ) : records.length === 0 ? (
+        <p className="text-ink-muted">No records match.</p>
+      ) : (
+        <RecordTable workspace={workspace} section={section} records={records} candidates={candidates} />
+      )}
+      {nextCursor === null ? null : (
+        <div>
+          <Button variant="secondary" disabled={loadingMore} aria-busy={loadingMore} onClick={() => void loadMore(nextCursor)}>
+            {loadingMore ? 'Loading…' : 'Load more'}
+          </Button>
+        </div>
+      )}
+    </>
+  )
+}
+
+function RecordTable({
+  workspace,
+  section,
+  records,
+  candidates,
+}: {
+  readonly workspace: Workspace
+  readonly section: Section
+  readonly records: readonly LumenRecord[]
+  readonly candidates: readonly OwnerCandidate[]
+}) {
+  return (
+    <Table>
+      <TableHeader>
+        <TableRow>
+          <TableHead>Title</TableHead>
+          <TableHead>Status</TableHead>
+          <TableHead>Owner</TableHead>
+          <TableHead>Review by</TableHead>
+          <TableHead>Updated</TableHead>
+        </TableRow>
+      </TableHeader>
+      <TableBody>
+        {records.map((record) => (
+          <TableRow key={record.id}>
+            <TableCell>
+              <Link className="font-medium text-accent underline-offset-2 hover:underline" to={recordPath(workspace.slug, section.slug, record.id)}>
+                {record.title}
+              </Link>{' '}
+              {record.archivedAt === null ? null : <Badge tone="warning">Archived</Badge>}
+            </TableCell>
+            <TableCell>
+              <Badge>{statusLabel(record.status)}</Badge>
+            </TableCell>
+            <TableCell className="text-ink-muted">{ownerName(candidates, record.ownerId) ?? 'None'}</TableCell>
+            <TableCell className="text-ink-muted">{record.reviewBy === null ? 'None' : formatCalendarDate(record.reviewBy)}</TableCell>
+            <TableCell className="text-ink-muted">{formatTime(record.updatedAt)}</TableCell>
+          </TableRow>
+        ))}
+      </TableBody>
+    </Table>
+  )
+}
+
+interface ControlsProps {
+  readonly type: LoadedType
+  readonly candidates: readonly OwnerCandidate[]
+  readonly preferences: ListPreferences
+  readonly onChange: (next: ListPreferences) => void
+  readonly onSave: () => void
+  readonly onReset: () => void
+}
+
+/** The filters, sort and archived toggle. Each change reads the list again. */
+function ListControls({ type, candidates, preferences, onChange, onSave, onReset }: ControlsProps) {
+  const { statuses } = type.described.type
+
+  return (
+    <form
+      aria-label="Filter and sort"
+      className="flex flex-col gap-3 rounded-lg border border-border bg-surface-sunken p-4"
+      onSubmit={(event) => event.preventDefault()}
+    >
+      <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
+        <Label>
+          Status
+          <Select
+            value={preferences.status ?? ANY}
+            onChange={(event) => onChange({ ...preferences, status: event.target.value === ANY ? null : event.target.value })}
+          >
+            <option value={ANY}>Any status</option>
+            {statuses.map((status) => (
+              <option key={status} value={status}>
+                {statusLabel(status)}
+              </option>
+            ))}
+          </Select>
+        </Label>
+        <Label>
+          Owner
+          <Select
+            value={preferences.ownerId ?? ANY}
+            onChange={(event) => onChange({ ...preferences, ownerId: event.target.value === ANY ? null : event.target.value })}
+          >
+            <option value={ANY}>Anyone</option>
+            {candidates.map((candidate) => (
+              <option key={candidate.id} value={candidate.id}>
+                {candidate.title}
+              </option>
+            ))}
+          </Select>
+        </Label>
+        {filterableControls(type.controls).map((control) => (
+          <FieldFilter
+            key={control.key}
+            control={control}
+            value={Object.hasOwn(preferences.fields, control.key) ? (preferences.fields[control.key] ?? null) : null}
+            onChange={(value) => {
+              const { [control.key]: _removed, ...others } = preferences.fields
+
+              onChange({ ...preferences, fields: value === null ? others : { ...others, [control.key]: value } })
+            }}
+          />
+        ))}
+        <Label>
+          Sort
+          <Select
+            value={preferences.sort}
+            onChange={(event) => onChange({ ...preferences, sort: RECORD_SORTS.find((sort) => sort === event.target.value) ?? 'updated' })}
+          >
+            {RECORD_SORTS.map((sort) => (
+              <option key={sort} value={sort}>
+                {SORT_LABELS[sort]}
+              </option>
+            ))}
+          </Select>
+        </Label>
+      </div>
+      <div className="flex flex-wrap items-center gap-3">
+        <label className="flex items-center gap-2 text-sm text-ink">
+          <input
+            type="checkbox"
+            className="size-4 accent-accent"
+            checked={preferences.includeArchived}
+            onChange={(event) => onChange({ ...preferences, includeArchived: event.target.checked })}
+          />
+          Show archived
+        </label>
+        <Button type="button" variant="secondary" size="sm" onClick={onSave}>
+          Save as my default
+        </Button>
+        <Button type="button" variant="ghost" size="sm" onClick={onReset}>
+          Reset
+        </Button>
+      </div>
+    </form>
+  )
+}
+
+/**
+ * A filter on one typed field. A choice or yes/no field gets a picker; a
+ * text field matches its whole value exactly, so it waits for the person to
+ * finish typing.
+ */
+function FieldFilter({ control, value, onChange }: { readonly control: ScalarControl; readonly value: string | null; readonly onChange: (value: string | null) => void }) {
+  const [draft, setDraft] = useState(value ?? '')
+
+  if (control.kind === 'select' || control.kind === 'boolean') {
+    const options = control.kind === 'select' ? control.options.map((option) => [option, humanise(option)] as const) : ([['true', 'Yes'], ['false', 'No']] as const)
+
+    return (
+      <Label>
+        {control.label}
+        <Select value={value ?? ANY} onChange={(event) => onChange(event.target.value === ANY ? null : event.target.value)}>
+          <option value={ANY}>Any</option>
+          {options.map(([option, label]) => (
+            <option key={option} value={option}>
+              {label}
+            </option>
+          ))}
+        </Select>
+      </Label>
+    )
+  }
+
+  const apply = (): void => onChange(draft.trim() === '' ? null : draft)
+
+  return (
+    <Label>
+      {control.label} is exactly
+      <Input
+        value={draft}
+        onChange={(event) => setDraft(event.target.value)}
+        onBlur={apply}
+        onKeyDown={(event) => {
+          if (event.key === 'Enter') {
+            apply()
+          }
+        }}
+      />
+    </Label>
+  )
+}

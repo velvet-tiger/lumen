@@ -1,0 +1,49 @@
+import { refusalMessage } from '../api/refusalMessages.ts'
+
+/**
+ * What to tell a person when a record route refuses: each key is an `error`
+ * code from `src/server/routes/records.ts`. A code with no entry here falls
+ * back to the shared messages, such as `unauthenticated`.
+ *
+ * `forbidden` and `slug_taken` mean something different for records than
+ * for workspaces, so they have their own wording here.
+ */
+const RECORD_MESSAGE_TABLE: Readonly<Record<string, string>> = {
+  not_found: 'Lumen could not find that record. It may have been removed, or you may no longer have access.',
+  forbidden: 'Only an editor or owner of this workspace can change records.',
+  invalid_input: 'Lumen could not use part of that. Check the form and try again.',
+  invalid_request: 'Lumen could not read that request. Check the form and try again.',
+  unknown_type: 'Lumen does not know that kind of record.',
+  invalid_title: 'Enter a title of 1 to 200 characters.',
+  invalid_slug: 'A short name may use lower-case letters, digits and single hyphens only.',
+  slug_required: 'Lumen could not make a short name from that title. Use some letters or digits from A to Z.',
+  slug_taken: 'Another record of this kind in this workspace already has a title that gives the same short name. Change the title.',
+  invalid_status: 'Choose one of the statuses offered.',
+  classification_required: 'Choose a classification.',
+  classification_not_allowed: 'This kind of record has no classification.',
+  owner_required: 'Choose an owner.',
+  invalid_classification: 'Choose one of the classifications offered.',
+  invalid_owner: 'The owner must be a current person in Lumen. Choose another.',
+  owner_in_use: 'This person still owns other records.',
+  too_large: 'That is too long to save. Shorten the body or the fields.',
+  invalid_fields: 'Some fields need fixing. Each one says what is wrong.',
+  invalid_review_by: 'Enter the review date as a date.',
+  archived: 'This record is archived. Restore it before changing it.',
+  already_archived: 'This record is already archived.',
+  not_archived: 'This record is not archived.',
+  invalid_cursor: 'Lumen could not load more records. Reload the list.',
+  stale: 'Someone else saved this record first. Nothing of yours was saved.',
+  if_match_required: 'Lumen did not say which version you changed. Reload and try again.',
+  invalid_if_match: 'Lumen did not say which version you changed. Reload and try again.',
+}
+
+// A Map, so a code such as `constructor` cannot reach Object's prototype.
+const RECORD_MESSAGES: ReadonlyMap<string, string> = new Map(Object.entries(RECORD_MESSAGE_TABLE))
+
+/** Every record code with its own message. */
+export const KNOWN_RECORD_REFUSAL_CODES: readonly string[] = [...RECORD_MESSAGES.keys()]
+
+/** A readable message for a refusal from a record route. */
+export function recordRefusalMessage(code: string): string {
+  return RECORD_MESSAGES.get(code) ?? refusalMessage(code)
+}

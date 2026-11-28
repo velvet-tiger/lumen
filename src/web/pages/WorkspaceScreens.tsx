@@ -7,6 +7,10 @@ import type { Workspace } from '../session/session.ts'
 import { useSignedInSession } from '../session/sessionContext.ts'
 import { AppShell } from '../shell/AppShell.tsx'
 import { defaultSectionSlug, findSection, sectionPath, settingsSectionSlug } from '../shell/sections.ts'
+import { RecordDetailPage } from '../records/RecordDetailPage.tsx'
+import { RecordEditPage } from '../records/RecordEditPage.tsx'
+import { RecordListPage } from '../records/RecordListPage.tsx'
+import { recordTypeForSection } from '../records/recordSections.ts'
 import { WorkspaceSettingsPage } from '../workspace/WorkspaceSettingsPage.tsx'
 import { NotFoundPage } from './NotFoundPage.tsx'
 import { SectionPlaceholderPage } from './SectionPlaceholderPage.tsx'
@@ -61,13 +65,46 @@ export function WorkspaceSectionScreen() {
     return <NotFoundPage />
   }
 
+  const recordType = recordTypeForSection(section.slug)
+
   return (
     <AppShell workspace={workspace} section={section}>
       {section.slug === settingsSectionSlug ? (
         // Keyed by workspace, so switching workspaces starts the page afresh.
         <WorkspaceSettingsPage key={workspace.slug} workspace={workspace} />
+      ) : recordType !== null ? (
+        <RecordListPage key={`${workspace.slug}:${recordType}`} workspace={workspace} section={section} typeName={recordType} />
       ) : (
         <SectionPlaceholderPage workspace={workspace} section={section} />
+      )}
+    </AppShell>
+  )
+}
+
+/**
+ * `/w/:workspaceSlug/:sectionSlug/:recordId`, its `/edit`, and `/new`: one
+ * record of the type the section lists, in the shell. A section that lists
+ * no records has none of these screens.
+ */
+export function WorkspaceRecordScreen({ mode }: { readonly mode: 'view' | 'edit' | 'create' }) {
+  const { workspaceSlug, sectionSlug, recordId } = useParams()
+  const workspace = useVisibleWorkspace(workspaceSlug)
+  const section = findSection(sectionSlug)
+  const recordType = section === undefined ? null : recordTypeForSection(section.slug)
+
+  if (workspace === undefined || section === undefined || recordType === null || (mode !== 'create' && recordId === undefined)) {
+    return <NotFoundPage />
+  }
+
+  // Keyed by workspace and record, so moving between them starts the screen afresh.
+  const key = `${workspace.slug}:${recordType}:${recordId ?? 'new'}`
+
+  return (
+    <AppShell workspace={workspace} section={section}>
+      {mode === 'view' && recordId !== undefined ? (
+        <RecordDetailPage key={key} workspace={workspace} section={section} typeName={recordType} recordId={recordId} />
+      ) : (
+        <RecordEditPage key={key} workspace={workspace} section={section} typeName={recordType} recordId={mode === 'create' ? null : (recordId ?? null)} />
       )}
     </AppShell>
   )

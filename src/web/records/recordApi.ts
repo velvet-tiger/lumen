@@ -1,0 +1,209 @@
+import { z } from 'zod'
+
+import { callApiFor } from '../api/request.ts'
+import type { ApiResult } from '../api/request.ts'
+
+/**
+ * The record routes the UI uses (`src/server/routes/records.ts`): the same
+ * ones an agent uses. Nothing here knows any type. Each screen asks the
+ * types route what a type's statuses and fields are.
+ */
+
+const recordTypeSchema = z.object({
+  name: z.string().min(1),
+  statuses: z.array(z.string().min(1)).min(1).readonly(),
+  reviewIntervalMonths: z.number().int().positive(),
+  hasClassification: z.boolean(),
+  ownerRequired: z.boolean(),
+  links: z.array(z.object({ kind: z.string(), targetType: z.string() })).readonly(),
+  // Read into controls by fieldControls.ts, which refuses what it cannot show.
+  fieldsSchema: z.record(z.string(), z.unknown()),
+})
+
+const describedSchema = z.object({ type: recordTypeSchema, classifications: z.array(z.string().min(1)).readonly() })
+
+export type RecordType = Readonly<z.infer<typeof recordTypeSchema>>
+export type DescribedType = Readonly<z.infer<typeof describedSchema>>
+
+export const recordSchema = z.object({
+  id: z.string().min(1),
+  workspaceId: z.string().min(1),
+  type: z.string().min(1),
+  title: z.string(),
+  slug: z.string(),
+  status: z.string(),
+  ownerId: z.string().nullable(),
+  body: z.string(),
+  fields: z.record(z.string(), z.unknown()),
+  classification: z.string().nullable(),
+  reviewBy: z.string().nullable(),
+  revision: z.number().int().positive(),
+  archivedAt: z.iso.datetime().nullable(),
+  createdAt: z.iso.datetime(),
+  updatedAt: z.iso.datetime(),
+})
+
+export type LumenRecord = Readonly<z.infer<typeof recordSchema>>
+
+const oneSchema = z.object({ record: recordSchema })
+const pageSchema = z.object({ records: z.array(recordSchema).readonly(), nextCursor: z.string().nullable() })
+
+export type RecordPage = Readonly<z.infer<typeof pageSchema>>
+
+const candidateSchema = z.object({
+  id: z.string().min(1),
+  title: z.string(),
+  workspace: z.object({ id: z.string().min(1), slug: z.string().min(1), name: z.string().min(1) }),
+})
+
+const candidatesSchema = z.object({ candidates: z.array(candidateSchema).readonly() })
+
+export type OwnerCandidate = Readonly<z.infer<typeof candidateSchema>>
+
+/** One problem the server found with a field, such as `fields.summary`. */
+const issueSchema = z.object({ path: z.string(), message: z.string() })
+
+export type RecordIssue = Readonly<z.infer<typeof issueSchema>>
+
+const issuesBodySchema = z.object({ issues: z.array(issueSchema).readonly() })
+const staleBodySchema = z.object({ error: z.literal('stale'), record: recordSchema })
+
+/** The sorts the list route takes. */
+export const RECORD_SORTS = ['updated', 'title', 'review_by'] as const
+export type RecordSort = (typeof RECORD_SORTS)[number]
+
+export interface RecordListQuery {
+  readonly type: string
+  readonly status: string | null
+  readonly ownerId: string | null
+  /** Typed fields that must equal these values. */
+  readonly fields: Readonly<Record<string, string>>
+  readonly sort: RecordSort
+  readonly includeArchived: boolean
+  readonly cursor: string | null
+}
+
+/** What a save or an archive came to. */
+export type WriteResult =
+  | { readonly kind: 'saved'; readonly record: LumenRecord }
+  /** Someone else saved first. Nothing was changed; this is the record as it is now. */
+  | { readonly kind: 'stale'; readonly current: LumenRecord }
+  | { readonly kind: 'refused'; readonly error: string; readonly issues: readonly RecordIssue[] }
+
+function recordsPath(workspaceSlug: string): string {
+  return `/v1/workspaces/${encodeURIComponent(workspaceSlug)}/records`
+}
+
+function recordPath(workspaceSlug: string, recordId: string): string {
+  return `${recordsPath(workspaceSlug)}/${encodeURIComponent(recordId)}`
+}
+
+/** The query string for a list. Field filters go as `field.<name>`. */
+export function listQueryString(query: RecordListQuery): string {
+  const params = new URLSearchParams({ type: query.type, sort: query.sort })
+
+  if (query.status !== null) {
+    params.set('status', query.status)
+  }
+
+  if (query.ownerId !== null) {
+    params.set('owner', query.ownerId)
+  }
+
+  for (const [key, value] of Object.entries(query.fields)) {
+    params.set(`field.${key}`, value)
+  }
+
+  if (query.includeArchived) {
+    params.set('archived', 'true')
+  }
+
+  if (query.cursor !== null) {
+    params.set('cursor', query.cursor)
+  }
+
+  return params.toString()
+}
+
+export async function describeType(name: string, signal: AbortSignal): Promise<ApiResult<DescribedType>> {
+  return callApiFor({ method: 'GET', url: `/v1/record-types/${encodeURIComponent(name)}`, signal }, describedSchema)
+}
+
+export async function listRecords(workspaceSlug: string, query: RecordListQuery, signal?: AbortSignal): Promise<ApiResult<RecordPage>> {
+  return callApiFor(
+    { method: 'GET', url: `${recordsPath(workspaceSlug)}?${listQueryString(query)}`, ...(signal === undefined ? {} : { signal }) },
+    pageSchema,
+  )
+}
+
+export async function fetchRecord(workspaceSlug: string, recordId: string, signal: AbortSignal): Promise<ApiResult<LumenRecord>> {
+  const result = await callApiFor({ method: 'GET', url: recordPath(workspaceSlug, recordId), signal }, oneSchema)
+
+  return result.kind === 'ok' ? { ...result, value: result.value.record } : result
+}
+
+export async function fetchOwnerCandidates(signal: AbortSignal): Promise<ApiResult<readonly OwnerCandidate[]>> {
+  const result = await callApiFor({ method: 'GET', url: '/v1/owner-candidates', signal }, candidatesSchema)
+
+  return result.kind === 'ok' ? { ...result, value: result.value.candidates } : result
+}
+
+/** A refusal's field issues, when the server sent any. */
+function issuesOf(body: unknown): readonly RecordIssue[] {
+  const parsed = issuesBodySchema.safeParse(body)
+
+  return parsed.success ? parsed.data.issues : []
+}
+
+/** Turns a write's answer into a WriteResult. A 409 `stale` carries the current record. */
+function writeResult(result: ApiResult<z.infer<typeof oneSchema>>): WriteResult {
+  if (result.kind === 'ok') {
+    return { kind: 'saved', record: result.value.record }
+  }
+
+  if (result.error === 'stale') {
+    const stale = staleBodySchema.safeParse(result.body)
+
+    // A stale answer always carries the record. Without it the screen could not show the newer version.
+    if (!stale.success) {
+      throw new Error('The server said the record had changed, but did not send the newer version.')
+    }
+
+    return { kind: 'stale', current: stale.data.record }
+  }
+
+  return { kind: 'refused', error: result.error, issues: issuesOf(result.body) }
+}
+
+/** The envelope, body and fields a save sends. The type goes only on create. */
+export interface RecordDraft {
+  readonly title: string
+  readonly status: string
+  readonly ownerId: string | null
+  /** Left out on create for the type's default: today plus its review interval. Null for none. */
+  readonly reviewBy?: string | null
+  /** Left out for a type without a classification. */
+  readonly classification?: string | null
+  readonly body: string
+  readonly fields: Readonly<Record<string, unknown>>
+}
+
+export async function createRecord(workspaceSlug: string, type: string, draft: RecordDraft): Promise<WriteResult> {
+  return writeResult(await callApiFor({ method: 'POST', url: recordsPath(workspaceSlug), body: { type, ...draft } }, oneSchema))
+}
+
+/** Saves `draft` over the record at `revision`. Never overwrites a newer save: that answers `stale`. */
+export async function updateRecord(workspaceSlug: string, recordId: string, revision: number, draft: RecordDraft): Promise<WriteResult> {
+  return writeResult(
+    await callApiFor(
+      { method: 'PATCH', url: recordPath(workspaceSlug, recordId), headers: { 'if-match': `"${revision}"` }, body: draft },
+      oneSchema,
+    ),
+  )
+}
+
+export async function moveRecord(workspaceSlug: string, recordId: string, revision: number, to: 'archive' | 'restore'): Promise<WriteResult> {
+  return writeResult(
+    await callApiFor({ method: 'POST', url: `${recordPath(workspaceSlug, recordId)}/${to}`, headers: { 'if-match': `"${revision}"` } }, oneSchema),
+  )
+}
