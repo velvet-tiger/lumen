@@ -1,0 +1,46 @@
+---
+title: Lumen documentation
+description: Start here. What each docs section holds, and where to find things.
+status: active
+updated: 2026-11-28
+type: Index
+---
+
+# Lumen documentation
+
+Lumen is the internal context layer for Literad and Nextrad. It holds the handbook, vendors, projects, systems and people, for people in a web UI and for agents over MCP and REST.
+
+**Nothing is built yet.** These docs hold the plan and the decisions made so far.
+
+## Sections
+
+1. [`context/`](context/index.md): what Lumen is, and what its terms mean.
+2. [`architecture/`](architecture/index.md): how Lumen is to be built.
+3. [`adr/`](adr/index.md): architectural decision records.
+4. [`plans/`](plans/index.md): the plan and the state tracker.
+
+## Quick reference
+
+| I want to | Go to |
+|---|---|
+| Know what is built, and what to work on next | [`plans/state-tracker.md`](plans/state-tracker.md) |
+| Know what is decided and what is still open | [`plans/plan.md`](plans/plan.md) §12 and §13 |
+| Know what a term means | [`context/domain.md`](context/domain.md) |
+| Know the rules every change must follow | [`context/product.md`](context/product.md) "Rules that never bend" |
+| See the target architecture | [`architecture/overview.md`](architecture/overview.md) |
+| Record a decision | [`adr/template.md`](adr/template.md), then the plan's §12 |
+
+## Work tracking
+
+Work is tracked in Linear: workspace **literad**, team **Literad** (key `LIT`), project **Lumen** (`P-LIT-3`), milestones L0 to L4. Ask the maintainer for access. Each issue says what done looks like, and lists the issues that block it. Name the issue in every commit message and pull request title, for example `LIT-9: Scaffold the app`.
+
+## Material outside this repository
+
+Some docs cite material that lives outside this repository, on the maintainer's machine. It will not exist in another clone, and code must never depend on it.
+
+| Cited as | What it is |
+|---|---|
+| The Literad working folder | The folder that holds this repository at `projects/lumen/lumen`. Not version controlled. Not to be confused with the Literad *workspace* inside Lumen |
+| Literad design (§9, §14) | The design of the Literad product, `docs/literad/design.md` in the Literad working folder |
+| Kelpie docs | Kelpie's specs, in the Kelpie folder beside the Literad working folder (`~/working/velvet-tiger/kelpie`) |
+| The Ravana codebase | `projects/ravana/ravana` in the Literad working folder. Its docs pattern (context, architecture, ADRs, plans, state tracker) is the one used here |

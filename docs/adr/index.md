@@ -1,0 +1,25 @@
+---
+title: Architectural decision records
+description: The log of decisions that shape Lumen's architecture.
+status: active
+updated: 2026-11-28
+type: Index
+---
+
+# Architectural decision records
+
+Write an ADR for a decision that shapes the architecture and would be costly to reverse. Copy [`template.md`](template.md), number it next in sequence, and add it below. Also record the decision in the plan's §12.
+
+| ADR | Title | Status | Date |
+|---|---|---|---|
+| [0001](0001-new-application-not-built-on-kelpie.md) | Lumen is a new application, not built on Kelpie | Accepted | 2026-11-28 |
+
+## Expected next
+
+These open decisions shape the architecture, so each should become an ADR when made. D5 (which agent writes need approval, LIT-59) is a product rule, recorded in the plan only.
+
+| Decision | Issue |
+|---|---|
+| D2: auth library | LIT-7 |
+| D3: how records are stored | LIT-19 |
+| D4: hosting region | LIT-5 |

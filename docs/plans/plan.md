@@ -1,0 +1,467 @@
+---
+title: Lumen plan
+description: What Lumen is, its information model, surfaces, phases, and every decision so far.
+status: draft
+updated: 2026-11-28
+type: Plan
+---
+
+# Lumen: plan
+
+Draft v0.5, 2026-11-28. Moved here from `docs/lumen/plan.md` in the Literad working folder (the folder that holds this repository on the maintainer's machine). Section numbers are unchanged, so Linear issues that cite "`docs/lumen/plan.md` §N" mean §N of this file. Nothing is built. Only the items in §12 "Decided" are decided. Everything else is a proposal.
+
+## 1. What Lumen is
+
+Lumen is the **context layer** for Literad and Nextrad. It holds what the company knows about itself: its handbook, the vendors it buys from, the projects it runs, the systems it builds, and its people. Humans read and edit it in a web UI. Agents read and edit it over MCP and a REST API.
+
+Lumen is an internal tool. It is not part of the Literad product, and Literad's operators never see it. Keep the two apart:
+
+| | Lumen | Literad |
+|---|---|---|
+| Who uses it | Our staff and our agents | Operators, clients, radiologists, vendor staff |
+| What it holds | Company knowledge | Teleradiology operations data |
+| Example | "Adva is a vendor. Owner is X. Renewal is in March." | "Adva connector instance for operator Nextrad" |
+| Compliance | Our own obligations as a company | The obligation register Literad keeps for each jurisdiction (Literad design §9, in the Literad working folder) |
+
+**Lumen never holds patient data**, clinical captures, credentials or secrets. It may say *where* a secret lives (for example "in the Render dashboard for service X"), never the secret itself.
+
+### Boundary with Kelpie
+
+Kelpie (`~/working/velvet-tiger/kelpie`) is our CRM. It owns **external** relationships: people outside the company, companies, enquiries, deals, partnerships. Lumen owns **internal** knowledge. Lumen links to Kelpie records. It does not copy them (§8).
+
+Kelpie also has a handbook, aimed at sales (product, voice, ICP, how we sell). **Lumen's handbook is canonical** (decided). If Kelpie's handbook pages are kept for sales agents, they summarise and link to Lumen rather than restate it.
+
+HR data (pay, leave, employment records) lives in **Xero**, not in Lumen (decided).
+
+## 2. Goals and non-goals
+
+**Goals**
+
+1. Structured records (vendors, projects, systems, people) and unstructured pages (handbook) in one place, linked to each other.
+2. Workspaces that split data, with platform-wide user accounts and per-workspace roles.
+3. A clean, fast UI that non-technical staff will actually use.
+4. MCP and REST as first-class surfaces, with API keys for machines and OAuth 2.1 for user-delegated agents.
+5. Built for agents twice over: agents maintain the **content**, and agents build and maintain the **code** (§9).
+6. Hosted on the internet, probably Render (§10).
+
+**Non-goals for v1**
+
+- A general wiki or document editor with real-time co-editing.
+- HR records (pay, leave, performance). Those stay in Xero. The People type holds directory facts only.
+- External contacts. Those are Kelpie's.
+- User-defined record types in the UI. Types are defined in code in v1 (§5.1).
+- Running agents inside Lumen. Agents run elsewhere and connect in.
+
+## 3. Users and roles
+
+### Accounts
+
+One **platform account** per person, shared across all workspaces. An account is a login. It is not the same thing as a **Person record** (§5.3), which is a directory entry. A Person record may link to an account. An account may exist with no Person record (for example a contractor with viewer access).
+
+Sign-in is with **Google Workspace** (decided). Sign-up is by invitation only, with no public registration. Proposal: only invited addresses can sign in, and only from the company's Google domain or domains. Google enforces MFA and offboarding, so Lumen keeps no passwords. The platform admin also has a break-glass sign-in (decided): one passkey on one account, for when Google is unavailable. Every use is written to the audit log.
+
+About 5 users at first (decided). Size the hosting for that, not for growth.
+
+### Workspaces
+
+A **workspace** is the data boundary. Every record belongs to exactly one workspace. A user sees a workspace only if they are a member of it.
+
+Three workspaces to start (decided):
+
+| Workspace | Holds (proposal) |
+|---|---|
+| **Company** | What both entities share: the general handbook, the people directory, shared vendors (Google Workspace, Xero, Render), and policies that apply to both |
+| **Nextrad** | The teleradiology business: its operations handbook, its vendors (Adva, Kailo Hub), its projects |
+| **Literad** | The platform: its projects, systems, engineering handbook, and vendors used only to build or run it |
+
+Records can link across workspaces (decided, §5.4).
+
+Literad and Nextrad are **separate legal entities** (decided). Each is its own APP entity under the Privacy Act, with its own privacy policy and its own vendor contracts. Proposals that follow:
+
+- Every Vendor records its **contracting entity** (Literad, Nextrad, or both), whichever workspace it sits in. A shared vendor in Company can have a contract with each.
+- Policies record which entity or entities they apply to.
+- The APP 8 and breach views in §5.6 can be filtered by entity.
+- The Company workspace is not a legal entity. It is a shared space. There is no parent or holding entity (decided), so every shared contract (Google Workspace, Xero and so on) is held by Literad, Nextrad or both, and the contracting entity field says which.
+
+### Roles
+
+| Level | Role | Can |
+|---|---|---|
+| Platform | **Platform admin** | Create workspaces, invite accounts, assign workspace owners, see the audit log for everything |
+| Platform | **Member** | Sign in. Nothing else on its own |
+| Workspace | **Owner** | Everything in the workspace, including members, API keys, integrations, deletion |
+| Workspace | **Editor** | Create, edit and archive records. Approve proposals (§9.1) |
+| Workspace | **Viewer** | Read records and search |
+
+Machine principals:
+
+- **API key.** Owned by a workspace, not a user. Has a role (editor or viewer) and optional scopes. For CI jobs, scheduled agents and scripts.
+- **OAuth grant.** A user approves an MCP client for one or more workspaces. The client acts as that user, limited by the user's role in each workspace and the scopes they granted.
+
+## 4. Information model overview
+
+```
+Workspace
+  ├─ Capability        (taxonomy: HR, IT, Software engineering, Finance, …)
+  ├─ Page              (handbook, nested, markdown)
+  ├─ Vendor            ─┐
+  ├─ Project            │  structured records
+  ├─ System             │  (typed fields + markdown body)
+  ├─ Person             │
+  └─ Compliance (TBC)  ─┘
+       │
+       └─ Link         (typed relation between any two records)
+           Revision    (every change, with actor and source)
+           Attachment  (files)
+           KelpieRef   (pointer to a Kelpie record)
+```
+
+Every record, whatever its type, has the same envelope: id, workspace, type, title, slug, status, owner (a Person), capabilities, markdown body, typed fields, classification, review date, revision number, timestamps. Types differ only in their typed fields and their allowed links.
+
+## 5. Record types
+
+### 5.1 How types work (proposal)
+
+One `records` table with a `type` column, a `fields` JSONB column, and a markdown `body`. Each type has a Zod schema in code that validates `fields` on every write. Types are versioned in code, and adding a type is a code change plus a migration of nothing.
+
+Why this shape:
+
+- Compliance is TBC, and more types will follow. Adding one should not need a new table, new routes and new MCP tools each time.
+- Agents get one set of tools (`record_create`, `record_update`, …) that work for every type, and discover each type's fields at run time (`type_describe`).
+- Search, revisions, links, review dates and permissions are written once.
+
+The cost is weaker database-level integrity on typed fields. Mitigations: Zod validation on every write, generated columns or expression indexes for fields we filter on (renewal date, status, owner), and links in a real table with foreign keys rather than ids inside JSON.
+
+The alternative is a table per type. It is simpler to query and stricter, and it suits a small, fixed set of types. Decision D3.
+
+### 5.2 Capabilities
+
+A per-workspace taxonomy used across every type: HR, IT, Software engineering, Finance, Legal, Clinical operations, Sales and marketing, and so on. Flat in v1, with an optional parent for later. A record can have several. The handbook is browsed by capability.
+
+### 5.3 Types in v1
+
+Fields marked * are required. "Person" means a link to a Person record.
+
+**Page** (handbook)
+
+| Field | Notes |
+|---|---|
+| title*, body* | Markdown |
+| parent | Another Page. Gives the handbook its tree |
+| capabilities | One or more |
+| owner | Person accountable for keeping it right |
+| status | draft, published, archived |
+| review by | Date. Drives the review queue (§9.1) |
+| kind | Optional: policy, procedure, guide, reference. Policies may need approval for agent edits (§9.1) |
+
+**Vendor**: a system or service provider we buy from or outsource to.
+
+| Field | Notes |
+|---|---|
+| name*, url | |
+| owner* | Person who manages the relationship |
+| contracting entity* | Literad, Nextrad, or both. Each is a separate legal entity |
+| capabilities | Which areas use it |
+| category | SaaS, infrastructure, professional services, clinical software, … |
+| what we use it for | Short text |
+| status | evaluating, active, ending, ended |
+| contract | Start date, end date, term, auto-renews (yes/no), notice period, renewal date*, value, currency, billing frequency, payment method (text, never card details) |
+| data handled | None, internal, personal information, health information. Feeds compliance (§5.6) |
+| data location | Countries or regions where the vendor stores or accesses our data. Needed for APP 8 |
+| due diligence | Status (not started, in review, approved, approved with conditions, rejected), risk rating, last reviewed, next review, reviewer (Person). Certifications held (ISO 27001, SOC 2, other) with expiry dates. DPA signed (yes/no, date). Breach notification terms. Sub-processors (text or links) |
+| documents | Attachments: contract, DPA, SOC 2 report, quotes |
+| Kelpie company | KelpieRef to the vendor's Company in Kelpie. Contacts come from Kelpie Positions (§8) |
+
+Examples from this workspace: Adva, Kailo Hub, Render, the payout provider.
+
+**Project**: something we run or operate.
+
+| Field | Notes |
+|---|---|
+| name*, owner* | |
+| status | idea, active, paused, retired |
+| summary | One paragraph |
+| documentation | Markdown body plus links (repo docs, design docs, Linear projects) |
+| capabilities | |
+| links | Systems it uses, Vendors it depends on, People on it |
+
+Examples: Literad, Nextrad operations, Job board, Lumen itself.
+
+**System**: something we build and deploy for a Project.
+
+| Field | Notes |
+|---|---|
+| name*, owner* | |
+| projects* | One or more Projects |
+| kind | Service, web app, worker, database, integration, library |
+| status | planned, building, live, deprecated, retired |
+| locations | List of: environment (prod, staging, dev), hosting provider (a Vendor), region, URL, repository URL |
+| stack | Languages and frameworks |
+| data classification | Same scale as Vendor "data handled" |
+| personal information | What kinds it holds, if any, and the retention rule |
+| access | Who grants access (Person) and how (for example "Google group X"). Never credentials |
+| backups | Where and how often, and when a restore was last tested |
+| dependencies | Other Systems and Vendors |
+| runbooks | Links to Pages |
+
+Examples: `ravana-server`, the Literad back office, the Adva connector, Lumen.
+
+**Person**: one of our internal people.
+
+| Field | Notes |
+|---|---|
+| name*, email* | Work email. Used to match a platform account and a Kelpie user |
+| title, team | |
+| capabilities | What they can be asked about |
+| manager | Person |
+| employment | Employee, contractor, advisor |
+| start date, end date | |
+| location, timezone | |
+| account | Optional link to a platform account |
+
+No pay, leave, performance, health, home address or emergency contacts. Those belong in Xero (decided). Person records live in the Company workspace.
+
+**Compliance** (TBC). Not in v1. A likely shape, to confirm: **Obligation** (what applies to us and why, for example an APP or an ISO 27001 control), **Control** (what we do about it), **Evidence** (proof, with a date), linked to Vendors, Systems and Pages (policies). The record engine (§5.1) should make this a type addition, not a rebuild. Clinical credentialing (AHPRA and similar) is out of scope for Lumen. It belongs in Literad (decided).
+
+### 5.4 Links
+
+A `links` table: from record, to record, link kind, optional note. Kinds are defined per type pair (for example System `belongs_to` Project, System `hosted_on` Vendor, Project `owned_by` Person). Links are shown on both ends. Owner fields are links too, so "everything Alex owns" is one query.
+
+**Cross-workspace links are allowed** (decided). For example, a Nextrad Project can use a Literad System, and any record's owner is a Person in the Company workspace. Proposed rules:
+
+- Creating a link needs edit rights on the source record and at least view rights on the target.
+- A user who cannot see the target sees the link as "restricted record in workspace X". The title and fields stay hidden.
+- Search and MCP results never include records from a workspace the credential cannot reach. They return the link as a bare restricted reference.
+- Archiving a record keeps its incoming links and marks them as pointing at an archived record.
+
+### 5.5 Attachments
+
+Files on a record (contracts, diagrams, exports). Stored in S3-compatible object storage, not on a Render disk. Size limit, virus scan later. Text is extracted from PDFs for search in a later phase.
+
+### 5.6 Compliance readiness
+
+No compliance programme is under way yet. Lumen should still be built so that one can start without rework (decided). The frameworks to keep in mind are:
+
+- the Privacy Act 1988 and the Australian Privacy Principles (APPs)
+- vendor due diligence
+- ISO/IEC 27001:2022.
+
+Each requirement below shapes something in L0 to L2. Control numbers are ISO 27001:2022 Annex A. Check them against the standard before anyone relies on them.
+
+| Requirement | Framework | What Lumen does about it, and when |
+|---|---|---|
+| Know which vendors receive personal information, and in which countries | APP 8 (cross-border disclosure), APP 1 | Vendor "data handled" and "data location". A saved view lists every overseas recipient of personal information. L1 |
+| Keep personal information secure, and destroy or de-identify it when no longer needed | APP 11 | System "personal information" with a retention rule. L1 |
+| Know what to check in a data breach | Notifiable Data Breaches scheme | Vendors and Systems that hold personal information list in one view. A breach-response runbook is a Page. Vendor breach-notification terms are recorded. L1 |
+| A privacy policy that is kept up to date | APP 1 | A Page of kind "policy", with owner, review date and approval. L1, with approval in L4 |
+| Vendor due diligence before onboarding, and periodic review | Vendor DD, A.5.19 to A.5.22 | Vendor "due diligence" fields, a review date, and certification expiries in the needs-attention view. Attachments for questionnaires and reports. L1 |
+| An inventory of information assets and their owners | A.5.9, A.5.2 | Systems and Vendors are the register. Owner is required on both. L1 |
+| Information classification | A.5.12 | One classification scale shared by Vendors, Systems and Pages. L1 |
+| Policies approved, communicated and reviewed | A.5.1, clause 7.5 | Page kind "policy", review dates, revisions. Approval needed for agent edits (D5). L1 to L4 |
+| Documented operating procedures | A.5.37 | Runbooks as Pages, linked from Systems. L1 |
+| Access control and periodic access review | A.5.15, A.5.18 | Workspace roles. An export of members, roles, API keys and OAuth grants, with last use, for a quarterly review. L0 and L2 |
+| Logging | A.8.15 | The audit log covers sign-ins, membership changes, key and grant changes, and every record write. It is append-only and kept for 7 years (decided). L0 |
+| Controlled change to documented information | Clause 7.5 | Revisions with actor, summary and sources. Revert. L1 |
+
+Lumen is itself an in-scope System. Its own record should cover hosting region, backups and restore tests, encryption at rest, who has admin access, and its audit log retention.
+
+## 6. Search
+
+- **v1:** Postgres full-text search over title, body and selected fields, filtered by workspace, type, capability, owner and status. Typeahead in the UI. A `search` MCP tool.
+- **Later:** semantic search with pgvector (Render Postgres supports it, to confirm on the chosen plan). Needs an embedding provider, so it is a cost and a vendor decision.
+
+## 7. Surfaces
+
+All three surfaces call the same service layer. There are no UI-only endpoints. (Kelpie follows the same rule. It keeps agents and humans seeing the same thing.)
+
+### 7.1 Web UI
+
+- Left rail: workspace switcher, then Handbook, Vendors, Projects, Systems, People, Search.
+- List views with filters and saved sorts. Vendors default to "renewal soonest".
+- Detail view: fields on the right, markdown body in the middle, links and history below.
+- Markdown editor with preview and paste-to-upload images. No real-time co-editing; optimistic concurrency warns on a conflicting save.
+- Handbook as a tree, browsable by capability.
+- "Needs attention": records past their review date, renewals in the next 90 days, vendor reviews and certifications due, pending proposals.
+- Activity feed per workspace: who changed what, and through which surface (UI, API, MCP).
+
+Design matters (goal 3). Proposal: start from a component kit (shadcn/ui on Tailwind) and keep Kelpie's look where it helps staff move between them.
+
+### 7.2 REST API
+
+`/v1`, JSON, cursor pagination, idempotency keys on create, `If-Match` on update. OpenAPI generated from the Zod schemas. Accepts API keys and OAuth access tokens.
+
+### 7.3 MCP server
+
+Streamable HTTP at `/mcp` on the same service, using the official TypeScript MCP SDK. Same auth as REST.
+
+Proposed tools:
+
+| Tool | Does |
+|---|---|
+| `lumen_guide` | Returns how to use Lumen: types, conventions, what not to store, how to cite sources. Also exposed as an MCP resource |
+| `workspaces_list` | Workspaces this credential can reach |
+| `types_list`, `type_describe` | Record types and their field schemas |
+| `search` | Full-text search with filters |
+| `records_list` | Filtered list of one type |
+| `record_get` | One record, with links and Kelpie refs |
+| `record_create`, `record_update` | Update needs `expected_revision`. Both take `change_summary` and `sources` |
+| `record_archive` | Soft delete only. No hard delete over MCP |
+| `link_create`, `link_delete` | |
+| `record_history` | Revisions of a record |
+| `review_queue` | Records past review date, renewals due, pending proposals |
+| `record_verify` | Marks a record checked and still correct, and sets the next review date |
+
+A connection that covers several workspaces names `workspace_id` on each call. There is no hidden "current workspace". Kelpie made the same choice, for the same reason: a hidden default sends records to the wrong place.
+
+### 7.4 Authentication
+
+Better Auth (the user's suggestion, proposed for D2), with these plugins:
+
+- **organization**: workspaces, members, roles, invitations.
+- **api-key**: workspace-owned keys, hashed at rest, shown once.
+- **MCP / OAuth 2.1 provider** with the **JWT** plugin: Lumen is its own authorisation server for MCP clients, with protected resource metadata, PKCE, dynamic client registration and client ID metadata documents.
+- **Google** as the only sign-in provider (decided), limited to the company's Google Workspace domain or domains and to invited addresses. No email and password. The one exception is the platform admin's break-glass passkey (§3).
+
+Caution: Better Auth's MCP and OAuth provider plugins changed shape between 1.5, 1.6 and the 1.8 beta. The 1.8 beta docs say the `mcp()` plugin *is* the OAuth provider and must not be combined with `oauthProvider()`. Pin a version at the start of L0, in the LIT-7 spike, and test against real clients (Claude Code, Claude.ai connectors, ChatGPT) before relying on it.
+
+Kelpie built its own OAuth for MCP (`kelpie/docs/plans/features/mcp-oauth.md`). Its spec is a good checklist of what the MCP authorisation spec requires, even though Lumen will use Better Auth instead.
+
+## 8. Kelpie integration
+
+### What it does
+
+- A Vendor links to its **Company** in Kelpie. The vendor's contacts are the People holding Positions at that Company in Kelpie. Lumen shows them; it does not store them.
+- A Project may link to Kelpie Partnerships, Deals or Opportunities (for example a Project that delivers a client engagement).
+- A Lumen Person matches a Kelpie user by work email, so "owner" means the same human in both.
+
+### How
+
+- One **Kelpie connection** per Lumen workspace: Kelpie base URL and a Kelpie workspace API key, encrypted at rest (AES-256-GCM, with key rotation).
+- A **KelpieRef** stores the Kelpie object type and id, plus a small cached snapshot (display name, summary, URL) so lists render without a call to Kelpie.
+- Kelpie **webhooks** refresh snapshots and flag refs whose target was deleted. A nightly job reconciles anything missed.
+- The UI has a picker that searches Kelpie when you link a record.
+- MCP returns KelpieRefs with their ids. An agent connected to both servers follows them with Kelpie's own tools. Lumen does not proxy Kelpie's MCP in v1.
+
+We use **Kelpie Cloud** (decided), which runs on Fly.io in Sydney (`kelpie/docs/operations/fly.md`). Kelpie's REST API, API keys, webhooks and MCP are documented as built in `kelpie/docs/context/product.md` and `kelpie/kelpie-crm/docs/api-reference.md`. Confirm the exact endpoints and webhook payloads against that reference at the start of L3, and confirm Kelpie Cloud exposes them on our plan. Which Kelpie workspace each Lumen workspace connects to is Q11.
+
+## 9. Built for agents
+
+### 9.1 Agents maintain the content
+
+- **Provenance on every write.** Each revision records the actor (user, API key, or OAuth client acting for a user), the surface (UI, API, MCP), a change summary, and sources (URLs, file paths, ticket ids). Agents are told to cite sources and must not invent facts. `lumen_guide` says so.
+- **Revisions for everything.** Any change can be seen and reverted.
+- **Optimistic concurrency.** Writes carry the revision they were based on. A stale write fails with the current version, so an agent re-reads rather than overwrites.
+- **Review dates and verification.** Each type has a default review interval (for example vendors 6 months, policies 12 months). `review_queue` lists what is due. A scheduled agent can work the queue and call `record_verify` or propose changes.
+- **Proposals.** Per workspace and type, agent writes can land as a **proposal** that an editor approves in the UI, instead of a direct change. Proposed default: proposals for Page kind "policy" and for Person; direct writes for everything else. Decision D5.
+- **Guardrails.** No hard delete over MCP. A content check rejects obvious secrets (API key patterns, private keys) and flags likely patient identifiers. Rate limits per credential.
+- **Discoverability.** `lumen_guide`, `types_list` and `type_describe` mean an agent can work out the model without reading the code.
+
+### 9.2 Agents build and maintain the code
+
+Lumen's repository is `literad/lumen` on GitHub (private), cloned at `projects/lumen/lumen`. It is set up so an agent can pick up any task cold:
+
+- `AGENTS.md` (and `CLAUDE.md` importing it) with stack, commands, layout, domain names and rules, kept current.
+- A `docs/` tree: context, architecture, ADRs, plans, and a **state tracker** saying what is built (the pattern the Ravana codebase uses).
+- One command each to set up, run, test, typecheck and lint. Tests run against real Postgres in Docker.
+- The record types, MCP tools, REST routes and OpenAPI document are generated from or checked against the same Zod schemas, so they cannot drift apart. A test fails if a type lacks an MCP description.
+- CI on every push. Render preview environments for pull requests.
+- Work tracked in the Lumen project in Linear. Commits and pull requests name the Linear issue.
+- Seed data so an agent can see a realistic workspace locally.
+- Lumen is itself a Project and a System in Lumen. Its own record links to its repo and runbooks.
+
+## 10. Stack and hosting (proposal)
+
+| Layer | Proposal | Why |
+|---|---|---|
+| Language | TypeScript on Node | Same as Kelpie and the Literad back office decision (Literad design §14, in the Literad working folder). Agents already work in it here |
+| Server | Hono | Same as Kelpie |
+| Database | PostgreSQL 16+ with Drizzle | Same as Kelpie. JSONB, full-text search, pgvector later |
+| Auth | Better Auth | §7.4 |
+| Jobs | pg-boss | Same as Kelpie. No Redis needed |
+| UI | React, Vite, React Router, Tailwind, shadcn/ui | Same family as Kelpie |
+| MCP | `@modelcontextprotocol/sdk`, Streamable HTTP | |
+| Files | S3-compatible storage | Render disks tie you to one instance |
+| Hosting | Render: one web service, one background worker, Render Postgres, a `render.yaml` blueprint | User's preference |
+
+**Region.** Render has no Australian region. Its regions are Oregon, Ohio, Virginia, Frankfurt and Singapore, and a Sydney region has been "planned" on its feedback board since 2021. Singapore is the closest. Lumen holds no patient data, so this may be acceptable, but People records are personal information and vendor contracts are commercially sensitive. Kelpie's cloud runs on Fly.io in Sydney. Storing People records overseas may count as a cross-border disclosure under APP 8, depending on the hosting contract (check the OAIC guidance), and ISO 27001 will ask where our data lives. Decision D4: Render Singapore, or Fly.io Sydney, or another Australian host.
+
+**Size.** About 5 users at first. The smallest paid Render web service, a small worker and a basic Postgres plan with backups are enough. Choose a Postgres plan with point-in-time recovery if one is affordable, because backups and restore tests are part of §5.6.
+
+## 11. Phases
+
+Each phase ends with something usable.
+
+**L0: Foundation**
+- Linear project Lumen (P-LIT-3) exists, with L0 to L4 as milestones. File L0 issues there.
+- Repository (`literad/lumen` on GitHub, created; docs added in LIT-8), agent instructions, docs tree, CI, `render.yaml`, staging deploy.
+- Better Auth: Google sign-in, invitations, workspaces, roles. Platform admin screens.
+- Audit log, and the access-review export (§5.6).
+- Done when: a platform admin can create the Company, Nextrad and Literad workspaces and invite people, and each person sees only the workspaces they belong to.
+
+**L1: Records and handbook**
+- Record engine, links (including across workspaces), revisions, capabilities, attachments.
+- The compliance-readiness fields and views in §5.6.
+- Types: Page, Vendor, Project, System, Person.
+- UI: lists, detail, edit, handbook tree, search, needs-attention view.
+- REST `/v1` with OpenAPI.
+- Seed the first content from this workspace: Adva, Kailo Hub and Render as Vendors; Literad and Job board as Projects; `ravana-server` and the Adva connector as Systems.
+- Done when: staff use Lumen to find who owns a vendor and when it renews.
+
+**L2: Agent surface**
+- MCP server with the §7.3 tools.
+- Workspace API keys.
+- OAuth 2.1 for MCP clients, tested with Claude Code, Claude.ai and ChatGPT.
+- Provenance, `expected_revision`, `lumen_guide`, review queue, content guardrails.
+- Done when: an agent connected over OAuth can add a vendor with sources, and a human sees who did it and why.
+
+**L3: Kelpie**
+- Kelpie connection, KelpieRefs, picker, webhook refresh, nightly reconcile.
+- Done when: a Vendor shows its Kelpie contacts, and they update when Kelpie changes.
+
+**L4: Compliance and upkeep**
+- Compliance type(s) for the APPs, vendor due diligence and ISO 27001, once the shape is agreed.
+- Proposals and approvals.
+- Renewal and review reminders by email (and Slack if wanted).
+- Scheduled maintenance agent working the review queue.
+- Semantic search, PDF text extraction.
+
+L1 and L2 can overlap: an early read-only MCP server helps seed content.
+
+## 12. Decisions
+
+### Decided (2026-11-28)
+
+| # | Decision |
+|---|---|
+| 1 | Lumen is a **new application**, not an assembly on Kelpie's packages. It keeps Kelpie's patterns (same stack, one API for UI and agents, explicit workspace on each multi-workspace MCP call) without depending on Kelpie's code. Kelpie's core is a CRM, it uses its own auth, its custom object types are not built, and coupling the two release cycles would slow both |
+| 2 | Three workspaces: **Company**, **Nextrad** and **Literad** (§3) |
+| 3 | Records can **link across workspaces** (§5.4) |
+| 4 | Sign-in is with **Google Workspace** (§3, §7.4) |
+| 5 | The Kelpie integration targets **Kelpie Cloud** (§8) |
+| 6 | Lumen holds **no HR data**. Pay, leave and employment records stay in Xero (§5.3) |
+| 7 | **Lumen's handbook is canonical**. Kelpie's handbook, if kept, links to it (§1) |
+| 8 | Work is tracked in **Linear**: project Lumen (P-LIT-3) in the Literad team, with milestones L0 to L4 (§11) |
+| 9 | No compliance programme yet, but build for **the Privacy Act and APPs, vendor due diligence and ISO 27001** from the start (§5.6). Clinical credentialing belongs in Literad, not Lumen |
+| 10 | About **5 users** at first (§3, §10) |
+| 11 | Literad and Nextrad are **separate legal entities**, each its own APP entity (§3) |
+| 12 | The platform admin has a **break-glass passkey** sign-in, logged on every use (§3) |
+| 13 | The audit log is kept for **7 years** (§5.6) |
+| 14 | There is **no parent entity**. Contracting entity is Literad, Nextrad or both (§3) |
+| 15 | The code lives in the private GitHub repository **`literad/lumen`** (https://github.com/literad/lumen), cloned locally at `projects/lumen/lumen` in the Literad working folder. Default branch `main` |
+
+### To decide
+
+| # | Decision | Proposal |
+|---|---|---|
+| D2 | Auth library | Better Auth (user's suggestion). Pin the version at the start of L0 and check its Google, organization, API key and MCP/OAuth plugins work together |
+| D3 | One generic records table with typed JSON fields, or a table per type | Generic table (§5.1) |
+| D4 | Hosting region | Open. Render Singapore, Fly.io Sydney, or another Australian host (§10) |
+| D5 | Which agent writes need human approval | Policies and People (§9.1) |
+
+## 13. Open questions
+
+| # | Question |
+|---|---|
+| Q11 | Which Kelpie Cloud workspace or workspaces hold Nextrad's and Literad's external relationships, and does each Lumen workspace connect to its own? |
+
+Q1 to Q10, Q12 and Q13 were answered on 2026-11-28. They became these decided items: Q1 → 2 and 11, Q2 → 3, Q3 → 4, Q4 → 5, Q5 → 6, Q6 → 7, Q7 → 8, Q8 → 9, Q9 → 10, Q10 → 12, Q12 → 13, Q13 → 14. D1 became decision 1 and D6 became decision 15. Q11 is to be confirmed.

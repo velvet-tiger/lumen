@@ -1,0 +1,39 @@
+{
+  "agents": [
+    "claude",
+    "cursor",
+    "codex"
+  ],
+  "contexts": [
+    "literad"
+  ],
+  "custom_commands": [],
+  "description": "",
+  "file_rules": {
+    "_project": [
+      "automatic-service",
+      "automatic-code",
+      "automatic-prose",
+      "local-git-rules",
+      "local-rules",
+      "process-copy",
+      "general-copy"
+    ]
+  },
+  "id": "1df6a9bd-008c-4812-b22b-cc642c7fc545",
+  "instruction_mode": "per-agent",
+  "instructions_index_mode": false,
+  "manage_gitignore": true,
+  "mcp_servers": [
+    "github",
+    "linear-literad"
+  ],
+  "name": "lumen",
+  "profiles": [
+    "General",
+    "Literad"
+  ],
+  "providers": [],
+  "skills": [],
+  "tools": []
+}
