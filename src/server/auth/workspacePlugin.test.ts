@@ -11,7 +11,7 @@ import { addMembership, createTestWorkspace, signInPerson } from '../testing/wor
 import { createBetterAuth } from './createAuth.ts'
 import { createInvitationLookup } from './invitations.ts'
 import { grantPlatformAdmin } from './platformAdmins.ts'
-import { classifyWorkspaceError, workspacePlugin, workspacePluginPaths } from './workspacePlugin.ts'
+import { classifyWorkspaceError, WORKSPACE_INVITATION_LIFETIME_SECONDS, workspacePlugin, workspacePluginPaths } from './workspacePlugin.ts'
 
 /**
  * Better Auth 1.7.28's organization plugin, as Lumen configures it (ADR-0003).
@@ -142,7 +142,7 @@ describe('the plugin behind disabledPaths', () => {
     expect(created?.members[0]?.role).toBe('owner')
   })
 
-  it('gives a new invitation the plugin default lifetime of 48 hours', async () => {
+  it('gives a new invitation a lifetime of seven days', async () => {
     const { owner, workspace, headers } = await ownedWorkspace('expiry')
 
     const invited = await betterAuth().api.createInvitation({
@@ -151,7 +151,8 @@ describe('the plugin behind disabledPaths', () => {
     })
     const seconds = (new Date(invited.expiresAt).getTime() - Date.now()) / 1000
 
-    expect(Math.abs(seconds - 48 * 60 * 60)).toBeLessThan(60)
+    expect(WORKSPACE_INVITATION_LIFETIME_SECONDS).toBe(7 * 24 * 60 * 60)
+    expect(Math.abs(seconds - WORKSPACE_INVITATION_LIFETIME_SECONDS)).toBeLessThan(60)
   })
 })
 

@@ -22,7 +22,7 @@ import {
   failAuditEntriesIn,
 } from '../testing/audit.ts'
 import type { StoredAuditEntry } from '../testing/audit.ts'
-import { createTestApp, createTestAuth, signInWithGoogle, testAuthConfig, testClientIp, uniqueEmail, workspaceClaims } from '../testing/auth.ts'
+import { createTestApp, createTestAuth, FROM_COMMAND_LINE, signInWithGoogle, testAuthConfig, testClientIp, uniqueEmail, workspaceClaims } from '../testing/auth.ts'
 import { connectTestDatabase } from '../testing/database.ts'
 import type { TestDatabase } from '../testing/database.ts'
 import { silentLogger } from '../testing/logger.ts'
@@ -180,8 +180,8 @@ describe('the command line', () => {
   it('records `make invite` once, and a repeat not at all', async () => {
     const email = uniqueEmail('cli-invite')
 
-    await inviteAddress(database.db, { email, allowedDomains: testAuthConfig.allowedDomains })
-    await inviteAddress(database.db, { email, allowedDomains: testAuthConfig.allowedDomains })
+    await inviteAddress(database.db, { email, allowedDomains: testAuthConfig.allowedDomains, ...FROM_COMMAND_LINE })
+    await inviteAddress(database.db, { email, allowedDomains: testAuthConfig.allowedDomains, ...FROM_COMMAND_LINE })
 
     const created = only(await auditEntriesMentioning(database.db, email), 'invitation.created')
     expect(created).toMatchObject({
@@ -197,12 +197,12 @@ describe('the command line', () => {
 
   it('records `make revoke` and `make reinstate` once each', async () => {
     const email = uniqueEmail('cli-revoke')
-    await inviteAddress(database.db, { email, allowedDomains: testAuthConfig.allowedDomains })
+    await inviteAddress(database.db, { email, allowedDomains: testAuthConfig.allowedDomains, ...FROM_COMMAND_LINE })
 
-    await revokeAccess(database.db, { email, now: new Date() })
-    await revokeAccess(database.db, { email, now: new Date() })
-    await reinstateAccess(database.db, { email })
-    await reinstateAccess(database.db, { email })
+    await revokeAccess(database.db, { email, now: new Date(), ...FROM_COMMAND_LINE })
+    await revokeAccess(database.db, { email, now: new Date(), ...FROM_COMMAND_LINE })
+    await reinstateAccess(database.db, { email, ...FROM_COMMAND_LINE })
+    await reinstateAccess(database.db, { email, ...FROM_COMMAND_LINE })
 
     const entries = await auditEntriesMentioning(database.db, email)
     expect(only(entries, 'invitation.revoked')).toMatchObject({ actorKind: 'operator', surface: 'cli', details: { email, sessionsEnded: 0 } })
@@ -571,7 +571,7 @@ describe('a change and its audit entry commit together', () => {
     const restore = await failAuditEntries(database.db, { action: 'invitation.created', email })
 
     try {
-      await expect(inviteAddress(database.db, { email, allowedDomains: testAuthConfig.allowedDomains })).rejects.toThrow()
+      await expect(inviteAddress(database.db, { email, allowedDomains: testAuthConfig.allowedDomains, ...FROM_COMMAND_LINE })).rejects.toThrow()
     } finally {
       await restore()
     }
@@ -585,7 +585,7 @@ describe('a change and its audit entry commit together', () => {
     const restore = await failAuditEntries(database.db, { action: 'invitation.revoked', email: person.email })
 
     try {
-      await expect(revokeAccess(database.db, { email: person.email, now: new Date() })).rejects.toThrow()
+      await expect(revokeAccess(database.db, { email: person.email, now: new Date(), ...FROM_COMMAND_LINE })).rejects.toThrow()
     } finally {
       await restore()
     }
@@ -597,12 +597,12 @@ describe('a change and its audit entry commit together', () => {
 
   it('undoes `make reinstate` when its entry cannot be written', async () => {
     const email = uniqueEmail('rollback-reinstate')
-    await inviteAddress(database.db, { email, allowedDomains: testAuthConfig.allowedDomains })
-    await revokeAccess(database.db, { email, now: new Date() })
+    await inviteAddress(database.db, { email, allowedDomains: testAuthConfig.allowedDomains, ...FROM_COMMAND_LINE })
+    await revokeAccess(database.db, { email, now: new Date(), ...FROM_COMMAND_LINE })
     const restore = await failAuditEntries(database.db, { action: 'invitation.reinstated', email })
 
     try {
-      await expect(reinstateAccess(database.db, { email })).rejects.toThrow()
+      await expect(reinstateAccess(database.db, { email, ...FROM_COMMAND_LINE })).rejects.toThrow()
     } finally {
       await restore()
     }

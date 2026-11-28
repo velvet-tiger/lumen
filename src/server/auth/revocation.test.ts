@@ -6,7 +6,7 @@ import { eq } from 'drizzle-orm'
 import { afterAll, beforeAll, describe, expect, it } from 'vitest'
 
 import { session, user } from '../db/schema/index.ts'
-import { uniqueEmail } from '../testing/auth.ts'
+import { FROM_COMMAND_LINE, uniqueEmail } from '../testing/auth.ts'
 import { connectTestDatabase } from '../testing/database.ts'
 import type { TestDatabase } from '../testing/database.ts'
 import { createInvitation, createInvitationLookup, deleteUnusedInvitation, findInvitation } from './invitations.ts'
@@ -58,26 +58,26 @@ describe('revokeAccess', () => {
     const { email, accountId } = await invitedWithSession()
     const lookup = createInvitationLookup(database.db)
 
-    expect(await revokeAccess(database.db, { email, now: new Date() })).toEqual({ kind: 'revoked', email, sessionsEnded: 1 })
+    expect(await revokeAccess(database.db, { email, now: new Date(), ...FROM_COMMAND_LINE })).toEqual({ kind: 'revoked', email, sessionsEnded: 1 })
     expect(await sessionCount(accountId)).toBe(0)
     expect(await lookup.isInvited(email)).toBe(false)
 
     const revokedAt = (await findInvitation(database.db, email))?.revokedAt
-    expect(await revokeAccess(database.db, { email, now: new Date() })).toEqual({ kind: 'already_revoked', email, sessionsEnded: 0 })
+    expect(await revokeAccess(database.db, { email, now: new Date(), ...FROM_COMMAND_LINE })).toEqual({ kind: 'already_revoked', email, sessionsEnded: 0 })
     expect((await findInvitation(database.db, email))?.revokedAt).toEqual(revokedAt)
   })
 
   it('refuses an address with no invitation', async () => {
     const email = uniqueEmail('never-invited')
 
-    expect(await revokeAccess(database.db, { email, now: new Date() })).toEqual({ kind: 'not_invited', email })
+    expect(await revokeAccess(database.db, { email, now: new Date(), ...FROM_COMMAND_LINE })).toEqual({ kind: 'not_invited', email })
   })
 
   it('stops make invite, and deleting unused invitations, from undoing it', async () => {
     const { email } = await invitedWithSession()
-    await revokeAccess(database.db, { email, now: new Date() })
+    await revokeAccess(database.db, { email, now: new Date(), ...FROM_COMMAND_LINE })
 
-    expect(await inviteAddress(database.db, { email, allowedDomains: ['example.com'] })).toEqual({ kind: 'revoked', email })
+    expect(await inviteAddress(database.db, { email, allowedDomains: ['example.com'], ...FROM_COMMAND_LINE })).toEqual({ kind: 'revoked', email })
     expect(await deleteUnusedInvitation(database.db, email)).toBeNull()
     expect((await findInvitation(database.db, email))?.revokedAt).toBeInstanceOf(Date)
   })
@@ -86,11 +86,11 @@ describe('revokeAccess', () => {
 describe('reinstateAccess', () => {
   it('clears the revocation once, and a repeat changes nothing', async () => {
     const { email } = await invitedWithSession()
-    await revokeAccess(database.db, { email, now: new Date() })
+    await revokeAccess(database.db, { email, now: new Date(), ...FROM_COMMAND_LINE })
 
-    expect(await reinstateAccess(database.db, { email })).toEqual({ kind: 'reinstated', email })
+    expect(await reinstateAccess(database.db, { email, ...FROM_COMMAND_LINE })).toEqual({ kind: 'reinstated', email })
     expect(await createInvitationLookup(database.db).isInvited(email)).toBe(true)
-    expect(await reinstateAccess(database.db, { email })).toEqual({ kind: 'not_revoked', email })
+    expect(await reinstateAccess(database.db, { email, ...FROM_COMMAND_LINE })).toEqual({ kind: 'not_revoked', email })
   })
 })
 

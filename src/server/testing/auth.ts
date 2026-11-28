@@ -8,6 +8,7 @@ import { createApp } from '../app.ts'
 import { createAuth } from '../auth/createAuth.ts'
 import type { Authenticator } from '../auth/createAuth.ts'
 import { createInvitationLookup } from '../auth/invitations.ts'
+import type { AccessChangeActor } from '../auth/revocation.ts'
 import type { AuthConfig } from '../config.ts'
 import type { Database } from '../db/connection.ts'
 import { createDatabaseProbe } from '../db/probe.ts'
@@ -33,6 +34,9 @@ import type { WorkspaceService } from '../services/workspaces.ts'
  */
 
 export const TEST_ALLOWED_DOMAIN = 'example.com'
+
+/** The actor and surface the `make` commands record, for tests that call their functions directly. */
+export const FROM_COMMAND_LINE = { actor: { kind: 'operator' }, surface: 'cli' } as const satisfies AccessChangeActor
 
 export const testAuthConfig: AuthConfig = {
   secret: 'test-only-secret-at-least-32-characters-long',

@@ -2,7 +2,7 @@ import { eq } from 'drizzle-orm'
 import { afterAll, beforeAll, describe, expect, it } from 'vitest'
 
 import { invitation } from '../db/schema/index.ts'
-import { uniqueEmail } from '../testing/auth.ts'
+import { FROM_COMMAND_LINE, uniqueEmail } from '../testing/auth.ts'
 import { connectTestDatabase } from '../testing/database.ts'
 import type { TestDatabase } from '../testing/database.ts'
 import { findInvitation, markInvitationAccepted } from './invitations.ts'
@@ -28,7 +28,7 @@ describe('inviteAddress', () => {
   it('stores a new invitation, lowercased, with no inviter and not yet accepted', async () => {
     const email = uniqueEmail('new')
 
-    const outcome = await inviteAddress(database.db, { email: ` ${email.toUpperCase()} `, allowedDomains })
+    const outcome = await inviteAddress(database.db, { email: ` ${email.toUpperCase()} `, allowedDomains, ...FROM_COMMAND_LINE })
 
     expect(outcome).toEqual({ kind: 'invited', email })
     expect(await findInvitation(database.db, email)).toMatchObject({ email, invitedBy: null, acceptedAt: null })
@@ -36,9 +36,9 @@ describe('inviteAddress', () => {
 
   it('is a no-op the second time, and says so', async () => {
     const email = uniqueEmail('repeat')
-    await inviteAddress(database.db, { email, allowedDomains })
+    await inviteAddress(database.db, { email, allowedDomains, ...FROM_COMMAND_LINE })
 
-    const again = await inviteAddress(database.db, { email: email.toUpperCase(), allowedDomains })
+    const again = await inviteAddress(database.db, { email: email.toUpperCase(), allowedDomains, ...FROM_COMMAND_LINE })
 
     expect(again).toEqual({ kind: 'already_invited', email })
     expect(describeInviteOutcome(again)).toContain('already invited')
@@ -47,11 +47,11 @@ describe('inviteAddress', () => {
 
   it('does not reset an accepted invitation when invited again', async () => {
     const email = uniqueEmail('accepted')
-    await inviteAddress(database.db, { email, allowedDomains })
+    await inviteAddress(database.db, { email, allowedDomains, ...FROM_COMMAND_LINE })
     const acceptedAt = new Date('2026-11-01T00:00:00Z')
     await markInvitationAccepted(database.db, email, acceptedAt)
 
-    await inviteAddress(database.db, { email, allowedDomains })
+    await inviteAddress(database.db, { email, allowedDomains, ...FROM_COMMAND_LINE })
 
     expect((await findInvitation(database.db, email))?.acceptedAt).toEqual(acceptedAt)
   })
@@ -59,7 +59,7 @@ describe('inviteAddress', () => {
   it('refuses an address outside the allowed domains and stores nothing', async () => {
     const email = uniqueEmail('outside', 'example.org')
 
-    const outcome = await inviteAddress(database.db, { email, allowedDomains })
+    const outcome = await inviteAddress(database.db, { email, allowedDomains, ...FROM_COMMAND_LINE })
 
     expect(outcome.kind).toBe('domain_not_allowed')
     expect(describeInviteOutcome(outcome)).toContain('AUTH_ALLOWED_DOMAINS')
@@ -67,14 +67,14 @@ describe('inviteAddress', () => {
   })
 
   it.each(['not-an-email', 'person@', '@example.com', ''])('refuses "%s" as not an address', async (input) => {
-    expect((await inviteAddress(database.db, { email: input, allowedDomains })).kind).toBe('invalid_email')
+    expect((await inviteAddress(database.db, { email: input, allowedDomains, ...FROM_COMMAND_LINE })).kind).toBe('invalid_email')
   })
 })
 
 describe('markInvitationAccepted', () => {
   it('keeps the first acceptance time', async () => {
     const email = uniqueEmail('first-time')
-    await inviteAddress(database.db, { email, allowedDomains })
+    await inviteAddress(database.db, { email, allowedDomains, ...FROM_COMMAND_LINE })
     const first = new Date('2026-11-01T00:00:00Z')
 
     await markInvitationAccepted(database.db, email, first)

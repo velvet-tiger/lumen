@@ -1,5 +1,6 @@
 import { eq } from 'drizzle-orm'
 
+import type { AuditActor, AuditSurface } from '../audit/events.ts'
 import { recordAuditEntry } from '../audit/record.ts'
 import { drizzleAuditWriter } from '../db/auditWrites.ts'
 import type { Database, DatabaseExecutor } from '../db/connection.ts'
@@ -9,8 +10,9 @@ import { revokeAccountSessions } from './sessions.ts'
 import { normaliseEmail } from './signInPolicy.ts'
 
 /**
- * Taking a person's access away, and giving it back, for `make revoke` and
- * `make reinstate` until the admin screens (LIT-16) exist.
+ * Taking a person's access away, and giving it back. `make revoke`, `make
+ * reinstate` and a platform admin's screens (`services/platformAdmin.ts`)
+ * call these, each naming itself as the actor and surface for the audit log.
  *
  * Revoking marks the sign-in invitation revoked and ends every session. The
  * person's workspace memberships stay, so reinstating restores exactly what
@@ -31,8 +33,11 @@ export type ReinstateOutcome =
   | { readonly kind: 'not_revoked'; readonly email: string }
   | { readonly kind: 'not_invited'; readonly email: string }
 
-/** `make revoke` and `make reinstate` run at the command line, with no account. */
-const OPERATOR = { kind: 'operator' } as const
+/** Who is acting, for the audit log. */
+export interface AccessChangeActor {
+  readonly actor: AuditActor
+  readonly surface: AuditSurface
+}
 
 async function findAccountId(db: DatabaseExecutor, email: string): Promise<string | null> {
   const [row] = await db.select({ id: user.id }).from(user).where(eq(user.email, email)).limit(1)
@@ -40,7 +45,10 @@ async function findAccountId(db: DatabaseExecutor, email: string): Promise<strin
   return row?.id ?? null
 }
 
-export async function revokeAccess(db: Database, input: { readonly email: string; readonly now: Date }): Promise<RevokeOutcome> {
+export async function revokeAccess(
+  db: Database,
+  input: AccessChangeActor & { readonly email: string; readonly now: Date },
+): Promise<RevokeOutcome> {
   const email = normaliseEmail(input.email)
 
   const existing = await findInvitation(db, email)
@@ -59,8 +67,8 @@ export async function revokeAccess(db: Database, input: { readonly email: string
     if (revoked) {
       await recordAuditEntry(writer, {
         action: 'invitation.revoked',
-        actor: OPERATOR,
-        surface: 'cli',
+        actor: input.actor,
+        surface: input.surface,
         workspaceId: null,
         targetId: existing.id,
         details: { email, sessionsEnded },
@@ -68,8 +76,8 @@ export async function revokeAccess(db: Database, input: { readonly email: string
     } else if (accountId !== null && sessionsEnded > 0) {
       await recordAuditEntry(writer, {
         action: 'auth.sessions_ended',
-        actor: OPERATOR,
-        surface: 'cli',
+        actor: input.actor,
+        surface: input.surface,
         workspaceId: null,
         targetId: accountId,
         details: { reason: 'access_revoked', sessions: sessionsEnded },
@@ -80,7 +88,7 @@ export async function revokeAccess(db: Database, input: { readonly email: string
   })
 }
 
-export async function reinstateAccess(db: Database, input: { readonly email: string }): Promise<ReinstateOutcome> {
+export async function reinstateAccess(db: Database, input: AccessChangeActor & { readonly email: string }): Promise<ReinstateOutcome> {
   const email = normaliseEmail(input.email)
 
   const existing = await findInvitation(db, email)
@@ -96,8 +104,8 @@ export async function reinstateAccess(db: Database, input: { readonly email: str
 
     await recordAuditEntry(drizzleAuditWriter(tx), {
       action: 'invitation.reinstated',
-      actor: OPERATOR,
-      surface: 'cli',
+      actor: input.actor,
+      surface: input.surface,
       workspaceId: null,
       targetId: existing.id,
       details: { email },
