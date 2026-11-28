@@ -1,0 +1,130 @@
+import { eq } from 'drizzle-orm'
+import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from 'vitest'
+
+import { createInvitation } from '../auth/invitations.ts'
+import { session, user } from '../db/schema/index.ts'
+import { createTestApp, signInWithGoogle, testAuthConfig, uniqueEmail, workspaceClaims } from '../testing/auth.ts'
+import { connectTestDatabase } from '../testing/database.ts'
+import type { TestDatabase } from '../testing/database.ts'
+import { silentLogger } from '../testing/logger.ts'
+
+let database: TestDatabase
+
+beforeAll(async () => {
+  database = await connectTestDatabase()
+})
+
+afterAll(async () => {
+  await database.close()
+})
+
+afterEach(() => {
+  vi.unstubAllGlobals()
+})
+
+/** Signs a fresh invited address in, and returns the browser's cookies. */
+async function signedInCookies(name: string): Promise<{ readonly cookie: string; readonly email: string }> {
+  const email = uniqueEmail('session')
+  await createInvitation(database.db, { email, invitedBy: null })
+  const attempt = await signInWithGoogle(createTestApp(database.db, silentLogger), workspaceClaims(email, { name }))
+
+  expect(attempt.location.searchParams.get('error')).toBeNull()
+
+  return { cookie: attempt.jar.header(), email }
+}
+
+describe('GET /v1/session', () => {
+  it('answers 401 with no session cookie', async () => {
+    const response = await createTestApp(database.db, silentLogger).request('/v1/session')
+
+    expect(response.status).toBe(401)
+    expect(response.headers.get('cache-control')).toBe('no-store')
+    expect(await response.json()).toEqual({ error: 'unauthenticated' })
+  })
+
+  it('answers 401 for a cookie that names no session', async () => {
+    const response = await createTestApp(database.db, silentLogger).request('/v1/session', {
+      headers: { cookie: 'lumen.session_token=not-a-real-token.not-a-real-signature' },
+    })
+
+    expect(response.status).toBe(401)
+  })
+
+  it('answers with the account and no workspaces for a signed-in person', async () => {
+    const { cookie, email } = await signedInCookies('Test Person')
+
+    const response = await createTestApp(database.db, silentLogger).request('/v1/session', { headers: { cookie } })
+
+    expect(response.status).toBe(200)
+    expect(response.headers.get('cache-control')).toBe('no-store')
+    expect(await response.json()).toEqual({ account: { name: 'Test Person', email }, workspaces: [] })
+  })
+
+  it('shows the address as the name when Google gives no name', async () => {
+    const { cookie, email } = await signedInCookies('')
+
+    const response = await createTestApp(database.db, silentLogger).request('/v1/session', { headers: { cookie } })
+
+    expect(await response.json()).toMatchObject({ account: { name: email, email } })
+  })
+
+  it('answers 401 after sign-out, and the session row is gone', async () => {
+    const { cookie, email } = await signedInCookies('Signing Out')
+    const app = createTestApp(database.db, silentLogger)
+
+    const signOut = await app.request('/v1/auth/sign-out', {
+      method: 'POST',
+      headers: { cookie, origin: testAuthConfig.url, 'content-type': 'application/json' },
+      body: '{}',
+    })
+
+    expect(signOut.status).toBe(200)
+
+    const response = await app.request('/v1/session', { headers: { cookie } })
+
+    expect(response.status).toBe(401)
+
+    const [account] = await database.db.select({ id: user.id }).from(user).where(eq(user.email, email))
+    expect(account).toBeDefined()
+    expect(await database.db.select().from(session).where(eq(session.userId, account?.id ?? ''))).toEqual([])
+  })
+
+  it('refuses sign-out from another origin', async () => {
+    const { cookie } = await signedInCookies('Cross Origin')
+    const app = createTestApp(database.db, silentLogger)
+
+    const signOut = await app.request('/v1/auth/sign-out', {
+      method: 'POST',
+      headers: { cookie, origin: 'https://attacker.example.invalid', 'content-type': 'application/json' },
+      body: '{}',
+    })
+
+    expect(signOut.status).toBe(403)
+    expect((await app.request('/v1/session', { headers: { cookie } })).status).toBe(200)
+  })
+
+  it('sets the session cookie HttpOnly and SameSite=Lax', async () => {
+    const email = uniqueEmail('cookie')
+    await createInvitation(database.db, { email, invitedBy: null })
+
+    const attempt = await signInWithGoogle(createTestApp(database.db, silentLogger), workspaceClaims(email))
+    const raw = attempt.jar.rawSetCookie('lumen.session_token')
+    expect(raw).toMatch(/HttpOnly/iu)
+    expect(raw).toMatch(/SameSite=Lax/iu)
+    // http://localhost is not https, so the cookie must not be Secure there.
+    expect(raw).not.toMatch(/Secure/iu)
+  })
+
+  it('marks the session cookie Secure when Lumen is served over https', async () => {
+    const email = uniqueEmail('secure-cookie')
+    await createInvitation(database.db, { email, invitedBy: null })
+    const httpsConfig = { ...testAuthConfig, url: 'https://lumen.example.invalid' }
+    const app = createTestApp(database.db, silentLogger, httpsConfig)
+
+    const attempt = await signInWithGoogle(app, workspaceClaims(email), httpsConfig.url)
+    const raw = attempt.jar.rawSetCookie('__Secure-lumen.session_token')
+
+    expect(raw).toMatch(/; Secure/iu)
+    expect(raw).toMatch(/HttpOnly/iu)
+  })
+})

@@ -1,0 +1,218 @@
+import { randomUUID } from 'node:crypto'
+
+import type { Hono } from 'hono'
+import { vi } from 'vitest'
+import { z } from 'zod'
+
+import { createApp } from '../app.ts'
+import { createAuth } from '../auth/createAuth.ts'
+import type { Authenticator } from '../auth/createAuth.ts'
+import { createInvitationLookup } from '../auth/invitations.ts'
+import type { AuthConfig } from '../config.ts'
+import type { Database } from '../db/connection.ts'
+import { createDatabaseProbe } from '../db/probe.ts'
+import type { Logger } from '../logger.ts'
+
+/**
+ * Sign-in for tests, with no network.
+ *
+ * The config is spelled out here rather than read from `.env`, so tests never
+ * depend on a developer's real Google client. None of these values work
+ * against Google.
+ *
+ * Google itself is replaced at one point: its token endpoint. A test drives
+ * the real Better Auth flow (start sign-in, then the callback), and the stub
+ * answers the code exchange with an ID token holding whatever claims the test
+ * chose. Everything after that, the sign-in gate, the database writes and the
+ * session cookie, is the real code.
+ */
+
+export const TEST_ALLOWED_DOMAIN = 'example.com'
+
+export const testAuthConfig: AuthConfig = {
+  secret: 'test-only-secret-at-least-32-characters-long',
+  // Matches the origin Hono's `app.request` uses, so cookies and origin
+  // checks behave as they would on one real host.
+  url: 'http://localhost',
+  googleClientId: 'test-client-id.example.invalid',
+  googleClientSecret: 'test-client-secret',
+  allowedDomains: [TEST_ALLOWED_DOMAIN],
+}
+
+const GOOGLE_TOKEN_ENDPOINT = 'https://oauth2.googleapis.com/token'
+
+/** Claims Google would put in the ID token. */
+export interface GoogleClaims {
+  readonly sub: string
+  readonly email: string
+  readonly email_verified: boolean
+  readonly name: string
+  readonly hd?: string
+}
+
+/** A fresh address in the allowed domain, so tests sharing a database never collide. */
+export function uniqueEmail(label: string, domain: string = TEST_ALLOWED_DOMAIN): string {
+  return `${label}-${randomUUID()}@${domain}`
+}
+
+/** Claims for a verified Workspace account at `email`. */
+export function workspaceClaims(email: string, overrides: Partial<GoogleClaims> = {}): GoogleClaims {
+  const domain = email.slice(email.lastIndexOf('@') + 1)
+
+  return { sub: randomUUID(), email, email_verified: true, name: 'Test Person', hd: domain, ...overrides }
+}
+
+function base64Url(value: object): string {
+  return Buffer.from(JSON.stringify(value)).toString('base64url')
+}
+
+/**
+ * An unsigned ID token. Better Auth's Google provider decodes, rather than
+ * verifies, the token it receives from the token endpoint over TLS (checked
+ * in better-auth 1.7.28: `getUserInfo` calls `decodeJwt`). So an unsigned
+ * token stands in for one here.
+ */
+function idToken(claims: GoogleClaims): string {
+  const now = Math.floor(Date.now() / 1000)
+  const payload = {
+    iss: 'https://accounts.google.com',
+    aud: testAuthConfig.googleClientId,
+    iat: now,
+    exp: now + 3600,
+    ...claims,
+  }
+
+  return `${base64Url({ alg: 'none', typ: 'JWT' })}.${base64Url(payload)}.`
+}
+
+/**
+ * Replaces `fetch` so Google's token endpoint answers with `claims`. Any other
+ * request fails the test: sign-in must not reach anything else. Undo with
+ * `vi.unstubAllGlobals()`.
+ */
+export function stubGoogleTokenEndpoint(claims: GoogleClaims): void {
+  vi.stubGlobal(
+    'fetch',
+    vi.fn((input: string | URL | Request) => {
+      const url = input instanceof Request ? input.url : input.toString()
+
+      if (url !== GOOGLE_TOKEN_ENDPOINT) {
+        return Promise.reject(new Error(`Unexpected network request in a test: ${url}`))
+      }
+
+      const body = { access_token: 'test-access-token', token_type: 'Bearer', expires_in: 3600, id_token: idToken(claims) }
+
+      return Promise.resolve(new Response(JSON.stringify(body), { headers: { 'content-type': 'application/json' } }))
+    }),
+  )
+}
+
+/** A minimal cookie jar: enough to carry Better Auth's cookies from one request to the next. */
+export class CookieJar {
+  private readonly cookies = new Map<string, string>()
+  private readonly raw = new Map<string, string>()
+
+  store(response: Response): void {
+    for (const header of response.headers.getSetCookie()) {
+      const [pair = '', ...attributes] = header.split(';')
+      const separator = pair.indexOf('=')
+      const name = pair.slice(0, separator).trim()
+      const value = pair.slice(separator + 1).trim()
+      const expired = attributes.some((attribute) => attribute.trim().toLowerCase() === 'max-age=0')
+
+      if (expired || value.length === 0) {
+        this.cookies.delete(name)
+        this.raw.delete(name)
+      } else {
+        this.cookies.set(name, value)
+        this.raw.set(name, header)
+      }
+    }
+  }
+
+  header(): string {
+    return [...this.cookies].map(([name, value]) => `${name}=${value}`).join('; ')
+  }
+
+  names(): readonly string[] {
+    return [...this.cookies.keys()]
+  }
+
+  /** The whole Set-Cookie header last stored for `name`, attributes included. */
+  rawSetCookie(name: string): string | undefined {
+    return this.raw.get(name)
+  }
+}
+
+/** Builds the real authenticator over a test database. `config` defaults to testAuthConfig. */
+export function createTestAuth(db: Database, logger: Logger, config: AuthConfig = testAuthConfig): Authenticator {
+  return createAuth({ config, db, logger, invitations: createInvitationLookup(db), now: () => new Date() })
+}
+
+/** The app with real sign-in over a test database, serving the API only. */
+export function createTestApp(db: Database, logger: Logger, config: AuthConfig = testAuthConfig): Hono {
+  return createApp({ logger, probe: createDatabaseProbe(db), auth: createTestAuth(db, logger, config), webDirectory: null })
+}
+
+export interface SignInAttempt {
+  /** The status of Google's redirect back to Lumen: a redirect either way. */
+  readonly status: number
+  /** Where Better Auth sent the browser after the callback. */
+  readonly location: URL
+  /** Cookies after the callback. Holds the session cookie when sign-in worked. */
+  readonly jar: CookieJar
+}
+
+/**
+ * Runs the browser's side of a Google sign-in against `app`: start sign-in,
+ * then return from Google with a code. Google's answer is `claims`.
+ */
+export async function signInWithGoogle(
+  app: Hono,
+  claims: GoogleClaims,
+  origin: string = testAuthConfig.url,
+): Promise<SignInAttempt> {
+  const jar = new CookieJar()
+
+  const start = await app.request('/v1/auth/sign-in/social', {
+    method: 'POST',
+    headers: { 'content-type': 'application/json', origin },
+    body: JSON.stringify({ provider: 'google', callbackURL: '/', errorCallbackURL: '/' }),
+  })
+
+  if (start.status !== 200) {
+    throw new Error(`Starting sign-in answered ${start.status}: ${await start.text()}`)
+  }
+
+  jar.store(start)
+  const { url } = z.object({ url: z.url() }).parse(await start.json())
+  const state = new URL(url).searchParams.get('state')
+
+  if (state === null) {
+    throw new Error(`The Google authorisation URL has no state: ${url}`)
+  }
+
+  stubGoogleTokenEndpoint(claims)
+
+  const callback = await app.request(`/v1/auth/callback/google?code=test-code&state=${encodeURIComponent(state)}`, {
+    headers: { cookie: jar.header() },
+  })
+  jar.store(callback)
+
+  const location = callback.headers.get('location')
+
+  if (location === null) {
+    throw new Error(`The callback answered ${callback.status} with no redirect: ${await callback.text()}`)
+  }
+
+  return { status: callback.status, location: new URL(location, origin), jar }
+}
+
+/**
+ * An authenticator for tests that do not exercise sign-in: nobody is signed
+ * in, and every auth path answers 404.
+ */
+export const signedOutAuthenticator: Authenticator = {
+  handle: () => Promise.resolve(Response.json({ error: 'not_found' }, { status: 404 })),
+  lookUpSession: () => Promise.resolve({ account: null, setCookies: [] }),
+}

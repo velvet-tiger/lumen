@@ -1,11 +1,17 @@
 import { describe, expect, it } from 'vitest'
 
-import { ConfigError, parseDatabaseConfig, parseServerConfig, parseTestConfig } from './config.ts'
+import { ConfigError, parseDatabaseConfig, parseInvitationConfig, parseServerConfig, parseTestConfig } from './config.ts'
 
+// Made-up values. None of them work against Google.
 const valid = {
   DATABASE_URL: 'postgres://lumen:lumen@localhost:5432/lumen_dev',
   LOG_LEVEL: 'info',
   PORT: '3000',
+  BETTER_AUTH_SECRET: 'config-test-secret-not-for-any-real-use',
+  BETTER_AUTH_URL: 'http://localhost:5173',
+  GOOGLE_CLIENT_ID: 'config-test-client-id.example.invalid',
+  GOOGLE_CLIENT_SECRET: 'config-test-client-secret',
+  AUTH_ALLOWED_DOMAINS: 'example.com',
 }
 
 describe('parseServerConfig', () => {
@@ -14,7 +20,20 @@ describe('parseServerConfig', () => {
       databaseUrl: valid.DATABASE_URL,
       logLevel: 'info',
       port: 3000,
+      auth: {
+        secret: valid.BETTER_AUTH_SECRET,
+        url: 'http://localhost:5173',
+        googleClientId: valid.GOOGLE_CLIENT_ID,
+        googleClientSecret: valid.GOOGLE_CLIENT_SECRET,
+        allowedDomains: ['example.com'],
+      },
     })
+  })
+
+  it('reads several allowed domains, ignoring spaces around the commas', () => {
+    const config = parseServerConfig({ ...valid, AUTH_ALLOWED_DOMAINS: 'example.com, example.org' })
+
+    expect(config.auth.allowedDomains).toEqual(['example.com', 'example.org'])
   })
 
   it.each([
@@ -25,6 +44,22 @@ describe('parseServerConfig', () => {
     ['PORT is out of range', { ...valid, PORT: '70000' }],
     ['PORT is not a number', { ...valid, PORT: 'eighty' }],
     ['LOG_LEVEL is unknown', { ...valid, LOG_LEVEL: 'verbose' }],
+    ['BETTER_AUTH_SECRET is missing', { ...valid, BETTER_AUTH_SECRET: undefined }],
+    ['BETTER_AUTH_SECRET is shorter than 32 characters', { ...valid, BETTER_AUTH_SECRET: 'too-short' }],
+    ['BETTER_AUTH_URL is missing', { ...valid, BETTER_AUTH_URL: undefined }],
+    ['BETTER_AUTH_URL is not a URL', { ...valid, BETTER_AUTH_URL: 'localhost:5173' }],
+    ['BETTER_AUTH_URL is not http or https', { ...valid, BETTER_AUTH_URL: 'ftp://example.com' }],
+    ['GOOGLE_CLIENT_ID is missing', { ...valid, GOOGLE_CLIENT_ID: undefined }],
+    ['GOOGLE_CLIENT_ID is empty', { ...valid, GOOGLE_CLIENT_ID: '' }],
+    ['GOOGLE_CLIENT_SECRET is missing', { ...valid, GOOGLE_CLIENT_SECRET: undefined }],
+    ['AUTH_ALLOWED_DOMAINS is missing', { ...valid, AUTH_ALLOWED_DOMAINS: undefined }],
+    ['AUTH_ALLOWED_DOMAINS is empty', { ...valid, AUTH_ALLOWED_DOMAINS: '' }],
+    ['AUTH_ALLOWED_DOMAINS has an empty entry', { ...valid, AUTH_ALLOWED_DOMAINS: 'example.com,' }],
+    ['AUTH_ALLOWED_DOMAINS is not lowercase', { ...valid, AUTH_ALLOWED_DOMAINS: 'Example.com' }],
+    ['AUTH_ALLOWED_DOMAINS holds an address', { ...valid, AUTH_ALLOWED_DOMAINS: 'person@example.com' }],
+    ['AUTH_ALLOWED_DOMAINS holds a wildcard', { ...valid, AUTH_ALLOWED_DOMAINS: '*.example.com' }],
+    ['AUTH_ALLOWED_DOMAINS holds a URL', { ...valid, AUTH_ALLOWED_DOMAINS: 'https://example.com' }],
+    ['AUTH_ALLOWED_DOMAINS lists a domain twice', { ...valid, AUTH_ALLOWED_DOMAINS: 'example.com,example.com' }],
   ])('rejects the environment when %s', (_, source) => {
     expect(() => parseServerConfig(source)).toThrow(ConfigError)
   })
@@ -44,6 +79,20 @@ describe('parseDatabaseConfig', () => {
       databaseUrl: valid.DATABASE_URL,
       logLevel: 'warn',
     })
+  })
+})
+
+describe('parseInvitationConfig', () => {
+  it('needs the allowed domains but no Google or Better Auth settings', () => {
+    expect(
+      parseInvitationConfig({ DATABASE_URL: valid.DATABASE_URL, LOG_LEVEL: 'info', AUTH_ALLOWED_DOMAINS: 'example.com' }),
+    ).toEqual({ databaseUrl: valid.DATABASE_URL, logLevel: 'info', allowedDomains: ['example.com'] })
+  })
+
+  it('rejects the environment without AUTH_ALLOWED_DOMAINS', () => {
+    expect(() => parseInvitationConfig({ DATABASE_URL: valid.DATABASE_URL, LOG_LEVEL: 'info' })).toThrow(
+      /AUTH_ALLOWED_DOMAINS: is not set/u,
+    )
   })
 })
 

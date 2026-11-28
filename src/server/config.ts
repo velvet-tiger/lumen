@@ -31,8 +31,45 @@ const databaseSchema = z.object({
   LOG_LEVEL: z.enum(LOG_LEVELS),
 })
 
-const serverSchema = databaseSchema.extend({
+/** A bare lowercase DNS name such as `example.com`. No scheme, port, path or wildcard. */
+const DOMAIN_PATTERN = /^(?=.{1,253}$)(?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z]{2,63}$/u
+
+/**
+ * The Google Workspace domains whose addresses may sign in, comma-separated.
+ * Lowercase is required rather than applied, so a typo in the deployed value
+ * fails at boot instead of quietly allowing a different domain.
+ */
+const allowedDomains = z
+  .string({ error: (issue) => (issue.input === undefined ? 'is not set' : 'must be a string') })
+  .transform((value) => value.split(',').map((domain) => domain.trim()))
+  .pipe(
+    z
+      .array(z.string().regex(DOMAIN_PATTERN, 'each entry must be a lowercase domain such as example.com'))
+      .min(1)
+      .refine((domains) => new Set(domains).size === domains.length, 'must not list a domain twice'),
+  )
+
+const requiredText = z.string({ error: 'is not set' }).min(1, 'is not set')
+
+const authSchema = z.object({
+  // Better Auth signs and encrypts with this. 32 characters is its own minimum.
+  BETTER_AUTH_SECRET: z.string({ error: 'is not set' }).min(32, 'must be at least 32 characters'),
+  // The public origin people open Lumen at. Google redirects back to it.
+  BETTER_AUTH_URL: z.url({
+    protocol: /^https?$/u,
+    error: (issue) => (issue.input === undefined ? 'is not set' : 'must be an http:// or https:// URL'),
+  }),
+  GOOGLE_CLIENT_ID: requiredText,
+  GOOGLE_CLIENT_SECRET: requiredText,
+  AUTH_ALLOWED_DOMAINS: allowedDomains,
+})
+
+const serverSchema = databaseSchema.extend(authSchema.shape).extend({
   PORT: z.coerce.number().int().min(1).max(65535),
+})
+
+const invitationSchema = databaseSchema.extend({
+  AUTH_ALLOWED_DOMAINS: allowedDomains,
 })
 
 const testSchema = z.object({
@@ -46,8 +83,24 @@ export interface DatabaseConfig {
   readonly logLevel: LogLevel
 }
 
+export interface AuthConfig {
+  readonly secret: string
+  /** The public origin, for example `http://localhost:5173` under `make dev`. */
+  readonly url: string
+  readonly googleClientId: string
+  readonly googleClientSecret: string
+  /** Lowercase, at least one, no duplicates. */
+  readonly allowedDomains: readonly string[]
+}
+
 export interface ServerConfig extends DatabaseConfig {
   readonly port: number
+  readonly auth: AuthConfig
+}
+
+/** Config for `make invite`: the database, and the domains an invitation may name. */
+export interface InvitationConfig extends DatabaseConfig {
+  readonly allowedDomains: readonly string[]
 }
 
 export interface TestConfig {
@@ -61,7 +114,7 @@ function parse<Schema extends z.ZodType>(schema: Schema, source: EnvironmentSour
   if (!result.success) {
     const problems = result.error.issues.map((issue) => `${issue.path.join('.')}: ${issue.message}`)
     throw new ConfigError(
-      `Invalid environment. Copy .env.example to .env, or run \`make setup\`.\n  ${problems.join('\n  ')}`,
+      `Invalid environment. Copy .env.example to .env, or run \`make setup\`. If .env already exists, copy any variable named below from .env.example into it.\n  ${problems.join('\n  ')}`,
     )
   }
 
@@ -79,7 +132,25 @@ export function parseDatabaseConfig(source: EnvironmentSource): DatabaseConfig {
 export function parseServerConfig(source: EnvironmentSource): ServerConfig {
   const parsed = parse(serverSchema, source)
 
-  return { databaseUrl: parsed.DATABASE_URL, logLevel: parsed.LOG_LEVEL, port: parsed.PORT }
+  return {
+    databaseUrl: parsed.DATABASE_URL,
+    logLevel: parsed.LOG_LEVEL,
+    port: parsed.PORT,
+    auth: {
+      secret: parsed.BETTER_AUTH_SECRET,
+      url: parsed.BETTER_AUTH_URL,
+      googleClientId: parsed.GOOGLE_CLIENT_ID,
+      googleClientSecret: parsed.GOOGLE_CLIENT_SECRET,
+      allowedDomains: parsed.AUTH_ALLOWED_DOMAINS,
+    },
+  }
+}
+
+/** Config for the invitation script. */
+export function parseInvitationConfig(source: EnvironmentSource): InvitationConfig {
+  const parsed = parse(invitationSchema, source)
+
+  return { databaseUrl: parsed.DATABASE_URL, logLevel: parsed.LOG_LEVEL, allowedDomains: parsed.AUTH_ALLOWED_DOMAINS }
 }
 
 /** Config for the test suite. Tests fail, not skip, without a test database. */

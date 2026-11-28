@@ -4,6 +4,8 @@ import { fileURLToPath } from 'node:url'
 import { serve } from '@hono/node-server'
 
 import { createApp } from './app.ts'
+import { createAuth } from './auth/createAuth.ts'
+import { createInvitationLookup } from './auth/invitations.ts'
 import { ConfigError, parseServerConfig } from './config.ts'
 import { connectDatabase } from './db/connection.ts'
 import { createDatabaseProbe } from './db/probe.ts'
@@ -31,6 +33,13 @@ function main(): void {
   const app = createApp({
     logger,
     probe: createDatabaseProbe(connection.db),
+    auth: createAuth({
+      config: config.auth,
+      db: connection.db,
+      logger,
+      invitations: createInvitationLookup(connection.db),
+      now: () => new Date(),
+    }),
     webDirectory: hasBuild ? WEB_BUILD_DIRECTORY : null,
   })
 

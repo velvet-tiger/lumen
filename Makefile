@@ -23,7 +23,7 @@ ENV_FILE := .env
 LOCAL_ENV_FILE := .env.local
 
 .DEFAULT_GOAL := help
-.PHONY: help setup up down reset dev worker migrate test typecheck lint build db-generate psql status
+.PHONY: help setup up down reset dev worker migrate invite test typecheck lint build db-generate psql status
 
 help: ## Show this help
 	@grep -hE '^[a-zA-Z_-]+:.*?## ' $(MAKEFILE_LIST) \
@@ -76,6 +76,13 @@ dev: migrate ## Start Postgres, migrate, then run the API and the UI
 
 worker: migrate ## Start Postgres, migrate, then run the background worker
 	npm run worker
+
+invite: migrate ## Invite an address to sign in: make invite EMAIL=person@example.com
+	@if [ -z "$(EMAIL)" ]; then \
+		echo "Set EMAIL, for example: make invite EMAIL=person@example.com" >&2; \
+		exit 1; \
+	fi
+	@npm run --silent invite -- "$(EMAIL)"
 
 test: up ## Start Postgres, then run the tests
 	npm test
