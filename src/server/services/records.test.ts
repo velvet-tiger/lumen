@@ -13,6 +13,7 @@ import type { TestDatabase } from '../testing/database.ts'
 import { createRecordingLogger } from '../testing/logger.ts'
 import { createRecordTeam, okValue, recordCaller, testNote, testRecordService, testRecordTypes, startTransactionOnOwnConnection, waitUntilWaitingOnLock, withStepBeforeTransaction, withTransactionSteps } from '../testing/records.ts'
 import type { BlockedTransaction } from '../testing/records.ts'
+import { addMembership, createTestWorkspace } from '../testing/workspaces.ts'
 import { createRecordService, encodeRecordCursor, StoredRecordMismatchError } from './records.ts'
 import type { RecordCaller } from './records.ts'
 
@@ -292,10 +293,124 @@ describe('listing', () => {
     const records = service()
 
     expect(refusalOf(await records.list(t.viewer, t.workspace.slug, { cursor: 'not-a-cursor' }))).toBe('invalid_cursor')
-    const impossible = encodeRecordCursor({ updatedAt: '2026-13-45T00:00:00.000000Z', id: 'x' })
+    const impossible = encodeRecordCursor({ sort: 'updated', updatedAt: '2026-13-45T00:00:00.000000Z', id: 'x' })
     expect(refusalOf(await records.list(t.viewer, t.workspace.slug, { cursor: impossible }))).toBe('invalid_cursor')
     expect(refusalOf(await records.list(t.viewer, t.workspace.slug, { limit: 101 }))).toBe('invalid_input')
     expect(refusalOf(await records.list(t.viewer, t.workspace.slug, { type: 'no_such_type' }))).toBe('unknown_type')
+  })
+})
+
+describe('listing with filters and sorts', () => {
+  it('filters by status, owner and a typed field, together with the type', async () => {
+    const t = await team('list-filter')
+    const records = service()
+    const other = okValue(
+      await records.create(t.editor, t.workspace.slug, { type: 'person', title: 'Sam Other', status: 'current', body: '', fields: { role: 'Ops' } }),
+    )
+    const draft = okValue(await records.create(t.editor, t.workspace.slug, testNote(t, { title: 'Draft one' })))
+    const published = okValue(
+      await records.create(t.editor, t.workspace.slug, testNote(t, { title: 'Published one', status: 'published', fields: { topic: 'privacy' } })),
+    )
+    const otherOwner = okValue(await records.create(t.editor, t.workspace.slug, testNote(t, { title: 'Sam owns this', ownerId: other.id })))
+    const ids = (input: Parameters<typeof records.list>[2]) =>
+      records.list(t.viewer, t.workspace.slug, input).then((outcome) => okValue(outcome).records.map((row) => row.id))
+
+    expect(await ids({ type: 'test_note', status: 'published' })).toEqual([published.id])
+    expect(await ids({ type: 'test_note', ownerId: other.id })).toEqual([otherOwner.id])
+    expect(await ids({ type: 'test_note', fields: { topic: 'privacy' } })).toEqual([published.id])
+    expect(await ids({ type: 'test_note', status: 'draft', fields: { topic: 'backups' } })).toEqual([otherOwner.id, draft.id])
+    expect(await ids({ type: 'person', fields: { role: 'Ops' } })).toEqual([other.id])
+  })
+
+  it('refuses a filter the type cannot answer, rather than giving an empty page', async () => {
+    const t = await team('list-filter-refuse')
+    const records = service()
+    const refusalFor = async (input: Parameters<typeof records.list>[2]) => refusalOf(await records.list(t.viewer, t.workspace.slug, input))
+
+    expect(await refusalFor({ type: 'test_note', status: 'current' })).toBe('invalid_status')
+    // A number field, a field the type does not have, and a field filter with no type.
+    expect(await refusalFor({ type: 'test_note', fields: { pages: '3' } })).toBe('invalid_input')
+    expect(await refusalFor({ type: 'test_note', fields: { constructor: 'x' } })).toBe('invalid_input')
+    expect(await refusalFor({ fields: { topic: 'backups' } })).toBe('invalid_input')
+    expect(await refusalFor({ type: 'test_note', fields: { "topic'; drop table record; --": 'x' } })).toBe('invalid_input')
+  })
+
+  it('sorts by title and by review date, paging each with its own cursor', async () => {
+    const t = await team('list-sort')
+    const records = service()
+    const make = async (title: string, reviewBy: string | null) =>
+      okValue(await records.create(t.editor, t.workspace.slug, testNote(t, { title, reviewBy }))).id
+    const charlie = await make('Charlie', '2027-03-01')
+    const alpha = await make('Alpha', null)
+    const bravo = await make('Bravo', '2027-01-01')
+    const delta = await make('Delta', '2027-01-01')
+    const echo = await make('Echo', null)
+
+    const all = async (sort: 'title' | 'review_by') => {
+      const seen: string[] = []
+      let cursor: string | null = null
+
+      do {
+        const page: { records: readonly { id: string }[]; nextCursor: string | null } = okValue(
+          await records.list(t.viewer, t.workspace.slug, { type: 'test_note', sort, limit: 2, ...(cursor === null ? {} : { cursor }) }),
+        )
+        seen.push(...page.records.map((row) => row.id))
+        cursor = page.nextCursor
+      } while (cursor !== null)
+
+      return seen
+    }
+
+    expect(await all('title')).toEqual([alpha, bravo, charlie, delta, echo])
+    // Ties on the date, and the undated, keep id order, so no record repeats or goes missing.
+    const byReview = await all('review_by')
+    expect(byReview.slice(0, 2).sort()).toEqual([bravo, delta].sort())
+    expect(byReview[2]).toBe(charlie)
+    expect(byReview.slice(3).sort()).toEqual([alpha, echo].sort())
+  })
+
+  it('refuses a cursor from a page in another order', async () => {
+    const t = await team('list-sort-cursor')
+    const records = service()
+
+    for (const title of ['One', 'Two']) {
+      okValue(await records.create(t.editor, t.workspace.slug, testNote(t, { title })))
+    }
+
+    const byTitle = okValue(await records.list(t.viewer, t.workspace.slug, { type: 'test_note', sort: 'title', limit: 1 }))
+
+    expect(refusalOf(await records.list(t.viewer, t.workspace.slug, { type: 'test_note', cursor: byTitle.nextCursor ?? '' }))).toBe('invalid_cursor')
+  })
+})
+
+describe('owner candidates', () => {
+  it('lists current Persons in every workspace the caller reaches, and none from elsewhere', async () => {
+    const mine = await team('owners-mine')
+    const theirs = await team('owners-theirs')
+    const records = service()
+    const second = await createTestWorkspace(database.db, 'owners-second')
+    // An owner there, so it may write; still a viewer in the first workspace.
+    await addMembership(database.db, second.id, mine.viewer.account.id, 'owner')
+    const inSecond = okValue(
+      await records.create(mine.viewer, second.slug, { type: 'person', title: 'Bea Second', status: 'current', body: '', fields: { role: 'x' } }),
+    )
+    const elsewhere = okValue(
+      await records.create(theirs.editor, theirs.workspace.slug, { type: 'person', title: 'Aaron Hidden', status: 'current', body: '', fields: { role: 'x' } }),
+    )
+    const left = okValue(
+      await records.create(mine.editor, mine.workspace.slug, { type: 'person', title: 'Archie Left', status: 'former', body: '', fields: { role: 'x' } }),
+    )
+    okValue(await records.archive(mine.editor, mine.workspace.slug, left.id, { expectedRevision: 1 }))
+    okValue(await records.create(mine.editor, mine.workspace.slug, testNote(mine)))
+
+    const candidates = await records.listOwnerCandidates(mine.viewer)
+
+    expect(candidates).toEqual([
+      { id: mine.person.id, title: 'Alex Example', workspace: { id: mine.workspace.id, slug: mine.workspace.slug, name: mine.workspace.name } },
+      { id: inSecond.id, title: 'Bea Second', workspace: { id: second.id, slug: second.slug, name: second.name } },
+    ])
+    expect(candidates.map((candidate) => candidate.id)).not.toContain(elsewhere.id)
+    expect(await records.listOwnerCandidates(await recordCaller(database.db, 'owners-nobody'))).toEqual([])
   })
 })
 

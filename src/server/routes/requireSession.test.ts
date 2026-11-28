@@ -1,12 +1,15 @@
 import { eq } from 'drizzle-orm'
+import { Hono } from 'hono'
 import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from 'vitest'
 
 import { createInvitation } from '../auth/invitations.ts'
 import { invitation, session, user } from '../db/schema/index.ts'
-import { createTestApp, signInWithGoogle, testAuthConfig, testClientIp, uniqueEmail, workspaceClaims } from '../testing/auth.ts'
+import { createTestApp, signedOutAuthenticator, signInWithGoogle, testAuthConfig, testClientIp, uniqueEmail, workspaceClaims } from '../testing/auth.ts'
 import { connectTestDatabase } from '../testing/database.ts'
 import type { TestDatabase } from '../testing/database.ts'
 import { silentLogger } from '../testing/logger.ts'
+import { requireSession } from './requireSession.ts'
+import type { SessionVariables } from './requireSession.ts'
 
 /**
  * Withdrawn access ends a session on Better Auth's own endpoints too, not
@@ -178,5 +181,29 @@ describe('GET /v1/session after revocation', () => {
 
     expect(response.status).toBe(401)
     expectSessionCookieCleared(response, 'lumen.session_token')
+  })
+})
+
+describe('two route groups guarding one path', () => {
+  it('read the session once per request, and both see the account', async () => {
+    const lookUpSession = vi.fn(() => Promise.resolve({ account: { id: 'acc-1', name: 'Once', email: 'once@example.com' }, setCookies: [] }))
+    const dependencies = {
+      auth: { ...signedOutAuthenticator, lookUpSession },
+      access: { allowedDomains: ['example.com'], isInvited: () => Promise.resolve(true) },
+      logger: silentLogger,
+    }
+    const outer = new Hono<{ Variables: SessionVariables }>()
+    outer.use('/v1/things/*', requireSession(dependencies))
+    const inner = new Hono<{ Variables: SessionVariables }>()
+    inner.use('/v1/things/:id/parts/*', requireSession(dependencies))
+    inner.get('/v1/things/:id/parts', (c) => c.json({ account: c.get('account').id }))
+    const app = new Hono()
+    app.route('/', outer)
+    app.route('/', inner)
+
+    const response = await app.request('/v1/things/x/parts')
+
+    expect(await response.json()).toEqual({ account: 'acc-1' })
+    expect(lookUpSession).toHaveBeenCalledTimes(1)
   })
 })

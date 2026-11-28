@@ -94,6 +94,16 @@ export function requireSession(
   dependencies: SessionCheckDependencies,
 ): MiddlewareHandler<{ Variables: SessionVariables }> {
   return createMiddleware<{ Variables: SessionVariables }>(async (c, next) => {
+    // Two route groups can both guard one path, such as the workspace and
+    // record routes under /v1/workspaces. The first check stands for the
+    // request; a second would read the session again for nothing.
+    const checked: RequestCredential | undefined = c.get('credential')
+
+    if (checked !== undefined) {
+      await next()
+      return
+    }
+
     const check = await checkSession(c, dependencies)
 
     if (check.kind !== 'revoked') {

@@ -13,10 +13,15 @@ import type { AuthConfig } from '../config.ts'
 import type { Database } from '../db/connection.ts'
 import { createDatabaseProbe } from '../db/probe.ts'
 import type { Logger } from '../logger.ts'
+import { createRecordTypeRegistry } from '../records/recordTypes.ts'
+import type { RecordTypeRegistry } from '../records/recordTypes.ts'
+import { RECORD_TYPES } from '../records/registry.ts'
 import { createAuditService } from '../services/audit.ts'
 import type { AuditService } from '../services/audit.ts'
 import { createPlatformAdminService } from '../services/platformAdmin.ts'
 import type { PlatformAdminService } from '../services/platformAdmin.ts'
+import { createRecordService } from '../services/records.ts'
+import type { RecordService } from '../services/records.ts'
 import type { SessionAccessRules } from '../services/session.ts'
 import { createWorkspaceService } from '../services/workspaces.ts'
 import type { WorkspaceService } from '../services/workspaces.ts'
@@ -161,7 +166,17 @@ export function createTestAuth(db: Database, logger: Logger, config: AuthConfig 
 }
 
 /** The app with real sign-in over a test database, serving the API only. */
-export function createTestApp(db: Database, logger: Logger, config: AuthConfig = testAuthConfig): Hono {
+/**
+ * The app over the test database. Record routes run with `recordTypes`, the
+ * production registry unless a test passes another, such as
+ * `testRecordTypes` from `testing/records.ts`.
+ */
+export function createTestApp(
+  db: Database,
+  logger: Logger,
+  config: AuthConfig = testAuthConfig,
+  recordTypes: RecordTypeRegistry = RECORD_TYPES,
+): Hono {
   const auth = createTestAuth(db, logger, config)
 
   return createApp({
@@ -178,6 +193,8 @@ export function createTestApp(db: Database, logger: Logger, config: AuthConfig =
     }),
     audit: createAuditService({ db }),
     admin: createPlatformAdminService({ db, changes: auth.workspaces, logger, allowedDomains: config.allowedDomains, now: () => new Date() }),
+    records: createRecordService({ db, registry: recordTypes, logger, now: () => new Date() }),
+    recordTypes,
     publicOrigin: config.url,
     webDirectory: null,
   })
@@ -322,3 +339,20 @@ export const noPlatformAdmins: PlatformAdminService = {
   revokeAccess: () => Promise.resolve({ kind: 'refused', refusal: 'not_found' }),
   reinstateAccess: () => Promise.resolve({ kind: 'refused', refusal: 'not_found' }),
 }
+
+const notFound = { kind: 'refused', refusal: 'not_found', issues: [] } as const
+
+/** A record service for tests that never reach a record: every call is not_found, and nobody can own anything. */
+export const noRecords: RecordService = {
+  create: () => Promise.resolve(notFound),
+  get: () => Promise.resolve(notFound),
+  list: () => Promise.resolve(notFound),
+  listOwnerCandidates: () => Promise.resolve([]),
+  update: () => Promise.resolve(notFound),
+  archive: () => Promise.resolve(notFound),
+  restore: () => Promise.resolve(notFound),
+  hardDelete: () => Promise.resolve(notFound),
+}
+
+/** A registry with no types, for tests that never reach a record. */
+export const noRecordTypes: RecordTypeRegistry = createRecordTypeRegistry([])
