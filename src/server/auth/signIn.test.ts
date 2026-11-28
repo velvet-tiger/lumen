@@ -6,6 +6,7 @@ import { createDatabaseProbe } from '../db/probe.ts'
 import { account, invitation, user } from '../db/schema/index.ts'
 import {
   createTestApp,
+  noAuditLog,
   noSessionAccess,
   noWorkspaces,
   signInWithGoogle,
@@ -321,7 +322,7 @@ describe('Google sign-in', () => {
         },
         now: () => new Date(),
       }),
-      sessionAccess: noSessionAccess, workspaces: noWorkspaces, publicOrigin: testAuthConfig.url,
+      sessionAccess: noSessionAccess, workspaces: noWorkspaces, audit: noAuditLog, publicOrigin: testAuthConfig.url,
       webDirectory: null,
     })
 

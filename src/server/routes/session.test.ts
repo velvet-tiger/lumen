@@ -1,13 +1,15 @@
-import { eq } from 'drizzle-orm'
+import { eq, inArray } from 'drizzle-orm'
 import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from 'vitest'
 
 import { SESSION_LIFETIME_SECONDS } from '../auth/createAuth.ts'
 import { createInvitation } from '../auth/invitations.ts'
+import { grantPlatformAdmin } from '../auth/platformAdmins.ts'
 import { invitation, session, user } from '../db/schema/index.ts'
 import { createTestApp, signInWithGoogle, testAuthConfig, uniqueEmail, workspaceClaims } from '../testing/auth.ts'
 import { connectTestDatabase } from '../testing/database.ts'
 import type { TestDatabase } from '../testing/database.ts'
 import { createRecordingLogger, silentLogger } from '../testing/logger.ts'
+import { addMembership, createTestWorkspace } from '../testing/workspaces.ts'
 
 let database: TestDatabase
 
@@ -66,7 +68,26 @@ describe('GET /v1/session', () => {
 
     expect(response.status).toBe(200)
     expect(response.headers.get('cache-control')).toBe('no-store')
-    expect(await response.json()).toEqual({ account: { name: 'Test Person', email }, workspaces: [] })
+    expect(await response.json()).toEqual({ account: { name: 'Test Person', email }, workspaces: [], canViewAuditLog: false })
+  })
+
+  it('offers the audit log to a platform admin and to a workspace owner, and to nobody else', async () => {
+    const admin = await signedInCookies('Admin')
+    const owner = await signedInCookies('Owner')
+    const editor = await signedInCookies('Editor')
+    const ids = await database.db.select({ id: user.id, email: user.email }).from(user).where(inArray(user.email, [admin.email, owner.email, editor.email]))
+    const idOf = (email: string) => ids.find((row) => row.email === email)?.id ?? ''
+    const workspace = await createTestWorkspace(database.db, 'audit-flag')
+    await grantPlatformAdmin(database.db, idOf(admin.email))
+    await addMembership(database.db, workspace.id, idOf(owner.email), 'owner')
+    await addMembership(database.db, workspace.id, idOf(editor.email), 'editor')
+    const app = createTestApp(database.db, silentLogger)
+
+    for (const [person, expected] of [[admin, true], [owner, true], [editor, false]] as const) {
+      const response = await app.request('/v1/session', { headers: { cookie: person.cookie } })
+
+      expect(await response.json(), person.email).toMatchObject({ canViewAuditLog: expected })
+    }
   })
 
   it('shows the address as the name when Google gives no name', async () => {

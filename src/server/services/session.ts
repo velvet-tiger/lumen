@@ -28,6 +28,11 @@ export interface SessionWorkspace {
 export interface SessionView {
   readonly account: SessionAccount
   readonly workspaces: readonly SessionWorkspace[]
+  /**
+   * True for a platform admin or a workspace owner, so the UI knows whether
+   * to offer the audit log. Only a hint: `GET /v1/audit` decides.
+   */
+  readonly canViewAuditLog: boolean
 }
 
 /** The signed-in account, from whichever surface found it. */
@@ -53,12 +58,17 @@ export type SessionAssessment =
  * A Google profile can have an empty name. The UI needs something to show, and
  * the address identifies the person, so it stands in for the name.
  */
-export function describeSession(account: SignedInAccount, workspaces: readonly SessionWorkspace[]): SessionView {
+export function describeSession(
+  account: SignedInAccount,
+  workspaces: readonly SessionWorkspace[],
+  canViewAuditLog: boolean,
+): SessionView {
   const name = account.name.trim()
 
   return {
     account: { name: name.length === 0 ? account.email : name, email: account.email },
     workspaces: workspaces.map(({ id, slug, name: workspaceName }) => ({ id, slug, name: workspaceName })),
+    canViewAuditLog,
   }
 }
 

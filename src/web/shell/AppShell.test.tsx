@@ -12,6 +12,7 @@ const session: Session = {
     { id: 'ws-1', slug: 'alpha', name: 'Alpha' },
     { id: 'ws-2', slug: 'beta', name: 'Beta' },
   ],
+  canViewAuditLog: false,
 }
 
 type User = ReturnType<typeof renderApp>['user']

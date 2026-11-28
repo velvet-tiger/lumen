@@ -12,6 +12,8 @@ import type { AuthConfig } from '../config.ts'
 import type { Database } from '../db/connection.ts'
 import { createDatabaseProbe } from '../db/probe.ts'
 import type { Logger } from '../logger.ts'
+import { createAuditService } from '../services/audit.ts'
+import type { AuditService } from '../services/audit.ts'
 import type { SessionAccessRules } from '../services/session.ts'
 import { createWorkspaceService } from '../services/workspaces.ts'
 import type { WorkspaceService } from '../services/workspaces.ts'
@@ -168,6 +170,7 @@ export function createTestApp(db: Database, logger: Logger, config: AuthConfig =
       allowedDomains: config.allowedDomains,
       now: () => new Date(),
     }),
+    audit: createAuditService({ db }),
     publicOrigin: config.url,
     webDirectory: null,
   })
@@ -285,4 +288,10 @@ export const noWorkspaces: WorkspaceService = {
   cancelInvitation: noWorkspaceChanges,
   acceptInvitation: noWorkspaceChanges,
   grantRole: noWorkspaceChanges,
+}
+
+/** An audit service for tests that do not exercise it: nobody may read the log. Pairs with signedOutAuthenticator. */
+export const noAuditLog: AuditService = {
+  listEntries: () => Promise.resolve({ kind: 'refused', refusal: 'not_found' }),
+  canViewAuditLog: () => Promise.resolve(false),
 }

@@ -1,5 +1,6 @@
 import { Hono } from 'hono'
 
+import type { AuditService } from '../services/audit.ts'
 import { describeSession } from '../services/session.ts'
 import type { WorkspaceService } from '../services/workspaces.ts'
 import { requireSession } from './requireSession.ts'
@@ -14,16 +15,20 @@ export const SESSION_PATH = '/v1/session'
  * sign-in page.
  */
 export function sessionRoutes(
-  dependencies: SessionCheckDependencies & { readonly workspaces: Pick<WorkspaceService, 'listForAccount'> },
+  dependencies: SessionCheckDependencies & {
+    readonly workspaces: Pick<WorkspaceService, 'listForAccount'>
+    readonly audit: Pick<AuditService, 'canViewAuditLog'>
+  },
 ): Hono<{ Variables: SessionVariables }> {
   const routes = new Hono<{ Variables: SessionVariables }>()
 
   routes.get(SESSION_PATH, requireSession(dependencies), async (c) => {
     const account = c.get('account')
     const workspaces = await dependencies.workspaces.listForAccount(account.id)
+    const canViewAuditLog = await dependencies.audit.canViewAuditLog(account.id)
 
     c.header('Cache-Control', 'no-store')
-    return c.json(describeSession(account, workspaces), 200)
+    return c.json(describeSession(account, workspaces, canViewAuditLog), 200)
   })
 
   return routes

@@ -1,0 +1,111 @@
+import { screen, within } from '@testing-library/react'
+import { afterEach, describe, expect, it, vi } from 'vitest'
+
+import type { Session } from '../session/session.ts'
+import { fakeSessionSource, renderApp } from '../testing/renderApp.tsx'
+import { AUDIT_API_URL } from './auditLog.ts'
+
+const session: Session = {
+  account: { name: 'Test Person', email: 'test.person@example.invalid' },
+  workspaces: [{ id: 'ws-1', slug: 'alpha', name: 'Alpha' }],
+  canViewAuditLog: true,
+}
+
+function entry(id: string, action: string) {
+  return {
+    id,
+    occurredAt: '2026-11-28T09:00:00.000Z',
+    action,
+    actor: { kind: 'account', accountId: 'acc-1', credentialId: null, email: 'owner@example.invalid' },
+    surface: 'ui',
+    workspace: { id: 'ws-1', slug: 'alpha' },
+    target: { type: 'account', id: 'acc-2' },
+    details: { from: 'viewer', to: 'editor' },
+    ipAddress: null,
+  }
+}
+
+/**
+ * Answers /v1/audit by URL, and records the URLs asked for. Keyed by URL
+ * rather than call order, because StrictMode runs the page's effect twice.
+ */
+function stubAuditApi(respond: (url: string) => Response): { readonly urls: string[] } {
+  const urls: string[] = []
+
+  vi.stubGlobal(
+    'fetch',
+    vi.fn((input: string | URL | Request) => {
+      const url = input instanceof Request ? input.url : input.toString()
+      urls.push(url)
+
+      return url.startsWith(AUDIT_API_URL) ? Promise.resolve(respond(url)) : Promise.reject(new Error(`Unexpected request in a test: ${url}`))
+    }),
+  )
+
+  return { urls }
+}
+
+afterEach(() => {
+  vi.unstubAllGlobals()
+})
+
+describe('the audit log page', () => {
+  it('is offered in the account menu only when the session allows it', async () => {
+    const allowed = renderApp(fakeSessionSource({ session }), '/w/alpha/handbook')
+    await allowed.user.click(await screen.findByRole('button', { name: 'Account menu for Test Person' }))
+
+    expect(within(await screen.findByRole('menu')).getByRole('menuitem', { name: 'Audit log' })).toHaveAttribute('href', '/audit')
+    allowed.unmount()
+
+    const refused = renderApp(fakeSessionSource({ session: { ...session, canViewAuditLog: false } }), '/w/alpha/handbook')
+    await refused.user.click(await screen.findByRole('button', { name: 'Account menu for Test Person' }))
+
+    expect(within(await screen.findByRole('menu')).queryByRole('menuitem', { name: 'Audit log' })).not.toBeInTheDocument()
+  })
+
+  it('lists the entries, newest first, and loads older ones on request', async () => {
+    const { urls } = stubAuditApi((url) =>
+      url.includes('cursor=next-page')
+        ? Response.json({ entries: [entry('e-1', 'workspace.member_added')], nextCursor: null })
+        : Response.json({ entries: [entry('e-2', 'workspace.member_role_changed')], nextCursor: 'next-page' }),
+    )
+    const { user } = renderApp(fakeSessionSource({ session }), '/audit')
+
+    expect(await screen.findByRole('heading', { level: 1, name: 'Audit log' })).toBeInTheDocument()
+    expect(await screen.findByText('workspace.member_role_changed')).toBeInTheDocument()
+    expect(screen.getByText('owner@example.invalid')).toBeInTheDocument()
+    expect(screen.getByText('from: viewer, to: editor')).toBeInTheDocument()
+
+    await user.click(screen.getByRole('button', { name: 'Load older entries' }))
+
+    expect(await screen.findByText('workspace.member_added')).toBeInTheDocument()
+    expect(screen.getAllByRole('row')).toHaveLength(3)
+    expect(screen.queryByRole('button', { name: 'Load older entries' })).not.toBeInTheDocument()
+    expect(urls.at(-1)).toBe(`${AUDIT_API_URL}?cursor=next-page`)
+  })
+
+  it('asks for one workspace when one is picked', async () => {
+    const { urls } = stubAuditApi(() => Response.json({ entries: [], nextCursor: null }))
+    const { user } = renderApp(fakeSessionSource({ session }), '/audit')
+
+    expect(await screen.findByText('No entries yet.')).toBeInTheDocument()
+    await user.selectOptions(screen.getByRole('combobox', { name: 'Workspace' }), 'alpha')
+
+    expect(await screen.findByText('No entries yet.')).toBeInTheDocument()
+    expect(urls).toContain(`${AUDIT_API_URL}?workspace=alpha`)
+  })
+
+  it('shows "Page not found" when the server refuses the log', async () => {
+    stubAuditApi(() => Response.json({ error: 'not_found' }, { status: 404 }))
+    renderApp(fakeSessionSource({ session: { ...session, canViewAuditLog: false } }), '/audit')
+
+    expect(await screen.findByRole('heading', { name: 'Page not found' })).toBeInTheDocument()
+  })
+
+  it('says so when the log cannot be loaded', async () => {
+    stubAuditApi(() => new Response('down', { status: 503 }))
+    renderApp(fakeSessionSource({ session }), '/audit')
+
+    expect(await screen.findByText(/Could not load the audit log/u)).toBeInTheDocument()
+  })
+})

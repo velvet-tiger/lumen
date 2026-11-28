@@ -22,6 +22,8 @@ const accountSchema = z.object({
 
 export const sessionSchema = z.object({
   account: accountSchema,
+  // Whether to offer the audit log. The server decides what it shows.
+  canViewAuditLog: z.boolean(),
   workspaces: z
     .array(workspaceSchema)
     .readonly()
