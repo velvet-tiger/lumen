@@ -1,4 +1,4 @@
-import { eq } from 'drizzle-orm'
+import { DrizzleQueryError, eq } from 'drizzle-orm'
 import { betterAuth } from 'better-auth'
 import { drizzleAdapter } from 'better-auth/adapters/drizzle'
 
@@ -6,8 +6,10 @@ import type { AuthConfig } from '../config.ts'
 import type { Database } from '../db/connection.ts'
 import { account, session, user, verification } from '../db/schema/index.ts'
 import type { Logger } from '../logger.ts'
+import { safeErrorMessage } from '../safeErrorMessage.ts'
 import { createBetterAuthLogger } from './betterAuthLogger.ts'
 import type { InvitationLookup } from './invitations.ts'
+import { revokeAccountSessions } from './sessions.ts'
 import { createSignInGate } from './signInGate.ts'
 import { googleHostedDomain } from './signInPolicy.ts'
 
@@ -26,6 +28,37 @@ import { googleHostedDomain } from './signInPolicy.ts'
 /** Where the Better Auth endpoints live. Google's redirect URI is `<url>/v1/auth/callback/google`. */
 export const AUTH_BASE_PATH = '/v1/auth'
 
+/**
+ * How long a session lasts: one working day. It is fixed from sign-in and
+ * never extended by use, so a person signs in with Google at least daily, and
+ * Google's own offboarding and MFA apply that often.
+ */
+export const SESSION_LIFETIME_SECONDS = 12 * 60 * 60
+
+/**
+ * Per client IP, per path, over one minute. Sign-in start and the Google
+ * callback get tighter limits than the default; nobody needs ten sign-ins a
+ * minute. Counts live in process memory: right for one server instance, and
+ * lost on restart. Several instances would each count separately, so a
+ * second instance needs `storage: 'database'` and a rateLimit table.
+ */
+const RATE_LIMIT = {
+  enabled: true,
+  storage: 'memory' as const,
+  window: 60,
+  max: 100,
+  customRules: {
+    '/sign-in/*': { window: 60, max: 10 },
+    '/callback/*': { window: 60, max: 20 },
+  },
+}
+
+/**
+ * Lumen never calls Google after sign-in, so it keeps none of Google's
+ * tokens. Merged into every account row Better Auth writes.
+ */
+const NO_PROVIDER_TOKENS = { accessToken: null, refreshToken: null, idToken: null }
+
 /** The signed-in platform account, as the rest of Lumen sees it. */
 export interface AuthenticatedAccount {
   readonly id: string
@@ -36,9 +69,8 @@ export interface AuthenticatedAccount {
 export interface SessionLookupResult {
   readonly account: AuthenticatedAccount | null
   /**
-   * Set-Cookie values the lookup produced. Better Auth slides a session's
-   * expiry forward as it is used, and these carry the new expiry to the
-   * browser. Forward them on the response.
+   * Set-Cookie values the lookup produced, for example clearing the cookie of
+   * a session that has expired. Forward them on the response.
    */
   readonly setCookies: readonly string[]
 }
@@ -46,8 +78,10 @@ export interface SessionLookupResult {
 export interface Authenticator {
   /** Answers a request under AUTH_BASE_PATH: sign-in, the Google callback, sign-out. */
   readonly handle: (request: Request) => Promise<Response>
-  /** Reads the session the request's cookies name, if it is live. */
+  /** Reads the session the request's cookies name, if it is live. Changes nothing. */
   readonly lookUpSession: (requestHeaders: Headers) => Promise<SessionLookupResult>
+  /** Ends every session of one account. Resolves with how many were ended. */
+  readonly revokeSessions: (accountId: string) => Promise<number>
 }
 
 export interface AuthDependencies {
@@ -84,6 +118,11 @@ function authOptions(dependencies: AuthDependencies) {
       transaction: true,
     }),
     emailAndPassword: { enabled: false },
+    session: {
+      expiresIn: SESSION_LIFETIME_SECONDS,
+      disableSessionRefresh: true,
+    },
+    rateLimit: RATE_LIMIT,
     socialProviders: {
       google: {
         clientId: config.googleClientId,
@@ -92,6 +131,10 @@ function authOptions(dependencies: AuthDependencies) {
         // People often have a personal and a work Google account in one
         // browser. Asking every time stops Google silently picking the wrong one.
         prompt: 'select_account' as const,
+        // Better Auth also accepts a Google ID token posted straight to
+        // /sign-in/social. Lumen's only way in is the redirect flow, so that
+        // second path is closed.
+        disableIdTokenSignIn: true,
       },
     },
     account: {
@@ -103,6 +146,11 @@ function authOptions(dependencies: AuthDependencies) {
       validateUserInfo: createSignInGate({ allowedDomains: config.allowedDomains, invitations, logger }),
     },
     databaseHooks: {
+      account: {
+        create: { before: () => Promise.resolve({ data: NO_PROVIDER_TOKENS }) },
+        // Better Auth writes fresh tokens on every repeat sign-in.
+        update: { before: () => Promise.resolve({ data: NO_PROVIDER_TOKENS }) },
+      },
       user: {
         create: {
           // Runs after the account's transaction commits.
@@ -116,14 +164,30 @@ function authOptions(dependencies: AuthDependencies) {
         create: {
           // A session exists only once the gate has let the sign-in through.
           after: async (started: { readonly userId: string }) => {
-            const email = await findAccountEmail(db, started.userId)
+            let email: string | null = null
 
-            // Marked on every sign-in, not only when the account is created.
-            // The first call sets the time and later ones change nothing, so
-            // if the first attempt failed after the account was written, the
-            // next sign-in still records the acceptance.
-            if (email !== null) {
-              await invitations.markAccepted(email, now())
+            try {
+              email = await findAccountEmail(db, started.userId)
+
+              // Marked on every sign-in, not only when the account is
+              // created. The first call sets the time and later ones change
+              // nothing, so a failure here is put right by the next sign-in.
+              if (email !== null) {
+                await invitations.markAccepted(email, now())
+              }
+            } catch (error: unknown) {
+              // The session is already written, so the person is signed in.
+              // Failing the callback now would show them an error for a
+              // sign-in that worked. Only a database error is expected here;
+              // anything else is a bug and still fails the request.
+              if (!(error instanceof DrizzleQueryError)) {
+                throw error
+              }
+
+              logger.error('auth: could not record the invitation as accepted; the next sign-in retries', {
+                userId: started.userId,
+                error: safeErrorMessage(error),
+              })
             }
 
             // TODO(LIT-13): write this to the audit log, not just the log stream.
@@ -146,10 +210,16 @@ function authOptions(dependencies: AuthDependencies) {
       // a server cannot disable it.
       disableOriginCheck: false,
       disableCSRFCheck: false,
+      // TODO(LIT-5): once the host is chosen, set ipAddress.ipAddressHeaders
+      // and ipAddress.trustedProxies to match its proxy. Until then Better
+      // Auth trusts a single-value x-forwarded-for, which a client can set
+      // when nothing in front of Lumen overwrites it, and a request with no
+      // IP shares one rate-limit bucket per path.
     },
     // Better Auth's usage reporting is off by default. Say so explicitly, so a
     // later default change cannot turn it on. The BETTER_AUTH_TELEMETRY
-    // environment variable can still turn it on; deployments must not set it.
+    // environment variable would still turn it on, so config.ts refuses to
+    // start when it is set.
     telemetry: { enabled: false },
     logger: createBetterAuthLogger(logger),
   }
@@ -175,5 +245,7 @@ export function createAuth(dependencies: AuthDependencies): Authenticator {
         setCookies,
       }
     },
+
+    revokeSessions: (accountId) => revokeAccountSessions(dependencies.db, accountId),
   }
 }

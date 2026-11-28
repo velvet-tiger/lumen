@@ -1,4 +1,4 @@
-import { randomUUID } from 'node:crypto'
+import { randomInt, randomUUID } from 'node:crypto'
 
 import type { Hono } from 'hono'
 import { vi } from 'vitest'
@@ -12,6 +12,7 @@ import type { AuthConfig } from '../config.ts'
 import type { Database } from '../db/connection.ts'
 import { createDatabaseProbe } from '../db/probe.ts'
 import type { Logger } from '../logger.ts'
+import type { SessionAccessRules } from '../services/session.ts'
 
 /**
  * Sign-in for tests, with no network.
@@ -151,7 +152,13 @@ export function createTestAuth(db: Database, logger: Logger, config: AuthConfig 
 
 /** The app with real sign-in over a test database, serving the API only. */
 export function createTestApp(db: Database, logger: Logger, config: AuthConfig = testAuthConfig): Hono {
-  return createApp({ logger, probe: createDatabaseProbe(db), auth: createTestAuth(db, logger, config), webDirectory: null })
+  return createApp({
+    logger,
+    probe: createDatabaseProbe(db),
+    auth: createTestAuth(db, logger, config),
+    sessionAccess: { allowedDomains: config.allowedDomains, isInvited: createInvitationLookup(db).isInvited },
+    webDirectory: null,
+  })
 }
 
 export interface SignInAttempt {
@@ -164,19 +171,33 @@ export interface SignInAttempt {
 }
 
 /**
+ * A made-up client address in 10.0.0.0/8. Better Auth's rate limit counts per
+ * client IP, in memory shared by every auth instance in the process. Giving
+ * each test its own address keeps one test's requests out of another's count.
+ */
+export function testClientIp(): string {
+  return `10.${randomInt(256)}.${randomInt(256)}.${randomInt(1, 255)}`
+}
+
+export interface SignInOptions {
+  /** The origin the browser is on. Defaults to testAuthConfig.url. */
+  readonly origin?: string
+  /** The client IP Better Auth sees. Defaults to a fresh one. */
+  readonly clientIp?: string
+}
+
+/**
  * Runs the browser's side of a Google sign-in against `app`: start sign-in,
  * then return from Google with a code. Google's answer is `claims`.
  */
-export async function signInWithGoogle(
-  app: Hono,
-  claims: GoogleClaims,
-  origin: string = testAuthConfig.url,
-): Promise<SignInAttempt> {
+export async function signInWithGoogle(app: Hono, claims: GoogleClaims, options: SignInOptions = {}): Promise<SignInAttempt> {
+  const origin = options.origin ?? testAuthConfig.url
+  const clientIp = options.clientIp ?? testClientIp()
   const jar = new CookieJar()
 
   const start = await app.request('/v1/auth/sign-in/social', {
     method: 'POST',
-    headers: { 'content-type': 'application/json', origin },
+    headers: { 'content-type': 'application/json', origin, 'x-forwarded-for': clientIp },
     body: JSON.stringify({ provider: 'google', callbackURL: '/', errorCallbackURL: '/' }),
   })
 
@@ -195,7 +216,7 @@ export async function signInWithGoogle(
   stubGoogleTokenEndpoint(claims)
 
   const callback = await app.request(`/v1/auth/callback/google?code=test-code&state=${encodeURIComponent(state)}`, {
-    headers: { cookie: jar.header() },
+    headers: { cookie: jar.header(), 'x-forwarded-for': clientIp },
   })
   jar.store(callback)
 
@@ -215,4 +236,8 @@ export async function signInWithGoogle(
 export const signedOutAuthenticator: Authenticator = {
   handle: () => Promise.resolve(Response.json({ error: 'not_found' }, { status: 404 })),
   lookUpSession: () => Promise.resolve({ account: null, setCookies: [] }),
+  revokeSessions: () => Promise.resolve(0),
 }
+
+/** Session rules that let nobody keep a session. Pairs with signedOutAuthenticator. */
+export const noSessionAccess: SessionAccessRules = { allowedDomains: [], isInvited: () => Promise.resolve(false) }

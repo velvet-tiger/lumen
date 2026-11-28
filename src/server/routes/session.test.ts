@@ -1,12 +1,13 @@
 import { eq } from 'drizzle-orm'
 import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from 'vitest'
 
+import { SESSION_LIFETIME_SECONDS } from '../auth/createAuth.ts'
 import { createInvitation } from '../auth/invitations.ts'
-import { session, user } from '../db/schema/index.ts'
+import { invitation, session, user } from '../db/schema/index.ts'
 import { createTestApp, signInWithGoogle, testAuthConfig, uniqueEmail, workspaceClaims } from '../testing/auth.ts'
 import { connectTestDatabase } from '../testing/database.ts'
 import type { TestDatabase } from '../testing/database.ts'
-import { silentLogger } from '../testing/logger.ts'
+import { createRecordingLogger, silentLogger } from '../testing/logger.ts'
 
 let database: TestDatabase
 
@@ -21,6 +22,14 @@ afterAll(async () => {
 afterEach(() => {
   vi.unstubAllGlobals()
 })
+
+async function sessionRowsFor(email: string): Promise<readonly { readonly expiresAt: Date; readonly createdAt: Date }[]> {
+  return database.db
+    .select({ expiresAt: session.expiresAt, createdAt: session.createdAt })
+    .from(session)
+    .innerJoin(user, eq(user.id, session.userId))
+    .where(eq(user.email, email))
+}
 
 /** Signs a fresh invited address in, and returns the browser's cookies. */
 async function signedInCookies(name: string): Promise<{ readonly cookie: string; readonly email: string }> {
@@ -66,6 +75,62 @@ describe('GET /v1/session', () => {
     const response = await createTestApp(database.db, silentLogger).request('/v1/session', { headers: { cookie } })
 
     expect(await response.json()).toMatchObject({ account: { name: email, email } })
+  })
+
+  it('ends an open session on the next read once the invitation is deleted', async () => {
+    const { cookie, email } = await signedInCookies('Uninvited Later')
+    const { logger, lines } = createRecordingLogger()
+    const app = createTestApp(database.db, logger)
+
+    expect((await app.request('/v1/session', { headers: { cookie } })).status).toBe(200)
+
+    await database.db.delete(invitation).where(eq(invitation.email, email))
+
+    expect((await app.request('/v1/session', { headers: { cookie } })).status).toBe(401)
+    expect(await sessionRowsFor(email)).toEqual([])
+    expect(lines.some((line) => line.includes('sessions ended') && line.includes('not_invited'))).toBe(true)
+
+    // Inviting the address again does not bring the old session back.
+    await createInvitation(database.db, { email, invitedBy: null })
+    expect((await app.request('/v1/session', { headers: { cookie } })).status).toBe(401)
+  })
+
+  it('ends an open session on the next read once its domain is no longer allowed', async () => {
+    const { cookie, email } = await signedInCookies('Domain Removed Later')
+    const narrowed = createTestApp(database.db, silentLogger, { ...testAuthConfig, allowedDomains: ['example.net'] })
+
+    expect((await narrowed.request('/v1/session', { headers: { cookie } })).status).toBe(401)
+    expect(await sessionRowsFor(email)).toEqual([])
+    expect((await createTestApp(database.db, silentLogger).request('/v1/session', { headers: { cookie } })).status).toBe(401)
+  })
+
+  it('gives a session a fixed twelve-hour lifetime that reading it does not extend', async () => {
+    const { cookie, email } = await signedInCookies('Fixed Lifetime')
+    const [before] = await sessionRowsFor(email)
+    const app = createTestApp(database.db, silentLogger)
+
+    expect(before).toBeDefined()
+    const lifetimeMs = (before?.expiresAt.getTime() ?? 0) - (before?.createdAt.getTime() ?? 0)
+    expect(Math.abs(lifetimeMs - SESSION_LIFETIME_SECONDS * 1000)).toBeLessThan(5_000)
+
+    for (let read = 0; read < 3; read += 1) {
+      const response = await app.request('/v1/session', { headers: { cookie } })
+      expect(response.status).toBe(200)
+      expect(response.headers.getSetCookie()).toEqual([])
+    }
+
+    expect((await sessionRowsFor(email))[0]?.expiresAt).toEqual(before?.expiresAt)
+  })
+
+  it('answers 401 once the session has expired', async () => {
+    const { cookie, email } = await signedInCookies('Expired')
+    const [account] = await database.db.select({ id: user.id }).from(user).where(eq(user.email, email))
+    await database.db
+      .update(session)
+      .set({ expiresAt: new Date(Date.now() - 1_000) })
+      .where(eq(session.userId, account?.id ?? ''))
+
+    expect((await createTestApp(database.db, silentLogger).request('/v1/session', { headers: { cookie } })).status).toBe(401)
   })
 
   it('answers 401 after sign-out, and the session row is gone', async () => {
@@ -121,7 +186,7 @@ describe('GET /v1/session', () => {
     const httpsConfig = { ...testAuthConfig, url: 'https://lumen.example.invalid' }
     const app = createTestApp(database.db, silentLogger, httpsConfig)
 
-    const attempt = await signInWithGoogle(app, workspaceClaims(email), httpsConfig.url)
+    const attempt = await signInWithGoogle(app, workspaceClaims(email), { origin: httpsConfig.url })
     const raw = attempt.jar.rawSetCookie('__Secure-lumen.session_token')
 
     expect(raw).toMatch(/; Secure/iu)

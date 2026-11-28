@@ -5,7 +5,9 @@ import type { Authenticator } from './auth/createAuth.ts'
 import type { Logger } from './logger.ts'
 import { healthRoutes } from './routes/health.ts'
 import { sessionRoutes } from './routes/session.ts'
+import { safeErrorMessage } from './safeErrorMessage.ts'
 import type { DatabaseProbe } from './services/health.ts'
+import type { SessionAccessRules } from './services/session.ts'
 import { serveWebBundle } from './webBundle.ts'
 
 /** How long /healthz gives the database before reporting it unavailable. */
@@ -16,6 +18,8 @@ export interface AppDependencies {
   readonly probe: DatabaseProbe
   /** Sign-in. Owns every path under AUTH_BASE_PATH. */
   readonly auth: Authenticator
+  /** Who may keep a session: checked on every session read. */
+  readonly sessionAccess: SessionAccessRules
   /** Directory of the built UI to serve, or null to serve the API only (development, tests). */
   readonly webDirectory: string | null
 }
@@ -31,13 +35,14 @@ export function createApp(dependencies: AppDependencies): Hono {
     dependencies.logger.error('unhandled request error', {
       method: c.req.method,
       path: c.req.path,
-      error: error.message,
+      // Never the raw message: a failed query's message holds its parameters.
+      error: safeErrorMessage(error),
     })
     return c.json({ error: 'internal_error' }, 500)
   })
 
   app.route('/', healthRoutes({ probe: dependencies.probe, logger: dependencies.logger, timeoutMs: HEALTH_TIMEOUT_MS }))
-  app.route('/', sessionRoutes({ auth: dependencies.auth }))
+  app.route('/', sessionRoutes({ auth: dependencies.auth, access: dependencies.sessionAccess, logger: dependencies.logger }))
   // Better Auth routes its own paths: sign-in, the Google callback, sign-out.
   app.on(['GET', 'POST'], `${AUTH_BASE_PATH}/*`, (c) => dependencies.auth.handle(c.req.raw))
 

@@ -1,18 +1,34 @@
-import { eq } from 'drizzle-orm'
+import { DrizzleQueryError, eq } from 'drizzle-orm'
 import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from 'vitest'
 
-import { invitation, user } from '../db/schema/index.ts'
+import { createApp } from '../app.ts'
+import { createDatabaseProbe } from '../db/probe.ts'
+import { account, invitation, user } from '../db/schema/index.ts'
 import {
   createTestApp,
+  noSessionAccess,
   signInWithGoogle,
   testAuthConfig,
+  testClientIp,
   uniqueEmail,
   workspaceClaims,
 } from '../testing/auth.ts'
 import { connectTestDatabase } from '../testing/database.ts'
 import type { TestDatabase } from '../testing/database.ts'
 import { createRecordingLogger, silentLogger } from '../testing/logger.ts'
+import { createAuth } from './createAuth.ts'
 import { createInvitation, findInvitation } from './invitations.ts'
+
+const twoDomains = { ...testAuthConfig, allowedDomains: ['example.com', 'example.org'] }
+
+/** A sign-in start request, as the browser sends it. */
+function startRequest(body: object, clientIp: string = testClientIp()): RequestInit {
+  return {
+    method: 'POST',
+    headers: { 'content-type': 'application/json', origin: testAuthConfig.url, 'x-forwarded-for': clientIp },
+    body: JSON.stringify(body),
+  }
+}
 
 /**
  * The whole Google sign-in, against real Postgres and real Better Auth. Only
@@ -193,24 +209,136 @@ describe('Google sign-in', () => {
   it.each(['callbackURL', 'errorCallbackURL'])('refuses to start sign-in with a %s on another origin', async (field) => {
     const app = createTestApp(database.db, silentLogger)
 
-    const response = await app.request('/v1/auth/sign-in/social', {
-      method: 'POST',
-      headers: { 'content-type': 'application/json', origin: testAuthConfig.url },
-      body: JSON.stringify({ provider: 'google', callbackURL: '/', [field]: 'https://attacker.example.invalid/' }),
-    })
+    const response = await app.request(
+      '/v1/auth/sign-in/social',
+      startRequest({ provider: 'google', callbackURL: '/', [field]: 'https://attacker.example.invalid/' }),
+    )
 
     expect(response.status).toBe(403)
+  })
+
+  it('accepts either of two allowed domains when Google vouches for that Workspace', async () => {
+    const app = createTestApp(database.db, silentLogger, twoDomains)
+
+    for (const domain of ['example.com', 'example.org']) {
+      const email = uniqueEmail('two-domains', domain)
+      await invite(email)
+
+      const attempt = await signInWithGoogle(app, workspaceClaims(email))
+
+      expect(attempt.location.searchParams.get('error')).toBeNull()
+      expect(await accountsWithEmail(email)).toBe(1)
+    }
+  })
+
+  it('refuses an address in an allowed domain whose Workspace is not allowed', async () => {
+    // With two domains Lumen asks Google for any Workspace, so the gate, not
+    // Google, must check the hd claim.
+    const email = uniqueEmail('other-workspace')
+    await invite(email)
+    const { logger, lines } = createRecordingLogger()
+    const app = createTestApp(database.db, logger, twoDomains)
+
+    const attempt = await signInWithGoogle(app, workspaceClaims(email, { hd: 'example.net' }))
+
+    expect(attempt.location.searchParams.get('error')).toBe('workspace_not_allowed')
+    expect(await accountsWithEmail(email)).toBe(0)
+    expect(lines.some((line) => line.includes('workspace_not_allowed') && line.includes('example.net'))).toBe(true)
+  })
+
+  it('keeps none of Google\'s tokens on the account, after the first or a later sign-in', async () => {
+    const email = uniqueEmail('no-tokens')
+    await invite(email)
+    const app = createTestApp(database.db, silentLogger)
+    const claims = workspaceClaims(email)
+
+    for (let attempt = 0; attempt < 2; attempt += 1) {
+      await signInWithGoogle(app, claims)
+
+      const rows = await database.db
+        .select({ accessToken: account.accessToken, refreshToken: account.refreshToken, idToken: account.idToken })
+        .from(account)
+        .innerJoin(user, eq(user.id, account.userId))
+        .where(eq(user.email, email))
+
+      expect(rows).toEqual([{ accessToken: null, refreshToken: null, idToken: null }])
+    }
+  })
+
+  it('refuses sign-in with a Google ID token posted directly', async () => {
+    const email = uniqueEmail('id-token')
+    await invite(email)
+    const app = createTestApp(database.db, silentLogger)
+
+    const response = await app.request(
+      '/v1/auth/sign-in/social',
+      startRequest({ provider: 'google', idToken: { token: 'header.payload.signature' } }),
+    )
+
+    // Better Auth's answer when the provider's ID token path is switched off,
+    // rather than a failed check of the token.
+    expect(response.status).toBe(404)
+    expect(JSON.stringify(await response.json())).toContain('ID_TOKEN_NOT_SUPPORTED')
+    expect(await accountsWithEmail(email)).toBe(0)
+  })
+
+  it('limits how often one client may start sign-in', async () => {
+    const app = createTestApp(database.db, silentLogger)
+    const clientIp = testClientIp()
+    const statuses: number[] = []
+
+    for (let attempt = 0; attempt < 11; attempt += 1) {
+      const response = await app.request('/v1/auth/sign-in/social', startRequest({ provider: 'google', callbackURL: '/' }, clientIp))
+      statuses.push(response.status)
+    }
+
+    expect(statuses.slice(0, 10).every((status) => status === 200)).toBe(true)
+    expect(statuses[10]).toBe(429)
+
+    const otherClient = await app.request('/v1/auth/sign-in/social', startRequest({ provider: 'google', callbackURL: '/' }))
+    expect(otherClient.status).toBe(200)
+  })
+
+  it('still signs the person in when recording the invitation as accepted fails', async () => {
+    const email = uniqueEmail('accept-fails')
+    await invite(email)
+    const { logger, lines } = createRecordingLogger()
+    const app = createApp({
+      logger,
+      probe: createDatabaseProbe(database.db),
+      auth: createAuth({
+        config: testAuthConfig,
+        db: database.db,
+        logger,
+        invitations: {
+          isInvited: () => Promise.resolve(true),
+          markAccepted: () =>
+            Promise.reject(new DrizzleQueryError('update "invitation" set ...', [email], new Error('connection lost'))),
+        },
+        now: () => new Date(),
+      }),
+      sessionAccess: noSessionAccess,
+      webDirectory: null,
+    })
+
+    const attempt = await signInWithGoogle(app, workspaceClaims(email))
+
+    expect(attempt.location.searchParams.get('error')).toBeNull()
+    expect(attempt.jar.names()).toContain('lumen.session_token')
+    const failure = lines.find((line) => line.includes('could not record the invitation'))
+    expect(failure).toContain('connection lost')
+    // The query's parameters, which hold the address here, stay out of the log.
+    expect(failure).not.toContain(email)
   })
 
   it('offers no email and password sign-up', async () => {
     const app = createTestApp(database.db, silentLogger)
     const email = uniqueEmail('password')
 
-    const response = await app.request('/v1/auth/sign-up/email', {
-      method: 'POST',
-      headers: { 'content-type': 'application/json', origin: testAuthConfig.url },
-      body: JSON.stringify({ email, password: 'a-long-test-password', name: 'Test Person' }),
-    })
+    const response = await app.request(
+      '/v1/auth/sign-up/email',
+      startRequest({ email, password: 'a-long-test-password', name: 'Test Person' }),
+    )
 
     expect(response.status).toBeGreaterThanOrEqual(400)
     expect(await accountsWithEmail(email)).toBe(0)

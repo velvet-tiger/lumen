@@ -30,6 +30,24 @@ describe('parseServerConfig', () => {
     })
   })
 
+  it.each(['http://localhost:5173', 'http://127.0.0.1:3000', 'https://lumen.example.com', 'https://lumen.example.com/'])(
+    'accepts %s as BETTER_AUTH_URL',
+    (url) => {
+      expect(parseServerConfig({ ...valid, BETTER_AUTH_URL: url }).auth.url).toBe(url)
+    },
+  )
+
+  it.each(['BETTER_AUTH_SECRETS', 'BETTER_AUTH_TRUSTED_ORIGINS', 'BETTER_AUTH_TELEMETRY', 'BETTER_AUTH_TELEMETRY_ENDPOINT'])(
+    'refuses to start when %s is set, and names it',
+    (name) => {
+      expect(() => parseServerConfig({ ...valid, [name]: '1' })).toThrow(new RegExp(`Unset ${name}`, 'u'))
+    },
+  )
+
+  it('refuses to start when a forbidden variable is set but empty', () => {
+    expect(() => parseServerConfig({ ...valid, BETTER_AUTH_TRUSTED_ORIGINS: '' })).toThrow(ConfigError)
+  })
+
   it('reads several allowed domains, ignoring spaces around the commas', () => {
     const config = parseServerConfig({ ...valid, AUTH_ALLOWED_DOMAINS: 'example.com, example.org' })
 
@@ -49,6 +67,11 @@ describe('parseServerConfig', () => {
     ['BETTER_AUTH_URL is missing', { ...valid, BETTER_AUTH_URL: undefined }],
     ['BETTER_AUTH_URL is not a URL', { ...valid, BETTER_AUTH_URL: 'localhost:5173' }],
     ['BETTER_AUTH_URL is not http or https', { ...valid, BETTER_AUTH_URL: 'ftp://example.com' }],
+    ['BETTER_AUTH_URL is plain http on a real host', { ...valid, BETTER_AUTH_URL: 'http://lumen.example.com' }],
+    ['BETTER_AUTH_URL has a path', { ...valid, BETTER_AUTH_URL: 'https://lumen.example.com/app' }],
+    ['BETTER_AUTH_URL has a query', { ...valid, BETTER_AUTH_URL: 'https://lumen.example.com/?x=1' }],
+    ['BETTER_AUTH_URL has a fragment', { ...valid, BETTER_AUTH_URL: 'https://lumen.example.com/#x' }],
+    ['BETTER_AUTH_URL has credentials', { ...valid, BETTER_AUTH_URL: 'https://user:pass@lumen.example.com' }],
     ['GOOGLE_CLIENT_ID is missing', { ...valid, GOOGLE_CLIENT_ID: undefined }],
     ['GOOGLE_CLIENT_ID is empty', { ...valid, GOOGLE_CLIENT_ID: '' }],
     ['GOOGLE_CLIENT_SECRET is missing', { ...valid, GOOGLE_CLIENT_SECRET: undefined }],

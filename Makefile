@@ -77,12 +77,15 @@ dev: migrate ## Start Postgres, migrate, then run the API and the UI
 worker: migrate ## Start Postgres, migrate, then run the background worker
 	npm run worker
 
+# EMAIL is read from the shell environment ($$EMAIL), not expanded by make, so
+# quotes or $ in the value cannot break out of the command. make passes a
+# command-line EMAIL=... into the recipe's environment.
 invite: migrate ## Invite an address to sign in: make invite EMAIL=person@example.com
-	@if [ -z "$(EMAIL)" ]; then \
+	@if [ -z "$$EMAIL" ]; then \
 		echo "Set EMAIL, for example: make invite EMAIL=person@example.com" >&2; \
 		exit 1; \
 	fi
-	@npm run --silent invite -- "$(EMAIL)"
+	@npm run --silent invite -- "$$EMAIL"
 
 test: up ## Start Postgres, then run the tests
 	npm test

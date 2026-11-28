@@ -9,15 +9,16 @@ import type { SignInRefusal } from './signInPolicy.ts'
  * Better Auth calls the hook before it creates an account ("create-user"),
  * before it links a provider to an existing account ("link-account"), and
  * when an existing account signs in with Google again ("sign-in"). On
- * "sign-in" it passes the address Google reports now, not the stored one. So
- * removing a domain from AUTH_ALLOWED_DOMAINS, or deleting an invitation,
- * stops the next sign-in.
+ * "sign-in" it passes the address and profile Google reports now, not the
+ * stored ones. So removing a domain from AUTH_ALLOWED_DOMAINS, or deleting an
+ * invitation, stops the next sign-in.
  *
- * It does not end sessions that are already open. They last until they
- * expire. Revoking them belongs with the admin screens (LIT-16).
+ * Sessions already open are ended too, but not here: `GET /v1/session`
+ * re-checks the invitation and domain on every read (services/session.ts).
  *
  * Returning `{ error }` refuses. Better Auth then redirects the browser to the
- * error URL with `?error=<code>`, and the sign-in page explains the code.
+ * error URL with `?error=<code>`, and the sign-in page explains the code. The
+ * wording lives in the web app only, so there is one copy of it.
  */
 
 /** The parts of Better Auth's hook arguments the gate reads. */
@@ -26,22 +27,14 @@ export interface SignInGateInput {
   readonly source: {
     readonly action: string
     readonly method: string
-    readonly oauth?: { readonly providerId: string } | undefined
+    readonly oauth?:
+      | { readonly providerId: string; readonly profile?: Readonly<Record<string, unknown>> | undefined }
+      | undefined
   }
 }
 
 export interface SignInGateRefusal {
   readonly error: SignInRefusal
-  readonly errorDescription: string
-}
-
-/** Short and safe to show. They reach the browser in the redirect URL. */
-const REFUSAL_DESCRIPTIONS: Readonly<Record<SignInRefusal, string>> = {
-  provider_not_allowed: 'Lumen accepts Google sign-in only.',
-  email_missing: 'Google did not share an email address.',
-  email_unverified: 'Google has not verified this email address.',
-  domain_not_allowed: 'This Google account is not in an allowed company domain.',
-  not_invited: 'This address has not been invited to Lumen.',
 }
 
 export interface SignInGateDependencies {
@@ -50,12 +43,20 @@ export interface SignInGateDependencies {
   readonly logger: Logger
 }
 
+/** Google's `hd` claim from the raw profile, or null. A missing profile fails closed. */
+function hostedDomainOf(source: SignInGateInput['source']): string | null {
+  const claim = source.oauth?.profile?.['hd']
+
+  return typeof claim === 'string' && claim.length > 0 ? claim : null
+}
+
 export function createSignInGate(dependencies: SignInGateDependencies) {
   const { allowedDomains, invitations, logger } = dependencies
 
   return async ({ user, source }: SignInGateInput): Promise<SignInGateRefusal | undefined> => {
     const email = user.email === undefined ? null : normaliseEmail(user.email)
     const isInvited = email === null || email.length === 0 ? false : await invitations.isInvited(email)
+    const hostedDomain = hostedDomainOf(source)
     const decision = decideSignIn(
       {
         // A non-OAuth method (email and password, say) has no provider id. It
@@ -63,6 +64,7 @@ export function createSignInGate(dependencies: SignInGateDependencies) {
         providerId: source.oauth?.providerId ?? source.method,
         email: user.email,
         emailVerified: user.emailVerified === true,
+        hostedDomain,
       },
       allowedDomains,
       isInvited,
@@ -73,8 +75,8 @@ export function createSignInGate(dependencies: SignInGateDependencies) {
     }
 
     // TODO(LIT-13): write refusals to the audit log, not just the log stream.
-    logger.warn('auth: sign-in refused', { email, reason: decision.reason, action: source.action })
+    logger.warn('auth: sign-in refused', { email, hostedDomain, reason: decision.reason, action: source.action })
 
-    return { error: decision.reason, errorDescription: REFUSAL_DESCRIPTIONS[decision.reason] }
+    return { error: decision.reason }
   }
 }

@@ -51,14 +51,36 @@ const allowedDomains = z
 
 const requiredText = z.string({ error: 'is not set' }).min(1, 'is not set')
 
+/** Hosts where plain http is allowed: a developer's own machine. */
+const LOOPBACK_HOSTS = new Set(['localhost', '127.0.0.1'])
+
+/**
+ * The public origin people open Lumen at. Google redirects back to it, and
+ * Better Auth builds every callback and cookie from it. So it must be a bare
+ * origin, and https anywhere but a developer's own machine, or session
+ * cookies would travel unencrypted.
+ */
+const publicOrigin = z
+  .url({
+    protocol: /^https?$/u,
+    error: (issue) => (issue.input === undefined ? 'is not set' : 'must be an http:// or https:// URL'),
+  })
+  .superRefine((value, context) => {
+    const url = new URL(value)
+
+    if (url.protocol !== 'https:' && !LOOPBACK_HOSTS.has(url.hostname)) {
+      context.addIssue({ code: 'custom', message: 'must be https unless the host is localhost or 127.0.0.1' })
+    }
+
+    if (url.pathname !== '/' || url.search !== '' || url.hash !== '' || url.username !== '' || url.password !== '') {
+      context.addIssue({ code: 'custom', message: 'must be an origin only, such as https://lumen.example.com, with no path, query, fragment or credentials' })
+    }
+  })
+
 const authSchema = z.object({
   // Better Auth signs and encrypts with this. 32 characters is its own minimum.
   BETTER_AUTH_SECRET: z.string({ error: 'is not set' }).min(32, 'must be at least 32 characters'),
-  // The public origin people open Lumen at. Google redirects back to it.
-  BETTER_AUTH_URL: z.url({
-    protocol: /^https?$/u,
-    error: (issue) => (issue.input === undefined ? 'is not set' : 'must be an http:// or https:// URL'),
-  }),
+  BETTER_AUTH_URL: publicOrigin,
   GOOGLE_CLIENT_ID: requiredText,
   GOOGLE_CLIENT_SECRET: requiredText,
   AUTH_ALLOWED_DOMAINS: allowedDomains,
@@ -128,8 +150,38 @@ export function parseDatabaseConfig(source: EnvironmentSource): DatabaseConfig {
   return { databaseUrl: parsed.DATABASE_URL, logLevel: parsed.LOG_LEVEL }
 }
 
+/**
+ * Variables Better Auth 1.7.28 reads from the environment itself, and that
+ * would override what Lumen passes it (checked in its source):
+ *
+ * - BETTER_AUTH_SECRETS replaces the signing secret with a rotation list.
+ * - BETTER_AUTH_TRUSTED_ORIGINS adds origins that may call the auth endpoints.
+ * - BETTER_AUTH_TELEMETRY turns on usage reporting, and
+ *   BETTER_AUTH_TELEMETRY_ENDPOINT says where it goes.
+ *
+ * Lumen configures all of this in code, so any of them being set is a
+ * mistake. The server refuses to start rather than run with them.
+ */
+export const FORBIDDEN_AUTH_VARIABLES = [
+  'BETTER_AUTH_SECRETS',
+  'BETTER_AUTH_TRUSTED_ORIGINS',
+  'BETTER_AUTH_TELEMETRY',
+  'BETTER_AUTH_TELEMETRY_ENDPOINT',
+] as const
+
+function refuseForbiddenAuthVariables(source: EnvironmentSource): void {
+  const present = FORBIDDEN_AUTH_VARIABLES.filter((name) => source[name] !== undefined)
+
+  if (present.length > 0) {
+    throw new ConfigError(
+      `Unset ${present.join(', ')}. Better Auth reads these itself and they would override how Lumen configures sign-in. Lumen sets the secret, trusted origins and telemetry in code.`,
+    )
+  }
+}
+
 /** Config for the web service. */
 export function parseServerConfig(source: EnvironmentSource): ServerConfig {
+  refuseForbiddenAuthVariables(source)
   const parsed = parse(serverSchema, source)
 
   return {

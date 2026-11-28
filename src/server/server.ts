@@ -30,6 +30,7 @@ function main(): void {
     })
   }
 
+  const invitations = createInvitationLookup(connection.db)
   const app = createApp({
     logger,
     probe: createDatabaseProbe(connection.db),
@@ -37,9 +38,10 @@ function main(): void {
       config: config.auth,
       db: connection.db,
       logger,
-      invitations: createInvitationLookup(connection.db),
+      invitations,
       now: () => new Date(),
     }),
+    sessionAccess: { allowedDomains: config.auth.allowedDomains, isInvited: invitations.isInvited },
     webDirectory: hasBuild ? WEB_BUILD_DIRECTORY : null,
   })
 
