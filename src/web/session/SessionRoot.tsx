@@ -44,7 +44,7 @@ export function SessionRoot() {
   const [searchParams] = useSearchParams()
   const refusal = signInErrorMessage(searchParams.get('error'))
   const [state, setState] = useState<SessionState>({ kind: 'loading' })
-  // Bumped to load the session again, after a failure or a sign-out.
+  // Bumped to load the session again after a failure.
   const [attempt, setAttempt] = useState(0)
 
   useEffect(() => {
@@ -97,6 +97,24 @@ export function SessionRoot() {
     },
     [source],
   )
+
+  // If the person comes back from Google with the Back button, the browser
+  // may restore this page as it was, with sign-in still "opening". Let them
+  // try again.
+  useEffect(() => {
+    const onPageShow = (event: PageTransitionEvent): void => {
+      if (!event.persisted) {
+        return
+      }
+
+      signInInFlight.current = false
+      setState((previous) => (previous.kind === 'signedOut' ? { ...previous, signingIn: false } : previous))
+    }
+
+    window.addEventListener('pageshow', onPageShow)
+
+    return () => window.removeEventListener('pageshow', onPageShow)
+  }, [])
 
   // True while a signOut call is unanswered. A ref, not state, so a second
   // click in the same frame sees it before React re-renders.

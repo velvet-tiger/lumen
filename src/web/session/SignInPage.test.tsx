@@ -1,4 +1,4 @@
-import { screen } from '@testing-library/react'
+import { act, screen } from '@testing-library/react'
 import { describe, expect, it } from 'vitest'
 
 import { fakeSessionSource, renderApp } from '../testing/renderApp.tsx'
@@ -23,6 +23,21 @@ describe('the sign-in page', () => {
     const button = screen.getByRole('button', { name: 'Opening Google…' })
     expect(button).toBeDisabled()
     expect(button).toHaveAttribute('aria-busy', 'true')
+  })
+
+  it('lets the person try again after coming Back from Google to a restored page', async () => {
+    const source = fakeSessionSource({ signedOut: true })
+    const { user } = renderApp(source, '/')
+
+    await user.click(await screen.findByRole('button', { name: 'Sign in with Google' }))
+    expect(screen.getByRole('button', { name: 'Opening Google…' })).toBeDisabled()
+
+    act(() => {
+      window.dispatchEvent(Object.assign(new Event('pageshow'), { persisted: true }))
+    })
+    await user.click(screen.getByRole('button', { name: 'Sign in with Google' }))
+
+    expect(source.signIn).toHaveBeenCalledTimes(2)
   })
 
   it('says why sign-in could not start, and lets the person try again', async () => {
