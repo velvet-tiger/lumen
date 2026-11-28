@@ -2,7 +2,7 @@
 title: State tracker
 description: What is built, what is decided, and what to work on next. Living checklist against the Linear issues.
 status: active
-updated: 2026-11-28
+updated: 2026-11-29
 type: Plan
 related:
   - plan.md
@@ -10,7 +10,7 @@ related:
 
 # State tracker
 
-Last evaluated 2026-11-28.
+Last evaluated 2026-11-29.
 
 Tick an item only when its work exists and is verified: code that builds and is tested, or a decision recorded in the plan's §12. Update this file in the same change as the work.
 
@@ -20,7 +20,7 @@ Tick an item only when its work exists and is verified: code that builds and is 
 
 ## Snapshot
 
-**The app scaffold is built (LIT-9).** It has a Hono server, Postgres with Drizzle migrations, a pg-boss worker, a React UI and `/healthz`, with tests against real Postgres. Google sign-in for invited addresses is built (LIT-12) and works against real Google. Workspaces, roles and workspace isolation are built (LIT-15) on Better Auth's organization plugin, behind Lumen's own routes (ADR-0003). The app shell (LIT-17) reads the real session, which now lists the person's workspaces. The audit log is built (LIT-13, ADR-0004): every L0 security event writes an append-only entry in the same transaction as its change. The admin screens are built (LIT-16, ADR-0005): a platform admin sets up workspaces and invites the first people from the UI, and owners manage members and invitations in each workspace's Settings. No records yet. The plan is agreed in outline, with four decisions and one question still open.
+**The app scaffold is built (LIT-9).** It has a Hono server, Postgres with Drizzle migrations, a pg-boss worker, a React UI and `/healthz`, with tests against real Postgres. Google sign-in for invited addresses is built (LIT-12) and works against real Google. Workspaces, roles and workspace isolation are built (LIT-15) on Better Auth's organization plugin, behind Lumen's own routes (ADR-0003). The app shell (LIT-17) reads the real session, which now lists the person's workspaces. The audit log is built (LIT-13, ADR-0004): every L0 security event writes an append-only entry in the same transaction as its change. The admin screens are built (LIT-16, ADR-0005): a platform admin sets up workspaces and invites the first people from the UI, and owners manage members and invitations in each workspace's Settings. The record engine is built (LIT-20, ADR-0006): one `record` table, a type registry in code and a service for create, read, list, update, archive, restore and hard delete. No record types exist yet, so there are no records, and no routes or screens for them. The plan is agreed in outline, with three decisions and one question still open.
 
 ## What to work on next
 
@@ -29,14 +29,12 @@ These issues have nothing left blocking them:
 1. **LIT-7: Spike on Better Auth (D2).** Sign-in and workspaces are built on the pinned version. The combined test of API keys, the passkey and OAuth for MCP is still missing.
 2. **LIT-10: Run CI on every push.** The commands it needs now exist.
 3. **LIT-5: Decide the hosting region (D4).** Blocks the staging deploy and attachments.
-4. **LIT-19: Decide how records are stored (D3).** Blocks the record engine in L1. Can start now.
 
 ## Open decisions
 
 | Decision | Issue | Blocks |
 |---|---|---|
 | D2: auth library | LIT-7 | Sign-in, workspaces, API keys, OAuth |
-| D3: record storage | LIT-19 | The record engine and everything in L1 |
 | D4: hosting region | LIT-5 | Staging, attachments, and choosing every vendor that holds Lumen data |
 | D5: which agent writes need approval | LIT-59 | Proposals (L4) |
 | Q11: Kelpie workspace mapping | LIT-48 | The Kelpie connection (L3) |
@@ -60,8 +58,8 @@ These issues have nothing left blocking them:
 
 ## L1: Records and handbook
 
-- [ ] LIT-19 Decide how records are stored (D3)
-- [ ] LIT-20 Record engine
+- [x] LIT-19 Decide how records are stored (D3). Decided as decision 21: one generic `record` table (ADR-0006)
+- [x] LIT-20 Record engine. Built and tested (ADR-0006). One `record` table (migrations 0007 and 0008) with the envelope columns, CHECK constraints on title, slug, classification, fields and revision, a unique slug per workspace and type, `workspace_id` that refuses a workspace delete while it has records, and `owner_id` that refuses deleting a Person who still owns a record. `record` is in the scope registry. The type registry (`src/server/records/`) declares each type's Zod fields schema, statuses, review interval in months, classification, owner rule and allowed links, and gives JSON Schema for a type's fields for LIT-25 and the MCP tools. The service (`src/server/services/records.ts`) checks every write against the type, derives a slug from the title, sets the review date from the type, and uses the revision for optimistic concurrency: a write on an old revision answers `stale` with the current version. Any role reads; editors and owners write; viewers get `forbidden`; a record outside the caller's scope is `not_found`. Each write checks the caller's membership again inside its transaction, with the row locked for share, so a removal or demotion since the first check stops it. The owner must be a Person that is not archived. The body is limited to 1,000,000 characters and the fields to 256 KiB of JSON (`too_large`). Hard delete is for platform admins only, checked again inside its transaction with the row locked, on archived records, and refuses a Person who still owns a record in any workspace (`owner_in_use`). Every write records `record.created`, `record.updated`, `record.archived`, `record.restored` or `record.deleted` in the same transaction, with the type and revision only: no title or slug. A stored record that no longer matches its type makes reads throw. Known limits: the production registry is empty until LIT-27 to LIT-31; no capabilities (LIT-23); no revision history (LIT-21); an owner is checked to be a Person in any workspace, and owner visibility across workspaces waits on LIT-22; a Person who owns records cannot be hard-deleted until each one has a new owner; no routes or screens (LIT-25, LIT-26)
 - [ ] LIT-21 Revisions, history and revert
 - [ ] LIT-22 Links between records, including across workspaces
 - [ ] LIT-23 Capabilities taxonomy

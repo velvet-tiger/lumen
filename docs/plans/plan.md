@@ -120,7 +120,7 @@ Every record, whatever its type, has the same envelope: id, workspace, type, tit
 
 ## 5. Record types
 
-### 5.1 How types work (proposal)
+### 5.1 How types work (decided: decision 21, ADR-0006)
 
 One `records` table with a `type` column, a `fields` JSONB column, and a markdown `body`. Each type has a Zod schema in code that validates `fields` on every write. Types are versioned in code, and adding a type is a code change plus a migration of nothing.
 
@@ -132,7 +132,7 @@ Why this shape:
 
 The cost is weaker database-level integrity on typed fields. Mitigations: Zod validation on every write, generated columns or expression indexes for fields we filter on (renewal date, status, owner), and links in a real table with foreign keys rather than ids inside JSON.
 
-The alternative is a table per type. It is simpler to query and stricter, and it suits a small, fixed set of types. Decision D3.
+The alternative was a table per type. It is simpler to query and stricter, and it suits a small, fixed set of types. D3 chose the generic table (decision 21, ADR-0006).
 
 ### 5.2 Capabilities
 
@@ -453,13 +453,13 @@ L1 and L2 can overlap: an early read-only MCP server helps seed content.
 | 18 | The audit log holds **email addresses** of actors and invitees. The log stream carries ids only (§5.6) |
 | 19 | A platform admin administers Lumen through **`/v1/admin`**: create and rename workspaces, give any account a role, invite to sign in, revoke and reinstate. Anyone else gets 404. Some of these writes bypass the organization plugin's permission model (§3, §7, ADR-0005) |
 | 20 | Workspace invitations last **seven days**, and an owner can resend one, which replaces it with a new invitation (§3) |
+| 21 | Records are stored in **one generic `record` table** with a type column, typed fields in JSONB checked by Zod in code, and a markdown body (D3, LIT-19, §5.1, ADR-0006) |
 
 ### To decide
 
 | # | Decision | Proposal |
 |---|---|---|
 | D2 | Auth library | Better Auth (user's suggestion). Pin the version at the start of L0 and check its Google, organization, API key and MCP/OAuth plugins work together |
-| D3 | One generic records table with typed JSON fields, or a table per type | Generic table (§5.1) |
 | D4 | Hosting region | Open. Render Singapore, Fly.io Sydney, or another Australian host (§10) |
 | D5 | Which agent writes need human approval | Policies and People (§9.1) |
 
@@ -469,4 +469,4 @@ L1 and L2 can overlap: an early read-only MCP server helps seed content.
 |---|---|
 | Q11 | Which Kelpie Cloud workspace or workspaces hold Nextrad's and Literad's external relationships, and does each Lumen workspace connect to its own? |
 
-Q1 to Q10, Q12 and Q13 were answered on 2026-11-28. They became these decided items: Q1 → 2 and 11, Q2 → 3, Q3 → 4, Q4 → 5, Q5 → 6, Q6 → 7, Q7 → 8, Q8 → 9, Q9 → 10, Q10 → 12, Q12 → 13, Q13 → 14. D1 became decision 1 and D6 became decision 15. Q11 is to be confirmed.
+Q1 to Q10, Q12 and Q13 were answered on 2026-11-28. They became these decided items: Q1 → 2 and 11, Q2 → 3, Q3 → 4, Q4 → 5, Q5 → 6, Q6 → 7, Q7 → 8, Q8 → 9, Q9 → 10, Q10 → 12, Q12 → 13, Q13 → 14. D1 became decision 1, D6 became decision 15 and D3 became decision 21. Q11 is to be confirmed.

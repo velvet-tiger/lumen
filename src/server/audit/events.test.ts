@@ -8,9 +8,10 @@ import { z } from 'zod'
 import { createInvitation, findInvitation } from '../auth/invitations.ts'
 import { inviteAddress } from '../auth/inviteAddress.ts'
 import { makePlatformAdmin } from '../auth/makeAdmin.ts'
+import { grantPlatformAdmin } from '../auth/platformAdmins.ts'
 import { reinstateAccess, revokeAccess } from '../auth/revocation.ts'
 import { findWorkspaceBySlug } from '../db/workspaceReads.ts'
-import { invitation, platformAdmin, session, user, workspace, workspaceInvitation, workspaceMember } from '../db/schema/index.ts'
+import { invitation, platformAdmin, record, session, user, workspace, workspaceInvitation, workspaceMember } from '../db/schema/index.ts'
 import { SEED_WORKSPACES, seedWorkspaces } from '../db/seedWorkspaces.ts'
 import { createWorkspaceService } from '../services/workspaces.ts'
 import {
@@ -26,13 +27,15 @@ import { createTestApp, createTestAuth, FROM_COMMAND_LINE, signInWithGoogle, tes
 import { connectTestDatabase } from '../testing/database.ts'
 import type { TestDatabase } from '../testing/database.ts'
 import { silentLogger } from '../testing/logger.ts'
+import { createRecordTeam, okValue, recordCaller, testNote, testRecordService } from '../testing/records.ts'
 import { addMembership, as, createTestWorkspace, signInPerson } from '../testing/workspaces.ts'
 import type { SignedInPerson, TestWorkspace } from '../testing/workspaces.ts'
 
 /**
- * Every L0 event writes exactly one audit entry, with the right action, actor
- * and surface, through the real code path. A repeat that changes nothing
- * writes nothing. A failed audit write undoes the change it would record.
+ * Every L0 event, and every record write (LIT-20), writes exactly one audit
+ * entry, with the right action, actor and surface, through the real code
+ * path. A repeat that changes nothing writes nothing. A failed audit write
+ * undoes the change it would record.
  */
 
 let database: TestDatabase
@@ -753,5 +756,86 @@ describe('a change and its audit entry commit together', () => {
     expect((await inviteThroughApi(t, email)).status).toBe(200)
     expect(await findInvitation(database.db, email)).not.toBeNull()
     only(await auditEntriesMentioning(database.db, email), 'invitation.created')
+  })
+})
+
+describe('record writes through the service (LIT-20)', () => {
+  async function storedRow(id: string) {
+    const [row] = await database.db.select().from(record).where(eq(record.id, id))
+    return row
+  }
+
+  it('writes exactly one entry per write, with the action, target, workspace and flat details', async () => {
+    const t = await createRecordTeam(database.db, 'audit')
+    const records = testRecordService(database.db)
+    const admin = await recordCaller(database.db, 'audit-admin')
+    await grantPlatformAdmin(database.db, admin.account.id)
+    const created = okValue(await records.create(t.editor, t.workspace.slug, testNote(t, { title: 'Audited title' })))
+    okValue(await records.update(t.editor, t.workspace.slug, created.id, { expectedRevision: 1, changes: { body: 'v2' } }))
+    okValue(await records.archive(t.editor, t.workspace.slug, created.id, { expectedRevision: 2 }))
+    okValue(await records.restore(t.editor, t.workspace.slug, created.id, { expectedRevision: 3 }))
+    okValue(await records.archive(t.editor, t.workspace.slug, created.id, { expectedRevision: 4 }))
+    expect(await records.hardDelete(admin, created.id, { expectedRevision: 5 })).toEqual({ kind: 'ok', value: null })
+
+    const entries = await auditEntriesAbout(database.db, created.id)
+
+    expect(entries.map((entry) => [entry.action, z.object({ revision: z.number() }).parse(entry.details).revision])).toEqual([
+      ['record.created', 1],
+      ['record.updated', 2],
+      ['record.archived', 3],
+      ['record.restored', 4],
+      ['record.archived', 5],
+      ['record.deleted', 5],
+    ])
+
+    for (const entry of entries) {
+      expect(entry).toMatchObject({ targetType: 'record', workspaceId: t.workspace.id, surface: 'api', actorKind: 'account' })
+      // No title and no slug, which is made from the title (services/records.ts, auditEntryFor).
+      expect(entry.details).toEqual({ type: 'test_note', revision: expect.any(Number) })
+    }
+
+    expect(entries.at(-1)?.actorAccountId).toBe(admin.account.id)
+    expect(entries[0]?.actorAccountId).toBe(t.editor.account.id)
+  })
+
+  async function failingFor(action: string, workspaceId: string, write: () => Promise<unknown>): Promise<void> {
+    const restore = await failAuditEntries(database.db, { action, workspaceId })
+
+    try {
+      // Drizzle wraps the database's error, which is the cause.
+      await expect(write()).rejects.toMatchObject({ cause: { message: 'test: audit entry refused' } })
+    } finally {
+      await restore()
+    }
+  }
+
+  it('undoes each kind of write when its entry cannot be written', async () => {
+    const t = await createRecordTeam(database.db, 'audit-rollback')
+    const records = testRecordService(database.db)
+    const admin = await recordCaller(database.db, 'rollback-admin')
+    await grantPlatformAdmin(database.db, admin.account.id)
+
+    await failingFor('record.created', t.workspace.id, () => records.create(t.editor, t.workspace.slug, testNote(t, { slug: 'rolled-back' })))
+    expect(okValue(await records.list(t.viewer, t.workspace.slug, { type: 'test_note' })).records).toEqual([])
+
+    const created = okValue(await records.create(t.editor, t.workspace.slug, testNote(t)))
+
+    await failingFor('record.updated', t.workspace.id, () =>
+      records.update(t.editor, t.workspace.slug, created.id, { expectedRevision: 1, changes: { body: 'lost' } }),
+    )
+    expect(await storedRow(created.id)).toMatchObject({ revision: 1, body: created.body })
+
+    await failingFor('record.archived', t.workspace.id, () => records.archive(t.editor, t.workspace.slug, created.id, { expectedRevision: 1 }))
+    expect(await storedRow(created.id)).toMatchObject({ revision: 1, archivedAt: null })
+
+    okValue(await records.archive(t.editor, t.workspace.slug, created.id, { expectedRevision: 1 }))
+    await failingFor('record.restored', t.workspace.id, () => records.restore(t.editor, t.workspace.slug, created.id, { expectedRevision: 2 }))
+    expect((await storedRow(created.id))?.revision).toBe(2)
+    expect((await storedRow(created.id))?.archivedAt).toBeInstanceOf(Date)
+
+    await failingFor('record.deleted', t.workspace.id, () => records.hardDelete(admin, created.id, { expectedRevision: 2 }))
+    expect(await storedRow(created.id)).toBeDefined()
+
+    expect((await auditEntriesAbout(database.db, created.id)).map((entry) => entry.action)).toEqual(['record.created', 'record.archived'])
   })
 })

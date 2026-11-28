@@ -1,4 +1,4 @@
-import { eq } from 'drizzle-orm'
+import { and, eq } from 'drizzle-orm'
 
 import { workspaceRoleSchema } from '../workspaceRole.ts'
 import type { WorkspaceRole } from '../workspaceRole.ts'
@@ -13,6 +13,28 @@ import { workspaceMember } from './schema/index.ts'
  */
 export async function lockMemberRole(tx: DatabaseExecutor, memberId: string): Promise<WorkspaceRole | null> {
   const [row] = await tx.select({ role: workspaceMember.role }).from(workspaceMember).where(eq(workspaceMember.id, memberId)).for('update')
+
+  // The role CHECK constraint allows only Lumen's roles, so a parse failure is a broken constraint.
+  return row === undefined ? null : workspaceRoleSchema.parse(row.role)
+}
+
+/**
+ * Locks an account's membership in a workspace until the transaction ends,
+ * for share, and reads its role. Null when there is none. For a content
+ * write that must still be allowed when it commits: a role change or a
+ * removal waits until the write is done, and a write that starts after one
+ * sees it. Pass the transaction that makes the change.
+ */
+export async function lockMembershipForShare(
+  tx: DatabaseExecutor,
+  workspaceId: string,
+  accountId: string,
+): Promise<WorkspaceRole | null> {
+  const [row] = await tx
+    .select({ role: workspaceMember.role })
+    .from(workspaceMember)
+    .where(and(eq(workspaceMember.workspaceId, workspaceId), eq(workspaceMember.userId, accountId)))
+    .for('share')
 
   // The role CHECK constraint allows only Lumen's roles, so a parse failure is a broken constraint.
   return row === undefined ? null : workspaceRoleSchema.parse(row.role)

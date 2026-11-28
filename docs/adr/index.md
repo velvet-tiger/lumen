@@ -17,6 +17,7 @@ Write an ADR for a decision that shapes the architecture and would be costly to 
 | [0003](0003-workspaces-on-better-auth-organization-plugin.md) | Workspaces on Better Auth's organization plugin, behind Lumen's routes | Accepted | 2026-11-28 |
 | [0004](0004-append-only-audit-log-in-the-same-transaction.md) | An append-only audit log, written in the same transaction as each change | Accepted | 2026-11-28 |
 | [0005](0005-platform-admin-writes-outside-the-plugin-permission-model.md) | Platform admin administration, with direct writes outside the plugin's permission model | Accepted | 2026-11-28 |
+| [0006](0006-one-generic-records-table.md) | One generic records table, with typed fields checked in code | Accepted | 2026-11-29 |
 
 ## Expected next
 
@@ -25,5 +26,4 @@ These open decisions shape the architecture, so each should become an ADR when m
 | Decision | Issue |
 |---|---|
 | D2: auth library | LIT-7 |
-| D3: how records are stored | LIT-19 |
 | D4: hosting region | LIT-5 |

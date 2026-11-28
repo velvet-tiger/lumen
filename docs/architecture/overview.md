@@ -56,7 +56,7 @@ One service and one background worker, sharing a PostgreSQL database.
 | Language | TypeScript on Node | Proposed. Built in LIT-9 |
 | Server | Hono | Proposed. Built in LIT-9 |
 | Database | PostgreSQL with Drizzle | Proposed. Built in LIT-9 |
-| Record storage | One generic records table with typed JSON fields | Open: D3, LIT-19 |
+| Record storage | One generic records table with typed JSON fields | Decided: decision 21, ADR-0006 |
 | Jobs | pg-boss | Proposed. Built in LIT-9 |
 | Auth | Better Auth | Open: D2, LIT-7 |
 | UI | React, Vite, React Router, Tailwind, shadcn/ui | Proposed. Built in LIT-9, with shadcn/ui added in LIT-17 |

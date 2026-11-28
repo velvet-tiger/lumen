@@ -22,7 +22,7 @@ const REFUSAL_BY_CONSTRAINT: Readonly<Record<string, WorkspaceConstraintRefusal>
 const CONSTRAINT_CODES = new Set(['23514', '23505'])
 
 /** The Postgres error somewhere in an error's cause chain, if there is one. */
-function findPostgresError(error: unknown): InstanceType<typeof postgres.PostgresError> | null {
+export function findPostgresError(error: unknown): InstanceType<typeof postgres.PostgresError> | null {
   let current: unknown = error
 
   for (let depth = 0; depth < 5 && current instanceof Error; depth += 1) {
