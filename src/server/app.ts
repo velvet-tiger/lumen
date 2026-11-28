@@ -4,6 +4,7 @@ import { AUTH_BASE_PATH } from './auth/createAuth.ts'
 import type { Authenticator } from './auth/createAuth.ts'
 import type { Logger } from './logger.ts'
 import { healthRoutes } from './routes/health.ts'
+import { guardAuthEndpoints } from './routes/requireSession.ts'
 import { sessionRoutes } from './routes/session.ts'
 import { safeErrorMessage } from './safeErrorMessage.ts'
 import type { DatabaseProbe } from './services/health.ts'
@@ -42,9 +43,13 @@ export function createApp(dependencies: AppDependencies): Hono {
   })
 
   app.route('/', healthRoutes({ probe: dependencies.probe, logger: dependencies.logger, timeoutMs: HEALTH_TIMEOUT_MS }))
-  app.route('/', sessionRoutes({ auth: dependencies.auth, access: dependencies.sessionAccess, logger: dependencies.logger }))
-  // Better Auth routes its own paths: sign-in, the Google callback, sign-out.
-  app.on(['GET', 'POST'], `${AUTH_BASE_PATH}/*`, (c) => dependencies.auth.handle(c.req.raw))
+  const sessionChecks = { auth: dependencies.auth, access: dependencies.sessionAccess, logger: dependencies.logger }
+
+  app.route('/', sessionRoutes(sessionChecks))
+  // Better Auth routes its own paths: sign-in, the Google callback, sign-out,
+  // and its session endpoints. The guard first ends any session whose access
+  // was withdrawn, which Better Auth itself would still accept.
+  app.on(['GET', 'POST'], `${AUTH_BASE_PATH}/*`, guardAuthEndpoints(sessionChecks), (c) => dependencies.auth.handle(c.req.raw))
 
   if (dependencies.webDirectory === null) {
     app.notFound((c) => c.json({ error: 'not_found' }, 404))

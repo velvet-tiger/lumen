@@ -237,6 +237,9 @@ export const signedOutAuthenticator: Authenticator = {
   handle: () => Promise.resolve(Response.json({ error: 'not_found' }, { status: 404 })),
   lookUpSession: () => Promise.resolve({ account: null, setCookies: [] }),
   revokeSessions: () => Promise.resolve(0),
+  carriesSession: () => false,
+  guardsPath: () => false,
+  expiredSessionCookies: [],
 }
 
 /** Session rules that let nobody keep a session. Pairs with signedOutAuthenticator. */

@@ -3,12 +3,12 @@ import type { Logger } from '../logger.ts'
 
 /**
  * What the signed-in person sees about themselves: their account and their
- * workspaces. It knows nothing about HTTP or cookies; `routes/session.ts`
- * finds the account and adapts the answer.
+ * workspaces. It knows nothing about HTTP or cookies. `routes/requireSession.ts`
+ * finds the account and applies the re-check, and `routes/session.ts` answers.
  *
- * Every read re-checks that the account is still invited and still in an
- * allowed domain. Sign-in alone would leave a revoked person signed in until
- * the session expired.
+ * Every authenticated request re-checks that the account is still invited and
+ * still in an allowed domain. Sign-in alone would leave a revoked person
+ * signed in until the session expired.
  *
  * The shape matches `sessionSchema` in `src/web/session/session.ts`.
  */
@@ -42,7 +42,7 @@ export interface SessionAccessRules {
 }
 
 export type SessionAssessment =
-  | { readonly kind: 'allowed'; readonly view: SessionView }
+  | { readonly kind: 'allowed' }
   | { readonly kind: 'revoked'; readonly reason: 'domain_not_allowed' | 'not_invited' }
 
 /**
@@ -66,7 +66,7 @@ export function describeSession(account: SignedInAccount): SessionView {
 export async function assessSession(account: SignedInAccount, rules: SessionAccessRules): Promise<SessionAssessment> {
   const recheck = recheckSession(account.email, rules.allowedDomains, await rules.isInvited(account.email))
 
-  return recheck.allowed ? { kind: 'allowed', view: describeSession(account) } : { kind: 'revoked', reason: recheck.reason }
+  return recheck.allowed ? { kind: 'allowed' } : { kind: 'revoked', reason: recheck.reason }
 }
 
 /** Ends every session of an account that may no longer sign in, and says so in the log. */

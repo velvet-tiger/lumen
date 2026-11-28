@@ -1,6 +1,9 @@
 import { DrizzleQueryError, eq } from 'drizzle-orm'
 import { betterAuth } from 'better-auth'
+import type { BetterAuthAdvancedOptions } from 'better-auth'
 import { drizzleAdapter } from 'better-auth/adapters/drizzle'
+import { getIP } from 'better-auth/api'
+import { getCookies, parseCookies } from 'better-auth/cookies'
 
 import type { AuthConfig } from '../config.ts'
 import type { Database } from '../db/connection.ts'
@@ -36,11 +39,56 @@ export const AUTH_BASE_PATH = '/v1/auth'
 export const SESSION_LIFETIME_SECONDS = 12 * 60 * 60
 
 /**
- * Per client IP, per path, over one minute. Sign-in start and the Google
- * callback get tighter limits than the default; nobody needs ten sign-ins a
- * minute. Counts live in process memory: right for one server instance, and
- * lost on restart. Several instances would each count separately, so a
- * second instance needs `storage: 'database'` and a rateLimit table.
+ * Where Better Auth reads the client IP from. Empty for now, which means a
+ * single-value x-forwarded-for.
+ *
+ * TODO(LIT-5): set ipAddressHeaders and trustedProxies to match the host's
+ * proxy before the staging deploy (LIT-11). Until then a client can set
+ * x-forwarded-for itself and pick its own rate-limit bucket. Worse, behind a
+ * proxy that appends to the header, Better Auth finds no client IP at all,
+ * every client lands in one shared bucket per path, and one client can lock
+ * everyone out of sign-in.
+ */
+const IP_ADDRESS: NonNullable<BetterAuthAdvancedOptions['ipAddress']> = {}
+
+/** Limits on starting sign-in and on Google's callback, per minute. */
+export const SIGN_IN_LIMITS = {
+  /** For a client Better Auth can tell apart by IP. Nobody needs more. */
+  perClient: { sign_in: 10, callback: 20 },
+  /**
+   * For requests with no client IP, which all share one bucket per path. A
+   * lockout then hits everyone, so the limit is higher. A client that wants
+   * more can already send its own x-forwarded-for (see IP_ADDRESS), so the
+   * higher shared limit gives an attacker nothing new.
+   */
+  shared: { sign_in: 60, callback: 60 },
+} as const
+
+/**
+ * True when Better Auth cannot tell this client apart from others. getIP
+ * returns null then, or 127.0.0.1 when NODE_ENV is "development" or "test"
+ * (checked in 1.7.28), and both mean the shared bucket.
+ */
+function sharesRateLimitBucket(request: Request): boolean {
+  const ip = getIP(request, { advanced: { ipAddress: IP_ADDRESS } })
+
+  return ip === null || ip === '127.0.0.1'
+}
+
+function limitFor(kind: 'sign_in' | 'callback') {
+  return (request: Request) => ({
+    window: 60,
+    max: sharesRateLimitBucket(request) ? SIGN_IN_LIMITS.shared[kind] : SIGN_IN_LIMITS.perClient[kind],
+  })
+}
+
+/**
+ * Per client IP, per path, over one minute. Better Auth's customRules may be
+ * a function of the request (checked in 1.7.28), which lets the shared bucket
+ * get a higher limit. Counts live in process memory: right for one server
+ * instance, and lost on restart. Several instances would each count
+ * separately, so a second instance needs `storage: 'database'` and a
+ * rateLimit table.
  */
 const RATE_LIMIT = {
   enabled: true,
@@ -48,10 +96,19 @@ const RATE_LIMIT = {
   window: 60,
   max: 100,
   customRules: {
-    '/sign-in/*': { window: 60, max: 10 },
-    '/callback/*': { window: 60, max: 20 },
+    '/sign-in/*': limitFor('sign_in'),
+    '/callback/*': limitFor('callback'),
   },
 }
+
+/**
+ * Better Auth endpoints a request with a revoked session may still reach.
+ * Starting sign-in and Google's callback go through the sign-in gate, which
+ * applies the same rules. Sign-out only ends a session. Paths are relative to
+ * AUTH_BASE_PATH; the callback is `/callback/:providerId`.
+ */
+const REVOCATION_EXEMPT_PATHS = ['/sign-in/social', '/sign-out'] as const
+const REVOCATION_EXEMPT_PREFIX = '/callback/'
 
 /**
  * Lumen never calls Google after sign-in, so it keeps none of Google's
@@ -82,6 +139,15 @@ export interface Authenticator {
   readonly lookUpSession: (requestHeaders: Headers) => Promise<SessionLookupResult>
   /** Ends every session of one account. Resolves with how many were ended. */
   readonly revokeSessions: (accountId: string) => Promise<number>
+  /** True when the request's cookies name a session, live or not. */
+  readonly carriesSession: (requestHeaders: Headers) => boolean
+  /**
+   * True for an auth path that must be checked for revoked access before
+   * Better Auth answers it. `path` is the full request path.
+   */
+  readonly guardsPath: (path: string) => boolean
+  /** Set-Cookie values that clear every session cookie in the browser. */
+  readonly expiredSessionCookies: readonly string[]
 }
 
 export interface AuthDependencies {
@@ -210,11 +276,8 @@ function authOptions(dependencies: AuthDependencies) {
       // a server cannot disable it.
       disableOriginCheck: false,
       disableCSRFCheck: false,
-      // TODO(LIT-5): once the host is chosen, set ipAddress.ipAddressHeaders
-      // and ipAddress.trustedProxies to match its proxy. Until then Better
-      // Auth trusts a single-value x-forwarded-for, which a client can set
-      // when nothing in front of Lumen overwrites it, and a request with no
-      // IP shares one rate-limit bucket per path.
+      // See IP_ADDRESS for the TODO(LIT-5) and the lockout risk.
+      ipAddress: IP_ADDRESS,
     },
     // Better Auth's usage reporting is off by default. Say so explicitly, so a
     // later default change cannot turn it on. The BETTER_AUTH_TELEMETRY
@@ -226,8 +289,19 @@ function authOptions(dependencies: AuthDependencies) {
 }
 
 /** Builds the authenticator from parsed config. No globals: everything arrives in `dependencies`. */
+/** A Set-Cookie value that expires `name` with the attributes it was set with. */
+function expiredCookie(name: string, attributes: { readonly secure?: boolean; readonly path?: string }): string {
+  const parts = [`${name}=`, 'Max-Age=0', `Path=${attributes.path ?? '/'}`, 'HttpOnly', 'SameSite=Lax']
+
+  return (attributes.secure === true ? [...parts, 'Secure'] : parts).join('; ')
+}
+
 export function createAuth(dependencies: AuthDependencies): Authenticator {
-  const auth = betterAuth(authOptions(dependencies))
+  const options = authOptions(dependencies)
+  const auth = betterAuth(options)
+  // Better Auth's own cookie names and attributes for these options,
+  // including the __Secure- prefix over https.
+  const cookies = getCookies(options)
 
   return {
     handle: (request) => auth.handler(request),
@@ -247,5 +321,27 @@ export function createAuth(dependencies: AuthDependencies): Authenticator {
     },
 
     revokeSessions: (accountId) => revokeAccountSessions(dependencies.db, accountId),
+
+    carriesSession: (requestHeaders) => {
+      const header = requestHeaders.get('cookie')
+
+      return header !== null && parseCookies(header).has(cookies.sessionToken.name)
+    },
+
+    guardsPath: (path) => {
+      if (!path.startsWith(`${AUTH_BASE_PATH}/`)) {
+        return false
+      }
+
+      const relative = path.slice(AUTH_BASE_PATH.length)
+
+      return !REVOCATION_EXEMPT_PATHS.some((exempt) => exempt === relative) && !relative.startsWith(REVOCATION_EXEMPT_PREFIX)
+    },
+
+    expiredSessionCookies: [
+      expiredCookie(cookies.sessionToken.name, cookies.sessionToken.attributes),
+      expiredCookie(cookies.sessionData.name, cookies.sessionData.attributes),
+      expiredCookie(cookies.dontRememberToken.name, cookies.dontRememberToken.attributes),
+    ],
   }
 }
