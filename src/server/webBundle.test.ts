@@ -6,7 +6,7 @@ import { afterAll, beforeAll, describe, expect, it } from 'vitest'
 
 import { createApp } from './app.ts'
 import type { DatabaseProbe } from './services/health.ts'
-import { noSessionAccess, signedOutAuthenticator } from './testing/auth.ts'
+import { noSessionAccess, noWorkspaces, signedOutAuthenticator, testAuthConfig } from './testing/auth.ts'
 import { silentLogger } from './testing/logger.ts'
 import { WebBundleError } from './webBundle.ts'
 
@@ -27,7 +27,7 @@ afterAll(() => {
 })
 
 function app() {
-  return createApp({ logger: silentLogger, probe: healthyProbe, auth: signedOutAuthenticator, sessionAccess: noSessionAccess, webDirectory: bundle })
+  return createApp({ logger: silentLogger, probe: healthyProbe, auth: signedOutAuthenticator, sessionAccess: noSessionAccess, workspaces: noWorkspaces, publicOrigin: testAuthConfig.url, webDirectory: bundle })
 }
 
 describe('serving the built UI', () => {
@@ -64,7 +64,7 @@ describe('serving the built UI', () => {
     const empty = mkdtempSync(join(tmpdir(), 'lumen-empty-'))
 
     try {
-      expect(() => createApp({ logger: silentLogger, probe: healthyProbe, auth: signedOutAuthenticator, sessionAccess: noSessionAccess, webDirectory: empty })).toThrow(WebBundleError)
+      expect(() => createApp({ logger: silentLogger, probe: healthyProbe, auth: signedOutAuthenticator, sessionAccess: noSessionAccess, workspaces: noWorkspaces, publicOrigin: testAuthConfig.url, webDirectory: empty })).toThrow(WebBundleError)
     } finally {
       rmSync(empty, { recursive: true, force: true })
     }
@@ -73,7 +73,7 @@ describe('serving the built UI', () => {
 
 describe('without a UI bundle', () => {
   it('answers a JSON 404 for any unknown path', async () => {
-    const response = await createApp({ logger: silentLogger, probe: healthyProbe, auth: signedOutAuthenticator, sessionAccess: noSessionAccess, webDirectory: null }).request('/')
+    const response = await createApp({ logger: silentLogger, probe: healthyProbe, auth: signedOutAuthenticator, sessionAccess: noSessionAccess, workspaces: noWorkspaces, publicOrigin: testAuthConfig.url, webDirectory: null }).request('/')
 
     expect(response.status).toBe(404)
     expect(await response.json()).toEqual({ error: 'not_found' })

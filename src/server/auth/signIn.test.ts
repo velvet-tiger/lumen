@@ -7,6 +7,7 @@ import { account, invitation, user } from '../db/schema/index.ts'
 import {
   createTestApp,
   noSessionAccess,
+  noWorkspaces,
   signInWithGoogle,
   testAuthConfig,
   testClientIp,
@@ -317,7 +318,7 @@ describe('Google sign-in', () => {
         },
         now: () => new Date(),
       }),
-      sessionAccess: noSessionAccess,
+      sessionAccess: noSessionAccess, workspaces: noWorkspaces, publicOrigin: testAuthConfig.url,
       webDirectory: null,
     })
 

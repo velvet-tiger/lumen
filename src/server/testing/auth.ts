@@ -13,6 +13,8 @@ import type { Database } from '../db/connection.ts'
 import { createDatabaseProbe } from '../db/probe.ts'
 import type { Logger } from '../logger.ts'
 import type { SessionAccessRules } from '../services/session.ts'
+import { createWorkspaceService } from '../services/workspaces.ts'
+import type { WorkspaceService } from '../services/workspaces.ts'
 
 /**
  * Sign-in for tests, with no network.
@@ -152,11 +154,21 @@ export function createTestAuth(db: Database, logger: Logger, config: AuthConfig 
 
 /** The app with real sign-in over a test database, serving the API only. */
 export function createTestApp(db: Database, logger: Logger, config: AuthConfig = testAuthConfig): Hono {
+  const auth = createTestAuth(db, logger, config)
+
   return createApp({
     logger,
     probe: createDatabaseProbe(db),
-    auth: createTestAuth(db, logger, config),
+    auth,
     sessionAccess: { allowedDomains: config.allowedDomains, isInvited: createInvitationLookup(db).isInvited },
+    workspaces: createWorkspaceService({
+      db,
+      changes: auth.workspaces,
+      logger,
+      allowedDomains: config.allowedDomains,
+      now: () => new Date(),
+    }),
+    publicOrigin: config.url,
     webDirectory: null,
   })
 }
@@ -229,9 +241,14 @@ export async function signInWithGoogle(app: Hono, claims: GoogleClaims, options:
   return { status: callback.status, location: new URL(location, origin), jar }
 }
 
+/** A workspace change in a test where nobody can be signed in: a bug in the test. */
+function noWorkspaceChanges(): Promise<never> {
+  return Promise.reject(new Error('signedOutAuthenticator: nobody is signed in, so no workspace change can happen'))
+}
+
 /**
  * An authenticator for tests that do not exercise sign-in: nobody is signed
- * in, and every auth path answers 404.
+ * in, every auth path answers 404, and any workspace change is a test bug.
  */
 export const signedOutAuthenticator: Authenticator = {
   handle: () => Promise.resolve(Response.json({ error: 'not_found' }, { status: 404 })),
@@ -240,7 +257,32 @@ export const signedOutAuthenticator: Authenticator = {
   carriesSession: () => false,
   guardsPath: () => false,
   expiredSessionCookies: [],
+  workspaces: {
+    addMember: noWorkspaceChanges,
+    updateMemberRole: noWorkspaceChanges,
+    removeMember: noWorkspaceChanges,
+    createInvitation: noWorkspaceChanges,
+    cancelInvitation: noWorkspaceChanges,
+    acceptInvitation: noWorkspaceChanges,
+  },
 }
 
 /** Session rules that let nobody keep a session. Pairs with signedOutAuthenticator. */
 export const noSessionAccess: SessionAccessRules = { allowedDomains: [], isInvited: () => Promise.resolve(false) }
+
+/**
+ * A workspace service for tests that do not exercise workspaces: every
+ * account is in none, and anything else is a test bug. Pairs with
+ * signedOutAuthenticator.
+ */
+export const noWorkspaces: WorkspaceService = {
+  listForAccount: () => Promise.resolve([]),
+  getWorkspace: noWorkspaceChanges,
+  listMembers: noWorkspaceChanges,
+  changeMemberRole: noWorkspaceChanges,
+  removeMember: noWorkspaceChanges,
+  invite: noWorkspaceChanges,
+  cancelInvitation: noWorkspaceChanges,
+  acceptInvitation: noWorkspaceChanges,
+  grantRole: noWorkspaceChanges,
+}

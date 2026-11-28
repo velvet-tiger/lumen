@@ -1,6 +1,7 @@
 import { Hono } from 'hono'
 
 import { describeSession } from '../services/session.ts'
+import type { WorkspaceService } from '../services/workspaces.ts'
 import { requireSession } from './requireSession.ts'
 import type { SessionCheckDependencies, SessionVariables } from './requireSession.ts'
 
@@ -12,12 +13,17 @@ export const SESSION_PATH = '/v1/session'
  * requireSession). The UI calls it on load to decide between the app and the
  * sign-in page.
  */
-export function sessionRoutes(dependencies: SessionCheckDependencies): Hono<{ Variables: SessionVariables }> {
+export function sessionRoutes(
+  dependencies: SessionCheckDependencies & { readonly workspaces: Pick<WorkspaceService, 'listForAccount'> },
+): Hono<{ Variables: SessionVariables }> {
   const routes = new Hono<{ Variables: SessionVariables }>()
 
-  routes.get(SESSION_PATH, requireSession(dependencies), (c) => {
+  routes.get(SESSION_PATH, requireSession(dependencies), async (c) => {
+    const account = c.get('account')
+    const workspaces = await dependencies.workspaces.listForAccount(account.id)
+
     c.header('Cache-Control', 'no-store')
-    return c.json(describeSession(c.get('account')), 200)
+    return c.json(describeSession(account, workspaces), 200)
   })
 
   return routes

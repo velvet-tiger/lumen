@@ -1,0 +1,76 @@
+import { randomUUID } from 'node:crypto'
+
+import type { Hono } from 'hono'
+import { expect } from 'vitest'
+
+import { createInvitation } from '../auth/invitations.ts'
+import type { Database } from '../db/connection.ts'
+import { workspace, workspaceMember } from '../db/schema/index.ts'
+import type { WorkspaceRole } from '../workspaceRole.ts'
+import { signInWithGoogle, testAuthConfig, uniqueEmail, workspaceClaims } from './auth.ts'
+
+/**
+ * Workspaces for tests. Set-up writes rows directly, so a test of one route
+ * does not depend on another. The behaviour under test always goes through
+ * the real routes, services and plugin.
+ */
+
+export interface SignedInPerson {
+  readonly accountId: string
+  readonly email: string
+  /** The Cookie header that carries the session. */
+  readonly cookie: string
+}
+
+/** Invites a fresh address, signs it in through the real Google flow, and returns its session. */
+export async function signInPerson(db: Database, app: Hono, label: string): Promise<SignedInPerson> {
+  const email = uniqueEmail(label)
+  await createInvitation(db, { email, invitedBy: null })
+  const attempt = await signInWithGoogle(app, workspaceClaims(email, { name: label }))
+
+  expect(attempt.location.searchParams.get('error')).toBeNull()
+
+  const session = await app.request('/v1/session', { headers: { cookie: attempt.jar.header() } })
+  expect(session.status).toBe(200)
+
+  const [row] = await db.query.user.findMany({ where: (table, { eq }) => eq(table.email, email), limit: 1 })
+
+  if (row === undefined) {
+    throw new Error(`Signing in ${email} created no account`)
+  }
+
+  return { accountId: row.id, email, cookie: attempt.jar.header() }
+}
+
+export interface TestWorkspace {
+  readonly id: string
+  readonly slug: string
+  readonly name: string
+}
+
+/** A workspace with a unique slug, written directly. */
+export async function createTestWorkspace(db: Database, label: string): Promise<TestWorkspace> {
+  const created = { id: randomUUID(), slug: `${label}-${randomUUID()}`, name: `${label} workspace` }
+
+  await db.insert(workspace).values(created)
+  return created
+}
+
+export async function addMembership(db: Database, workspaceId: string, accountId: string, role: WorkspaceRole): Promise<void> {
+  await db.insert(workspaceMember).values({ id: randomUUID(), workspaceId, userId: accountId, role })
+}
+
+/** Request options for `person`, with the Origin a browser on Lumen would send. */
+export function as(person: SignedInPerson, init: { readonly method?: string; readonly body?: unknown } = {}): RequestInit {
+  const headers: Record<string, string> = { cookie: person.cookie, origin: testAuthConfig.url }
+
+  if (init.body !== undefined) {
+    headers['content-type'] = 'application/json'
+  }
+
+  return {
+    method: init.method ?? 'GET',
+    headers,
+    ...(init.body === undefined ? {} : { body: JSON.stringify(init.body) }),
+  }
+}

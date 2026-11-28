@@ -46,19 +46,18 @@ export type SessionAssessment =
   | { readonly kind: 'revoked'; readonly reason: 'domain_not_allowed' | 'not_invited' }
 
 /**
- * Describes the session of a signed-in account.
+ * Describes the session of a signed-in account, given the workspaces it is a
+ * member of (`WorkspaceService.listForAccount`). Pure.
  *
  * A Google profile can have an empty name. The UI needs something to show, and
  * the address identifies the person, so it stands in for the name.
  */
-export function describeSession(account: SignedInAccount): SessionView {
+export function describeSession(account: SignedInAccount, workspaces: readonly SessionWorkspace[]): SessionView {
   const name = account.name.trim()
 
   return {
     account: { name: name.length === 0 ? account.email : name, email: account.email },
-    // TODO(LIT-15): list the workspaces the account is a member of. Until
-    // workspaces exist, nobody belongs to one, and the UI says so.
-    workspaces: [],
+    workspaces: workspaces.map(({ id, slug, name: workspaceName }) => ({ id, slug, name: workspaceName })),
   }
 }
 

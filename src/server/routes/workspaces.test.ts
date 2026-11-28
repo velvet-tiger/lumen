@@ -1,0 +1,355 @@
+import { asc, eq } from 'drizzle-orm'
+import type { Hono } from 'hono'
+import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from 'vitest'
+
+import { findInvitation as findSignInInvitation } from '../auth/invitations.ts'
+import { grantPlatformAdmin } from '../auth/platformAdmins.ts'
+import { workspaceInvitation, workspaceMember } from '../db/schema/index.ts'
+import { createTestApp, signInWithGoogle, uniqueEmail, workspaceClaims } from '../testing/auth.ts'
+import { connectTestDatabase } from '../testing/database.ts'
+import type { TestDatabase } from '../testing/database.ts'
+import { silentLogger } from '../testing/logger.ts'
+import { addMembership, as, createTestWorkspace, signInPerson } from '../testing/workspaces.ts'
+import type { SignedInPerson, TestWorkspace } from '../testing/workspaces.ts'
+
+let database: TestDatabase
+
+beforeAll(async () => {
+  database = await connectTestDatabase()
+})
+
+afterAll(async () => {
+  await database.close()
+})
+
+afterEach(() => {
+  vi.unstubAllGlobals()
+})
+
+interface World {
+  readonly app: Hono
+  readonly workspace: TestWorkspace
+  readonly other: TestWorkspace
+  readonly owner: SignedInPerson
+  readonly editor: SignedInPerson
+  readonly viewer: SignedInPerson
+  /** Owner of `other`, and in no role in `workspace`. */
+  readonly outsider: SignedInPerson
+  /** A pending invitation in `workspace`. */
+  readonly invitationId: string
+}
+
+/** Two workspaces: one with an owner, editor and viewer, and one the outsider owns. */
+async function world(label: string): Promise<World> {
+  const app = createTestApp(database.db, silentLogger)
+  // One at a time: each sign-in stubs Google's token endpoint with its own claims.
+  const owner = await signInPerson(database.db, app, `${label}-owner`)
+  const editor = await signInPerson(database.db, app, `${label}-editor`)
+  const viewer = await signInPerson(database.db, app, `${label}-viewer`)
+  const outsider = await signInPerson(database.db, app, `${label}-outsider`)
+  const workspace = await createTestWorkspace(database.db, `${label}-a`)
+  const other = await createTestWorkspace(database.db, `${label}-b`)
+  await addMembership(database.db, workspace.id, owner.accountId, 'owner')
+  await addMembership(database.db, workspace.id, editor.accountId, 'editor')
+  await addMembership(database.db, workspace.id, viewer.accountId, 'viewer')
+  await addMembership(database.db, other.id, outsider.accountId, 'owner')
+
+  const invited = await app.request(
+    `/v1/workspaces/${workspace.slug}/invitations`,
+    as(owner, { method: 'POST', body: { email: uniqueEmail(`${label}-pending`), role: 'viewer' } }),
+  )
+  expect(invited.status).toBe(201)
+  const { invitation } = (await invited.json()) as { invitation: { id: string } }
+
+  return { app, workspace, other, owner, editor, viewer, outsider, invitationId: invitation.id }
+}
+
+/** Everything stored for a workspace's members and invitations, to show a request changed nothing. */
+async function rowsOf(workspaceId: string) {
+  return {
+    members: await database.db
+      .select()
+      .from(workspaceMember)
+      .where(eq(workspaceMember.workspaceId, workspaceId))
+      .orderBy(asc(workspaceMember.id)),
+    invitations: await database.db
+      .select()
+      .from(workspaceInvitation)
+      .where(eq(workspaceInvitation.workspaceId, workspaceId))
+      .orderBy(asc(workspaceInvitation.id)),
+  }
+}
+
+/** Every workspace route, as requests one person makes against `slug`. */
+function everyRoute(w: World, slug: string) {
+  return [
+    { path: `/v1/workspaces/${slug}`, method: 'GET' },
+    { path: `/v1/workspaces/${slug}/members`, method: 'GET' },
+    { path: `/v1/workspaces/${slug}/members/${w.viewer.accountId}`, method: 'PUT', body: { role: 'editor' } },
+    { path: `/v1/workspaces/${slug}/members/${w.viewer.accountId}`, method: 'DELETE' },
+    { path: `/v1/workspaces/${slug}/invitations`, method: 'POST', body: { email: uniqueEmail('route'), role: 'viewer' } },
+    { path: `/v1/workspaces/${slug}/invitations/${w.invitationId}`, method: 'DELETE' },
+  ] as const
+}
+
+describe('workspace routes without a session', () => {
+  it('answer 401', async () => {
+    const w = await world('signed-out')
+    const routes = [...everyRoute(w, w.workspace.slug), { path: `/v1/invitations/${w.invitationId}/accept`, method: 'POST' }]
+
+    for (const route of routes) {
+      const response = await w.app.request(route.path, { method: route.method })
+
+      expect(response.status, `${route.method} ${route.path}`).toBe(401)
+      expect(await response.json()).toEqual({ error: 'unauthenticated' })
+    }
+  })
+})
+
+describe('workspace isolation', () => {
+  it('answers 404 to every route in a workspace the caller is not in, and changes nothing', async () => {
+    const w = await world('isolation')
+    const before = await rowsOf(w.workspace.id)
+
+    for (const route of everyRoute(w, w.workspace.slug)) {
+      const response = await w.app.request(route.path, as(w.outsider, route))
+
+      expect(response.status, `${route.method} ${route.path}`).toBe(404)
+      expect(response.headers.get('cache-control')).toBe('no-store')
+      expect(await response.json()).toEqual({ error: 'not_found' })
+    }
+
+    expect(await rowsOf(w.workspace.id)).toEqual(before)
+  })
+
+  it('gives a workspace that does not exist the same answer', async () => {
+    const w = await world('missing')
+
+    for (const route of everyRoute(w, 'no-such-workspace')) {
+      const response = await w.app.request(route.path, as(w.owner, route))
+
+      expect(response.status, `${route.method} ${route.path}`).toBe(404)
+      expect(await response.json()).toEqual({ error: 'not_found' })
+    }
+  })
+
+  it('does not reach one workspace through the slug of another', async () => {
+    const w = await world('cross')
+    const before = await rowsOf(w.workspace.id)
+
+    // The outsider owns `other`, and names a member and an invitation of `workspace`.
+    for (const route of everyRoute(w, w.other.slug).slice(2)) {
+      if (route.method === 'POST') {
+        continue
+      }
+
+      const response = await w.app.request(route.path, as(w.outsider, route))
+
+      expect(response.status, `${route.method} ${route.path}`).toBe(404)
+    }
+
+    expect(await rowsOf(w.workspace.id)).toEqual(before)
+  })
+
+  it('gives a platform admin no access to a workspace they are not a member of', async () => {
+    const w = await world('admin')
+    await grantPlatformAdmin(database.db, w.outsider.accountId)
+
+    const response = await w.app.request(`/v1/workspaces/${w.workspace.slug}/members`, as(w.outsider))
+
+    expect(response.status).toBe(404)
+  })
+
+  it('lists only the caller’s workspaces in the session', async () => {
+    const w = await world('session')
+
+    const response = await w.app.request('/v1/session', as(w.editor))
+    const body = (await response.json()) as { workspaces: unknown }
+
+    expect(body.workspaces).toEqual([{ id: w.workspace.id, slug: w.workspace.slug, name: w.workspace.name }])
+  })
+})
+
+describe('roles in a workspace', () => {
+  it('lets every member read the workspace and its members', async () => {
+    const w = await world('read')
+
+    for (const person of [w.owner, w.editor, w.viewer]) {
+      const workspace = await w.app.request(`/v1/workspaces/${w.workspace.slug}`, as(person))
+      expect(workspace.status).toBe(200)
+
+      const members = await w.app.request(`/v1/workspaces/${w.workspace.slug}/members`, as(person))
+      const body = (await members.json()) as { members: { email: string; role: string }[] }
+      expect(body.members.map((member) => member.role).sort()).toEqual(['editor', 'owner', 'viewer'])
+    }
+
+    const own = await w.app.request(`/v1/workspaces/${w.workspace.slug}`, as(w.viewer))
+    expect(await own.json()).toEqual({ workspace: { ...w.workspace, role: 'viewer' } })
+  })
+
+  it('answers 403 to an editor or viewer on owner-only changes, and changes nothing', async () => {
+    const w = await world('forbidden')
+    const before = await rowsOf(w.workspace.id)
+
+    for (const person of [w.editor, w.viewer]) {
+      for (const route of everyRoute(w, w.workspace.slug).slice(2)) {
+        const response = await w.app.request(route.path, as(person, route))
+
+        expect(response.status, `${route.method} ${route.path}`).toBe(403)
+        expect(await response.json()).toEqual({ error: 'forbidden' })
+      }
+    }
+
+    expect(await rowsOf(w.workspace.id)).toEqual(before)
+  })
+
+  it('lets the owner change a role and remove a member', async () => {
+    const w = await world('owner-changes')
+
+    const changed = await w.app.request(`/v1/workspaces/${w.workspace.slug}/members/${w.viewer.accountId}`, as(w.owner, { method: 'PUT', body: { role: 'editor' } }))
+    expect(changed.status).toBe(204)
+
+    const removed = await w.app.request(`/v1/workspaces/${w.workspace.slug}/members/${w.editor.accountId}`, as(w.owner, { method: 'DELETE' }))
+    expect(removed.status).toBe(204)
+
+    const roles = (await rowsOf(w.workspace.id)).members.map((member) => [member.userId, member.role])
+    expect(roles).toEqual(expect.arrayContaining([[w.viewer.accountId, 'editor'], [w.owner.accountId, 'owner']]))
+    expect(roles).toHaveLength(2)
+
+    const gone = await w.app.request(`/v1/workspaces/${w.workspace.slug}`, as(w.editor))
+    expect(gone.status).toBe(404)
+  })
+
+  it('refuses a role that is not owner, editor or viewer', async () => {
+    const w = await world('bad-role')
+
+    for (const role of ['admin', 'member', 'owner,editor']) {
+      const response = await w.app.request(`/v1/workspaces/${w.workspace.slug}/members/${w.viewer.accountId}`, as(w.owner, { method: 'PUT', body: { role } }))
+
+      expect(response.status).toBe(400)
+      expect(await response.json()).toEqual({ error: 'invalid_request' })
+    }
+  })
+
+  it('never removes or demotes the last owner', async () => {
+    const w = await world('last-owner')
+    const path = `/v1/workspaces/${w.workspace.slug}/members/${w.owner.accountId}`
+
+    const demoted = await w.app.request(path, as(w.owner, { method: 'PUT', body: { role: 'editor' } }))
+    expect(demoted.status).toBe(409)
+    expect(await demoted.json()).toEqual({ error: 'last_owner' })
+
+    const removed = await w.app.request(path, as(w.owner, { method: 'DELETE' }))
+    expect(removed.status).toBe(409)
+    expect(await removed.json()).toEqual({ error: 'last_owner' })
+
+    // With a second owner, the first may step down.
+    const promoted = await w.app.request(`/v1/workspaces/${w.workspace.slug}/members/${w.editor.accountId}`, as(w.owner, { method: 'PUT', body: { role: 'owner' } }))
+    expect(promoted.status).toBe(204)
+    expect((await w.app.request(path, as(w.owner, { method: 'PUT', body: { role: 'editor' } }))).status).toBe(204)
+  })
+
+  it('refuses a change from another origin', async () => {
+    const w = await world('origin')
+
+    const response = await w.app.request(`/v1/workspaces/${w.workspace.slug}/members/${w.viewer.accountId}`, {
+      method: 'PUT',
+      headers: { cookie: w.owner.cookie, origin: 'https://evil.example', 'content-type': 'application/json' },
+      body: JSON.stringify({ role: 'editor' }),
+    })
+
+    expect(response.status).toBe(403)
+    expect(await response.json()).toEqual({ error: 'forbidden_origin' })
+  })
+})
+
+describe('workspace invitations', () => {
+  it('creates the sign-in invitation too, and a retry returns the same invitation', async () => {
+    const w = await world('invite')
+    const email = uniqueEmail('invitee')
+    const path = `/v1/workspaces/${w.workspace.slug}/invitations`
+
+    const first = await w.app.request(path, as(w.owner, { method: 'POST', body: { email: email.toUpperCase(), role: 'editor' } }))
+    expect(first.status).toBe(201)
+    const created = (await first.json()) as { invitation: { id: string; email: string; role: string; expiresAt: string } }
+    expect(created.invitation).toMatchObject({ email, role: 'editor' })
+
+    const signIn = await findSignInInvitation(database.db, email)
+    expect(signIn?.invitedBy).toBe(w.owner.accountId)
+
+    const retry = await w.app.request(path, as(w.owner, { method: 'POST', body: { email, role: 'editor' } }))
+    expect(retry.status).toBe(200)
+    expect(await retry.json()).toEqual(created)
+
+    const otherRole = await w.app.request(path, as(w.owner, { method: 'POST', body: { email, role: 'viewer' } }))
+    expect(otherRole.status).toBe(409)
+    expect(await otherRole.json()).toEqual({ error: 'already_invited' })
+  })
+
+  it('refuses an address outside the allowed domains, and writes nothing', async () => {
+    const w = await world('invite-domain')
+    const email = uniqueEmail('outside', 'example.net')
+
+    const response = await w.app.request(`/v1/workspaces/${w.workspace.slug}/invitations`, as(w.owner, { method: 'POST', body: { email, role: 'viewer' } }))
+
+    expect(response.status).toBe(422)
+    expect(await response.json()).toEqual({ error: 'domain_not_allowed' })
+    expect(await findSignInInvitation(database.db, email)).toBeNull()
+  })
+
+  it('refuses to invite a member', async () => {
+    const w = await world('invite-member')
+
+    const response = await w.app.request(`/v1/workspaces/${w.workspace.slug}/invitations`, as(w.owner, { method: 'POST', body: { email: w.viewer.email, role: 'editor' } }))
+
+    expect(response.status).toBe(409)
+    expect(await response.json()).toEqual({ error: 'already_member' })
+  })
+
+  it('lets only the invited address accept, once', async () => {
+    const w = await world('accept')
+    const email = uniqueEmail('accepts')
+    const invited = await w.app.request(`/v1/workspaces/${w.workspace.slug}/invitations`, as(w.owner, { method: 'POST', body: { email, role: 'editor' } }))
+    const { invitation } = (await invited.json()) as { invitation: { id: string } }
+    const acceptPath = `/v1/invitations/${invitation.id}/accept`
+
+    // Someone else, signed in, gets the same answer as for no invitation at all.
+    const stranger = await w.app.request(acceptPath, as(w.outsider, { method: 'POST' }))
+    expect(stranger.status).toBe(404)
+    expect(await stranger.json()).toEqual({ error: 'not_found' })
+
+    // The workspace invitation also lets the address sign in.
+    const signIn = await signInWithGoogle(w.app, workspaceClaims(email, { name: 'Invitee' }))
+    expect(signIn.location.searchParams.get('error')).toBeNull()
+    const invitee: SignedInPerson = { accountId: '', email, cookie: signIn.jar.header() }
+
+    const accepted = await w.app.request(acceptPath, as(invitee, { method: 'POST' }))
+    expect(accepted.status).toBe(200)
+    expect(await accepted.json()).toEqual({ workspace: { ...w.workspace, role: 'editor' } })
+
+    const session = (await (await w.app.request('/v1/session', as(invitee))).json()) as { workspaces: unknown }
+    expect(session.workspaces).toEqual([{ id: w.workspace.id, slug: w.workspace.slug, name: w.workspace.name }])
+
+    expect((await w.app.request(acceptPath, as(invitee, { method: 'POST' }))).status).toBe(404)
+  })
+
+  it('lets the owner cancel an invitation, after which it cannot be accepted', async () => {
+    const w = await world('cancel')
+    const email = uniqueEmail('cancelled')
+    const invited = await w.app.request(`/v1/workspaces/${w.workspace.slug}/invitations`, as(w.owner, { method: 'POST', body: { email, role: 'viewer' } }))
+    const { invitation } = (await invited.json()) as { invitation: { id: string } }
+
+    const cancelled = await w.app.request(`/v1/workspaces/${w.workspace.slug}/invitations/${invitation.id}`, as(w.owner, { method: 'DELETE' }))
+    expect(cancelled.status).toBe(204)
+
+    const again = await w.app.request(`/v1/workspaces/${w.workspace.slug}/invitations/${invitation.id}`, as(w.owner, { method: 'DELETE' }))
+    expect(again.status).toBe(404)
+
+    const signIn = await signInWithGoogle(w.app, workspaceClaims(email))
+    const accept = await w.app.request(`/v1/invitations/${invitation.id}/accept`, {
+      method: 'POST',
+      headers: { cookie: signIn.jar.header(), origin: 'http://localhost' },
+    })
+    expect(accept.status).toBe(404)
+  })
+})

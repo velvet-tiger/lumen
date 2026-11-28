@@ -6,9 +6,11 @@ import type { Logger } from './logger.ts'
 import { healthRoutes } from './routes/health.ts'
 import { guardAuthEndpoints } from './routes/requireSession.ts'
 import { sessionRoutes } from './routes/session.ts'
+import { workspaceRoutes } from './routes/workspaces.ts'
 import { safeErrorMessage } from './safeErrorMessage.ts'
 import type { DatabaseProbe } from './services/health.ts'
 import type { SessionAccessRules } from './services/session.ts'
+import type { WorkspaceService } from './services/workspaces.ts'
 import { serveWebBundle } from './webBundle.ts'
 
 /** How long /healthz gives the database before reporting it unavailable. */
@@ -21,6 +23,10 @@ export interface AppDependencies {
   readonly auth: Authenticator
   /** Who may keep a session: checked on every session read. */
   readonly sessionAccess: SessionAccessRules
+  /** Workspaces, members and workspace invitations. */
+  readonly workspaces: WorkspaceService
+  /** The public origin (BETTER_AUTH_URL). Changes with a session cookie must come from it. */
+  readonly publicOrigin: string
   /** Directory of the built UI to serve, or null to serve the API only (development, tests). */
   readonly webDirectory: string | null
 }
@@ -45,7 +51,8 @@ export function createApp(dependencies: AppDependencies): Hono {
   app.route('/', healthRoutes({ probe: dependencies.probe, logger: dependencies.logger, timeoutMs: HEALTH_TIMEOUT_MS }))
   const sessionChecks = { auth: dependencies.auth, access: dependencies.sessionAccess, logger: dependencies.logger }
 
-  app.route('/', sessionRoutes(sessionChecks))
+  app.route('/', sessionRoutes({ ...sessionChecks, workspaces: dependencies.workspaces }))
+  app.route('/', workspaceRoutes({ ...sessionChecks, workspaces: dependencies.workspaces, publicOrigin: dependencies.publicOrigin }))
   // Better Auth routes its own paths: sign-in, the Google callback, sign-out,
   // and its session endpoints. The guard first ends any session whose access
   // was withdrawn, which Better Auth itself would still accept.

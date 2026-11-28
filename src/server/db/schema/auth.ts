@@ -45,6 +45,10 @@ export const session = pgTable(
     userId: text()
       .notNull()
       .references(() => user.id, { onDelete: 'cascade' }),
+    // The organization plugin requires this column and writes it when a
+    // person accepts a workspace invitation. Lumen ignores it: the workspace
+    // is always named in the URL, so a session has no "active" workspace.
+    activeOrganizationId: text(),
     ...timestamps,
   },
   (table) => [index('session_user_id_idx').on(table.userId)],

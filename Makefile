@@ -23,7 +23,7 @@ ENV_FILE := .env
 LOCAL_ENV_FILE := .env.local
 
 .DEFAULT_GOAL := help
-.PHONY: help setup up down reset dev worker migrate invite test typecheck lint build db-generate psql status
+.PHONY: help setup up down reset dev worker migrate invite seed admin member test typecheck lint build db-generate psql status
 
 help: ## Show this help
 	@grep -hE '^[a-zA-Z_-]+:.*?## ' $(MAKEFILE_LIST) \
@@ -86,6 +86,24 @@ invite: migrate ## Invite an address to sign in: make invite EMAIL=person@exampl
 		exit 1; \
 	fi
 	@npm run --silent invite -- "$$EMAIL"
+
+seed: migrate ## Create the Company, Nextrad and Literad workspaces if missing
+	@npm run --silent seed
+
+# EMAIL, WORKSPACE and ROLE are read from the shell environment, like invite.
+admin: migrate ## Make an account a platform admin: make admin EMAIL=person@example.com
+	@if [ -z "$$EMAIL" ]; then \
+		echo "Set EMAIL, for example: make admin EMAIL=person@example.com" >&2; \
+		exit 1; \
+	fi
+	@npm run --silent admin -- "$$EMAIL"
+
+member: migrate ## Give an account a workspace role: make member EMAIL=... WORKSPACE=company ROLE=owner
+	@if [ -z "$$EMAIL" ] || [ -z "$$WORKSPACE" ] || [ -z "$$ROLE" ]; then \
+		echo "Set EMAIL, WORKSPACE and ROLE, for example: make member EMAIL=person@example.com WORKSPACE=company ROLE=owner" >&2; \
+		exit 1; \
+	fi
+	@npm run --silent member -- "$$EMAIL" "$$WORKSPACE" "$$ROLE"
 
 test: up ## Start Postgres, then run the tests
 	npm test

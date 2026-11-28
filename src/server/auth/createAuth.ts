@@ -7,14 +7,20 @@ import { getCookies, parseCookies } from 'better-auth/cookies'
 
 import type { AuthConfig } from '../config.ts'
 import type { Database } from '../db/connection.ts'
-import { account, session, user, verification } from '../db/schema/index.ts'
+import { account, session, user, verification, workspace, workspaceInvitation, workspaceMember } from '../db/schema/index.ts'
 import type { Logger } from '../logger.ts'
 import { safeErrorMessage } from '../safeErrorMessage.ts'
+import type { WorkspaceRole } from '../workspaceRole.ts'
 import { createBetterAuthLogger } from './betterAuthLogger.ts'
 import type { InvitationLookup } from './invitations.ts'
+import { isPlatformAdmin } from './platformAdmins.ts'
 import { revokeAccountSessions } from './sessions.ts'
 import { createSignInGate } from './signInGate.ts'
 import { googleHostedDomain } from './signInPolicy.ts'
+import { classifyWorkspaceError, workspacePlugin, workspacePluginPaths } from './workspacePlugin.ts'
+import type { WorkspaceRefusal } from './workspacePlugin.ts'
+
+export type { WorkspaceRefusal } from './workspacePlugin.ts'
 
 /**
  * Builds Lumen's sign-in on Better Auth 1.7.28 (pinned for LIT-7).
@@ -132,6 +138,49 @@ export interface SessionLookupResult {
   readonly setCookies: readonly string[]
 }
 
+/**
+ * Proof of who is calling, for a workspace change made on their behalf. The
+ * plugin re-reads the session from it and applies its own checks as well as
+ * Lumen's. Opaque outside `src/server/auth/`: routes pass the request's
+ * headers in, services pass the value through.
+ */
+export interface CallerCredentials {
+  readonly headers: Headers
+}
+
+/** A workspace change either happened, or was refused for a reason the caller can act on. */
+export type WorkspaceChange<Value> =
+  | { readonly kind: 'done'; readonly value: Value }
+  | { readonly kind: 'refused'; readonly refusal: WorkspaceRefusal }
+
+/**
+ * The workspace changes services make through the organization plugin. Reads
+ * do not come through here: they go through the scope (db/workspaceScope.ts).
+ * Every role is typed as Lumen's; the database refuses any other (ADR-0003).
+ */
+export interface WorkspaceChanges {
+  /** Adds an account to a workspace with no caller session. For the command line and other trusted code only. */
+  readonly addMember: (input: {
+    readonly workspaceId: string
+    readonly accountId: string
+    readonly role: WorkspaceRole
+  }) => Promise<WorkspaceChange<{ readonly memberId: string }>>
+  readonly updateMemberRole: (
+    caller: CallerCredentials,
+    input: { readonly workspaceId: string; readonly memberId: string; readonly role: WorkspaceRole },
+  ) => Promise<WorkspaceChange<null>>
+  readonly removeMember: (
+    caller: CallerCredentials,
+    input: { readonly workspaceId: string; readonly memberId: string },
+  ) => Promise<WorkspaceChange<null>>
+  readonly createInvitation: (
+    caller: CallerCredentials,
+    input: { readonly workspaceId: string; readonly email: string; readonly role: WorkspaceRole },
+  ) => Promise<WorkspaceChange<{ readonly invitationId: string; readonly expiresAt: Date }>>
+  readonly cancelInvitation: (caller: CallerCredentials, input: { readonly invitationId: string }) => Promise<WorkspaceChange<null>>
+  readonly acceptInvitation: (caller: CallerCredentials, input: { readonly invitationId: string }) => Promise<WorkspaceChange<null>>
+}
+
 export interface Authenticator {
   /** Answers a request under AUTH_BASE_PATH: sign-in, the Google callback, sign-out. */
   readonly handle: (request: Request) => Promise<Response>
@@ -148,6 +197,8 @@ export interface Authenticator {
   readonly guardsPath: (path: string) => boolean
   /** Set-Cookie values that clear every session cookie in the browser. */
   readonly expiredSessionCookies: readonly string[]
+  /** Workspace changes through the organization plugin. */
+  readonly workspaces: WorkspaceChanges
 }
 
 export interface AuthDependencies {
@@ -169,6 +220,7 @@ async function findAccountEmail(db: Database, userId: string): Promise<string | 
 function authOptions(dependencies: AuthDependencies) {
   const { config, db, logger, invitations, now } = dependencies
   const publicUrl = new URL(config.url)
+  const workspaces = workspacePlugin({ mayCreateWorkspace: (accountId) => isPlatformAdmin(db, accountId) })
 
   return {
     appName: 'Lumen',
@@ -178,11 +230,15 @@ function authOptions(dependencies: AuthDependencies) {
     trustedOrigins: [publicUrl.origin],
     database: drizzleAdapter(db, {
       provider: 'pg',
-      schema: { user, session, account, verification },
+      schema: { user, session, account, verification, workspace, workspaceMember, workspaceInvitation },
       // Creating an account writes a user and its Google account. Without a
       // transaction a failure between the two leaves a user who cannot sign in.
       transaction: true,
     }),
+    plugins: [workspaces],
+    // The plugin's HTTP paths answer 404. Lumen's routes are the only way in
+    // to workspaces, and they call the plugin server-side (ADR-0003).
+    disabledPaths: [...workspacePluginPaths(workspaces)],
     emailAndPassword: { enabled: false },
     session: {
       expiresIn: SESSION_LIFETIME_SECONDS,
@@ -295,6 +351,107 @@ function expiredCookie(name: string, attributes: { readonly secure?: boolean; re
   return (attributes.secure === true ? [...parts, 'Secure'] : parts).join('; ')
 }
 
+/**
+ * The Better Auth instance itself. Only `createAuth` and tests inside
+ * `src/server/auth/` use it, to reach the plugin directly.
+ */
+export function createBetterAuth(dependencies: AuthDependencies) {
+  return betterAuth(authOptions(dependencies))
+}
+
+type BetterAuthInstance = ReturnType<typeof createBetterAuth>
+
+/**
+ * Runs one plugin call. A refusal Lumen expects becomes a `refused` result;
+ * anything else is rethrown, so a bug still fails the request.
+ */
+async function change<Value>(call: () => Promise<Value>): Promise<WorkspaceChange<Value>> {
+  try {
+    return { kind: 'done', value: await call() }
+  } catch (error: unknown) {
+    const refusal = classifyWorkspaceError(error)
+
+    if (refusal === null) {
+      throw error
+    }
+
+    return { kind: 'refused', refusal }
+  }
+}
+
+function workspaceChanges(auth: BetterAuthInstance): WorkspaceChanges {
+  return {
+    addMember: async (input) => {
+      const result = await change(() =>
+        auth.api.addMember({ body: { userId: input.accountId, organizationId: input.workspaceId, role: input.role } }),
+      )
+
+      if (result.kind === 'refused') {
+        return result
+      }
+
+      if (result.value === null) {
+        throw new Error(`The organization plugin added no member for account ${input.accountId} in workspace ${input.workspaceId}`)
+      }
+
+      return { kind: 'done', value: { memberId: result.value.id } }
+    },
+
+    updateMemberRole: async (caller, input) => {
+      const result = await change(() =>
+        auth.api.updateMemberRole({
+          headers: caller.headers,
+          body: { memberId: input.memberId, role: input.role, organizationId: input.workspaceId },
+        }),
+      )
+
+      return result.kind === 'refused' ? result : { kind: 'done', value: null }
+    },
+
+    removeMember: async (caller, input) => {
+      const result = await change(() =>
+        auth.api.removeMember({
+          headers: caller.headers,
+          body: { memberIdOrEmail: input.memberId, organizationId: input.workspaceId },
+        }),
+      )
+
+      return result.kind === 'refused' ? result : { kind: 'done', value: null }
+    },
+
+    createInvitation: async (caller, input) => {
+      const result = await change(() =>
+        auth.api.createInvitation({
+          headers: caller.headers,
+          body: { email: input.email, role: input.role, organizationId: input.workspaceId },
+        }),
+      )
+
+      if (result.kind === 'refused') {
+        return result
+      }
+
+      return { kind: 'done', value: { invitationId: result.value.id, expiresAt: new Date(result.value.expiresAt) } }
+    },
+
+    cancelInvitation: async (caller, input) => {
+      const result = await change(() =>
+        auth.api.cancelInvitation({ headers: caller.headers, body: { invitationId: input.invitationId } }),
+      )
+
+      return result.kind === 'refused' ? result : { kind: 'done', value: null }
+    },
+
+    acceptInvitation: async (caller, input) => {
+      const result = await change(() =>
+        auth.api.acceptInvitation({ headers: caller.headers, body: { invitationId: input.invitationId } }),
+      )
+
+      return result.kind === 'refused' ? result : { kind: 'done', value: null }
+    },
+  }
+}
+
 /** Builds the authenticator from parsed config. No globals: everything arrives in `dependencies`. */
 export function createAuth(dependencies: AuthDependencies): Authenticator {
   const options = authOptions(dependencies)
@@ -343,5 +500,7 @@ export function createAuth(dependencies: AuthDependencies): Authenticator {
       expiredCookie(cookies.sessionData.name, cookies.sessionData.attributes),
       expiredCookie(cookies.dontRememberToken.name, cookies.dontRememberToken.attributes),
     ],
+
+    workspaces: workspaceChanges(auth),
   }
 }

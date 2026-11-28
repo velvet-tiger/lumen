@@ -7,3 +7,11 @@
  * here as it is added, then run `make db-generate`.
  */
 export { account, invitation, session, user, verification } from './auth.ts'
+export {
+  platformAdmin,
+  WORKSPACE_INVITATION_STATUSES,
+  WORKSPACE_ROLES,
+  workspace,
+  workspaceInvitation,
+  workspaceMember,
+} from './workspaces.ts'

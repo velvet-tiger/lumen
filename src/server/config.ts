@@ -90,6 +90,8 @@ const serverSchema = databaseSchema.extend(authSchema.shape).extend({
   PORT: z.coerce.number().int().min(1).max(65535),
 })
 
+const memberToolSchema = databaseSchema.extend(authSchema.shape)
+
 const invitationSchema = databaseSchema.extend({
   AUTH_ALLOWED_DOMAINS: allowedDomains,
 })
@@ -123,6 +125,14 @@ export interface ServerConfig extends DatabaseConfig {
 /** Config for `make invite`: the database, and the domains an invitation may name. */
 export interface InvitationConfig extends DatabaseConfig {
   readonly allowedDomains: readonly string[]
+}
+
+/**
+ * Config for `make member`, which calls the organization plugin and so builds
+ * the same authenticator as the server. It needs no port.
+ */
+export interface MemberToolConfig extends DatabaseConfig {
+  readonly auth: AuthConfig
 }
 
 export interface TestConfig {
@@ -188,6 +198,24 @@ export function parseServerConfig(source: EnvironmentSource): ServerConfig {
     databaseUrl: parsed.DATABASE_URL,
     logLevel: parsed.LOG_LEVEL,
     port: parsed.PORT,
+    auth: {
+      secret: parsed.BETTER_AUTH_SECRET,
+      url: parsed.BETTER_AUTH_URL,
+      googleClientId: parsed.GOOGLE_CLIENT_ID,
+      googleClientSecret: parsed.GOOGLE_CLIENT_SECRET,
+      allowedDomains: parsed.AUTH_ALLOWED_DOMAINS,
+    },
+  }
+}
+
+/** Config for the `make member` script. Refuses the same variables as the server. */
+export function parseMemberToolConfig(source: EnvironmentSource): MemberToolConfig {
+  refuseForbiddenAuthVariables(source)
+  const parsed = parse(memberToolSchema, source)
+
+  return {
+    databaseUrl: parsed.DATABASE_URL,
+    logLevel: parsed.LOG_LEVEL,
     auth: {
       secret: parsed.BETTER_AUTH_SECRET,
       url: parsed.BETTER_AUTH_URL,
