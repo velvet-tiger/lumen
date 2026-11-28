@@ -2,7 +2,7 @@
 title: State tracker
 description: What is built, what is decided, and what to work on next. Living checklist against the Linear issues.
 status: active
-updated: 2026-11-28
+updated: 2026-11-29
 type: Plan
 related:
   - plan.md
@@ -20,7 +20,7 @@ Tick an item only when its work exists and is verified: code that builds and is 
 
 ## Snapshot
 
-**The app scaffold is built (LIT-9).** It has a Hono server, Postgres with Drizzle migrations, a pg-boss worker, a React UI and `/healthz`, with tests against real Postgres. Google sign-in for invited addresses is built (LIT-12) and works against real Google. Workspaces, roles and workspace isolation are built (LIT-15) on Better Auth's organization plugin, behind Lumen's own routes (ADR-0003). The app shell (LIT-17) reads the real session, which now lists the person's workspaces. The audit log is built (LIT-13, ADR-0004): every L0 security event writes an append-only entry in the same transaction as its change. The admin screens are built (LIT-16, ADR-0005): a platform admin sets up workspaces and invites the first people from the UI, and owners manage members and invitations in each workspace's Settings. No records yet. The plan is agreed in outline, with four decisions and one question still open.
+**The app scaffold is built (LIT-9).** It has a Hono server, Postgres with Drizzle migrations, a pg-boss worker, a React UI and `/healthz`, with tests against real Postgres. Google sign-in for invited addresses is built (LIT-12) and works against real Google. Workspaces, roles and workspace isolation are built (LIT-15) on Better Auth's organization plugin, behind Lumen's own routes (ADR-0003). The app shell (LIT-17) reads the real session, which now lists the person's workspaces. The audit log is built (LIT-13, ADR-0004): every L0 security event writes an append-only entry in the same transaction as its change. The admin screens are built (LIT-16, ADR-0005): a platform admin sets up workspaces and invites the first people from the UI, and owners manage members and invitations in each workspace's Settings. No records yet. The plan is agreed in outline, with three decisions and one question still open.
 
 ## What to work on next
 
@@ -29,14 +29,12 @@ These issues have nothing left blocking them:
 1. **LIT-7: Spike on Better Auth (D2).** Sign-in and workspaces are built on the pinned version. The combined test of API keys, the passkey and OAuth for MCP is still missing.
 2. **LIT-10: Run CI on every push.** The commands it needs now exist.
 3. **LIT-5: Decide the hosting region (D4).** Blocks the staging deploy and attachments.
-4. **LIT-19: Decide how records are stored (D3).** Blocks the record engine in L1. Can start now.
 
 ## Open decisions
 
 | Decision | Issue | Blocks |
 |---|---|---|
 | D2: auth library | LIT-7 | Sign-in, workspaces, API keys, OAuth |
-| D3: record storage | LIT-19 | The record engine and everything in L1 |
 | D4: hosting region | LIT-5 | Staging, attachments, and choosing every vendor that holds Lumen data |
 | D5: which agent writes need approval | LIT-59 | Proposals (L4) |
 | Q11: Kelpie workspace mapping | LIT-48 | The Kelpie connection (L3) |
@@ -60,7 +58,7 @@ These issues have nothing left blocking them:
 
 ## L1: Records and handbook
 
-- [ ] LIT-19 Decide how records are stored (D3)
+- [x] LIT-19 Decide how records are stored (D3). Decided as decision 21: one generic `record` table (ADR-0006)
 - [ ] LIT-20 Record engine
 - [ ] LIT-21 Revisions, history and revert
 - [ ] LIT-22 Links between records, including across workspaces
