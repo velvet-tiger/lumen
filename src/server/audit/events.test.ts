@@ -790,7 +790,8 @@ describe('record writes through the service (LIT-20)', () => {
 
     for (const entry of entries) {
       expect(entry).toMatchObject({ targetType: 'record', workspaceId: t.workspace.id, surface: 'api', actorKind: 'account' })
-      expect(entry.details).toEqual({ type: 'test_note', slug: 'audited-title', revision: expect.any(Number) })
+      // No title and no slug, which is made from the title (services/records.ts, auditEntryFor).
+      expect(entry.details).toEqual({ type: 'test_note', revision: expect.any(Number) })
     }
 
     expect(entries.at(-1)?.actorAccountId).toBe(admin.account.id)

@@ -118,3 +118,31 @@ export function testNote(team: RecordTeam, overrides: Partial<CreateRecordInput>
     ...overrides,
   }
 }
+
+/**
+ * The database, with `step` run once just before the first transaction
+ * starts. For tests of a change made by someone else between the service's
+ * checks and its write: the service reads first, then writes in one
+ * transaction, so `step` lands exactly in that gap. `step` must use the real
+ * database, not this one.
+ */
+export function withStepBeforeTransaction(db: Database, step: () => Promise<void>): Database {
+  let pending = true
+
+  return new Proxy(db, {
+    get(target, property, receiver) {
+      if (property !== 'transaction') {
+        return Reflect.get(target, property, receiver)
+      }
+
+      return async (...args: Parameters<Database['transaction']>) => {
+        if (pending) {
+          pending = false
+          await step()
+        }
+
+        return target.transaction(...args)
+      }
+    },
+  })
+}

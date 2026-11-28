@@ -76,7 +76,8 @@ export async function updateRecordAtRevision(
  * Deletes the record when it is archived and still at `revision`, and gives
  * back the row deleted. Null, deleting nothing, when it is not. For a
  * platform admin's hard delete only, so it has no workspace scope
- * (ADR-0005). Records it owned keep no owner (`on delete set null`).
+ * (ADR-0005). The owner foreign key refuses it while another record names
+ * this one as its owner.
  */
 export async function deleteArchivedRecordAtRevision(tx: DatabaseExecutor, recordId: string, revision: number): Promise<RecordRow | null> {
   const [row] = await tx

@@ -1,16 +1,19 @@
 import { randomUUID } from 'node:crypto'
 
-import { eq, sql } from 'drizzle-orm'
+import { and, eq, sql } from 'drizzle-orm'
 import { afterAll, beforeAll, describe, expect, it } from 'vitest'
 
 import { grantPlatformAdmin } from '../auth/platformAdmins.ts'
-import { record } from '../db/schema/index.ts'
+import { classifyRecordConstraint } from '../db/recordConstraints.ts'
+import { record, workspaceMember } from '../db/schema/index.ts'
+import { RECORD_BODY_MAX_CHARACTERS, RECORD_FIELDS_MAX_BYTES } from '../records/recordRules.ts'
 import { auditEntriesAbout } from '../testing/audit.ts'
 import { connectTestDatabase } from '../testing/database.ts'
 import type { TestDatabase } from '../testing/database.ts'
 import { createRecordingLogger } from '../testing/logger.ts'
-import { createRecordTeam, okValue, recordCaller, testNote, testRecordService, testRecordTypes } from '../testing/records.ts'
+import { createRecordTeam, okValue, recordCaller, testNote, testRecordService, testRecordTypes, withStepBeforeTransaction } from '../testing/records.ts'
 import { createRecordService, encodeRecordCursor, StoredRecordMismatchError } from './records.ts'
+import type { RecordCaller } from './records.ts'
 
 let database: TestDatabase
 
@@ -396,11 +399,232 @@ describe('the database rules on records', () => {
     }
     const insert = (overrides: object) => database.db.insert(record).values({ id: randomUUID(), slug: `s-${randomUUID()}`, ...base, ...overrides })
 
-    await expect(insert({ title: '  ' })).rejects.toThrow()
-    await expect(insert({ slug: 'Bad Slug' })).rejects.toThrow()
-    await expect(insert({ classification: 'secret' })).rejects.toThrow()
-    await expect(insert({ revision: 0 })).rejects.toThrow()
-    await expect(insert({ fields: [] })).rejects.toThrow()
-    await expect(insert({ workspaceId: randomUUID() })).rejects.toThrow()
+    // Drizzle wraps the database's error, which is the cause.
+    const refusedBy = (constraint: string) => ({ cause: { constraint_name: constraint } })
+
+    await expect(insert({ title: '  ' })).rejects.toMatchObject(refusedBy('record_title_check'))
+    await expect(insert({ slug: 'Bad Slug' })).rejects.toMatchObject(refusedBy('record_slug_check'))
+    await expect(insert({ classification: 'secret' })).rejects.toMatchObject(refusedBy('record_classification_check'))
+    await expect(insert({ revision: 0 })).rejects.toMatchObject(refusedBy('record_revision_check'))
+    await expect(insert({ fields: [] })).rejects.toMatchObject(refusedBy('record_fields_check'))
+    await expect(insert({ workspaceId: randomUUID() })).rejects.toMatchObject(refusedBy('record_workspace_id_workspace_id_fk'))
+    await expect(insert({ ownerId: randomUUID() })).rejects.toMatchObject(refusedBy('record_owner_id_record_id_fk'))
+  })
+})
+
+/** An account that is a platform admin and a member of no workspace. */
+async function platformAdmin(label: string): Promise<RecordCaller> {
+  const admin = await recordCaller(database.db, label)
+
+  await grantPlatformAdmin(database.db, admin.account.id)
+  return admin
+}
+
+describe('hard-deleting a Person who owns records', () => {
+  it('refuses while a record in another workspace names them as owner, and changes nothing', async () => {
+    const company = await team('owner-in-use-company')
+    const elsewhere = await team('owner-in-use-elsewhere')
+    const records = service()
+    const admin = await platformAdmin('owner-in-use-admin')
+    const owned = okValue(await records.create(elsewhere.editor, elsewhere.workspace.slug, testNote(elsewhere, { ownerId: company.person.id })))
+    okValue(await records.archive(company.editor, company.workspace.slug, company.person.id, { expectedRevision: 1 }))
+
+    const outcome = await records.hardDelete(admin, company.person.id, { expectedRevision: 2 })
+
+    expect(outcome).toMatchObject({ kind: 'refused', refusal: 'owner_in_use' })
+    expect(await storedRow(company.person.id)).toMatchObject({ revision: 2 })
+    expect(await storedRow(owned.id)).toMatchObject({ ownerId: company.person.id, revision: 1 })
+    expect((await auditEntriesAbout(database.db, company.person.id)).map((entry) => entry.action)).toEqual(['record.created', 'record.archived'])
+  })
+
+  it('deletes a Person who owns nothing', async () => {
+    const t = await team('owner-free')
+    const records = service()
+    const admin = await platformAdmin('owner-free-admin')
+    okValue(await records.archive(t.editor, t.workspace.slug, t.person.id, { expectedRevision: 1 }))
+
+    expect(await records.hardDelete(admin, t.person.id, { expectedRevision: 2 })).toEqual({ kind: 'ok', value: null })
+    expect(await storedRow(t.person.id)).toBeUndefined()
+  })
+
+  it('reads the owner key refusing a delete as owner_in_use, and a write naming a missing owner as invalid_owner', async () => {
+    const t = await team('owner-key')
+    okValue(await service().create(t.editor, t.workspace.slug, testNote(t)))
+    const rejection = (query: PromiseLike<unknown>) =>
+      Promise.resolve(query).then(
+        () => null,
+        (error: unknown) => error,
+      )
+
+    // Writes that skip the service's checks: the races the key covers.
+    const deleteError = await rejection(database.db.delete(record).where(eq(record.id, t.person.id)))
+    const writeError = await rejection(database.db.update(record).set({ ownerId: randomUUID() }).where(eq(record.ownerId, t.person.id)))
+
+    expect(classifyRecordConstraint(deleteError, 'delete')).toBe('owner_in_use')
+    expect(classifyRecordConstraint(writeError, 'write')).toBe('invalid_owner')
+    expect(await storedRow(t.person.id)).toBeDefined()
+  })
+})
+
+describe('an owner removed between the check and the write', () => {
+  it('answers invalid_owner on create and on update, writing nothing', async () => {
+    const t = await team('owner-race')
+    const removeOwner = (id: string) => async () => {
+      await database.db.delete(record).where(eq(record.id, id))
+    }
+
+    const created = await testRecordService(withStepBeforeTransaction(database.db, removeOwner(t.person.id))).create(
+      t.editor,
+      t.workspace.slug,
+      testNote(t),
+    )
+    expect(created).toMatchObject({ kind: 'refused', refusal: 'invalid_owner' })
+    expect(okValue(await service().list(t.viewer, t.workspace.slug, { type: 'test_note' })).records).toEqual([])
+
+    const second = okValue(
+      await service().create(t.editor, t.workspace.slug, { type: 'person', title: 'Sam Example', status: 'current', body: '', fields: { role: 'Ops' } }),
+    )
+    const third = okValue(
+      await service().create(t.editor, t.workspace.slug, { type: 'person', title: 'Kim Example', status: 'current', body: '', fields: { role: 'Ops' } }),
+    )
+    const owned = okValue(await service().create(t.editor, t.workspace.slug, testNote(t, { ownerId: second.id })))
+
+    const updated = await testRecordService(withStepBeforeTransaction(database.db, removeOwner(third.id))).update(
+      t.editor,
+      t.workspace.slug,
+      owned.id,
+      { expectedRevision: 1, changes: { ownerId: third.id } },
+    )
+    expect(updated).toMatchObject({ kind: 'refused', refusal: 'invalid_owner' })
+    expect(await storedRow(owned.id)).toMatchObject({ ownerId: second.id, revision: 1 })
+  })
+})
+
+describe('an archived Person as owner', () => {
+  it('is refused as invalid_owner on create and on update', async () => {
+    const t = await team('archived-owner')
+    const records = service()
+    const owned = okValue(await records.create(t.editor, t.workspace.slug, testNote(t)))
+    const former = okValue(
+      await records.create(t.editor, t.workspace.slug, { type: 'person', title: 'Former Example', status: 'former', body: '', fields: { role: 'x' } }),
+    )
+    okValue(await records.archive(t.editor, t.workspace.slug, former.id, { expectedRevision: 1 }))
+
+    expect(refusalOf(await records.create(t.editor, t.workspace.slug, testNote(t, { slug: 'new', ownerId: former.id })))).toBe('invalid_owner')
+    expect(refusalOf(await records.update(t.editor, t.workspace.slug, owned.id, { expectedRevision: 1, changes: { ownerId: former.id } }))).toBe(
+      'invalid_owner',
+    )
+  })
+})
+
+describe('size limits', () => {
+  it('refuses a body or fields over the limit, on create and on update', async () => {
+    const t = await team('size')
+    const records = service()
+    const longBody = 'x'.repeat(RECORD_BODY_MAX_CHARACTERS + 1)
+    const bigFields = { topic: 'x'.repeat(RECORD_FIELDS_MAX_BYTES) }
+
+    const bodyCreate = await records.create(t.editor, t.workspace.slug, testNote(t, { body: longBody }))
+    expect(bodyCreate).toMatchObject({ kind: 'refused', refusal: 'too_large', issues: [{ path: 'body' }] })
+    const fieldsCreate = await records.create(t.editor, t.workspace.slug, testNote(t, { fields: bigFields }))
+    expect(fieldsCreate).toMatchObject({ kind: 'refused', refusal: 'too_large', issues: [{ path: 'fields' }] })
+
+    const created = okValue(await records.create(t.editor, t.workspace.slug, testNote(t, { body: 'x'.repeat(RECORD_BODY_MAX_CHARACTERS) })))
+    const bodyUpdate = await records.update(t.editor, t.workspace.slug, created.id, { expectedRevision: 1, changes: { body: longBody } })
+    expect(bodyUpdate).toMatchObject({ kind: 'refused', refusal: 'too_large', issues: [{ path: 'changes.body' }] })
+    const fieldsUpdate = await records.update(t.editor, t.workspace.slug, created.id, { expectedRevision: 1, changes: { fields: bigFields } })
+    expect(fieldsUpdate).toMatchObject({ kind: 'refused', refusal: 'too_large', issues: [{ path: 'fields' }] })
+    expect((await storedRow(created.id))?.revision).toBe(1)
+  })
+})
+
+describe('a role lost between the scope check and the write', () => {
+  function membershipOf(caller: RecordCaller, workspaceId: string) {
+    return and(eq(workspaceMember.workspaceId, workspaceId), eq(workspaceMember.userId, caller.account.id))
+  }
+
+  it('answers forbidden for a caller demoted to viewer, and writes nothing', async () => {
+    const t = await team('demoted')
+    const created = okValue(await service().create(t.editor, t.workspace.slug, testNote(t)))
+    const demote = async () => {
+      await database.db.update(workspaceMember).set({ role: 'viewer' }).where(membershipOf(t.editor, t.workspace.id))
+    }
+
+    const update = await testRecordService(withStepBeforeTransaction(database.db, demote)).update(t.editor, t.workspace.slug, created.id, {
+      expectedRevision: 1,
+      changes: { body: 'after demotion' },
+    })
+    expect(update).toMatchObject({ kind: 'refused', refusal: 'forbidden' })
+    expect(await storedRow(created.id)).toMatchObject({ revision: 1, body: created.body })
+  })
+
+  it('answers not_found for a caller removed from the workspace, and writes nothing', async () => {
+    const t = await team('removed')
+    const remove = async () => {
+      await database.db.delete(workspaceMember).where(membershipOf(t.editor, t.workspace.id))
+    }
+
+    const create = await testRecordService(withStepBeforeTransaction(database.db, remove)).create(t.editor, t.workspace.slug, testNote(t))
+    expect(create).toMatchObject({ kind: 'refused', refusal: 'not_found' })
+    expect(okValue(await service().list(t.viewer, t.workspace.slug, { type: 'test_note' })).records).toEqual([])
+  })
+
+  it('stops an archive and a restore the same way', async () => {
+    const t = await team('demoted-move')
+    const created = okValue(await service().create(t.editor, t.workspace.slug, testNote(t)))
+    const demoteEditor = async () => {
+      await database.db.update(workspaceMember).set({ role: 'viewer' }).where(membershipOf(t.editor, t.workspace.id))
+    }
+
+    const archive = await testRecordService(withStepBeforeTransaction(database.db, demoteEditor)).archive(t.editor, t.workspace.slug, created.id, {
+      expectedRevision: 1,
+    })
+    expect(archive).toMatchObject({ kind: 'refused', refusal: 'forbidden' })
+
+    okValue(await service().archive(t.owner, t.workspace.slug, created.id, { expectedRevision: 1 }))
+    const demoteOwner = async () => {
+      await database.db.update(workspaceMember).set({ role: 'viewer' }).where(membershipOf(t.owner, t.workspace.id))
+    }
+    // The owner trigger keeps an owner, so a second owner takes over first.
+    await database.db.update(workspaceMember).set({ role: 'owner' }).where(membershipOf(t.editor, t.workspace.id))
+    const restore = await testRecordService(withStepBeforeTransaction(database.db, demoteOwner)).restore(t.owner, t.workspace.slug, created.id, {
+      expectedRevision: 2,
+    })
+    expect(restore).toMatchObject({ kind: 'refused', refusal: 'forbidden' })
+    expect(await storedRow(created.id)).toMatchObject({ revision: 2 })
+  })
+})
+
+describe('a hard delete racing a restore', () => {
+  it('answers stale when a restore commits between the delete\'s checks and its delete', async () => {
+    const t = await team('delete-race')
+    const admin = await platformAdmin('delete-race-admin')
+    const created = okValue(await service().create(t.editor, t.workspace.slug, testNote(t)))
+    okValue(await service().archive(t.editor, t.workspace.slug, created.id, { expectedRevision: 1 }))
+    const restore = async () => {
+      okValue(await service().restore(t.editor, t.workspace.slug, created.id, { expectedRevision: 2 }))
+    }
+
+    const outcome = await testRecordService(withStepBeforeTransaction(database.db, restore)).hardDelete(admin, created.id, { expectedRevision: 2 })
+
+    expect(outcome).toEqual({ kind: 'stale', revision: 3 })
+    expect(await storedRow(created.id)).toMatchObject({ revision: 3, archivedAt: null })
+  })
+
+  it('lets exactly one of a delete and a restore at the same revision through', async () => {
+    const t = await team('delete-race-concurrent')
+    const records = service()
+    const admin = await platformAdmin('delete-race-concurrent-admin')
+    const created = okValue(await records.create(t.editor, t.workspace.slug, testNote(t)))
+    okValue(await records.archive(t.editor, t.workspace.slug, created.id, { expectedRevision: 1 }))
+
+    const [deleted, restored] = await Promise.all([
+      records.hardDelete(admin, created.id, { expectedRevision: 2 }),
+      records.restore(t.editor, t.workspace.slug, created.id, { expectedRevision: 2 }),
+    ])
+
+    expect([deleted.kind, restored.kind].filter((kind) => kind === 'ok')).toHaveLength(1)
+    // The delete loses as stale. The restore loses as not_found, because the record is gone.
+    expect(deleted.kind === 'ok' ? restored : deleted).toMatchObject(deleted.kind === 'ok' ? { refusal: 'not_found' } : { kind: 'stale', revision: 3 })
   })
 })

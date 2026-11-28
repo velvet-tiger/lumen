@@ -41,7 +41,7 @@ const email = z.string().min(1)
 /** Why every session of an account was ended. The first two come from the session re-check. */
 export const SESSIONS_ENDED_REASONS = ['domain_not_allowed', 'not_invited', 'access_revoked'] as const
 
-const recordDetails = z.object({ type: z.string().min(1), slug: z.string().min(1), revision: z.number().int().positive() }).strict()
+const recordDetails = z.object({ type: z.string().min(1), revision: z.number().int().positive() }).strict()
 
 export const AUDIT_EVENTS = {
   // Written by the database (migration 0005), in the same statement as the
@@ -106,9 +106,11 @@ export const AUDIT_EVENTS = {
   },
   'workspace.member_removed': { target: 'account', details: z.object({ role: workspaceRoleSchema }).strict() },
 
-  // Record writes (LIT-20). The type, the slug and the revision the write
-  // made: never the title, the fields or the body, which the revision history
-  // (LIT-21) holds. A deleted record's entry is in the workspace it was in.
+  // Record writes (LIT-20). The type and the revision the write made. Never
+  // the title, the slug, the fields or the body: a slug is usually made from
+  // the title, which can be a person's name, and this log outlives a hard
+  // delete. The target id names the record. A deleted record's entry is in
+  // the workspace it was in.
   'record.created': { target: 'record', details: recordDetails },
   'record.updated': { target: 'record', details: recordDetails },
   'record.archived': { target: 'record', details: recordDetails },

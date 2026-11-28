@@ -64,10 +64,42 @@ export function toRecordIssues(error: z.ZodError, prefix: string | null): readon
 export type FieldsCheck =
   | { readonly kind: 'valid'; readonly fields: RecordFields }
   | { readonly kind: 'invalid'; readonly issues: readonly RecordIssue[] }
+  | { readonly kind: 'too_large'; readonly issue: RecordIssue }
 
-/** Checks `fields` against the type's schema, giving the schema's output, which is what gets stored. */
+/**
+ * Checks the size of `fields`, then checks them against the type's schema,
+ * giving the schema's output, which is what gets stored.
+ */
 export function checkFields(definition: RecordTypeDefinition, fields: unknown): FieldsCheck {
+  const sizeIssue = fieldsSizeIssue(fields)
+
+  if (sizeIssue !== null) {
+    return { kind: 'too_large', issue: sizeIssue }
+  }
+
   const parsed = definition.fields.safeParse(fields)
 
   return parsed.success ? { kind: 'valid', fields: parsed.data } : { kind: 'invalid', issues: toRecordIssues(parsed.error, 'fields') }
+}
+
+/**
+ * The longest body a record may have, in characters. Far above any handbook
+ * page, but it stops one write from filling the database or the log of
+ * revisions (LIT-21).
+ */
+export const RECORD_BODY_MAX_CHARACTERS = 1_000_000
+
+/** The most bytes a record's fields may take as JSON (256 KiB). Checked before the type's schema, so a huge value is never parsed. */
+export const RECORD_FIELDS_MAX_BYTES = 262_144
+
+/** The issue for fields over RECORD_FIELDS_MAX_BYTES, or null when they fit. `fields` came from JSON, so it serialises. */
+export function fieldsSizeIssue(fields: unknown): RecordIssue | null {
+  const json = JSON.stringify(fields)
+
+  // Undefined: no fields were sent. The type's schema refuses that.
+  if (json === undefined || Buffer.byteLength(json, 'utf8') <= RECORD_FIELDS_MAX_BYTES) {
+    return null
+  }
+
+  return { path: 'fields', message: `The fields take more than ${RECORD_FIELDS_MAX_BYTES} bytes as JSON` }
 }

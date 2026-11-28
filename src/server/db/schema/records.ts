@@ -44,8 +44,9 @@ export const record = pgTable(
     slug: text().notNull(),
     status: text().notNull(),
     // A record of type `person`. The service checks the type. Owners become
-    // links in LIT-22.
-    ownerId: text().references((): AnyPgColumn => record.id, { onDelete: 'set null' }),
+    // links in LIT-22. Restrict: deleting a Person must not silently clear
+    // the owner of records in any workspace, with no audit entry or revision.
+    ownerId: text().references((): AnyPgColumn => record.id, { onDelete: 'restrict' }),
     // Markdown. May be empty.
     body: text().notNull(),
     fields: jsonb().notNull(),

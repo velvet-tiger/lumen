@@ -1,4 +1,4 @@
-import { and, desc, eq, isNull, sql } from 'drizzle-orm'
+import { and, desc, eq, isNull, ne, sql } from 'drizzle-orm'
 import type { SQL } from 'drizzle-orm'
 import { z } from 'zod'
 
@@ -11,7 +11,7 @@ import type { WorkspaceScope } from './workspaceScope.ts'
  * Reads of the `record` table. Every read a caller's request makes takes its
  * workspace condition from the scope module, so none can return a record
  * outside the caller's reach. The two exceptions say so in their names:
- * `findRecordForPlatformAdmin` and `findOwnerType`.
+ * `findRecordForPlatformAdmin`, `findOwnerCandidate` and `ownsOtherRecords`.
  *
  * Rows come back as stored. The service checks `type`, `status` and `fields`
  * against the type registry.
@@ -114,18 +114,40 @@ export async function findRecordForPlatformAdmin(db: DatabaseExecutor, recordId:
   return row ?? null
 }
 
+/** What an owner check needs to know about a would-be owner. */
+export interface OwnerCandidate {
+  readonly type: string
+  readonly archivedAt: Date | null
+}
+
 /**
- * The type of the record with this id, in any workspace, or null when there
- * is none. For checking a new owner is a Person: owners live in the Company
- * workspace, which the caller may not be a member of. Gives back the type
- * only, never content. Changes nothing.
+ * The type and archive state of the record with this id, in any workspace,
+ * or null when there is none. For checking a new owner is a current
+ * Person: owners live in the Company workspace, which the caller may not be
+ * a member of. Gives back no content. Changes nothing.
  *
  * TODO(LIT-22): owners become links, and links check "may this caller see
  * that a record exists in workspace X" in the scope module. Move this check
  * there then.
  */
-export async function findOwnerType(db: DatabaseExecutor, ownerId: string): Promise<string | null> {
-  const [row] = await db.select({ type: record.type }).from(record).where(eq(record.id, ownerId)).limit(1)
+export async function findOwnerCandidate(db: DatabaseExecutor, ownerId: string): Promise<OwnerCandidate | null> {
+  const [row] = await db.select({ type: record.type, archivedAt: record.archivedAt }).from(record).where(eq(record.id, ownerId)).limit(1)
 
-  return row?.type ?? null
+  return row ?? null
+}
+
+/**
+ * True when any other record, in any workspace, names this one as its
+ * owner. For a hard delete, which the owner foreign key would refuse. A
+ * record naming itself does not count: deleting it removes both ends.
+ * Changes nothing.
+ */
+export async function ownsOtherRecords(db: DatabaseExecutor, recordId: string): Promise<boolean> {
+  const rows = await db
+    .select({ id: record.id })
+    .from(record)
+    .where(and(eq(record.ownerId, recordId), ne(record.id, recordId)))
+    .limit(1)
+
+  return rows.length > 0
 }

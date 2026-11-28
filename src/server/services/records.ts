@@ -6,19 +6,28 @@ import type { AuditActor, AuditSurface } from '../audit/events.ts'
 import { recordAuditEntry } from '../audit/record.ts'
 import { isPlatformAdmin } from '../auth/platformAdmins.ts'
 import { drizzleAuditWriter } from '../db/auditWrites.ts'
-import type { Database } from '../db/connection.ts'
+import type { Database, DatabaseExecutor } from '../db/connection.ts'
 import { classifyRecordConstraint } from '../db/recordConstraints.ts'
-import type { RecordConstraintRefusal } from '../db/recordConstraints.ts'
-import { findOwnerType, findRecord, findRecordForPlatformAdmin, listRecords, RECORD_POSITION_TIME_PATTERN } from '../db/recordReads.ts'
+import type { RecordConstraintContext } from '../db/recordConstraints.ts'
+import {
+  findOwnerCandidate,
+  findRecord,
+  findRecordForPlatformAdmin,
+  listRecords,
+  ownsOtherRecords,
+  RECORD_POSITION_TIME_PATTERN,
+} from '../db/recordReads.ts'
 import type { RecordPosition, RecordRow } from '../db/recordReads.ts'
 import { deleteArchivedRecordAtRevision, insertRecord, updateRecordAtRevision } from '../db/recordWrites.ts'
 import type { NewRecordRow, RecordChanges, RecordState } from '../db/recordWrites.ts'
+import { lockMembershipForShare } from '../db/workspaceWrites.ts'
 import { findReachableWorkspace, loadWorkspaceScope } from '../db/workspaceScope.ts'
 import type { ScopedWorkspace, WorkspaceScope } from '../db/workspaceScope.ts'
 import type { Logger } from '../logger.ts'
+import type { WorkspaceRole } from '../workspaceRole.ts'
 import { classificationSchema } from '../records/classification.ts'
 import type { Classification } from '../records/classification.ts'
-import { checkFields, envelopeRefusal, toRecordIssues } from '../records/recordRules.ts'
+import { checkFields, envelopeRefusal, RECORD_BODY_MAX_CHARACTERS, toRecordIssues } from '../records/recordRules.ts'
 import type { EnvelopeRefusal, RecordIssue } from '../records/recordRules.ts'
 import { PERSON_RECORD_TYPE } from '../records/recordTypes.ts'
 import type { RecordFields, RecordTypeDefinition, RecordTypeRegistry } from '../records/recordTypes.ts'
@@ -74,8 +83,12 @@ export type RecordRefusal =
   | EnvelopeRefusal
   /** Not on the classification scale. */
   | 'invalid_classification'
-  /** The owner is not a record of type `person`, or does not exist. */
+  /** The owner is not a current (unarchived) record of type `person`, or does not exist. */
   | 'invalid_owner'
+  /** Hard delete: another record, in any workspace, still names this one as its owner. */
+  | 'owner_in_use'
+  /** The body or the fields are over their size limit. `issues` says which. */
+  | 'too_large'
   /** The fields break the type's schema. `issues` says where. */
   | 'invalid_fields'
   /** Not a `YYYY-MM-DD` date. */
@@ -221,6 +234,7 @@ const titleSchema = z.string().trim().min(1).max(200)
 const idSchema = z.string().min(1).max(200)
 const reviewBySchema = z.iso.date().nullable()
 const revisionSchema = z.number().int().min(1)
+const bodySchema = z.string().max(RECORD_BODY_MAX_CHARACTERS)
 
 const createInputSchema = z
   .object({
@@ -229,7 +243,7 @@ const createInputSchema = z
     slug: recordSlugSchema.optional(),
     status: z.string().min(1).max(100),
     ownerId: idSchema.nullable().optional(),
-    body: z.string(),
+    body: bodySchema,
     fields: z.unknown(),
     classification: classificationSchema.nullable().optional(),
     reviewBy: reviewBySchema.optional(),
@@ -242,7 +256,7 @@ const changesSchema = z
     slug: recordSlugSchema.optional(),
     status: z.string().min(1).max(100).optional(),
     ownerId: idSchema.nullable().optional(),
-    body: z.string().optional(),
+    body: bodySchema.optional(),
     fields: z.unknown().optional(),
     classification: classificationSchema.nullable().optional(),
     reviewBy: reviewBySchema.optional(),
@@ -288,17 +302,23 @@ function parseInput<Output>(schema: z.ZodType<Output>, input: unknown): RecordOu
   }
 
   const [first] = parsed.error.issues
+  const issues = toRecordIssues(parsed.error, null)
+
+  if (first?.code === 'too_big' && first.path.includes('body')) {
+    return refused('too_large', issues)
+  }
+
   const key = first?.path.map(String).find((segment) => REFUSAL_BY_INPUT_KEY[segment] !== undefined)
 
-  return refused(key === undefined ? 'invalid_input' : (REFUSAL_BY_INPUT_KEY[key] ?? 'invalid_input'), toRecordIssues(parsed.error, null))
+  return refused(key === undefined ? 'invalid_input' : (REFUSAL_BY_INPUT_KEY[key] ?? 'invalid_input'), issues)
 }
 
 function actorOf(caller: RecordCaller): AuditActor {
   return { kind: 'account', accountId: caller.account.id, email: caller.account.email }
 }
 
-function canWrite(workspace: ScopedWorkspace): boolean {
-  return workspace.role === 'owner' || workspace.role === 'editor'
+function canWrite(role: WorkspaceRole): boolean {
+  return role === 'owner' || role === 'editor'
 }
 
 interface Reached {
@@ -315,7 +335,7 @@ async function reach(db: Database, caller: RecordCaller, workspaceSlug: string, 
     return refused('not_found')
   }
 
-  if (access === 'write' && !canWrite(workspace)) {
+  if (access === 'write' && !canWrite(workspace.role)) {
     return refused('forbidden')
   }
 
@@ -351,23 +371,26 @@ function toView(registry: RecordTypeRegistry, row: RecordRow): RecordView {
   return { ...row, fields: fields.data, classification }
 }
 
-/** Why the owner may not own a record, or null when it may. Only a Person can own (plan §4). */
+/** Why the owner may not own a record, or null when it may. Only a current Person can own (plan §4). */
 async function ownerRefusal(db: Database, ownerId: string | null): Promise<RecordRefusal | null> {
   if (ownerId === null) {
     return null
   }
 
-  return (await findOwnerType(db, ownerId)) === PERSON_RECORD_TYPE ? null : 'invalid_owner'
+  const candidate = await findOwnerCandidate(db, ownerId)
+
+  return candidate?.type === PERSON_RECORD_TYPE && candidate.archivedAt === null ? null : 'invalid_owner'
 }
 
-type Written<Value> = { readonly kind: 'written'; readonly value: Value } | { readonly kind: 'refused'; readonly refusal: RecordConstraintRefusal }
+/** What a write transaction gives back: what it wrote, or why it wrote nothing. */
+type Committed<Value> = { readonly kind: 'written'; readonly value: Value } | { readonly kind: 'refused'; readonly refusal: RecordRefusal }
 
 /** Runs a write, turning a known record constraint violation into its refusal. Anything else is thrown. */
-async function refusingOnConstraint<Value>(write: () => Promise<Value>): Promise<Written<Value>> {
+async function refusingOnConstraint<Value>(context: RecordConstraintContext, write: () => Promise<Committed<Value>>): Promise<Committed<Value>> {
   try {
-    return { kind: 'written', value: await write() }
+    return await write()
   } catch (error: unknown) {
-    const refusal = classifyRecordConstraint(error)
+    const refusal = classifyRecordConstraint(error, context)
 
     if (refusal === null) {
       throw error
@@ -375,6 +398,23 @@ async function refusingOnConstraint<Value>(write: () => Promise<Value>): Promise
 
     return { kind: 'refused', refusal }
   }
+}
+
+/**
+ * Checks, inside the write's transaction, that the caller may still write
+ * in the workspace. The role read before the transaction may be stale: a
+ * removal or demotion since then must stop the write. The membership row is
+ * locked for share until commit, so a role change waits for the write.
+ * Null when the write may go ahead.
+ */
+async function writeAccessRefusal(tx: DatabaseExecutor, caller: RecordCaller, workspaceId: string): Promise<RecordRefusal | null> {
+  const role = await lockMembershipForShare(tx, workspaceId, caller.account.id)
+
+  if (role === null) {
+    return 'not_found'
+  }
+
+  return canWrite(role) ? null : 'forbidden'
 }
 
 /** Builds the service. Everything it touches arrives in `dependencies`. */
@@ -413,6 +453,10 @@ async function prepareCreate(
   }
 
   const fields = checkFields(definition, input.fields)
+
+  if (fields.kind === 'too_large') {
+    return refused('too_large', [fields.issue])
+  }
 
   if (fields.kind === 'invalid') {
     return refused('invalid_fields', fields.issues)
@@ -473,12 +517,18 @@ async function createRecord(
     return prepared
   }
 
-  const written = await refusingOnConstraint(() =>
-    db.transaction(async (tx) => {
+  const written = await refusingOnConstraint('write', () =>
+    db.transaction(async (tx): Promise<Committed<RecordRow>> => {
+      const denied = await writeAccessRefusal(tx, caller, prepared.value.workspaceId)
+
+      if (denied !== null) {
+        return { kind: 'refused', refusal: denied }
+      }
+
       const row = await insertRecord(tx, prepared.value)
 
       await recordAuditEntry(drizzleAuditWriter(tx), auditEntryFor(caller, 'record.created', row))
-      return row
+      return { kind: 'written', value: row }
     }),
   )
 
@@ -492,7 +542,12 @@ async function createRecord(
 
 type RecordAction = 'record.created' | 'record.updated' | 'record.archived' | 'record.restored' | 'record.deleted'
 
-/** The audit entry for a write. Never the title, the fields or the body. */
+/**
+ * The audit entry for a write: the type and the revision. Never the title,
+ * the slug, the fields or the body. A slug is usually made from the title,
+ * which can be a person's name, and the log is kept after a hard delete.
+ * The target id names the record.
+ */
 function auditEntryFor(caller: RecordCaller, action: RecordAction, row: RecordRow) {
   return {
     action,
@@ -500,7 +555,7 @@ function auditEntryFor(caller: RecordCaller, action: RecordAction, row: RecordRo
     surface: caller.surface,
     workspaceId: row.workspaceId,
     targetId: row.id,
-    details: { type: row.type, slug: row.slug, revision: row.revision },
+    details: { type: row.type, revision: row.revision },
   }
 }
 
@@ -651,15 +706,21 @@ async function applyChange(
   const { reached, row } = change.target
   const revisionTarget = { workspaceId: reached.workspace.id, recordId: row.id, revision: row.revision, state: change.state }
 
-  const written = await refusingOnConstraint(() =>
-    db.transaction(async (tx) => {
+  const written = await refusingOnConstraint('write', () =>
+    db.transaction(async (tx): Promise<Committed<RecordRow | null>> => {
+      const denied = await writeAccessRefusal(tx, caller, reached.workspace.id)
+
+      if (denied !== null) {
+        return { kind: 'refused', refusal: denied }
+      }
+
       const updated = await updateRecordAtRevision(tx, reached.scope, revisionTarget, change.changes)
 
       if (updated !== null) {
         await recordAuditEntry(drizzleAuditWriter(tx), auditEntryFor(caller, change.action, updated))
       }
 
-      return updated
+      return { kind: 'written', value: updated }
     }),
   )
 
@@ -708,6 +769,10 @@ async function prepareChanges(
   }
 
   const fields = changes.fields === undefined ? null : checkFields(definition, changes.fields)
+
+  if (fields?.kind === 'too_large') {
+    return refused('too_large', [fields.issue])
+  }
 
   if (fields?.kind === 'invalid') {
     return refused('invalid_fields', fields.issues)
@@ -823,22 +888,35 @@ async function hardDeleteRecord(
     return refusal
   }
 
-  const deleted = await db.transaction(async (tx) => {
-    const row = await deleteArchivedRecordAtRevision(tx, recordId, expectedRevision)
+  const deleted = await refusingOnConstraint('delete', () =>
+    db.transaction(async (tx): Promise<Committed<RecordRow | null>> => {
+      // The owner foreign key would refuse anyway. Checking first gives the
+      // clear answer; a record made owner after this check still fails the
+      // delete on the key, which answers the same.
+      if (await ownsOtherRecords(tx, recordId)) {
+        return { kind: 'refused', refusal: 'owner_in_use' }
+      }
 
-    if (row !== null) {
-      await recordAuditEntry(drizzleAuditWriter(tx), auditEntryFor(caller, 'record.deleted', row))
-    }
+      const row = await deleteArchivedRecordAtRevision(tx, recordId, expectedRevision)
 
-    return row
-  })
+      if (row !== null) {
+        await recordAuditEntry(drizzleAuditWriter(tx), auditEntryFor(caller, 'record.deleted', row))
+      }
 
-  if (deleted === null) {
+      return { kind: 'written', value: row }
+    }),
+  )
+
+  if (deleted.kind === 'refused') {
+    return refused(deleted.refusal)
+  }
+
+  if (deleted.value === null) {
     // Changed between the read and the delete: answer for the record as it is now.
     return deleteRefusal(await findRecordForPlatformAdmin(db, recordId), expectedRevision) ?? refused('not_found')
   }
 
-  logger.info('records: deleted', logFields(caller, deleted))
+  logger.info('records: deleted', logFields(caller, deleted.value))
   return ok(null)
 }
 
