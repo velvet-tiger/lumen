@@ -67,12 +67,12 @@ export const SIGN_IN_LIMITS = {
 /**
  * True when Better Auth cannot tell this client apart from others. getIP
  * returns null then, or 127.0.0.1 when NODE_ENV is "development" or "test"
- * (checked in 1.7.28), and both mean the shared bucket.
+ * (checked in 1.7.28), and both mean the shared bucket. ::1 is loopback too.
  */
 function sharesRateLimitBucket(request: Request): boolean {
   const ip = getIP(request, { advanced: { ipAddress: IP_ADDRESS } })
 
-  return ip === null || ip === '127.0.0.1'
+  return ip === null || ip === '127.0.0.1' || ip === '::1'
 }
 
 function limitFor(kind: 'sign_in' | 'callback') {
@@ -288,7 +288,6 @@ function authOptions(dependencies: AuthDependencies) {
   }
 }
 
-/** Builds the authenticator from parsed config. No globals: everything arrives in `dependencies`. */
 /** A Set-Cookie value that expires `name` with the attributes it was set with. */
 function expiredCookie(name: string, attributes: { readonly secure?: boolean; readonly path?: string }): string {
   const parts = [`${name}=`, 'Max-Age=0', `Path=${attributes.path ?? '/'}`, 'HttpOnly', 'SameSite=Lax']
@@ -296,6 +295,7 @@ function expiredCookie(name: string, attributes: { readonly secure?: boolean; re
   return (attributes.secure === true ? [...parts, 'Secure'] : parts).join('; ')
 }
 
+/** Builds the authenticator from parsed config. No globals: everything arrives in `dependencies`. */
 export function createAuth(dependencies: AuthDependencies): Authenticator {
   const options = authOptions(dependencies)
   const auth = betterAuth(options)

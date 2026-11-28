@@ -27,31 +27,33 @@ export interface SessionVariables {
 }
 
 type SessionCheck =
-  | { readonly kind: 'none' }
+  | { readonly kind: 'none'; readonly setCookies: readonly string[] }
   | { readonly kind: 'revoked' }
-  | { readonly kind: 'allowed'; readonly account: SignedInAccount }
+  | { readonly kind: 'allowed'; readonly account: SignedInAccount; readonly setCookies: readonly string[] }
 
 function unauthenticated(c: Context): Response {
   c.header('Cache-Control', 'no-store')
   return c.json({ error: 'unauthenticated' }, 401)
 }
 
-/** Reads and re-checks the request's session. Ends it, and clears its cookies on `c`, when access was withdrawn. */
+/**
+ * Reads and re-checks the request's session. Ends it, and clears its cookies
+ * on `c`, when access was withdrawn. Otherwise it returns the lookup's
+ * Set-Cookie values rather than writing them, because only a caller that
+ * builds the response can send them: Hono drops headers set on `c` when the
+ * next handler returns its own Response, as Better Auth's handler does.
+ */
 async function checkSession(c: Context, dependencies: SessionCheckDependencies): Promise<SessionCheck> {
   const { account, setCookies } = await dependencies.auth.lookUpSession(c.req.raw.headers)
 
-  for (const cookie of setCookies) {
-    c.header('Set-Cookie', cookie, { append: true })
-  }
-
   if (account === null) {
-    return { kind: 'none' }
+    return { kind: 'none', setCookies }
   }
 
   const assessment = await assessSession(account, dependencies.access)
 
   if (assessment.kind === 'allowed') {
-    return { kind: 'allowed', account }
+    return { kind: 'allowed', account, setCookies }
   }
 
   await endRevokedSessions(account, assessment.reason, {
@@ -72,6 +74,12 @@ export function requireSession(
 ): MiddlewareHandler<{ Variables: SessionVariables }> {
   return createMiddleware<{ Variables: SessionVariables }>(async (c, next) => {
     const check = await checkSession(c, dependencies)
+
+    if (check.kind !== 'revoked') {
+      for (const cookie of check.setCookies) {
+        c.header('Set-Cookie', cookie, { append: true })
+      }
+    }
 
     if (check.kind !== 'allowed') {
       return unauthenticated(c)
