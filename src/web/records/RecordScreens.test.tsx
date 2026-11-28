@@ -76,7 +76,8 @@ function widget(overrides: Record<string, unknown> = {}) {
     ownerId: 'person-1',
     body:
       '# Heading\n\nSome **bold** text. <b>raw html</b> [site](https://example.com/x) [bad](javascript:alert(1)) ' +
-      '[proto](//evil.example/a) [slash](/\\evil.example/b) [home](/w/alpha/projects) ![logo](https://example.com/logo.png)',
+      '[proto](//evil.example/a) [slash](/\\evil.example/b) [home](/w/alpha/projects) ![logo](https://example.com/logo.png) ' +
+      '[![badge](https://example.com/badge.png)](https://example.com/ci)',
     fields: { colour: 'sea_green', links: [{ label: 'Docs', url: 'https://example.com/docs' }], urgent: true },
     classification: 'internal',
     reviewBy: '2027-01-15',
@@ -174,7 +175,12 @@ describe('the record list', () => {
 
     await first.user.selectOptions(filters.getByRole('combobox', { name: 'Status' }), 'closed')
     await first.user.selectOptions(filters.getByRole('combobox', { name: 'Sort' }), 'review_by')
-    await first.user.type(filters.getByRole('textbox', { name: 'Code is exactly' }), 'AB-1{Enter}')
+    const code = filters.getByRole('textbox', { name: 'Code is exactly' })
+    await first.user.type(code, 'AB-1{Enter}')
+    await waitFor(() => expect(lastListQuery(api).get('field.code')).toBe('AB-1'))
+    // The same input keeps focus after Enter applies the filter.
+    expect(filters.getByRole('textbox', { name: 'Code is exactly' })).toBe(code)
+    expect(code).toHaveFocus()
     await first.user.click(filters.getByRole('button', { name: 'Save as my default' }))
     expect(await screen.findByRole('status')).toHaveTextContent('Saved as your default')
     first.unmount()
@@ -189,6 +195,11 @@ describe('the record list', () => {
     await second.user.click(screen.getByRole('button', { name: 'Reset' }))
     await waitFor(() => expect(lastListQuery(api).get('status')).toBeNull())
     expect(lastListQuery(api).get('field.code')).toBeNull()
+    expect(screen.getByRole('textbox', { name: 'Code is exactly' })).toHaveValue('')
+
+    // Text typed but not yet applied is cleared by Reset too.
+    await second.user.type(screen.getByRole('textbox', { name: 'Code is exactly' }), 'half typed')
+    await second.user.click(screen.getByRole('button', { name: 'Reset' }))
     expect(screen.getByRole('textbox', { name: 'Code is exactly' })).toHaveValue('')
     expect(window.localStorage.getItem('lumen:record-list:test_widget')).toBeNull()
   })
@@ -244,11 +255,12 @@ describe('the record detail', () => {
     // react-markdown encodes a backslash, so `/\host` stays a path on Lumen.
     expect(body.getByRole('link', { name: 'slash' })).toHaveAttribute('href', '/%5Cevil.example/b')
     expect(body.getByRole('link', { name: 'home' })).not.toHaveAttribute('target')
-    // Images are never loaded: the reader gets a link to the address instead.
+    // Images are never loaded, and show as plain text: inside a link, a link of its own would nest.
     expect(document.querySelector('.markdown img')).toBeNull()
-    const image = body.getByRole('link', { name: 'Image: logo (https://example.com/logo.png)' })
-    expect(image).toHaveAttribute('href', 'https://example.com/logo.png')
-    expect(image).toHaveAttribute('rel', 'noopener noreferrer')
+    expect(body.getByText('Image: logo (https://example.com/logo.png)').closest('a')).toBeNull()
+    const linked = body.getByRole('link', { name: 'Image: badge (https://example.com/badge.png)' })
+    expect(linked).toHaveAttribute('href', 'https://example.com/ci')
+    expect(linked.querySelector('a')).toBeNull()
 
     const fields = within(screen.getByRole('region', { name: 'Fields' }))
     expect(fields.getByText('Sea green')).toBeInTheDocument()
@@ -394,6 +406,32 @@ describe('creating and editing', () => {
     expect(await screen.findByRole('alert')).toHaveTextContent('The fields take more than 262144 bytes as JSON')
     expect(screen.getByRole('textbox', { name: 'Title' })).toHaveAccessibleDescription('Too long for a title')
     expect(screen.getByRole('textbox', { name: 'Body' })).toHaveAccessibleDescription('Body has a NUL')
+  })
+
+  it('puts in the notice any field problem no input shows: a whole row, or a field with no input', async () => {
+    const api = widgetApi()
+    api.on('POST', '/v1/workspaces/alpha/records', () =>
+      Response.json(
+        {
+          error: 'invalid_fields',
+          issues: [
+            { path: 'fields.links.0', message: 'Row is not an object' },
+            { path: 'fields.mystery', message: 'Unrecognised key' },
+          ],
+        },
+        { status: 422 },
+      ),
+    )
+    const { user } = renderApp(fakeSessionSource({ session }), '/w/alpha/projects/new')
+
+    await user.type(await screen.findByRole('textbox', { name: 'Title' }), 'Odd')
+    await user.click(screen.getByRole('button', { name: 'Add to links' }))
+    await user.type(screen.getByRole('textbox', { name: 'Label 1' }), 'Repo')
+    await user.click(screen.getByRole('button', { name: 'Save' }))
+
+    const alert = await screen.findByRole('alert')
+    expect(alert).toHaveTextContent('links.0: Row is not an object')
+    expect(alert).toHaveTextContent('mystery: Unrecognised key')
   })
 
   it('edits a record, naming the revision it started from', async () => {

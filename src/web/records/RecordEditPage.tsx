@@ -158,9 +158,37 @@ function messagesFor(issues: readonly RecordIssue[], path: string): readonly str
   return issues.filter((issue) => issue.path === path).map((issue) => issue.message)
 }
 
-/** Issues with no input of their own, such as the fields as a whole being too large. */
-function otherIssues(issues: readonly RecordIssue[]): readonly RecordIssue[] {
-  return issues.filter((issue) => !issue.path.startsWith('fields.') && !INPUT_PATHS.has(issue.path))
+/**
+ * Every path under `fields` an input shows problems for: each field, and
+ * each cell of each row the form has. Matches what FieldInputs looks up.
+ */
+function shownFieldPaths(controls: readonly FieldControl[], values: FieldValues): ReadonlySet<string> {
+  const paths = new Set<string>()
+
+  for (const control of controls) {
+    if (control.kind === 'unsupported') {
+      continue
+    }
+
+    paths.add(control.key)
+    const value = values[control.key]
+
+    if (control.kind === 'rows' && Array.isArray(value)) {
+      value.forEach((_row, index) => control.columns.forEach((column) => paths.add(`${control.key}.${index}.${column.key}`)))
+    }
+  }
+
+  return paths
+}
+
+/**
+ * Issues no input shows, for the notice: the fields as a whole being too
+ * large, a whole row, or a field the form has no input for. None is dropped.
+ */
+function otherIssues(issues: readonly RecordIssue[], shown: ReadonlySet<string>): readonly RecordIssue[] {
+  return issues.filter((issue) =>
+    issue.path.startsWith('fields.') ? !shown.has(issue.path.slice('fields.'.length)) : !INPUT_PATHS.has(issue.path),
+  )
 }
 
 /**
@@ -244,7 +272,7 @@ function RecordForm({ workspace, section, type, candidates, base: initialBase }:
   const creating = base === null
   const set = (changes: Partial<FormState>): void => setForm((previous) => ({ ...previous, ...changes }))
 
-  const finish = (result: WriteResult, rowIndexes: Readonly<Record<string, readonly number[]>>): void => {
+  const finish = (result: WriteResult, rowIndexes: Readonly<Record<string, readonly number[]>>, sentValues: FieldValues): void => {
     switch (result.kind) {
       case 'saved':
         navigate(recordPath(workspace.slug, section.slug, result.record.id))
@@ -254,7 +282,10 @@ function RecordForm({ workspace, section, type, candidates, base: initialBase }:
         return
       case 'refused': {
         const placed = onFormRows(result.issues, rowIndexes)
-        const others = otherIssues(placed).map((issue) => issue.message)
+        // A field issue in the notice names its path, as nothing on screen sits next to it.
+        const others = otherIssues(placed, shownFieldPaths(type.controls, sentValues)).map((issue) =>
+          issue.path.startsWith('fields.') ? `${issue.path.slice('fields.'.length)}: ${issue.message}` : issue.message,
+        )
 
         setIssues(placed)
         setNotice({ tone: 'error', text: [recordRefusalMessage(result.error), ...others].join(' ') })
@@ -278,7 +309,7 @@ function RecordForm({ workspace, section, type, candidates, base: initialBase }:
       const rowIndexes = sentRowIndexes(type.controls, form.values)
       const result = base === null ? await createRecord(workspace.slug, type.described.type.name, draft) : await updateRecord(workspace.slug, base.id, base.revision, draft)
 
-      finish(result, rowIndexes)
+      finish(result, rowIndexes, form.values)
     } catch (error: unknown) {
       setNotice({ tone: 'error', text: `Lumen could not save: ${messageOf(error)}` })
     } finally {

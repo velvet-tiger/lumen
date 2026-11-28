@@ -542,6 +542,36 @@ describe('input Postgres would refuse', () => {
   })
 })
 
+describe('deeply nested input', () => {
+  it('answers a create or update with fields nested 10,000 deep with 400, not 500, and changes nothing', async () => {
+    const w = await world('rec-deep')
+    let nested: unknown = 'end'
+
+    for (let depth = 0; depth < 10_000; depth += 1) {
+      nested = { a: nested }
+    }
+
+    const create = await w.app.request(
+      recordsPath(w.workspace.slug),
+      as(w.editor, { method: 'POST', body: noteBody(w.person.id, { slug: 'deep', fields: { topic: 'x', deep: nested } }) }),
+    )
+    expect(create.status).toBe(400)
+    expect(await create.json()).toMatchObject({ error: 'invalid_input', issues: [{ message: 'Nested more than 64 levels deep' }] })
+
+    const update = await w.app.request(
+      recordsPath(w.workspace.slug, `/${w.note.id}`),
+      as(w.editor, { method: 'PATCH', body: { fields: nested }, headers: ifMatch(1) }),
+    )
+    expect(update.status).toBe(400)
+
+    // Someone outside the workspace gets a refusal too, never a 500.
+    const outsider = await w.app.request(recordsPath(w.workspace.slug), as(w.outsider, { method: 'POST', body: noteBody(w.person.id, { fields: nested }) }))
+    expect(outsider.status).toBeGreaterThanOrEqual(400)
+    expect(outsider.status).toBeLessThan(500)
+    expect(await storedRevision(w.note.id)).toBe(1)
+  })
+})
+
 describe('paging in title order past the longest titles', () => {
   it('follows a cursor after a 200-character title of quotes or multibyte characters', async () => {
     const w = await world('rec-long-title')

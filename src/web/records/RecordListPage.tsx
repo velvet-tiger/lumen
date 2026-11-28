@@ -100,6 +100,7 @@ function RecordList({ workspace, section, type, candidates }: ListProps) {
     }),
   )
   const [notice, setNotice] = useState<NoticeValue | null>(null)
+  const [resets, setResets] = useState(0)
   const [more, setMore] = useState<MorePages | null>(null)
   const [loadingMore, setLoadingMore] = useState(false)
   const query: RecordListQuery = { type: typeName, ...preferences, cursor: null }
@@ -146,9 +147,11 @@ function RecordList({ workspace, section, type, candidates }: ListProps) {
               : { tone: 'error', text: 'This browser would not save your default.' },
           )
         }
+        resets={resets}
         onReset={() => {
           clearListPreferences(typeName)
           setPreferences(DEFAULT_LIST_PREFERENCES)
+          setResets((count) => count + 1)
           setNotice({ tone: 'success', text: 'Back to Lumen’s default for this list.' })
         }}
       />
@@ -226,10 +229,12 @@ interface ControlsProps {
   readonly onChange: (next: ListPreferences) => void
   readonly onSave: () => void
   readonly onReset: () => void
+  /** How many times the person has reset the list. A new count replaces every filter's typed text. */
+  readonly resets: number
 }
 
 /** The filters, sort and archived toggle. Each change reads the list again. */
-function ListControls({ type, candidates, preferences, onChange, onSave, onReset }: ControlsProps) {
+function ListControls({ type, candidates, preferences, onChange, onSave, onReset, resets }: ControlsProps) {
   const { statuses } = type.described.type
 
   return (
@@ -269,8 +274,8 @@ function ListControls({ type, candidates, preferences, onChange, onSave, onReset
         </Label>
         {filterableControls(type.controls).map((control) => (
           <FieldFilter
-            // Keyed by the value too, so a reset or a loaded default replaces what was typed.
-            key={`${control.key}:${Object.hasOwn(preferences.fields, control.key) ? (preferences.fields[control.key] ?? '') : ''}`}
+            // A reset starts each filter afresh, clearing typed text. Typing and Enter keep the same input, and focus.
+            key={`${control.key}:${resets}`}
             control={control}
             value={Object.hasOwn(preferences.fields, control.key) ? (preferences.fields[control.key] ?? null) : null}
             onChange={(value) => {

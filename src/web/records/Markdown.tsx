@@ -34,12 +34,13 @@ const components: Components = {
   // An image would load from its address in every reader's browser, which
   // tells that site who read the record and when. Images wait on
   // attachments, which Lumen stores itself (LIT-24). Until then an image is
-  // shown as a link to its address.
+  // shown as text naming its address.
   img: ({ src, alt }) => {
-    const address = typeof src === 'string' ? src : undefined
+    const address = typeof src === 'string' && src !== '' ? src : null
     const label = alt === undefined || alt === '' ? 'Image' : `Image: ${alt}`
 
-    return <SafeLink href={address}>{address === undefined || address === '' ? label : `${label} (${address})`}</SafeLink>
+    // Text only, never a link: an image is often inside a link, and a link may not hold another.
+    return <span className="text-ink-muted">{address === null ? label : `${label} (${address})`}</span>
   },
 }
 

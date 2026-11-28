@@ -35,7 +35,7 @@ import { PERSON_RECORD_TYPE } from '../records/recordTypes.ts'
 import type { RecordFields, RecordTypeDefinition, RecordTypeRegistry } from '../records/recordTypes.ts'
 import { addMonths } from '../records/reviewDate.ts'
 import { recordSlugSchema, slugFromTitle } from '../records/slug.ts'
-import { findNul, storableDateSchema } from '../records/textRules.ts'
+import { findTextProblem, storableDateSchema } from '../records/textRules.ts'
 import { isRealTime } from './audit.ts'
 import type { SignedInAccount } from './session.ts'
 
@@ -356,11 +356,12 @@ function ok<Value>(value: Value): { readonly kind: 'ok'; readonly value: Value }
 
 /** Parses an input at the service boundary. A failure names the field at fault when it can. */
 function parseInput<Output>(schema: z.ZodType<Output>, input: unknown): RecordOutcome<Output> {
-  // Every text input, list filter and typed field, checked once: Postgres refuses NUL in text and JSON.
-  const nul = findNul(input)
+  // Every text input, list filter and typed field, checked once: Postgres refuses NUL in text
+  // and JSON, and a deeply nested input must be refused before anything recurses into it.
+  const problem = findTextProblem(input)
 
-  if (nul !== null) {
-    return refused('invalid_input', [{ path: nul, message: 'Text may not contain the NUL character (U+0000)' }])
+  if (problem !== null) {
+    return refused('invalid_input', [problem])
   }
 
   const parsed = schema.safeParse(input)
@@ -687,7 +688,7 @@ export function decodeRecordCursor(cursor: string): RecordPosition | null {
   }
 
   // Postgres would fail on a NUL in a cursor's title or id, rather than refuse it.
-  const parsed = findNul(decoded) === null ? cursorSchema.safeParse(decoded) : null
+  const parsed = findTextProblem(decoded) === null ? cursorSchema.safeParse(decoded) : null
 
   if (parsed === null || !parsed.success) {
     return null
