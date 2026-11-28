@@ -325,3 +325,35 @@ describe('the phone drawer', () => {
     expect(screen.queryByRole('dialog')).not.toBeInTheDocument()
   })
 })
+
+describe('repeat actions', () => {
+  it('returns focus to the switcher when the current workspace is chosen again', async () => {
+    const { user, router } = renderApp(fakeSessionSource({ session }), '/w/alpha/handbook')
+
+    const menu = await openSwitcher(user)
+    await user.click(within(menu).getByRole('menuitemradio', { name: 'Alpha' }))
+
+    expect(router.state.location.pathname).toBe('/w/alpha/handbook')
+    await waitFor(() => expect(screen.getByRole('button', { name: /workspace/i })).toHaveFocus())
+  })
+
+  it('calls signOut once when the sign-out retry is clicked twice', async () => {
+    const source = fakeSessionSource({ session })
+    source.signOut.mockRejectedValueOnce(new Error('the network dropped'))
+    const { user } = renderApp(source, '/w/alpha/handbook')
+
+    const menu = await openAccountMenu(user)
+    await user.click(within(menu).getByRole('menuitem', { name: 'Sign out' }))
+    await screen.findByRole('heading', { name: 'Lumen could not sign you out' })
+
+    // The retry never answers, so the page stays in its pending state.
+    source.signOut.mockImplementation(() => new Promise<void>(() => undefined))
+    await user.dblClick(screen.getByRole('button', { name: 'Try again' }))
+
+    // One call from the menu, and one from the retry despite two clicks.
+    expect(source.signOut).toHaveBeenCalledTimes(2)
+    const retry = screen.getByRole('button', { name: 'Signing out…' })
+    expect(retry).toBeDisabled()
+    expect(retry).toHaveAttribute('aria-busy', 'true')
+  })
+})

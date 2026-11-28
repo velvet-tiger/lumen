@@ -46,10 +46,13 @@ export function SessionFailedPage({ message, onRetry }: { readonly message: stri
  */
 export function SignOutFailedPage({
   message,
+  retrying,
   onRetry,
   onCancel,
 }: {
   readonly message: string
+  /** True while the retry is in flight. Both buttons wait for it. */
+  readonly retrying: boolean
   readonly onRetry: () => void
   readonly onCancel: () => void
 }) {
@@ -60,8 +63,10 @@ export function SignOutFailedPage({
         {message}
       </p>
       <div className="mt-4 flex flex-wrap gap-2">
-        <Button onClick={onRetry}>Try again</Button>
-        <Button variant="secondary" onClick={onCancel}>
+        <Button onClick={onRetry} disabled={retrying} aria-busy={retrying}>
+          {retrying ? 'Signing out…' : 'Try again'}
+        </Button>
+        <Button variant="secondary" onClick={onCancel} disabled={retrying}>
           Back to Lumen
         </Button>
       </div>

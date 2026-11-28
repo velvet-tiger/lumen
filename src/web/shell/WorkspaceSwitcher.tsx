@@ -34,6 +34,12 @@ export function WorkspaceSwitcher({ workspaces, current, section, onNavigate }: 
   const chose = useRef(false)
 
   function choose(slug: string): void {
+    // Re-choosing the current workspace changes no path, so the shell will not
+    // focus a heading. Let Radix return focus to the trigger as usual.
+    if (slug === current.slug) {
+      return
+    }
+
     chose.current = true
     void navigate(sectionPath(slug, section.slug))
     onNavigate?.()
