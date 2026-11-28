@@ -10,8 +10,10 @@ import { ConfigError, parseServerConfig } from './config.ts'
 import { connectDatabase } from './db/connection.ts'
 import { createDatabaseProbe } from './db/probe.ts'
 import { createLogger, stdoutSink } from './logger.ts'
+import { RECORD_TYPES } from './records/registry.ts'
 import { createAuditService } from './services/audit.ts'
 import { createPlatformAdminService } from './services/platformAdmin.ts'
+import { createRecordService } from './services/records.ts'
 import { createWorkspaceService } from './services/workspaces.ts'
 import { onShutdown } from './shutdown.ts'
 import { WebBundleError } from './webBundle.ts'
@@ -56,6 +58,8 @@ function main(): void {
       allowedDomains: config.auth.allowedDomains,
       now,
     }),
+    records: createRecordService({ db: connection.db, registry: RECORD_TYPES, logger, now }),
+    recordTypes: RECORD_TYPES,
     publicOrigin: config.auth.url,
     webDirectory: hasBuild ? WEB_BUILD_DIRECTORY : null,
   })

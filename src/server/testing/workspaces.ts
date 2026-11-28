@@ -60,9 +60,12 @@ export async function addMembership(db: Database, workspaceId: string, accountId
   await db.insert(workspaceMember).values({ id: randomUUID(), workspaceId, userId: accountId, role })
 }
 
-/** Request options for `person`, with the Origin a browser on Lumen would send. */
-export function as(person: SignedInPerson, init: { readonly method?: string; readonly body?: unknown } = {}): RequestInit {
-  const headers: Record<string, string> = { cookie: person.cookie, origin: testAuthConfig.url }
+/** Request options for `person`, with the Origin a browser on Lumen would send, and any other `headers`. */
+export function as(
+  person: SignedInPerson,
+  init: { readonly method?: string; readonly body?: unknown; readonly headers?: Readonly<Record<string, string>> } = {},
+): RequestInit {
+  const headers: Record<string, string> = { ...init.headers, cookie: person.cookie, origin: testAuthConfig.url }
 
   if (init.body !== undefined) {
     headers['content-type'] = 'application/json'

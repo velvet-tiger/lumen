@@ -3,9 +3,11 @@ import { Hono } from 'hono'
 import { AUTH_BASE_PATH } from './auth/createAuth.ts'
 import type { Authenticator } from './auth/createAuth.ts'
 import type { Logger } from './logger.ts'
+import type { RecordTypeRegistry } from './records/recordTypes.ts'
 import { adminRoutes } from './routes/admin.ts'
 import { auditRoutes } from './routes/audit.ts'
 import { healthRoutes } from './routes/health.ts'
+import { recordRoutes } from './routes/records.ts'
 import { guardAuthEndpoints } from './routes/requireSession.ts'
 import { sessionRoutes } from './routes/session.ts'
 import { workspaceRoutes } from './routes/workspaces.ts'
@@ -13,6 +15,7 @@ import { safeErrorMessage } from './safeErrorMessage.ts'
 import type { AuditService } from './services/audit.ts'
 import type { DatabaseProbe } from './services/health.ts'
 import type { PlatformAdminService } from './services/platformAdmin.ts'
+import type { RecordService } from './services/records.ts'
 import type { SessionAccessRules } from './services/session.ts'
 import type { WorkspaceService } from './services/workspaces.ts'
 import { serveWebBundle } from './webBundle.ts'
@@ -33,6 +36,10 @@ export interface AppDependencies {
   readonly audit: AuditService
   /** What a platform admin does from the admin screens. */
   readonly admin: PlatformAdminService
+  /** Records of every type in `recordTypes`. */
+  readonly records: RecordService
+  /** The types the record routes describe. The same registry the record service checks writes against. */
+  readonly recordTypes: RecordTypeRegistry
   /** The public origin (BETTER_AUTH_URL). Changes with a session cookie must come from it. */
   readonly publicOrigin: string
   /** Directory of the built UI to serve, or null to serve the API only (development, tests). */
@@ -63,6 +70,10 @@ export function createApp(dependencies: AppDependencies): Hono {
   app.route('/', auditRoutes({ ...sessionChecks, audit: dependencies.audit }))
   app.route('/', workspaceRoutes({ ...sessionChecks, workspaces: dependencies.workspaces, publicOrigin: dependencies.publicOrigin }))
   app.route('/', adminRoutes({ ...sessionChecks, admin: dependencies.admin, publicOrigin: dependencies.publicOrigin }))
+  app.route(
+    '/',
+    recordRoutes({ ...sessionChecks, records: dependencies.records, registry: dependencies.recordTypes, publicOrigin: dependencies.publicOrigin }),
+  )
   // Better Auth routes its own paths: sign-in, the Google callback, sign-out,
   // and its session endpoints. The guard first ends any session whose access
   // was withdrawn, which Better Auth itself would still accept.

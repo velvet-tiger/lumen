@@ -22,7 +22,11 @@ export const sections: readonly Section[] = [
   { slug: 'settings', label: 'Settings', icon: SettingsIcon },
 ]
 
-/** The section with a screen of its own today. The others are placeholders until L1. */
+/**
+ * The section with a screen of its own. Sections that list records are
+ * mapped to their type in `records/recordSections.ts`; the rest are
+ * placeholders until their L1 work lands.
+ */
 export const settingsSectionSlug = 'settings'
 
 /** The section a person lands on when they open a workspace. */

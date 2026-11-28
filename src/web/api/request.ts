@@ -12,12 +12,15 @@ import { z } from 'zod'
 
 export type ApiResult<Value> =
   | { readonly kind: 'ok'; readonly status: number; readonly value: Value }
-  | { readonly kind: 'refused'; readonly status: number; readonly error: string }
+  /** `body` is the whole refusal as sent, for a route that says more than its code, such as 409 `stale` with the current record. */
+  | { readonly kind: 'refused'; readonly status: number; readonly error: string; readonly body?: unknown }
 
 export interface ApiRequest {
   readonly method: 'GET' | 'POST' | 'PUT' | 'PATCH' | 'DELETE'
   readonly url: string
   readonly body?: object
+  /** Extra headers, such as `If-Match`. */
+  readonly headers?: Readonly<Record<string, string>>
   readonly signal?: AbortSignal
 }
 
@@ -49,7 +52,11 @@ export async function callApi<Value>(request: ApiRequest, schema: z.ZodType<Valu
   const response = await fetch(request.url, {
     method: request.method,
     credentials: 'same-origin',
-    headers: request.body === undefined ? { accept: 'application/json' } : { accept: 'application/json', 'content-type': 'application/json' },
+    headers: {
+      ...request.headers,
+      accept: 'application/json',
+      ...(request.body === undefined ? {} : { 'content-type': 'application/json' }),
+    },
     ...(request.body === undefined ? {} : { body: JSON.stringify(request.body) }),
     ...(request.signal === undefined ? {} : { signal: request.signal }),
   })
@@ -59,13 +66,14 @@ export async function callApi<Value>(request: ApiRequest, schema: z.ZodType<Valu
   }
 
   if (!response.ok) {
-    const refusal = refusalSchema.safeParse(await readJson(response))
+    const body = await readJson(response)
+    const refusal = refusalSchema.safeParse(body)
 
     if (!refusal.success) {
       throw new ApiRequestError(`${request.method} ${request.url} was refused with ${response.status} and no reason.`)
     }
 
-    return { kind: 'refused', status: response.status, error: refusal.data.error }
+    return { kind: 'refused', status: response.status, error: refusal.data.error, body }
   }
 
   if (schema === null) {

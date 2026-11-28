@@ -8,7 +8,8 @@ import { AUDIT_LOG_PATH } from './audit/auditLog.ts'
 import { INVITATIONS_PAGE_PATH, InvitationsPage } from './invitations/InvitationsPage.tsx'
 import { NotFoundPage } from './pages/NotFoundPage.tsx'
 import { StatusPage } from './pages/StatusPage.tsx'
-import { FirstWorkspaceRedirect, WorkspaceRedirect, WorkspaceSectionScreen } from './pages/WorkspaceScreens.tsx'
+import { FirstWorkspaceRedirect, WorkspaceRecordScreen, WorkspaceRedirect, WorkspaceSectionScreen } from './pages/WorkspaceScreens.tsx'
+import { NEW_RECORD_SEGMENT } from './records/recordSections.ts'
 import { SessionRoot } from './session/SessionRoot.tsx'
 
 /**
@@ -29,6 +30,9 @@ export function createRoutes(): RouteObject[] {
         { path: INVITATIONS_PAGE_PATH.slice(1), element: <InvitationsPage /> },
         { path: 'w/:workspaceSlug', element: <WorkspaceRedirect /> },
         { path: 'w/:workspaceSlug/:sectionSlug', element: <WorkspaceSectionScreen /> },
+        { path: `w/:workspaceSlug/:sectionSlug/${NEW_RECORD_SEGMENT}`, element: <WorkspaceRecordScreen mode="create" /> },
+        { path: 'w/:workspaceSlug/:sectionSlug/:recordId', element: <WorkspaceRecordScreen mode="view" /> },
+        { path: 'w/:workspaceSlug/:sectionSlug/:recordId/edit', element: <WorkspaceRecordScreen mode="edit" /> },
       ],
     },
     { path: '*', element: <NotFoundPage /> },

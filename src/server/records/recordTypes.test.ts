@@ -40,9 +40,8 @@ describe('the record type registry', () => {
     expect(listed[0]).not.toHaveProperty('fields')
   })
 
-  it('is empty in production until the first types arrive (LIT-27 to LIT-31)', () => {
-    expect(RECORD_TYPES.types).toEqual([])
-    expect(listRecordTypes(RECORD_TYPES)).toEqual([])
+  it('runs in production with Project and the placeholder Person (LIT-29, LIT-31)', () => {
+    expect(listRecordTypes(RECORD_TYPES).map((type) => type.name)).toEqual(['project', 'person'])
   })
 
   it('refuses a malformed definition when it is built, not on the first write', () => {

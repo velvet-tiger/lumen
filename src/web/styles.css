@@ -99,3 +99,78 @@
     border-color: var(--color-border);
   }
 }
+
+/*
+ * A rendered markdown body (records/Markdown.tsx). Tailwind's reset removes
+ * the browser's own heading, list and link styles, so the body gets its own.
+ */
+@layer components {
+  .markdown {
+    line-height: 1.6;
+    overflow-wrap: anywhere;
+  }
+
+  .markdown > * + * {
+    margin-top: 0.75rem;
+  }
+
+  .markdown h1 {
+    font-size: 1.5rem;
+    font-weight: 600;
+  }
+
+  .markdown h2 {
+    font-size: 1.25rem;
+    font-weight: 600;
+  }
+
+  .markdown h3,
+  .markdown h4 {
+    font-size: 1.0625rem;
+    font-weight: 600;
+  }
+
+  .markdown ul {
+    list-style: disc;
+    padding-left: 1.5rem;
+  }
+
+  .markdown ol {
+    list-style: decimal;
+    padding-left: 1.5rem;
+  }
+
+  .markdown a {
+    color: var(--color-accent);
+    text-decoration: underline;
+  }
+
+  .markdown code {
+    font-family: var(--font-mono);
+    font-size: 0.875em;
+    background-color: var(--color-surface-sunken);
+    border-radius: var(--radius-sm);
+    padding: 0.1rem 0.25rem;
+  }
+
+  .markdown pre {
+    background-color: var(--color-surface-sunken);
+    border-radius: var(--radius-md);
+    padding: 0.75rem;
+    overflow-x: auto;
+  }
+
+  .markdown pre code {
+    padding: 0;
+  }
+
+  .markdown blockquote {
+    border-left: 3px solid var(--color-border-strong);
+    padding-left: 0.75rem;
+    color: var(--color-ink-muted);
+  }
+
+  .markdown img {
+    max-width: 100%;
+  }
+}

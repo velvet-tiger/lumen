@@ -13,11 +13,13 @@ import {
   findOwnerCandidate,
   findRecord,
   findRecordForPlatformAdmin,
+  listReachablePersons,
   listRecords,
   ownsOtherRecords,
   RECORD_POSITION_TIME_PATTERN,
+  RECORD_SORTS,
 } from '../db/recordReads.ts'
-import type { RecordPosition, RecordRow } from '../db/recordReads.ts'
+import type { RecordFieldEquals, RecordPosition, RecordRow, RecordSort } from '../db/recordReads.ts'
 import { deleteArchivedRecordAtRevision, insertRecord, updateRecordAtRevision } from '../db/recordWrites.ts'
 import type { NewRecordRow, RecordChanges, RecordState } from '../db/recordWrites.ts'
 import { lockMembershipForShare } from '../db/workspaceWrites.ts'
@@ -33,6 +35,7 @@ import { PERSON_RECORD_TYPE } from '../records/recordTypes.ts'
 import type { RecordFields, RecordTypeDefinition, RecordTypeRegistry } from '../records/recordTypes.ts'
 import { addMonths } from '../records/reviewDate.ts'
 import { recordSlugSchema, slugFromTitle } from '../records/slug.ts'
+import { findTextProblem, storableDateSchema } from '../records/textRules.ts'
 import { isRealTime } from './audit.ts'
 import type { SignedInAccount } from './session.ts'
 
@@ -53,6 +56,9 @@ import type { SignedInAccount } from './session.ts'
  *
  * Every write commits with its audit entry. The log stream carries ids only,
  * never an email address or a title.
+ *
+ * Lists filter by type, status, owner and typed text or yes/no fields, and
+ * sort by last update, title or review date, each with its own cursor.
  *
  * Not built here: capabilities (LIT-23), revision history (LIT-21), links
  * (LIT-22).
@@ -149,7 +155,8 @@ export interface CreateRecordInput {
   readonly ownerId?: string | null
   readonly body: string
   readonly fields: unknown
-  readonly classification?: Classification | null
+  /** Checked against the scale: anything else is refused as `invalid_classification`. */
+  readonly classification?: Classification | string | null
   /** Today plus the type's review interval when left out. Null for no review date. */
   readonly reviewBy?: string | null
 }
@@ -162,7 +169,8 @@ export interface RecordChangeInput {
   readonly ownerId?: string | null
   readonly body?: string
   readonly fields?: unknown
-  readonly classification?: Classification | null
+  /** Checked against the scale: anything else is refused as `invalid_classification`. */
+  readonly classification?: Classification | string | null
   readonly reviewBy?: string | null
 }
 
@@ -177,12 +185,35 @@ export interface RevisionInput {
 
 export interface ListRecordsInput {
   readonly type?: string
+  readonly status?: string
+  /** Only records this Person owns. */
+  readonly ownerId?: string
+  /**
+   * Typed fields that must equal these values, compared as text. Needs
+   * `type`, and each key must be a top-level string or boolean field of it.
+   */
+  readonly fields?: Readonly<Record<string, string>>
+  /** `updated` when left out. */
+  readonly sort?: RecordSort
   readonly includeArchived?: boolean
   /** 1 to RECORD_PAGE_LIMIT_MAX. */
   readonly limit?: number
   /** From a previous page's `nextCursor`. */
   readonly cursor?: string
 }
+
+/** A Person a caller may choose as an owner: one they can read, in a workspace they reach. */
+export interface OwnerCandidateView {
+  readonly id: string
+  readonly title: string
+  readonly workspace: { readonly id: string; readonly slug: string; readonly name: string }
+}
+
+/**
+ * The most owner candidates one answer holds. Lumen's people fit many times
+ * over. Past this, the picker needs search (LIT-32).
+ */
+export const OWNER_CANDIDATES_MAX = 1_000
 
 /** The most records one page holds. */
 export const RECORD_PAGE_LIMIT_MAX = 100
@@ -200,8 +231,14 @@ export interface RecordServiceDependencies {
 export interface RecordService {
   readonly create: (caller: RecordCaller, workspaceSlug: string, input: CreateRecordInput) => Promise<RecordOutcome<RecordView>>
   readonly get: (caller: RecordCaller, workspaceSlug: string, recordId: string) => Promise<RecordOutcome<RecordView>>
-  /** Most recently updated first. Archived records only with `includeArchived`. */
+  /** Most recently updated first, unless `sort` says otherwise. Archived records only with `includeArchived`. */
   readonly list: (caller: RecordCaller, workspaceSlug: string, input: ListRecordsInput) => Promise<RecordOutcome<RecordPage>>
+  /**
+   * Every current Person the caller can read, in any workspace they reach,
+   * by title. For choosing an owner. Never a Person in a workspace outside
+   * the caller's scope.
+   */
+  readonly listOwnerCandidates: (caller: RecordCaller) => Promise<readonly OwnerCandidateView[]>
   readonly update: (
     caller: RecordCaller,
     workspaceSlug: string,
@@ -230,9 +267,12 @@ export class StoredRecordMismatchError extends Error {
 }
 
 const typeNameSchema = z.string().min(1).max(100)
-const titleSchema = z.string().trim().min(1).max(200)
-const idSchema = z.string().min(1).max(200)
-const reviewBySchema = z.iso.date().nullable()
+/** The longest title, after trimming. */
+export const RECORD_TITLE_MAX_CHARACTERS = 200
+const ID_MAX_CHARACTERS = 200
+const titleSchema = z.string().trim().min(1).max(RECORD_TITLE_MAX_CHARACTERS)
+const idSchema = z.string().min(1).max(ID_MAX_CHARACTERS)
+const reviewBySchema = storableDateSchema.nullable()
 const revisionSchema = z.number().int().min(1)
 const bodySchema = z.string().max(RECORD_BODY_MAX_CHARACTERS)
 
@@ -267,12 +307,33 @@ const changesSchema = z
 const updateInputSchema = z.object({ expectedRevision: revisionSchema, changes: changesSchema }).strict()
 const revisionInputSchema = z.object({ expectedRevision: revisionSchema }).strict()
 
+/** A top-level field name, as a type's schema would declare it. */
+const fieldKeySchema = z.string().regex(/^[A-Za-z][A-Za-z0-9_]*$/u).max(100)
+
+/** Few filters at once: each is a JSON lookup on every row the other filters leave. */
+const FIELD_FILTERS_MAX = 10
+
+/**
+ * The longest cursor the service accepts. A title cursor holds the last
+ * title, and JSON can write one UTF-16 unit of it as up to six bytes (a
+ * control character as `\u0001`); the id likewise. Base64 then adds a third.
+ * The route takes the same limit.
+ */
+export const RECORD_CURSOR_MAX_CHARACTERS = Math.ceil(((RECORD_TITLE_MAX_CHARACTERS + ID_MAX_CHARACTERS) * 6 + 64) * (4 / 3))
+
 const listInputSchema = z
   .object({
     type: typeNameSchema.optional(),
+    status: z.string().min(1).max(100).optional(),
+    ownerId: idSchema.optional(),
+    fields: z
+      .record(fieldKeySchema, z.string().max(500))
+      .refine((fields) => Object.keys(fields).length <= FIELD_FILTERS_MAX, { message: `Filter on at most ${FIELD_FILTERS_MAX} fields` })
+      .optional(),
+    sort: z.enum(RECORD_SORTS).optional(),
     includeArchived: z.boolean().optional(),
     limit: z.number().int().min(1).max(RECORD_PAGE_LIMIT_MAX).optional(),
-    cursor: z.string().min(1).max(500).optional(),
+    cursor: z.string().min(1).max(RECORD_CURSOR_MAX_CHARACTERS).optional(),
   })
   .strict()
 
@@ -295,6 +356,14 @@ function ok<Value>(value: Value): { readonly kind: 'ok'; readonly value: Value }
 
 /** Parses an input at the service boundary. A failure names the field at fault when it can. */
 function parseInput<Output>(schema: z.ZodType<Output>, input: unknown): RecordOutcome<Output> {
+  // Every text input, list filter and typed field, checked once: Postgres refuses NUL in text
+  // and JSON, and a deeply nested input must be refused before anything recurses into it.
+  const problem = findTextProblem(input)
+
+  if (problem !== null) {
+    return refused('invalid_input', [problem])
+  }
+
   const parsed = schema.safeParse(input)
 
   if (parsed.success) {
@@ -423,6 +492,7 @@ export function createRecordService(dependencies: RecordServiceDependencies): Re
     create: (caller, workspaceSlug, input) => createRecord(dependencies, caller, workspaceSlug, input),
     get: (caller, workspaceSlug, recordId) => getRecord(dependencies, caller, workspaceSlug, recordId),
     list: (caller, workspaceSlug, input) => listRecordPage(dependencies, caller, workspaceSlug, input),
+    listOwnerCandidates: (caller) => listOwnerCandidates(dependencies, caller),
     update: (caller, workspaceSlug, recordId, input) => updateRecord(dependencies, caller, workspaceSlug, recordId, input),
     archive: (caller, workspaceSlug, recordId, input) => moveRecord(dependencies, caller, { workspaceSlug, recordId, to: 'archived' }, input),
     restore: (caller, workspaceSlug, recordId, input) => moveRecord(dependencies, caller, { workspaceSlug, recordId, to: 'active' }, input),
@@ -581,11 +651,25 @@ async function getRecord(
   return row === null ? refused('not_found') : ok(toView(dependencies.registry, row))
 }
 
-const positionSchema = z.object({ t: z.string().regex(RECORD_POSITION_TIME_PATTERN), id: z.string().min(1).max(200) }).strict()
+const cursorSchema = z.discriminatedUnion('s', [
+  z.object({ s: z.literal('updated'), t: z.string().regex(RECORD_POSITION_TIME_PATTERN), id: idSchema }).strict(),
+  z.object({ s: z.literal('title'), v: z.string().min(1).max(RECORD_TITLE_MAX_CHARACTERS), id: idSchema }).strict(),
+  z.object({ s: z.literal('review_by'), d: storableDateSchema.nullable(), id: idSchema }).strict(),
+])
 
-/** An opaque cursor for a position. Pure. */
+/**
+ * An opaque cursor for a position. It holds the last record's sort value,
+ * which for `title` is its title: the caller has just read that record. Pure.
+ */
 export function encodeRecordCursor(position: RecordPosition): string {
-  return Buffer.from(JSON.stringify({ t: position.updatedAt, id: position.id })).toString('base64url')
+  const payload =
+    position.sort === 'updated'
+      ? { s: position.sort, t: position.updatedAt, id: position.id }
+      : position.sort === 'title'
+        ? { s: position.sort, v: position.title, id: position.id }
+        : { s: position.sort, d: position.reviewBy, id: position.id }
+
+  return Buffer.from(JSON.stringify(payload)).toString('base64url')
 }
 
 /** The position a cursor names, or null when it is not one this service made. Pure. */
@@ -603,10 +687,80 @@ export function decodeRecordCursor(cursor: string): RecordPosition | null {
     return null
   }
 
-  const parsed = positionSchema.safeParse(decoded)
+  // Postgres would fail on a NUL in a cursor's title or id, rather than refuse it.
+  const parsed = findTextProblem(decoded) === null ? cursorSchema.safeParse(decoded) : null
 
-  // The pattern alone allows impossible dates, which Postgres would refuse with an error.
-  return parsed.success && isRealTime(parsed.data.t) ? { updatedAt: parsed.data.t, id: parsed.data.id } : null
+  if (parsed === null || !parsed.success) {
+    return null
+  }
+
+  switch (parsed.data.s) {
+    case 'updated':
+      // The pattern alone allows impossible dates, which Postgres would refuse with an error.
+      return isRealTime(parsed.data.t) ? { sort: 'updated', updatedAt: parsed.data.t, id: parsed.data.id } : null
+    case 'title':
+      return { sort: 'title', title: parsed.data.v, id: parsed.data.id }
+    case 'review_by':
+      return { sort: 'review_by', reviewBy: parsed.data.d, id: parsed.data.id }
+  }
+}
+
+/** JSON Schema types a field may have to be filtered on by equality. */
+const FILTERABLE_FIELD_TYPES: ReadonlySet<string> = new Set(['string', 'boolean'])
+
+const propertySchema = z.object({ type: z.string().optional() })
+const fieldsObjectSchema = z.object({ properties: z.record(z.string(), z.unknown()) })
+
+/**
+ * The field filters for `definition`, or the issues with them. A key must be
+ * a top-level string or boolean field of the type: anything else could
+ * never match as text, and the caller should hear that rather than get an
+ * empty page. Pure.
+ */
+function fieldFilters(
+  definition: RecordTypeDefinition,
+  fields: Readonly<Record<string, string>>,
+): RecordOutcome<readonly RecordFieldEquals[]> {
+  const schema = fieldsObjectSchema.parse(z.toJSONSchema(definition.fields, { io: 'input', unrepresentable: 'throw' }))
+  const issues: RecordIssue[] = []
+
+  for (const key of Object.keys(fields)) {
+    const property = propertySchema.safeParse(Object.hasOwn(schema.properties, key) ? schema.properties[key] : undefined)
+
+    if (!property.success || property.data.type === undefined || !FILTERABLE_FIELD_TYPES.has(property.data.type)) {
+      issues.push({ path: `fields.${key}`, message: `"${key}" is not a text or yes/no field of ${definition.name}` })
+    }
+  }
+
+  return issues.length === 0 ? ok(Object.entries(fields).map(([key, value]) => ({ key, value }))) : refused('invalid_input', issues)
+}
+
+/** The list's filters, checked against the registry, or why they cannot be used. Pure. */
+function listFilters(
+  registry: RecordTypeRegistry,
+  input: z.infer<typeof listInputSchema>,
+): RecordOutcome<{ readonly fieldEquals: readonly RecordFieldEquals[] }> {
+  const definition = input.type === undefined ? null : registry.find(input.type)
+
+  if (input.type !== undefined && definition === null) {
+    return refused('unknown_type')
+  }
+
+  if (definition !== null && input.status !== undefined && !definition.statuses.includes(input.status)) {
+    return refused('invalid_status')
+  }
+
+  if (input.fields === undefined || Object.keys(input.fields).length === 0) {
+    return ok({ fieldEquals: [] })
+  }
+
+  if (definition === null) {
+    return refused('invalid_input', [{ path: 'fields', message: 'Name a type to filter on its fields' }])
+  }
+
+  const filters = fieldFilters(definition, input.fields)
+
+  return filters.kind === 'ok' ? ok({ fieldEquals: filters.value }) : filters
 }
 
 async function listRecordPage(
@@ -623,10 +777,12 @@ async function listRecordPage(
   }
 
   const { type, includeArchived, cursor } = parsed.value
+  const sort = parsed.value.sort ?? 'updated'
   const limit = parsed.value.limit ?? RECORD_PAGE_LIMIT_DEFAULT
   const after = cursor === undefined ? null : decodeRecordCursor(cursor)
 
-  if (cursor !== undefined && after === null) {
+  // A cursor from a page in another order would start this one in the wrong place.
+  if (cursor !== undefined && (after === null || after.sort !== sort)) {
     return refused('invalid_cursor')
   }
 
@@ -636,14 +792,20 @@ async function listRecordPage(
     return reached
   }
 
-  if (type !== undefined && registry.find(type) === null) {
-    return refused('unknown_type')
+  const filters = listFilters(registry, parsed.value)
+
+  if (filters.kind === 'refused') {
+    return filters
   }
 
   // One more than asked for says whether there is a next page.
   const rows = await listRecords(db, reached.value.scope, reached.value.workspace.id, {
     type: type ?? null,
+    status: parsed.value.status ?? null,
+    ownerId: parsed.value.ownerId ?? null,
+    fieldEquals: filters.value.fieldEquals,
     includeArchived: includeArchived ?? false,
+    sort,
     after,
     limit: limit + 1,
   })
@@ -653,6 +815,23 @@ async function listRecordPage(
   return ok({
     records: page.map(({ row }) => toView(registry, row)),
     nextCursor: rows.length > limit && last !== undefined ? encodeRecordCursor(last.position) : null,
+  })
+}
+
+async function listOwnerCandidates(dependencies: RecordServiceDependencies, caller: RecordCaller): Promise<readonly OwnerCandidateView[]> {
+  const scope = await loadWorkspaceScope(dependencies.db, caller.account.id)
+  const workspaces = new Map(scope.workspaces.map((workspace) => [workspace.id, workspace]))
+  const persons = await listReachablePersons(dependencies.db, scope, PERSON_RECORD_TYPE, OWNER_CANDIDATES_MAX)
+
+  return persons.map((person) => {
+    const workspace = workspaces.get(person.workspaceId)
+
+    // withinScope matched only these workspaces, so a miss is a bug in the scope.
+    if (workspace === undefined) {
+      throw new Error(`Owner candidate ${person.id} is in workspace ${person.workspaceId}, outside the caller's scope`)
+    }
+
+    return { id: person.id, title: person.title, workspace: { id: workspace.id, slug: workspace.slug, name: workspace.name } }
   })
 }
 
