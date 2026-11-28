@@ -11,7 +11,8 @@ import { auditEntriesAbout } from '../testing/audit.ts'
 import { connectTestDatabase } from '../testing/database.ts'
 import type { TestDatabase } from '../testing/database.ts'
 import { createRecordingLogger } from '../testing/logger.ts'
-import { createRecordTeam, okValue, recordCaller, testNote, testRecordService, testRecordTypes, withStepBeforeTransaction, withTransactionSteps } from '../testing/records.ts'
+import { createRecordTeam, okValue, recordCaller, testNote, testRecordService, testRecordTypes, startTransactionOnOwnConnection, waitUntilWaitingOnLock, withStepBeforeTransaction, withTransactionSteps } from '../testing/records.ts'
+import type { BlockedTransaction } from '../testing/records.ts'
 import { createRecordService, encodeRecordCursor, StoredRecordMismatchError } from './records.ts'
 import type { RecordCaller } from './records.ts'
 
@@ -582,49 +583,19 @@ describe('a role lost between the scope check and the write', () => {
     expect(okValue(await service().list(t.viewer, t.workspace.slug, { type: 'test_note' })).records).toEqual([])
   })
 
-  /**
-   * Waits until another connection to this test database is blocked on a
-   * lock while updating a membership. Polls the database's own view of its
-   * backends, so it does not guess a time. Fails after five seconds.
-   */
-  async function membershipUpdateIsWaitingOnALock(): Promise<void> {
-    const deadline = Date.now() + 5_000
-
-    while (Date.now() < deadline) {
-      const [row] = await database.db.execute<{ waiting: number }>(
-        sql`select count(*)::int as waiting from pg_stat_activity
-            where datname = current_database() and wait_event_type = 'Lock' and query ilike 'update "workspace_member"%'`,
-      )
-
-      if ((row?.waiting ?? 0) > 0) {
-        return
-      }
-
-      await new Promise((resolve) => setTimeout(resolve, 10))
-    }
-
-    throw new Error('No membership update waited on a lock within five seconds')
-  }
-
   it('makes a role change wait until a write that has checked the role commits', async () => {
     const t = await team('lock-held')
     const created = okValue(await service().create(t.editor, t.workspace.slug, testNote(t)))
-    const demotions: Promise<void>[] = []
-    let demoted = false
+    const demotions: BlockedTransaction[] = []
 
     // Runs inside the update's transaction, after its membership check, before it commits.
     const demoteWhileWriteIsOpen = async () => {
-      demotions.push(
-        database.db
-          .update(workspaceMember)
-          .set({ role: 'viewer' })
-          .where(membershipOf(t.editor, t.workspace.id))
-          .then(() => {
-            demoted = true
-          }),
+      const demotion = await startTransactionOnOwnConnection(database.db, (tx) =>
+        tx.update(workspaceMember).set({ role: 'viewer' }).where(membershipOf(t.editor, t.workspace.id)),
       )
-      await membershipUpdateIsWaitingOnALock()
-      expect(demoted).toBe(false)
+      demotions.push(demotion)
+      await waitUntilWaitingOnLock(database.db, demotion.pid)
+      expect(demotion.finished()).toBe(false)
     }
 
     const outcome = await testRecordService(withTransactionSteps(database.db, { beforeCommit: demoteWhileWriteIsOpen })).update(
@@ -635,9 +606,8 @@ describe('a role lost between the scope check and the write', () => {
     )
 
     expect(outcome.kind).toBe('ok')
-    await Promise.all(demotions)
     expect(demotions).toHaveLength(1)
-    expect(demoted).toBe(true)
+    await Promise.all(demotions.map((demotion) => demotion.done))
     expect(await storedRow(created.id)).toMatchObject({ revision: 2, body: 'written before the demotion' })
     // The demotion committed after the write, so the next write is refused.
     expect(refusalOf(await service().update(t.editor, t.workspace.slug, created.id, { expectedRevision: 2, changes: { body: 'x' } }))).toBe(
@@ -688,6 +658,38 @@ describe('a platform admin removed during a hard delete', () => {
     expect(outcome).toMatchObject({ kind: 'refused', refusal: 'not_found' })
     expect(await storedRow(created.id)).toMatchObject({ revision: 2 })
     expect((await auditEntriesAbout(database.db, created.id)).map((entry) => entry.action)).toEqual(['record.created', 'record.archived'])
+  })
+})
+
+describe('a platform admin removed while a hard delete is open', () => {
+  it('makes the removal wait until the hard delete commits', async () => {
+    const t = await team('admin-lock-held')
+    const admin = await platformAdmin('admin-lock-held-admin')
+    const created = okValue(await service().create(t.editor, t.workspace.slug, testNote(t)))
+    okValue(await service().archive(t.editor, t.workspace.slug, created.id, { expectedRevision: 1 }))
+    const removals: BlockedTransaction[] = []
+
+    // Runs inside the delete's transaction, after its admin check, before it commits.
+    const removeAdminWhileDeleteIsOpen = async () => {
+      const removal = await startTransactionOnOwnConnection(database.db, (tx) =>
+        tx.delete(platformAdminTable).where(eq(platformAdminTable.accountId, admin.account.id)),
+      )
+      removals.push(removal)
+      await waitUntilWaitingOnLock(database.db, removal.pid)
+      expect(removal.finished()).toBe(false)
+    }
+
+    const outcome = await testRecordService(withTransactionSteps(database.db, { beforeCommit: removeAdminWhileDeleteIsOpen })).hardDelete(
+      admin,
+      created.id,
+      { expectedRevision: 2 },
+    )
+
+    expect(outcome).toEqual({ kind: 'ok', value: null })
+    expect(removals).toHaveLength(1)
+    await Promise.all(removals.map((removal) => removal.done))
+    expect(await storedRow(created.id)).toBeUndefined()
+    expect(await database.db.select().from(platformAdminTable).where(eq(platformAdminTable.accountId, admin.account.id))).toEqual([])
   })
 })
 
