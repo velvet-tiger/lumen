@@ -175,9 +175,9 @@ export function SessionRoot() {
       return (
         <SignInPage
           signedOut={state.afterSignOut}
-          // A refusal belongs to the sign-in that just came back. Once the
-          // person has signed out here, it is stale.
-          refusal={state.afterSignOut ? null : refusal}
+          // A refusal belongs to the sign-in that just came back. It is stale
+          // once the person has signed out here, or has started a new sign-in.
+          refusal={state.afterSignOut || state.signingIn ? null : refusal}
           signingIn={state.signingIn}
           failure={state.failure}
           onSignIn={() => signIn(state.afterSignOut)}

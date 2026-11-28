@@ -1,8 +1,11 @@
 import { act, screen } from '@testing-library/react'
 import { describe, expect, it } from 'vitest'
 
+// The server's list, imported here so the two cannot drift apart. The file
+// is pure TypeScript with no Node imports, so it loads in jsdom.
+import { SIGN_IN_REFUSALS } from '../../server/auth/signInPolicy.ts'
 import { fakeSessionSource, renderApp } from '../testing/renderApp.tsx'
-import { signInErrorMessage } from './signInErrors.ts'
+import { KNOWN_SIGN_IN_ERROR_CODES, signInErrorMessage } from './signInErrors.ts'
 
 describe('the sign-in page', () => {
   it('shows when nobody is signed in, whatever path was opened', async () => {
@@ -63,7 +66,18 @@ describe('the sign-in page', () => {
   it('shows the code of a refusal it does not know', async () => {
     renderApp(fakeSessionSource({ signedOut: true }), '/?error=something_new')
 
-    expect(await screen.findByRole('alert')).toHaveTextContent('(something_new)')
+    expect(await screen.findByRole('alert')).toHaveTextContent('(Code: something_new.)')
+  })
+
+  it('hides the old refusal while a new sign-in is starting', async () => {
+    const { user } = renderApp(fakeSessionSource({ signedOut: true }), '/?error=not_invited')
+
+    expect(await screen.findByRole('alert')).toHaveTextContent('has not been invited')
+
+    await user.click(screen.getByRole('button', { name: 'Sign in with Google' }))
+
+    expect(screen.getByRole('button', { name: 'Opening Google…' })).toBeDisabled()
+    expect(screen.queryByRole('alert')).not.toBeInTheDocument()
   })
 
   it('ignores an error in the address once the person is signed in', async () => {
@@ -77,10 +91,25 @@ describe('the sign-in page', () => {
 
 describe('signInErrorMessage', () => {
   it('has a message for every refusal the server sends', () => {
-    // The codes in src/server/auth/signInPolicy.ts SIGN_IN_REFUSALS.
-    for (const code of ['provider_not_allowed', 'email_missing', 'email_unverified', 'domain_not_allowed', 'not_invited']) {
-      expect(signInErrorMessage(code)).not.toMatch(/did not finish/u)
-    }
+    expect(KNOWN_SIGN_IN_ERROR_CODES).toEqual(expect.arrayContaining([...SIGN_IN_REFUSALS]))
+  })
+
+  it.each(['account_not_linked', 'validation_failed', 'internal_server_error'])('has its own message for %s', (code) => {
+    expect(signInErrorMessage(code)).not.toMatch(/did not finish/u)
+  })
+
+  it.each([
+    ['markup', '<img src=x onerror=alert(1)>'],
+    ['a sentence', 'Your account is locked, call 0400 000 000'],
+    ['upper case', 'NOT_INVITED'],
+    ['an over-long code', 'a'.repeat(65)],
+  ])('shows no code for %s, only the generic message', (_case, code) => {
+    expect(signInErrorMessage(code)).toBe('Sign-in did not finish. Try again, or tell the platform admin.')
+  })
+
+  it('does not mistake an Object property name for a known code', () => {
+    expect(signInErrorMessage('constructor')).toContain('(Code: constructor.)')
+    expect(signInErrorMessage('__proto__')).toContain('(Code: __proto__.)')
   })
 
   it('says nothing without a code', () => {
