@@ -149,12 +149,22 @@ export function SessionRoot() {
     [signOutOf],
   )
 
+  const refresh = useCallback(async () => {
+    const lookup = await source.getSession(new AbortController().signal)
+
+    setState(
+      lookup.kind === 'signedIn'
+        ? { kind: 'signedIn', session: lookup.session }
+        : { kind: 'signedOut', afterSignOut: false, signingIn: false, failure: null },
+    )
+  }, [source])
+
   const signedIn = useMemo<SignedInSession | null>(
     () =>
       state.kind === 'signedIn'
-        ? { session: state.session, signOut: () => signOutOf(state.session) }
+        ? { session: state.session, signOut: () => signOutOf(state.session), refresh }
         : null,
-    [state, signOutOf],
+    [state, signOutOf, refresh],
   )
 
   switch (state.kind) {

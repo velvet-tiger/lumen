@@ -1,6 +1,8 @@
 import type { ReactNode } from 'react'
+import { Link } from 'react-router'
 
 import { Button } from '../components/ui/button.tsx'
+import { buttonVariants } from '../components/ui/button-variants.ts'
 
 /** A centred card for the screens shown before a signed-in shell exists. */
 function StatePanel({ title, children }: { readonly title: string; readonly children: ReactNode }) {
@@ -115,14 +117,35 @@ export function SignInPage({
   )
 }
 
-/** Shown to a signed-in person who belongs to no workspace yet. */
-export function NoWorkspacesPage({ onSignOut }: { readonly onSignOut: () => void }) {
+/**
+ * Shown to a signed-in person who belongs to no workspace yet. `children`
+ * holds their invitations, if any. A platform admin gets a link to the admin
+ * screens, where they set up the first workspaces.
+ */
+export function NoWorkspacesPage({
+  onSignOut,
+  adminPath,
+  children,
+}: {
+  readonly onSignOut: () => void
+  /** Where the admin screens are, for a platform admin. Null for anyone else. */
+  readonly adminPath: string | null
+  readonly children?: ReactNode
+}) {
   return (
     <StatePanel title="You are not in any workspace yet">
-      <p>Ask the platform admin to add you to a workspace.</p>
-      <Button className="mt-4" variant="secondary" onClick={onSignOut}>
-        Sign out
-      </Button>
+      <p>Accept an invitation below, or ask a workspace owner or the platform admin to add you to a workspace.</p>
+      {children === undefined ? null : <div className="mt-4 text-ink">{children}</div>}
+      <div className="mt-4 flex flex-wrap gap-2">
+        {adminPath === null ? null : (
+          <Link className={buttonVariants({ variant: 'primary' })} to={adminPath}>
+            Open the admin screens
+          </Link>
+        )}
+        <Button variant="secondary" onClick={onSignOut}>
+          Sign out
+        </Button>
+      </div>
     </StatePanel>
   )
 }

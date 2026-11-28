@@ -47,7 +47,8 @@ const renameBodySchema = z.object({ name: z.string().min(1).max(200) }).strict()
 const roleBodySchema = z.object({ role: workspaceRoleSchema }).strict()
 const emailBodySchema = z.object({ email: z.string().min(1).max(320) }).strict()
 
-const STATUS_BY_REFUSAL = {
+/** The HTTP status for each refusal. Exported so a test can check the UI has a message for each. */
+export const ADMIN_REFUSAL_STATUSES = {
   not_found: 404,
   invalid_slug: 400,
   invalid_name: 400,
@@ -62,7 +63,7 @@ const STATUS_BY_REFUSAL = {
 } as const satisfies Record<PlatformAdminRefusal, number>
 
 function refusal(c: Context, reason: PlatformAdminRefusal): Response {
-  return c.json({ error: reason }, STATUS_BY_REFUSAL[reason])
+  return c.json({ error: reason }, ADMIN_REFUSAL_STATUSES[reason])
 }
 
 function caller(c: Context<Env>): PlatformAdminCaller {

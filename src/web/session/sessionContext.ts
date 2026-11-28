@@ -5,10 +5,16 @@ import type { Session, SessionSource } from './session.ts'
 /** The injected session source. Set once, at the root of the app. */
 export const SessionSourceContext = createContext<SessionSource | null>(null)
 
-/** What a signed-in screen can use: the session, and a way to end it. */
+/** What a signed-in screen can use: the session, a way to read it again, and a way to end it. */
 export type SignedInSession = {
   readonly session: Session
   readonly signOut: () => void
+  /**
+   * Reads the session again, keeping the screen as it is until the answer
+   * arrives. For after a change to the person's own workspaces, such as
+   * accepting an invitation. Rejects when the session cannot be read.
+   */
+  readonly refresh: () => Promise<void>
 }
 
 export const SignedInSessionContext = createContext<SignedInSession | null>(null)

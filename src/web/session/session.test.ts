@@ -6,6 +6,7 @@ const valid = {
   account: { name: 'Test Person', email: 'test.person@example.invalid' },
   workspaces: [{ id: 'ws-1', slug: 'alpha', name: 'Alpha', role: 'owner' }],
   canViewAuditLog: false,
+  platformAdmin: false,
 }
 
 describe('parseSession', () => {

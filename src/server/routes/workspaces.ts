@@ -36,7 +36,8 @@ type Env = { Variables: SessionVariables }
 const roleBodySchema = z.object({ role: workspaceRoleSchema }).strict()
 const invitationBodySchema = z.object({ email: z.string().min(1).max(320), role: workspaceRoleSchema }).strict()
 
-const STATUS_BY_REFUSAL = {
+/** The HTTP status for each refusal. Exported so a test can check the UI has a message for each. */
+export const WORKSPACE_REFUSAL_STATUSES = {
   not_found: 404,
   forbidden: 403,
   invalid_role: 400,
@@ -51,7 +52,7 @@ const STATUS_BY_REFUSAL = {
 } as const satisfies Record<WorkspaceServiceRefusal, number>
 
 function refusal(c: Context, reason: WorkspaceServiceRefusal): Response {
-  return c.json({ error: reason }, STATUS_BY_REFUSAL[reason])
+  return c.json({ error: reason }, WORKSPACE_REFUSAL_STATUSES[reason])
 }
 
 function notFound(c: Context): Response {

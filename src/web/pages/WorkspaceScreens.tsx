@@ -1,9 +1,13 @@
 import { Navigate, useParams } from 'react-router'
 
+import { ADMIN_PAGE_PATH } from '../admin/adminPaths.ts'
+import { ReceivedInvitations } from '../invitations/ReceivedInvitations.tsx'
+
 import type { Workspace } from '../session/session.ts'
 import { useSignedInSession } from '../session/sessionContext.ts'
 import { AppShell } from '../shell/AppShell.tsx'
-import { defaultSectionSlug, findSection, sectionPath } from '../shell/sections.ts'
+import { defaultSectionSlug, findSection, sectionPath, settingsSectionSlug } from '../shell/sections.ts'
+import { WorkspaceSettingsPage } from '../workspace/WorkspaceSettingsPage.tsx'
 import { NotFoundPage } from './NotFoundPage.tsx'
 import { SectionPlaceholderPage } from './SectionPlaceholderPage.tsx'
 import { NoWorkspacesPage } from './SessionStatePages.tsx'
@@ -25,7 +29,11 @@ export function FirstWorkspaceRedirect() {
   const first = session.workspaces[0]
 
   if (first === undefined) {
-    return <NoWorkspacesPage onSignOut={signOut} />
+    return (
+      <NoWorkspacesPage onSignOut={signOut} adminPath={session.platformAdmin ? ADMIN_PAGE_PATH : null}>
+        <ReceivedInvitations />
+      </NoWorkspacesPage>
+    )
   }
 
   return <Navigate replace to={sectionPath(first.slug, defaultSectionSlug)} />
@@ -55,7 +63,12 @@ export function WorkspaceSectionScreen() {
 
   return (
     <AppShell workspace={workspace} section={section}>
-      <SectionPlaceholderPage workspace={workspace} section={section} />
+      {section.slug === settingsSectionSlug ? (
+        // Keyed by workspace, so switching workspaces starts the page afresh.
+        <WorkspaceSettingsPage key={workspace.slug} workspace={workspace} />
+      ) : (
+        <SectionPlaceholderPage workspace={workspace} section={section} />
+      )}
     </AppShell>
   )
 }

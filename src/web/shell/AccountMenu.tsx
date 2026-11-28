@@ -1,6 +1,7 @@
-import { ActivityIcon, LogOutIcon, ScrollTextIcon } from 'lucide-react'
+import { ActivityIcon, LogOutIcon, MailIcon, ScrollTextIcon, ShieldIcon } from 'lucide-react'
 import { Link, useLocation } from 'react-router'
 
+import { ADMIN_PAGE_PATH } from '../admin/adminPaths.ts'
 import { AUDIT_LOG_PATH } from '../audit/auditLog.ts'
 import { Avatar, AvatarFallback } from '../components/ui/avatar.tsx'
 import {
@@ -11,6 +12,7 @@ import {
   DropdownMenuSeparator,
   DropdownMenuTrigger,
 } from '../components/ui/dropdown-menu.tsx'
+import { INVITATIONS_PAGE_PATH } from '../invitations/InvitationsPage.tsx'
 import { initialsOf } from '../lib/initials.ts'
 import { statusPageState } from '../pages/statusPageState.ts'
 import type { Account } from '../session/session.ts'
@@ -19,11 +21,16 @@ export type AccountMenuProps = {
   readonly account: Account
   /** Platform admins and workspace owners get a link to the audit log. */
   readonly canViewAuditLog: boolean
+  /** Platform admins get a link to the admin screens. */
+  readonly platformAdmin: boolean
   readonly onSignOut: () => void
 }
 
-/** The signed-in person, with their email, the service status, the audit log if allowed, and sign-out. */
-export function AccountMenu({ account, canViewAuditLog, onSignOut }: AccountMenuProps) {
+/**
+ * The signed-in person, with their email, their invitations, the service
+ * status, the audit log and admin screens if allowed, and sign-out.
+ */
+export function AccountMenu({ account, canViewAuditLog, platformAdmin, onSignOut }: AccountMenuProps) {
   const { pathname } = useLocation()
 
   return (
@@ -44,6 +51,12 @@ export function AccountMenu({ account, canViewAuditLog, onSignOut }: AccountMenu
         </DropdownMenuLabel>
         <DropdownMenuSeparator />
         <DropdownMenuItem asChild>
+          <Link to={INVITATIONS_PAGE_PATH} state={statusPageState(pathname)}>
+            <MailIcon aria-hidden="true" />
+            Your invitations
+          </Link>
+        </DropdownMenuItem>
+        <DropdownMenuItem asChild>
           <Link to="/status" state={statusPageState(pathname)}>
             <ActivityIcon aria-hidden="true" />
             Service status
@@ -54,6 +67,14 @@ export function AccountMenu({ account, canViewAuditLog, onSignOut }: AccountMenu
             <Link to={AUDIT_LOG_PATH} state={statusPageState(pathname)}>
               <ScrollTextIcon aria-hidden="true" />
               Audit log
+            </Link>
+          </DropdownMenuItem>
+        ) : null}
+        {platformAdmin ? (
+          <DropdownMenuItem asChild>
+            <Link to={ADMIN_PAGE_PATH} state={statusPageState(pathname)}>
+              <ShieldIcon aria-hidden="true" />
+              Admin
             </Link>
           </DropdownMenuItem>
         ) : null}
