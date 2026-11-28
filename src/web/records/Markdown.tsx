@@ -1,7 +1,9 @@
 import ReactMarkdown from 'react-markdown'
 import type { Components } from 'react-markdown'
+import type { ReactNode } from 'react'
 
 import { cn } from '../lib/cn.ts'
+import { isInternalHref } from './markdownLinks.ts'
 
 /**
  * Renders a record's markdown body.
@@ -10,25 +12,35 @@ import { cn } from '../lib/cn.ts'
  * text, and no rehype-raw is added. Link and image addresses go through
  * react-markdown's default URL check, which drops `javascript:` and other
  * unsafe schemes. Links to other sites open in a new tab without access to
- * this one.
+ * this one. Images are never loaded: see `img` below.
  */
 
-/** True for an address on another site. Relative links stay in Lumen. */
-function isExternal(href: string | undefined): boolean {
-  return href !== undefined && /^[a-z][a-z0-9+.-]*:/iu.test(href)
+function SafeLink({ href, children }: { readonly href: string | undefined; readonly children: ReactNode }) {
+  if (href === undefined || href === '') {
+    return <span>{children}</span>
+  }
+
+  return isInternalHref(href) ? (
+    <a href={href}>{children}</a>
+  ) : (
+    <a href={href} target="_blank" rel="noopener noreferrer">
+      {children}
+    </a>
+  )
 }
 
 const components: Components = {
-  a: ({ node: _node, href, children, ...props }) =>
-    isExternal(href) ? (
-      <a {...props} href={href} target="_blank" rel="noopener noreferrer">
-        {children}
-      </a>
-    ) : (
-      <a {...props} href={href}>
-        {children}
-      </a>
-    ),
+  a: ({ href, children }) => <SafeLink href={href}>{children}</SafeLink>,
+  // An image would load from its address in every reader's browser, which
+  // tells that site who read the record and when. Images wait on
+  // attachments, which Lumen stores itself (LIT-24). Until then an image is
+  // shown as a link to its address.
+  img: ({ src, alt }) => {
+    const address = typeof src === 'string' ? src : undefined
+    const label = alt === undefined || alt === '' ? 'Image' : `Image: ${alt}`
+
+    return <SafeLink href={address}>{address === undefined || address === '' ? label : `${label} (${address})`}</SafeLink>
+  },
 }
 
 export function Markdown({ source, className }: { readonly source: string; readonly className?: string }) {

@@ -35,6 +35,7 @@ import { PERSON_RECORD_TYPE } from '../records/recordTypes.ts'
 import type { RecordFields, RecordTypeDefinition, RecordTypeRegistry } from '../records/recordTypes.ts'
 import { addMonths } from '../records/reviewDate.ts'
 import { recordSlugSchema, slugFromTitle } from '../records/slug.ts'
+import { findNul, storableDateSchema } from '../records/textRules.ts'
 import { isRealTime } from './audit.ts'
 import type { SignedInAccount } from './session.ts'
 
@@ -266,9 +267,12 @@ export class StoredRecordMismatchError extends Error {
 }
 
 const typeNameSchema = z.string().min(1).max(100)
-const titleSchema = z.string().trim().min(1).max(200)
-const idSchema = z.string().min(1).max(200)
-const reviewBySchema = z.iso.date().nullable()
+/** The longest title, after trimming. */
+export const RECORD_TITLE_MAX_CHARACTERS = 200
+const ID_MAX_CHARACTERS = 200
+const titleSchema = z.string().trim().min(1).max(RECORD_TITLE_MAX_CHARACTERS)
+const idSchema = z.string().min(1).max(ID_MAX_CHARACTERS)
+const reviewBySchema = storableDateSchema.nullable()
 const revisionSchema = z.number().int().min(1)
 const bodySchema = z.string().max(RECORD_BODY_MAX_CHARACTERS)
 
@@ -309,6 +313,14 @@ const fieldKeySchema = z.string().regex(/^[A-Za-z][A-Za-z0-9_]*$/u).max(100)
 /** Few filters at once: each is a JSON lookup on every row the other filters leave. */
 const FIELD_FILTERS_MAX = 10
 
+/**
+ * The longest cursor the service accepts. A title cursor holds the last
+ * title, and JSON can write one UTF-16 unit of it as up to six bytes (a
+ * control character as `\u0001`); the id likewise. Base64 then adds a third.
+ * The route takes the same limit.
+ */
+export const RECORD_CURSOR_MAX_CHARACTERS = Math.ceil(((RECORD_TITLE_MAX_CHARACTERS + ID_MAX_CHARACTERS) * 6 + 64) * (4 / 3))
+
 const listInputSchema = z
   .object({
     type: typeNameSchema.optional(),
@@ -321,7 +333,7 @@ const listInputSchema = z
     sort: z.enum(RECORD_SORTS).optional(),
     includeArchived: z.boolean().optional(),
     limit: z.number().int().min(1).max(RECORD_PAGE_LIMIT_MAX).optional(),
-    cursor: z.string().min(1).max(500).optional(),
+    cursor: z.string().min(1).max(RECORD_CURSOR_MAX_CHARACTERS).optional(),
   })
   .strict()
 
@@ -344,6 +356,13 @@ function ok<Value>(value: Value): { readonly kind: 'ok'; readonly value: Value }
 
 /** Parses an input at the service boundary. A failure names the field at fault when it can. */
 function parseInput<Output>(schema: z.ZodType<Output>, input: unknown): RecordOutcome<Output> {
+  // Every text input, list filter and typed field, checked once: Postgres refuses NUL in text and JSON.
+  const nul = findNul(input)
+
+  if (nul !== null) {
+    return refused('invalid_input', [{ path: nul, message: 'Text may not contain the NUL character (U+0000)' }])
+  }
+
   const parsed = schema.safeParse(input)
 
   if (parsed.success) {
@@ -633,8 +652,8 @@ async function getRecord(
 
 const cursorSchema = z.discriminatedUnion('s', [
   z.object({ s: z.literal('updated'), t: z.string().regex(RECORD_POSITION_TIME_PATTERN), id: idSchema }).strict(),
-  z.object({ s: z.literal('title'), v: z.string().min(1).max(200), id: idSchema }).strict(),
-  z.object({ s: z.literal('review_by'), d: z.iso.date().nullable(), id: idSchema }).strict(),
+  z.object({ s: z.literal('title'), v: z.string().min(1).max(RECORD_TITLE_MAX_CHARACTERS), id: idSchema }).strict(),
+  z.object({ s: z.literal('review_by'), d: storableDateSchema.nullable(), id: idSchema }).strict(),
 ])
 
 /**
@@ -667,9 +686,10 @@ export function decodeRecordCursor(cursor: string): RecordPosition | null {
     return null
   }
 
-  const parsed = cursorSchema.safeParse(decoded)
+  // Postgres would fail on a NUL in a cursor's title or id, rather than refuse it.
+  const parsed = findNul(decoded) === null ? cursorSchema.safeParse(decoded) : null
 
-  if (!parsed.success) {
+  if (parsed === null || !parsed.success) {
     return null
   }
 

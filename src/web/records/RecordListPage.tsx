@@ -17,7 +17,7 @@ import type { Workspace } from '../session/session.ts'
 import type { Section } from '../shell/sections.ts'
 import { filterableControls, humanise } from './fieldControls.ts'
 import type { ScalarControl } from './fieldControls.ts'
-import { clearListPreferences, DEFAULT_LIST_PREFERENCES, loadListPreferences, saveListPreferences } from './listPreferences.ts'
+import { clearListPreferences, DEFAULT_LIST_PREFERENCES, loadListPreferences, saveListPreferences, supportedPreferences } from './listPreferences.ts'
 import type { ListPreferences } from './listPreferences.ts'
 import { listRecords, RECORD_SORTS } from './recordApi.ts'
 import type { LumenRecord, OwnerCandidate, RecordListQuery, RecordSort } from './recordApi.ts'
@@ -92,7 +92,13 @@ interface MorePages {
 
 function RecordList({ workspace, section, type, candidates }: ListProps) {
   const typeName = type.described.type.name
-  const [preferences, setPreferences] = useState<ListPreferences>(() => loadListPreferences(typeName))
+  const [preferences, setPreferences] = useState<ListPreferences>(() =>
+    supportedPreferences(loadListPreferences(typeName), {
+      statuses: type.described.type.statuses,
+      ownerIds: candidates.map((candidate) => candidate.id),
+      filterable: filterableControls(type.controls),
+    }),
+  )
   const [notice, setNotice] = useState<NoticeValue | null>(null)
   const [more, setMore] = useState<MorePages | null>(null)
   const [loadingMore, setLoadingMore] = useState(false)
@@ -147,7 +153,11 @@ function RecordList({ workspace, section, type, candidates }: ListProps) {
         }}
       />
       <Notice notice={notice} />
-      {first.state.kind !== 'loaded' ? (
+      {first.state.kind === 'refused' ? (
+        <p role="alert" className="text-danger">
+          Could not load the records: {recordRefusalMessage(first.state.error)} If you saved a default for this list, Reset may help.
+        </p>
+      ) : first.state.kind !== 'loaded' ? (
         <ReadStatus state={first.state} what="the records" />
       ) : records.length === 0 ? (
         <p className="text-ink-muted">No records match.</p>
@@ -259,7 +269,8 @@ function ListControls({ type, candidates, preferences, onChange, onSave, onReset
         </Label>
         {filterableControls(type.controls).map((control) => (
           <FieldFilter
-            key={control.key}
+            // Keyed by the value too, so a reset or a loaded default replaces what was typed.
+            key={`${control.key}:${Object.hasOwn(preferences.fields, control.key) ? (preferences.fields[control.key] ?? '') : ''}`}
             control={control}
             value={Object.hasOwn(preferences.fields, control.key) ? (preferences.fields[control.key] ?? null) : null}
             onChange={(value) => {

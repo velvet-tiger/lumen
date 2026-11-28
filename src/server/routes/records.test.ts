@@ -12,6 +12,7 @@ import { silentLogger } from '../testing/logger.ts'
 import { testRecordTypes } from '../testing/records.ts'
 import { addMembership, as, createTestWorkspace, signInPerson } from '../testing/workspaces.ts'
 import type { SignedInPerson, TestWorkspace } from '../testing/workspaces.ts'
+import { encodeRecordCursor } from '../services/records.ts'
 import { listInputFromQuery } from './records.ts'
 
 let database: TestDatabase
@@ -454,13 +455,121 @@ describe('listing with filters, sorts and pages', () => {
 
 describe('the list query', () => {
   it('reads field filters apart from the fixed parameters', () => {
-    expect(listInputFromQuery({ type: ['project'], 'field.kind': ['web'], archived: ['true'], limit: ['20'] })).toEqual({
+    expect(listInputFromQuery(new URLSearchParams('type=project&field.kind=web&archived=true&limit=20'))).toEqual({
       type: 'project',
       fields: { kind: 'web' },
       includeArchived: true,
       limit: 20,
     })
-    expect(listInputFromQuery({ 'field.kind': ['a', 'b'] })).toBeNull()
+    expect(listInputFromQuery(new URLSearchParams('field.kind=a&field.kind=b'))).toBeNull()
+  })
+
+  it('refuses a parameter named __proto__, bare or as a field, rather than dropping it', () => {
+    expect(listInputFromQuery(new URLSearchParams('__proto__=x'))).toBeNull()
+    expect(listInputFromQuery(new URLSearchParams('field.__proto__=x'))).toBeNull()
+    expect(listInputFromQuery(new URLSearchParams('field.constructor=x&field.constructor=y'))).toBeNull()
+  })
+})
+
+describe('input Postgres would refuse', () => {
+  it('answers a __proto__ query parameter with 400', async () => {
+    const w = await world('rec-proto')
+
+    for (const query of ['?__proto__=x', '?type=test_note&field.__proto__=x']) {
+      const response = await w.app.request(`${recordsPath(w.workspace.slug)}${query}`, as(w.viewer))
+      expect(response.status, query).toBe(400)
+      expect(await response.json()).toEqual({ error: 'invalid_request' })
+    }
+  })
+
+  it('refuses a review date in year 0000 on create, update and in a cursor, with 400', async () => {
+    const w = await world('rec-year-zero')
+
+    const create = await w.app.request(
+      recordsPath(w.workspace.slug),
+      as(w.editor, { method: 'POST', body: noteBody(w.person.id, { slug: 'year-zero', reviewBy: '0000-01-01' }) }),
+    )
+    expect(create.status).toBe(400)
+    expect(await create.json()).toMatchObject({ error: 'invalid_review_by' })
+
+    const update = await w.app.request(
+      recordsPath(w.workspace.slug, `/${w.note.id}`),
+      as(w.editor, { method: 'PATCH', body: { reviewBy: '0000-12-31' }, headers: ifMatch(1) }),
+    )
+    expect(update.status).toBe(400)
+    expect(await update.json()).toMatchObject({ error: 'invalid_review_by' })
+
+    const cursor = encodeRecordCursor({ sort: 'review_by', reviewBy: '0000-01-01', id: w.note.id })
+    const list = await w.app.request(`${recordsPath(w.workspace.slug)}?sort=review_by&cursor=${cursor}`, as(w.viewer))
+    expect(list.status).toBe(400)
+    expect(await list.json()).toEqual({ error: 'invalid_cursor' })
+    expect(await storedRevision(w.note.id)).toBe(1)
+  })
+
+  it('refuses NUL in list filters, cursors and record text with 400, never 500', async () => {
+    const w = await world('rec-nul')
+    const list = async (query: string) => {
+      const response = await w.app.request(`${recordsPath(w.workspace.slug)}${query}`, as(w.viewer))
+      return { status: response.status, body: await response.json() }
+    }
+
+    expect(await list('?type=test_note&status=dr%00aft')).toMatchObject({ status: 400, body: { error: 'invalid_input' } })
+    expect(await list('?owner=a%00b')).toMatchObject({ status: 400, body: { error: 'invalid_input' } })
+    expect(await list('?type=test_note&field.topic=a%00b')).toMatchObject({ status: 400, body: { error: 'invalid_input', issues: [{ path: 'fields.topic' }] } })
+    const nulTitle = encodeRecordCursor({ sort: 'title', title: 'a\u0000b', id: w.note.id })
+    expect(await list(`?sort=title&cursor=${nulTitle}`)).toEqual({ status: 400, body: { error: 'invalid_cursor' } })
+    const nulId = encodeRecordCursor({ sort: 'title', title: 'a', id: 'x\u0000' })
+    expect(await list(`?sort=title&cursor=${nulId}`)).toEqual({ status: 400, body: { error: 'invalid_cursor' } })
+
+    const writes: readonly (readonly [string, Record<string, unknown>])[] = [
+      ['title', { title: 'Bad\u0000title', slug: 'nul-title' }],
+      ['body', { body: 'Bad\u0000body', slug: 'nul-body' }],
+      ['fields.topic', { fields: { topic: 'bad\u0000topic' }, slug: 'nul-field' }],
+    ]
+
+    for (const [path, overrides] of writes) {
+      const response = await w.app.request(recordsPath(w.workspace.slug), as(w.editor, { method: 'POST', body: noteBody(w.person.id, overrides) }))
+      expect(response.status, path).toBe(400)
+      expect(await response.json(), path).toEqual({ error: 'invalid_input', issues: [expect.objectContaining({ path })] })
+    }
+
+    const update = await w.app.request(
+      recordsPath(w.workspace.slug, `/${w.note.id}`),
+      as(w.editor, { method: 'PATCH', body: { body: 'x\u0000' }, headers: ifMatch(1) }),
+    )
+    expect(update.status).toBe(400)
+    expect(await storedRevision(w.note.id)).toBe(1)
+  })
+})
+
+describe('paging in title order past the longest titles', () => {
+  it('follows a cursor after a 200-character title of quotes or multibyte characters', async () => {
+    const w = await world('rec-long-title')
+    const titles = ['a'.repeat(1) + '"'.repeat(199), '日'.repeat(200), '😀'.repeat(100), 'zz']
+    const ids: string[] = []
+
+    for (const [index, title] of titles.entries()) {
+      const made = await created(
+        await w.app.request(recordsPath(w.workspace.slug), as(w.editor, { method: 'POST', body: noteBody(w.person.id, { title, slug: `long-${index}` }) })),
+      )
+      ids.push(made.id)
+    }
+
+    const seen: string[] = []
+    let cursor: string | null = null
+
+    do {
+      const query: string = `?type=test_note&sort=title&limit=1${cursor === null ? '' : `&cursor=${cursor}`}`
+      const response = await w.app.request(`${recordsPath(w.workspace.slug)}${query}`, as(w.viewer))
+      expect(response.status, await response.clone().text()).toBe(200)
+      const page = pageSchema.parse(await response.json())
+      seen.push(...page.records.map((row) => row.id))
+      cursor = page.nextCursor
+    } while (cursor !== null)
+
+    // The backup note from the world, plus every long title, each once.
+    expect(new Set(seen)).toEqual(new Set([...ids, w.note.id]))
+    expect(seen).toHaveLength(ids.length + 1)
   })
 })
 

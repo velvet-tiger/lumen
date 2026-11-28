@@ -200,7 +200,7 @@ export function valuesFromFields(controls: readonly FieldControl[], fields: Read
 }
 
 /** An empty row for a rows control. */
-export function emptyRow(control: Extract<FieldControl, { kind: 'rows' }>): Readonly<Record<string, ScalarValue>> {
+export function emptyRow(control: RowsControl): Readonly<Record<string, ScalarValue>> {
   return Object.fromEntries(control.columns.map((column) => [column.key, column.kind === 'boolean' ? false : '']))
 }
 
@@ -230,6 +230,49 @@ function storedScalar(control: ScalarControl, value: ScalarValue | undefined): u
   return text
 }
 
+type RowsControl = Extract<FieldControl, { kind: 'rows' }>
+
+/** True for a row with nothing typed in it. A tick box alone does not count. */
+function isEmptyRow(control: RowsControl, row: Readonly<Record<string, ScalarValue>>): boolean {
+  return !control.columns.some((column) => column.kind !== 'boolean' && String(row[column.key] ?? '').trim() !== '')
+}
+
+/**
+ * For each rows field, the form's index of each row a save sends, in order.
+ * `fieldsFromValues` drops empty rows, so the server's row 0 can be the
+ * form's row 1. Pure.
+ */
+export function sentRowIndexes(controls: readonly FieldControl[], values: FieldValues): Readonly<Record<string, readonly number[]>> {
+  const indexes: Record<string, number[]> = {}
+
+  for (const control of controls) {
+    const value = values[control.key]
+
+    if (control.kind === 'rows') {
+      indexes[control.key] = (Array.isArray(value) ? value : []).flatMap((row, index) => (isEmptyRow(control, row) ? [] : [index]))
+    }
+  }
+
+  return indexes
+}
+
+/**
+ * The form's path for a path under `fields` the server named, such as
+ * `links.0.url`: a row's index is moved to the form's index for it. Any
+ * other path is unchanged. Pure.
+ */
+export function formFieldPath(path: string, rowIndexes: Readonly<Record<string, readonly number[]>>): string {
+  const [key, index, ...rest] = path.split('.')
+
+  if (key === undefined || index === undefined || !Object.hasOwn(rowIndexes, key) || !/^\d+$/u.test(index)) {
+    return path
+  }
+
+  const formIndex = rowIndexes[key]?.[Number(index)]
+
+  return formIndex === undefined ? path : [key, String(formIndex), ...rest].join('.')
+}
+
 /** The `fields` a save sends, from the form's values. A row left wholly empty is dropped. */
 export function fieldsFromValues(controls: readonly FieldControl[], values: FieldValues): Readonly<Record<string, unknown>> {
   const fields: Record<string, unknown> = {}
@@ -243,7 +286,7 @@ export function fieldsFromValues(controls: readonly FieldControl[], values: Fiel
 
     if (control.kind === 'rows') {
       const rows = (Array.isArray(value) ? value : [])
-        .filter((row) => control.columns.some((column) => column.kind !== 'boolean' && String(row[column.key] ?? '').trim() !== ''))
+        .filter((row) => !isEmptyRow(control, row))
         .map((row) =>
           Object.fromEntries(
             control.columns.flatMap((column) => {

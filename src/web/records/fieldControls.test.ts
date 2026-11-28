@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest'
 
-import { emptyRow, fieldControls, fieldsFromValues, filterableControls, humanise, valuesFromFields } from './fieldControls.ts'
+import { emptyRow, fieldControls, fieldsFromValues, filterableControls, formFieldPath, humanise, sentRowIndexes, valuesFromFields } from './fieldControls.ts'
+import { supportedPreferences } from './listPreferences.ts'
 
 const schema = {
   type: 'object',
@@ -77,5 +78,31 @@ describe('controls from a type’s JSON Schema', () => {
   it('reads a camel-case or snake-case name as words', () => {
     expect(humanise('documentationLinks')).toBe('Documentation links')
     expect(humanise('personal_information')).toBe('Personal information')
+  })
+
+  it('maps the server’s row numbers back to the form’s, past empty rows that were not sent', () => {
+    const controls = fieldControls(schema)
+    const values = { ...valuesFromFields(controls, {}), links: [{ label: '', url: '' }, { label: 'Repo', url: 'x' }, { label: '', url: '' }, { label: 'B', url: 'y' }] }
+    const indexes = sentRowIndexes(controls, values)
+
+    expect(indexes).toEqual({ links: [1, 3] })
+    expect(formFieldPath('links.0.url', indexes)).toBe('links.1.url')
+    expect(formFieldPath('links.1', indexes)).toBe('links.3')
+    expect(formFieldPath('links', indexes)).toBe('links')
+    expect(formFieldPath('kind', indexes)).toBe('kind')
+    expect(formFieldPath('links.9.url', indexes)).toBe('links.9.url')
+  })
+})
+
+describe('saved list defaults', () => {
+  it('keeps only filters the type and the offered owners still support', () => {
+    const filterable = filterableControls(fieldControls(schema))
+
+    expect(
+      supportedPreferences(
+        { status: 'gone', ownerId: 'person-1', fields: { kind: 'worker', live: 'maybe', removed: 'x' }, sort: 'title', includeArchived: true },
+        { statuses: ['open'], ownerIds: ['person-1'], filterable },
+      ),
+    ).toEqual({ status: null, ownerId: 'person-1', fields: { kind: 'worker' }, sort: 'title', includeArchived: true })
   })
 })

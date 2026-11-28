@@ -16,8 +16,8 @@ import type { Workspace } from '../session/session.ts'
 import type { Section } from '../shell/sections.ts'
 import { FieldInput } from './FieldInputs.tsx'
 import type { FieldProblems } from './FieldInputs.tsx'
-import { fieldsFromValues, valuesFromFields } from './fieldControls.ts'
-import type { FieldValues } from './fieldControls.ts'
+import { fieldsFromValues, formFieldPath, sentRowIndexes, valuesFromFields } from './fieldControls.ts'
+import type { ControlValue, FieldControl, FieldValues } from './fieldControls.ts'
 import { FieldValue } from './FieldValue.tsx'
 import { Markdown } from './Markdown.tsx'
 import { createRecord, fetchRecord, updateRecord } from './recordApi.ts'
@@ -136,7 +136,7 @@ function draftFrom(type: LoadedType, form: FormState, creating: boolean): Record
   }
 }
 
-/** The server's issues about typed fields, keyed by the path under `fields`. Others go in the notice. */
+/** The server's issues about typed fields, keyed by the path under `fields`. */
 function fieldProblems(issues: readonly RecordIssue[]): FieldProblems {
   const problems: Record<string, string[]> = {}
 
@@ -148,6 +148,77 @@ function fieldProblems(issues: readonly RecordIssue[]): FieldProblems {
   }
 
   return problems
+}
+
+/** Envelope paths shown under their own input. Every other issue not under `fields.` goes in the notice. */
+const INPUT_PATHS: ReadonlySet<string> = new Set(['title', 'body'])
+
+/** The messages for one envelope input, such as `title`. */
+function messagesFor(issues: readonly RecordIssue[], path: string): readonly string[] {
+  return issues.filter((issue) => issue.path === path).map((issue) => issue.message)
+}
+
+/** Issues with no input of their own, such as the fields as a whole being too large. */
+function otherIssues(issues: readonly RecordIssue[]): readonly RecordIssue[] {
+  return issues.filter((issue) => !issue.path.startsWith('fields.') && !INPUT_PATHS.has(issue.path))
+}
+
+/**
+ * The server's issues with paths moved to the form's rows. A save leaves
+ * out empty rows, so the server's row 0 can be the form's row 1.
+ */
+function onFormRows(issues: readonly RecordIssue[], rowIndexes: Readonly<Record<string, readonly number[]>>): readonly RecordIssue[] {
+  return issues.map((issue) =>
+    issue.path.startsWith('fields.') ? { ...issue, path: `fields.${formFieldPath(issue.path.slice('fields.'.length), rowIndexes)}` } : issue,
+  )
+}
+
+/** One value the person changed and has not saved, as text to copy. */
+interface UnsavedChange {
+  readonly label: string
+  readonly value: string
+}
+
+function controlValueText(control: FieldControl, value: ControlValue | undefined): string {
+  if (typeof value === 'boolean') {
+    return value ? 'Yes' : 'No'
+  }
+
+  if (typeof value === 'string') {
+    return value
+  }
+
+  if (control.kind !== 'rows' || value === undefined) {
+    return ''
+  }
+
+  return value.map((row) => control.columns.map((column) => String(row[column.key] ?? '')).join(' ')).join('\n')
+}
+
+/**
+ * Every value in `form` that differs from `started`, the version the person
+ * began editing, except the body, which is kept whole. Pure.
+ */
+function unsavedChanges(type: LoadedType, candidates: readonly OwnerCandidate[], started: FormState, form: FormState): readonly UnsavedChange[] {
+  const owner = (id: string): string => (id === '' ? 'None' : (ownerName(candidates, id) ?? 'None'))
+  const envelope: readonly (readonly [string, string, string])[] = [
+    ['Title', started.title, form.title],
+    ['Status', statusLabel(started.status), statusLabel(form.status)],
+    ['Owner', owner(started.ownerId), owner(form.ownerId)],
+    ['Review by', started.reviewBy, form.reviewBy],
+    ['Classification', started.classification, form.classification],
+  ]
+  const fields = type.controls.map(
+    (control) => [control.label, controlValueText(control, started.values[control.key]), controlValueText(control, form.values[control.key])] as const,
+  )
+
+  return [...envelope, ...fields].filter(([, before, after]) => before !== after).map(([label, , after]) => ({ label, value: after === '' ? '(empty)' : after }))
+}
+
+/** What the person had typed when they loaded a newer version: shown read-only so nothing is lost. */
+interface KeptWork {
+  readonly body: string | null
+  readonly changes: readonly UnsavedChange[]
 }
 
 interface FormProps {
@@ -167,13 +238,13 @@ function RecordForm({ workspace, section, type, candidates, base: initialBase }:
   const [notice, setNotice] = useState<NoticeValue | null>(null)
   const [issues, setIssues] = useState<readonly RecordIssue[]>([])
   const [conflict, setConflict] = useState<LumenRecord | null>(null)
-  const [unsavedBody, setUnsavedBody] = useState<string | null>(null)
+  const [kept, setKept] = useState<KeptWork | null>(null)
   const { statuses, hasClassification, ownerRequired, reviewIntervalMonths } = type.described.type
   const blocked = type.controls.some((control) => control.kind === 'unsupported')
   const creating = base === null
   const set = (changes: Partial<FormState>): void => setForm((previous) => ({ ...previous, ...changes }))
 
-  const finish = (result: WriteResult): void => {
+  const finish = (result: WriteResult, rowIndexes: Readonly<Record<string, readonly number[]>>): void => {
     switch (result.kind) {
       case 'saved':
         navigate(recordPath(workspace.slug, section.slug, result.record.id))
@@ -181,9 +252,13 @@ function RecordForm({ workspace, section, type, candidates, base: initialBase }:
       case 'stale':
         setConflict(result.current)
         return
-      case 'refused':
-        setIssues(result.issues)
-        setNotice({ tone: 'error', text: recordRefusalMessage(result.error) })
+      case 'refused': {
+        const placed = onFormRows(result.issues, rowIndexes)
+        const others = otherIssues(placed).map((issue) => issue.message)
+
+        setIssues(placed)
+        setNotice({ tone: 'error', text: [recordRefusalMessage(result.error), ...others].join(' ') })
+      }
     }
   }
 
@@ -200,7 +275,10 @@ function RecordForm({ workspace, section, type, candidates, base: initialBase }:
 
     try {
       const draft = draftFrom(type, form, creating)
-      finish(base === null ? await createRecord(workspace.slug, type.described.type.name, draft) : await updateRecord(workspace.slug, base.id, base.revision, draft))
+      const rowIndexes = sentRowIndexes(type.controls, form.values)
+      const result = base === null ? await createRecord(workspace.slug, type.described.type.name, draft) : await updateRecord(workspace.slug, base.id, base.revision, draft)
+
+      finish(result, rowIndexes)
     } catch (error: unknown) {
       setNotice({ tone: 'error', text: `Lumen could not save: ${messageOf(error)}` })
     } finally {
@@ -209,8 +287,8 @@ function RecordForm({ workspace, section, type, candidates, base: initialBase }:
   }
 
   const loadNewer = (newer: LumenRecord): void => {
-    // Their own text stays on screen to copy back in; the form now edits the newer version.
-    setUnsavedBody(form.body === newer.body ? null : form.body)
+    // Everything they typed stays on screen to copy back in; the form now edits the newer version.
+    setKept({ body: form.body === newer.body ? null : form.body, changes: unsavedChanges(type, candidates, formFrom(type, base), form) })
     setBase(newer)
     setForm(formFrom(type, newer))
     setConflict(null)
@@ -223,10 +301,19 @@ function RecordForm({ workspace, section, type, candidates, base: initialBase }:
     <form className="flex flex-col gap-5" onSubmit={(event) => void save(event)} noValidate>
       <Notice notice={notice} />
 
-      <Label>
-        Title
-        <Input required value={form.title} maxLength={200} onChange={(event) => set({ title: event.target.value })} />
-      </Label>
+      <div className="flex flex-col gap-1">
+        <Label>
+          Title
+          <Input
+            required
+            value={form.title}
+            maxLength={200}
+            onChange={(event) => set({ title: event.target.value })}
+            {...(messagesFor(issues, 'title').length === 0 ? {} : { 'aria-invalid': true, 'aria-describedby': 'problem-title' })}
+          />
+        </Label>
+        <InputProblems id="problem-title" messages={messagesFor(issues, 'title')} />
+      </div>
 
       <div className="grid gap-4 sm:grid-cols-2">
         <Label>
@@ -284,14 +371,9 @@ function RecordForm({ workspace, section, type, candidates, base: initialBase }:
         />
       ))}
 
-      <BodyEditor body={form.body} tab={tab} onTab={setTab} onChange={(next) => set({ body: next })} />
+      <BodyEditor body={form.body} tab={tab} onTab={setTab} onChange={(next) => set({ body: next })} problems={messagesFor(issues, 'body')} />
 
-      {unsavedBody === null ? null : (
-        <Label>
-          Your unsaved text, to copy back in
-          <textarea className={TEXTAREA_CLASS} readOnly value={unsavedBody} />
-        </Label>
-      )}
+      {kept === null ? null : <KeptWorkPanel kept={kept} />}
 
       <div className="flex gap-3">
         <Button type="submit" disabled={saving || blocked} aria-busy={saving}>
@@ -308,7 +390,7 @@ function RecordForm({ workspace, section, type, candidates, base: initialBase }:
         </Button>
       </div>
 
-      <ConflictDialog type={type} candidates={candidates} newer={conflict} onLoad={loadNewer} onKeepEditing={() => setConflict(null)} />
+      <ConflictDialog type={type} candidates={candidates} newer={conflict} onLoad={loadNewer} onClose={() => setConflict(null)} />
     </form>
   )
 }
@@ -322,11 +404,13 @@ function BodyEditor({
   tab,
   onTab,
   onChange,
+  problems,
 }: {
   readonly body: string
   readonly tab: 'write' | 'preview'
   readonly onTab: (tab: 'write' | 'preview') => void
   readonly onChange: (body: string) => void
+  readonly problems: readonly string[]
 }) {
   return (
     <div className="flex flex-col gap-2">
@@ -351,37 +435,81 @@ function BodyEditor({
         </div>
       </div>
       {tab === 'write' ? (
-        <textarea aria-labelledby="body-label" className={TEXTAREA_CLASS} value={body} onChange={(event) => onChange(event.target.value)} />
+        <textarea
+          aria-labelledby="body-label"
+          className={TEXTAREA_CLASS}
+          value={body}
+          onChange={(event) => onChange(event.target.value)}
+          {...(problems.length === 0 ? {} : { 'aria-invalid': true, 'aria-describedby': 'problem-body' })}
+        />
       ) : (
         <div role="tabpanel" aria-label="Preview" className="min-h-64 rounded-md border border-border p-3">
           {body.trim() === '' ? <p className="text-ink-muted">Nothing to preview.</p> : <Markdown source={body} />}
         </div>
       )}
+      <InputProblems id="problem-body" messages={problems} />
       <span className="text-sm text-ink-muted">Markdown. Pasting images is not built yet.</span>
     </div>
   )
 }
 
-/** Shown when someone else saved first. Nothing of the person's has been saved, and nothing is overwritten. */
+function InputProblems({ id, messages }: { readonly id: string; readonly messages: readonly string[] }) {
+  return messages.length === 0 ? null : (
+    <span id={id} className="text-sm text-danger">
+      {messages.join(' ')}
+    </span>
+  )
+}
+
+/** What the person had typed before loading a newer version, read-only, to copy back in. */
+function KeptWorkPanel({ kept }: { readonly kept: KeptWork }) {
+  return (
+    <section aria-label="Your unsaved changes" className="flex flex-col gap-3 rounded-md border border-warning bg-warning-soft p-3">
+      <p className="text-sm text-ink">These are the changes you had not saved. Copy back in what you still want, then save.</p>
+      {kept.changes.length === 0 ? null : (
+        <dl className="flex flex-col gap-2 text-sm">
+          {kept.changes.map((change) => (
+            <div key={change.label}>
+              <dt className="font-medium text-ink-muted">{change.label}</dt>
+              <dd className="whitespace-pre-wrap text-ink">{change.value}</dd>
+            </div>
+          ))}
+        </dl>
+      )}
+      {kept.body === null ? null : (
+        <Label>
+          Your unsaved text, to copy back in
+          <textarea className={TEXTAREA_CLASS} readOnly value={kept.body} />
+        </Label>
+      )}
+    </section>
+  )
+}
+
+/**
+ * Shown when someone else saved first. Nothing of the person's has been
+ * saved, and nothing is overwritten. Saving needs the newer version loaded:
+ * closing leaves the form as it was, and a save from it is refused again.
+ */
 function ConflictDialog({
   type,
   candidates,
   newer,
   onLoad,
-  onKeepEditing,
+  onClose,
 }: {
   readonly type: LoadedType
   readonly candidates: readonly OwnerCandidate[]
   readonly newer: LumenRecord | null
   readonly onLoad: (newer: LumenRecord) => void
-  readonly onKeepEditing: () => void
+  readonly onClose: () => void
 }) {
   return (
-    <Dialog open={newer !== null} onOpenChange={(open) => (open ? undefined : onKeepEditing())}>
+    <Dialog open={newer !== null} onOpenChange={(open) => (open ? undefined : onClose())}>
       {newer === null ? null : (
         <DialogContent
           title="Someone else saved this record first"
-          description={`Nothing of yours was saved. The newer version was saved ${formatTime(newer.updatedAt)}, as revision ${newer.revision}.`}
+          description={`Nothing of yours was saved. The newer version was saved ${formatTime(newer.updatedAt)}, as revision ${newer.revision}. To save, load the newer version. Your unsaved changes will stay on screen to copy back in.`}
         >
           {/* TODO(LIT-21): name who saved it, from the revision history. */}
           <div className="flex max-h-[50vh] flex-col gap-3 overflow-y-auto text-sm">
@@ -412,8 +540,8 @@ function ConflictDialog({
             </section>
           </div>
           <DialogFooter>
-            <Button type="button" variant="secondary" onClick={onKeepEditing}>
-              Keep editing
+            <Button type="button" variant="secondary" onClick={onClose}>
+              Close
             </Button>
             <Button type="button" onClick={() => onLoad(newer)}>
               Load the newer version

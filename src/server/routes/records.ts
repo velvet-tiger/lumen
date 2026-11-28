@@ -8,6 +8,7 @@ import { CLASSIFICATIONS } from '../records/classification.ts'
 import type { RecordIssue } from '../records/recordRules.ts'
 import { describeRecordType, listRecordTypes } from '../records/recordTypes.ts'
 import type { RecordTypeRegistry } from '../records/recordTypes.ts'
+import { RECORD_CURSOR_MAX_CHARACTERS } from '../services/records.ts'
 import type { ListRecordsInput, RecordCaller, RecordRefusal, RecordService, RecordView, RecordWriteOutcome } from '../services/records.ts'
 import { requireSession, surfaceOf } from './requireSession.ts'
 import type { SessionCheckDependencies, SessionVariables } from './requireSession.ts'
@@ -136,7 +137,7 @@ const listQuerySchema = z
     status: z.string().max(100).optional(),
     owner: z.string().max(200).optional(),
     sort: z.enum(RECORD_SORTS).optional(),
-    cursor: z.string().min(1).max(2_000).optional(),
+    cursor: z.string().min(1).max(RECORD_CURSOR_MAX_CHARACTERS).optional(),
     limit: z.string().regex(/^[0-9]{1,3}$/u).transform(Number).optional(),
     archived: z.enum(['true', 'false']).optional(),
   })
@@ -217,30 +218,36 @@ function expectedRevision(c: Context): Revision {
   return { kind: 'revision', revision: Number(match[1]) }
 }
 
+/** A field filter's name, as a type's schema would declare it. Rules out `__proto__` and the like. */
+const FIELD_PARAMETER_NAME = /^[A-Za-z][A-Za-z0-9_]{0,99}$/u
+
 /**
  * The list's input from the query string, or null when it is malformed: a
  * parameter given twice, one Lumen does not know, or a bad value. Field
  * filters are `field.<name>=<value>`.
+ *
+ * Takes the raw pairs, not Hono's `c.req.queries()`, which builds a plain
+ * object and so loses a parameter named `__proto__` without a word. Maps
+ * keep every name, and `Object.fromEntries` makes each one an own key the
+ * strict schema can refuse.
  */
-export function listInputFromQuery(queries: Readonly<Record<string, readonly string[]>>): ListRecordsInput | null {
-  const fixed: Record<string, string> = {}
-  const fields: Record<string, string> = {}
+export function listInputFromQuery(pairs: Iterable<readonly [string, string]>): ListRecordsInput | null {
+  const fixed = new Map<string, string>()
+  const fields = new Map<string, string>()
 
-  for (const [name, values] of Object.entries(queries)) {
-    const [value, ...extra] = values
+  for (const [name, value] of pairs) {
+    const isField = name.startsWith(FIELD_PARAMETER_PREFIX)
+    const key = isField ? name.slice(FIELD_PARAMETER_PREFIX.length) : name
+    const target = isField ? fields : fixed
 
-    if (value === undefined || extra.length > 0) {
+    if (target.has(key) || (isField && !FIELD_PARAMETER_NAME.test(key))) {
       return null
     }
 
-    if (name.startsWith(FIELD_PARAMETER_PREFIX)) {
-      fields[name.slice(FIELD_PARAMETER_PREFIX.length)] = value
-    } else {
-      fixed[name] = value
-    }
+    target.set(key, value)
   }
 
-  const parsed = listQuerySchema.safeParse(fixed)
+  const parsed = listQuerySchema.safeParse(Object.fromEntries(fixed))
 
   if (!parsed.success) {
     return null
@@ -256,7 +263,7 @@ export function listInputFromQuery(queries: Readonly<Record<string, readonly str
     ...(query.cursor === undefined ? {} : { cursor: query.cursor }),
     ...(query.limit === undefined ? {} : { limit: query.limit }),
     ...(query.archived === undefined ? {} : { includeArchived: query.archived === 'true' }),
-    ...(Object.keys(fields).length === 0 ? {} : { fields }),
+    ...(fields.size === 0 ? {} : { fields: Object.fromEntries(fields) }),
   }
 }
 
@@ -299,7 +306,7 @@ export function recordRoutes(dependencies: RecordRouteDependencies): Hono<Env> {
       return refusal(c, 'not_found')
     }
 
-    const input = listInputFromQuery(c.req.queries())
+    const input = listInputFromQuery(new URL(c.req.url).searchParams)
 
     if (input === null) {
       return invalidRequest(c)

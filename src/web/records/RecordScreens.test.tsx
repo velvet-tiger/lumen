@@ -74,7 +74,9 @@ function widget(overrides: Record<string, unknown> = {}) {
     slug: 'first-widget',
     status: 'open',
     ownerId: 'person-1',
-    body: '# Heading\n\nSome **bold** text. <b>raw html</b> [site](https://example.com/x) [bad](javascript:alert(1))',
+    body:
+      '# Heading\n\nSome **bold** text. <b>raw html</b> [site](https://example.com/x) [bad](javascript:alert(1)) ' +
+      '[proto](//evil.example/a) [slash](/\\evil.example/b) [home](/w/alpha/projects) ![logo](https://example.com/logo.png)',
     fields: { colour: 'sea_green', links: [{ label: 'Docs', url: 'https://example.com/docs' }], urgent: true },
     classification: 'internal',
     reviewBy: '2027-01-15',
@@ -172,6 +174,7 @@ describe('the record list', () => {
 
     await first.user.selectOptions(filters.getByRole('combobox', { name: 'Status' }), 'closed')
     await first.user.selectOptions(filters.getByRole('combobox', { name: 'Sort' }), 'review_by')
+    await first.user.type(filters.getByRole('textbox', { name: 'Code is exactly' }), 'AB-1{Enter}')
     await first.user.click(filters.getByRole('button', { name: 'Save as my default' }))
     expect(await screen.findByRole('status')).toHaveTextContent('Saved as your default')
     first.unmount()
@@ -180,10 +183,42 @@ describe('the record list', () => {
     await screen.findByRole('link', { name: 'First widget' })
     expect(lastListQuery(api).get('status')).toBe('closed')
     expect(lastListQuery(api).get('sort')).toBe('review_by')
+    expect(lastListQuery(api).get('field.code')).toBe('AB-1')
+    expect(screen.getByRole('textbox', { name: 'Code is exactly' })).toHaveValue('AB-1')
 
     await second.user.click(screen.getByRole('button', { name: 'Reset' }))
     await waitFor(() => expect(lastListQuery(api).get('status')).toBeNull())
+    expect(lastListQuery(api).get('field.code')).toBeNull()
+    expect(screen.getByRole('textbox', { name: 'Code is exactly' })).toHaveValue('')
     expect(window.localStorage.getItem('lumen:record-list:test_widget')).toBeNull()
+  })
+})
+
+describe('saved defaults the list can no longer use', () => {
+  it('drops a status, owner or field filter the type or the person’s access no longer supports', async () => {
+    window.localStorage.setItem(
+      'lumen:record-list:test_widget',
+      JSON.stringify({
+        status: 'gone',
+        ownerId: 'person-gone',
+        fields: { colour: 'blue', removed: 'x', code: 'AB-1', urgent: 'maybe' },
+        sort: 'title',
+        includeArchived: false,
+      }),
+    )
+    const api = widgetApi()
+    renderApp(fakeSessionSource({ session }), '/w/alpha/projects')
+
+    await screen.findByRole('link', { name: 'First widget' })
+    expect(Object.fromEntries(lastListQuery(api).entries())).toEqual({ type: 'test_widget', sort: 'title', 'field.code': 'AB-1' })
+  })
+
+  it('explains a refused list, and suggests Reset', async () => {
+    const api = widgetApi()
+    api.on('GET', '/v1/workspaces/alpha/records', () => refusal(400, 'invalid_input'))
+    renderApp(fakeSessionSource({ session }), '/w/alpha/projects')
+
+    expect(await screen.findByRole('alert')).toHaveTextContent('Lumen could not use part of that. Check the form and try again. If you saved a default for this list, Reset may help.')
   })
 })
 
@@ -203,6 +238,17 @@ describe('the record detail', () => {
     expect(external).toHaveAttribute('target', '_blank')
     expect(external).toHaveAttribute('rel', 'noopener noreferrer')
     expect(body.getByText('bad').closest('a')?.getAttribute('href') ?? '').not.toMatch(/javascript/iu)
+    // A protocol-relative address reaches another site, so it opens as an external link.
+    expect(body.getByRole('link', { name: 'proto' })).toHaveAttribute('target', '_blank')
+    expect(body.getByRole('link', { name: 'proto' })).toHaveAttribute('rel', 'noopener noreferrer')
+    // react-markdown encodes a backslash, so `/\host` stays a path on Lumen.
+    expect(body.getByRole('link', { name: 'slash' })).toHaveAttribute('href', '/%5Cevil.example/b')
+    expect(body.getByRole('link', { name: 'home' })).not.toHaveAttribute('target')
+    // Images are never loaded: the reader gets a link to the address instead.
+    expect(document.querySelector('.markdown img')).toBeNull()
+    const image = body.getByRole('link', { name: 'Image: logo (https://example.com/logo.png)' })
+    expect(image).toHaveAttribute('href', 'https://example.com/logo.png')
+    expect(image).toHaveAttribute('rel', 'noopener noreferrer')
 
     const fields = within(screen.getByRole('region', { name: 'Fields' }))
     expect(fields.getByText('Sea green')).toBeInTheDocument()
@@ -304,6 +350,52 @@ describe('creating and editing', () => {
     expect(screen.getByRole('textbox', { name: 'Address 1' })).toHaveAccessibleDescription('Use a web address')
   })
 
+  it('puts a row’s problem under the right row when an empty row before it was left out', async () => {
+    const api = widgetApi()
+    api.on('POST', '/v1/workspaces/alpha/records', () =>
+      Response.json({ error: 'invalid_fields', issues: [{ path: 'fields.links.0.url', message: 'Use a web address' }] }, { status: 422 }),
+    )
+    const { user } = renderApp(fakeSessionSource({ session }), '/w/alpha/projects/new')
+
+    await user.type(await screen.findByRole('textbox', { name: 'Title' }), 'Two rows')
+    await user.click(screen.getByRole('button', { name: 'Add to links' }))
+    await user.click(screen.getByRole('button', { name: 'Add to links' }))
+    await user.type(screen.getByRole('textbox', { name: 'Label 2' }), 'Repo')
+    await user.type(screen.getByRole('textbox', { name: 'Address 2' }), 'ftp://x')
+    await user.click(screen.getByRole('button', { name: 'Save' }))
+
+    await screen.findByRole('alert')
+    // Only the second row was sent, as row 0.
+    expect(api.sent('POST', '/v1/workspaces/alpha/records')[0]?.body).toMatchObject({ fields: { links: [{ label: 'Repo', url: 'ftp://x' }] } })
+    expect(screen.getByRole('textbox', { name: 'Address 2' })).toHaveAccessibleDescription('Use a web address')
+    expect(screen.getByRole('textbox', { name: 'Address 1' })).not.toHaveAccessibleDescription()
+  })
+
+  it('shows problems with the title and body under them, and others in the notice', async () => {
+    const api = widgetApi()
+    api.on('POST', '/v1/workspaces/alpha/records', () =>
+      Response.json(
+        {
+          error: 'invalid_input',
+          issues: [
+            { path: 'title', message: 'Too long for a title' },
+            { path: 'body', message: 'Body has a NUL' },
+            { path: 'fields', message: 'The fields take more than 262144 bytes as JSON' },
+          ],
+        },
+        { status: 400 },
+      ),
+    )
+    const { user } = renderApp(fakeSessionSource({ session }), '/w/alpha/projects/new')
+
+    await user.type(await screen.findByRole('textbox', { name: 'Title' }), 'Anything')
+    await user.click(screen.getByRole('button', { name: 'Save' }))
+
+    expect(await screen.findByRole('alert')).toHaveTextContent('The fields take more than 262144 bytes as JSON')
+    expect(screen.getByRole('textbox', { name: 'Title' })).toHaveAccessibleDescription('Too long for a title')
+    expect(screen.getByRole('textbox', { name: 'Body' })).toHaveAccessibleDescription('Body has a NUL')
+  })
+
   it('edits a record, naming the revision it started from', async () => {
     const api = widgetApi()
     api.on('PATCH', '/v1/workspaces/alpha/records/w-1', () => Response.json({ record: widget({ title: 'Renamed', revision: 4 }) }))
@@ -332,25 +424,33 @@ describe('creating and editing', () => {
     })
   })
 
-  it('never overwrites a newer save: it shows the newer version, and loads it on request keeping the person’s text', async () => {
+  it('never overwrites a newer save: it shows the newer version, and loads it on request keeping everything the person typed', async () => {
     const api = widgetApi()
     const newer = widget({ title: 'Changed elsewhere', body: 'Their **new** body', revision: 4, updatedAt: '2026-11-22T03:00:00.000Z' })
     api.on('PATCH', '/v1/workspaces/alpha/records/w-1', () => Response.json({ error: 'stale', record: newer }, { status: 409 }))
     const { user } = renderApp(fakeSessionSource({ session }), '/w/alpha/projects/w-1/edit')
 
-    const body = await screen.findByRole('textbox', { name: 'Body' })
+    const title = await screen.findByRole('textbox', { name: 'Title' })
+    await user.clear(title)
+    await user.type(title, 'My better title')
+    await user.selectOptions(screen.getByRole('combobox', { name: 'Colour' }), 'red')
+    const body = screen.getByRole('textbox', { name: 'Body' })
     await user.clear(body)
     await user.type(body, 'My careful words')
     await user.click(screen.getByRole('button', { name: 'Save' }))
 
-    const dialog = within(await screen.findByRole('dialog', { name: 'Someone else saved this record first' }))
+    const dialogElement = await screen.findByRole('dialog', { name: 'Someone else saved this record first' })
+    const dialog = within(dialogElement)
+    expect(dialogElement).toHaveAccessibleDescription(/To save, load the newer version\. Your unsaved changes will stay on screen to copy back in\./u)
     expect(dialog.getByText('Changed elsewhere')).toBeInTheDocument()
     expect(dialog.getByText('new').tagName).toBe('STRONG')
     expect(dialog.getByText(/revision 4/u)).toBeInTheDocument()
     expect(api.sent('PATCH', '/v1/workspaces/alpha/records/w-1')).toHaveLength(1)
 
-    // Keeping on editing leaves the form as it was, and saves nothing.
-    await user.click(dialog.getByRole('button', { name: 'Keep editing' }))
+    // Closing leaves the form as it was, and saves nothing. The footer's Close and the corner's do the same.
+    const closes = dialog.getAllByRole('button', { name: 'Close' })
+    expect(closes).toHaveLength(2)
+    await user.click(closes[1] as HTMLElement)
     expect(screen.getByRole('textbox', { name: 'Body' })).toHaveValue('My careful words')
 
     await user.click(screen.getByRole('button', { name: 'Save' }))
@@ -358,7 +458,12 @@ describe('creating and editing', () => {
 
     expect(screen.getByRole('textbox', { name: 'Title' })).toHaveValue('Changed elsewhere')
     expect(screen.getByRole('textbox', { name: 'Body' })).toHaveValue('Their **new** body')
-    expect(screen.getByRole('textbox', { name: 'Your unsaved text, to copy back in' })).toHaveValue('My careful words')
+    const kept = within(screen.getByRole('region', { name: 'Your unsaved changes' }))
+    expect(kept.getByRole('textbox', { name: 'Your unsaved text, to copy back in' })).toHaveValue('My careful words')
+    expect(kept.getByText('Title').nextElementSibling).toHaveTextContent('My better title')
+    expect(kept.getByText('Colour').nextElementSibling).toHaveTextContent('red')
+    // Values they did not change are not listed.
+    expect(kept.queryByText('Status')).toBeNull()
 
     api.on('PATCH', '/v1/workspaces/alpha/records/w-1', () => Response.json({ record: widget({ revision: 5 }) }))
     await user.click(screen.getByRole('button', { name: 'Save' }))

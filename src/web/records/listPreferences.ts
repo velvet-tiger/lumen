@@ -1,5 +1,6 @@
 import { z } from 'zod'
 
+import type { ScalarControl } from './fieldControls.ts'
 import { RECORD_SORTS } from './recordApi.ts'
 
 /**
@@ -90,5 +91,45 @@ export function clearListPreferences(type: string): void {
     if (!(error instanceof DOMException)) {
       throw error
     }
+  }
+}
+
+/** What a list can filter on now, to check saved defaults against. */
+export interface ListOptions {
+  readonly statuses: readonly string[]
+  readonly ownerIds: readonly string[]
+  readonly filterable: readonly ScalarControl[]
+}
+
+/** True when `value` is one a filter on `control` can hold. */
+function fitsFilter(control: ScalarControl, value: string): boolean {
+  if (control.kind === 'select') {
+    return control.options.includes(value)
+  }
+
+  return control.kind === 'boolean' ? value === 'true' || value === 'false' : true
+}
+
+/**
+ * Saved defaults with anything the type or the person's access no longer
+ * supports dropped: a status the type has lost, an owner no longer offered,
+ * or a field filter on a field that is gone or a choice it no longer has.
+ * Without this, one stale default would make the list refuse until Reset.
+ * Pure.
+ */
+export function supportedPreferences(preferences: ListPreferences, options: ListOptions): ListPreferences {
+  const fields = Object.fromEntries(
+    Object.entries(preferences.fields).filter(([key, value]) => {
+      const control = options.filterable.find((candidate) => candidate.key === key)
+
+      return control !== undefined && fitsFilter(control, value)
+    }),
+  )
+
+  return {
+    ...preferences,
+    status: preferences.status !== null && options.statuses.includes(preferences.status) ? preferences.status : null,
+    ownerId: preferences.ownerId !== null && options.ownerIds.includes(preferences.ownerId) ? preferences.ownerId : null,
+    fields,
   }
 }
