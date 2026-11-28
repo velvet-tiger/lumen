@@ -227,6 +227,22 @@ export interface WorkspaceChanges {
     input: { readonly invitationId: string },
     audit: AuditEntryFor<null>,
   ) => Promise<WorkspaceChange<null>>
+  /** The person invited declines. The plugin marks the invitation rejected. */
+  readonly rejectInvitation: (
+    caller: CallerCredentials,
+    input: { readonly invitationId: string },
+    audit: AuditEntryFor<null>,
+  ) => Promise<WorkspaceChange<null>>
+  /**
+   * Cancels an invitation and creates a new one for the same address and
+   * role, with a fresh expiry. Both changes and both entries are one
+   * transaction, so a failure leaves the old invitation as it was.
+   */
+  readonly replaceInvitation: (
+    caller: CallerCredentials,
+    input: { readonly invitationId: string; readonly workspaceId: string; readonly email: string; readonly role: WorkspaceRole },
+    audit: { readonly cancelled: AuditEntryFor<null>; readonly created: AuditEntryFor<CreatedInvitation> },
+  ) => Promise<WorkspaceChange<CreatedInvitation>>
 }
 
 export interface CreatedInvitation {
@@ -502,21 +518,35 @@ async function changeRecorded<Value>(
   call: () => Promise<Value>,
   audit: AuditEntryFor<Value>,
 ): Promise<WorkspaceChange<Value>> {
+  return changesRecorded(auth, async (record) => {
+    const value = await call()
+
+    await record(audit(value))
+    return value
+  })
+}
+
+/** Writes one audit entry into the transaction that is active. */
+type RecordInTransaction = (entry: AuditEntry) => Promise<void>
+
+/**
+ * Runs several plugin calls, and writes their audit entries, in one
+ * transaction. `changeRecorded` explains why each write joins it. `run`
+ * records each entry after the call it belongs to.
+ */
+async function changesRecorded<Value>(
+  auth: BetterAuthInstance,
+  run: (record: RecordInTransaction) => Promise<Value>,
+): Promise<WorkspaceChange<Value>> {
   const { adapter } = await auth.$context
+  const record: RecordInTransaction = async (entry) => {
+    requireActiveTransaction((await getCurrentDBAdapterAsyncLocalStorage()).getStore(), entry.action)
+    await recordAuditEntry(adapterAuditWriter(await getCurrentAdapter(adapter)), entry)
+  }
 
   // runWithTransaction's declared type wraps an async callback's promise in
   // another; awaiting it here gives the value it resolves with.
-  return change(
-    async () =>
-      await runWithTransaction(adapter, async () => {
-        const value = await call()
-        const entry = audit(value)
-
-        requireActiveTransaction((await getCurrentDBAdapterAsyncLocalStorage()).getStore(), entry.action)
-        await recordAuditEntry(adapterAuditWriter(await getCurrentAdapter(adapter)), entry)
-        return value
-      }),
-  )
+  return change(async () => await runWithTransaction(adapter, () => run(record)))
 }
 
 function workspaceChanges(auth: BetterAuthInstance): WorkspaceChanges {
@@ -597,6 +627,38 @@ function workspaceChanges(auth: BetterAuthInstance): WorkspaceChanges {
         },
         audit,
       ),
+
+    // `rejectInvitation` in 1.7.28 (`routes/crud-invites.mjs:357`) checks the
+    // caller is the recipient and the invitation is pending, then sets its
+    // status to "rejected". It does not check expiry; the service does.
+    rejectInvitation: (caller, input, audit) =>
+      changeRecorded(
+        auth,
+        async () => {
+          await auth.api.rejectInvitation({ headers: caller.headers, body: { invitationId: input.invitationId } })
+          return null
+        },
+        audit,
+      ),
+
+    // Cancel first, so the partial unique index (one pending invitation per
+    // address) allows the new one. The plugin reads through the same
+    // transaction adapter as it writes (`adapter.mjs`), so its own "already
+    // invited" check sees the cancellation.
+    replaceInvitation: (caller, input, audit) =>
+      changesRecorded(auth, async (record) => {
+        await auth.api.cancelInvitation({ headers: caller.headers, body: { invitationId: input.invitationId } })
+        await record(audit.cancelled(null))
+
+        const created = await auth.api.createInvitation({
+          headers: caller.headers,
+          body: { email: input.email, role: input.role, organizationId: input.workspaceId },
+        })
+        const replacement = { invitationId: created.id, expiresAt: new Date(created.expiresAt) }
+
+        await record(audit.created(replacement))
+        return replacement
+      }),
   }
 }
 

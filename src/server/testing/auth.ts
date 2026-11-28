@@ -15,6 +15,8 @@ import { createDatabaseProbe } from '../db/probe.ts'
 import type { Logger } from '../logger.ts'
 import { createAuditService } from '../services/audit.ts'
 import type { AuditService } from '../services/audit.ts'
+import { createPlatformAdminService } from '../services/platformAdmin.ts'
+import type { PlatformAdminService } from '../services/platformAdmin.ts'
 import type { SessionAccessRules } from '../services/session.ts'
 import { createWorkspaceService } from '../services/workspaces.ts'
 import type { WorkspaceService } from '../services/workspaces.ts'
@@ -175,6 +177,7 @@ export function createTestApp(db: Database, logger: Logger, config: AuthConfig =
       now: () => new Date(),
     }),
     audit: createAuditService({ db }),
+    admin: createPlatformAdminService({ db, changes: auth.workspaces, logger, allowedDomains: config.allowedDomains, now: () => new Date() }),
     publicOrigin: config.url,
     webDirectory: null,
   })
@@ -271,6 +274,8 @@ export const signedOutAuthenticator: Authenticator = {
     createInvitation: noWorkspaceChanges,
     cancelInvitation: noWorkspaceChanges,
     acceptInvitation: noWorkspaceChanges,
+    rejectInvitation: noWorkspaceChanges,
+    replaceInvitation: noWorkspaceChanges,
   },
 }
 
@@ -289,8 +294,12 @@ export const noWorkspaces: WorkspaceService = {
   changeMemberRole: noWorkspaceChanges,
   removeMember: noWorkspaceChanges,
   invite: noWorkspaceChanges,
+  listInvitations: noWorkspaceChanges,
   cancelInvitation: noWorkspaceChanges,
+  resendInvitation: noWorkspaceChanges,
+  listReceivedInvitations: () => Promise.resolve([]),
   acceptInvitation: noWorkspaceChanges,
+  declineInvitation: noWorkspaceChanges,
   grantRole: noWorkspaceChanges,
 }
 
@@ -298,4 +307,18 @@ export const noWorkspaces: WorkspaceService = {
 export const noAuditLog: AuditService = {
   listEntries: () => Promise.resolve({ kind: 'refused', refusal: 'not_found' }),
   canViewAuditLog: () => Promise.resolve(false),
+}
+
+/** A platform admin service for tests that do not exercise it: nobody is an admin. Pairs with signedOutAuthenticator. */
+export const noPlatformAdmins: PlatformAdminService = {
+  isPlatformAdmin: () => Promise.resolve(false),
+  listWorkspaces: () => Promise.resolve({ kind: 'refused', refusal: 'not_found' }),
+  getWorkspace: () => Promise.resolve({ kind: 'refused', refusal: 'not_found' }),
+  createWorkspace: () => Promise.resolve({ kind: 'refused', refusal: 'not_found' }),
+  renameWorkspace: () => Promise.resolve({ kind: 'refused', refusal: 'not_found' }),
+  setMemberRole: () => Promise.resolve({ kind: 'refused', refusal: 'not_found' }),
+  listAccounts: () => Promise.resolve({ kind: 'refused', refusal: 'not_found' }),
+  inviteToSignIn: () => Promise.resolve({ kind: 'refused', refusal: 'not_found' }),
+  revokeAccess: () => Promise.resolve({ kind: 'refused', refusal: 'not_found' }),
+  reinstateAccess: () => Promise.resolve({ kind: 'refused', refusal: 'not_found' }),
 }

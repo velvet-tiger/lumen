@@ -36,6 +36,8 @@ export interface SessionView {
    * to offer the audit log. Only a hint: `GET /v1/audit` decides.
    */
   readonly canViewAuditLog: boolean
+  /** True for a platform admin, so the UI offers the admin screens. Only a hint: `/v1/admin` decides. */
+  readonly platformAdmin: boolean
 }
 
 /** The signed-in account, from whichever surface found it. */
@@ -64,14 +66,15 @@ export type SessionAssessment =
 export function describeSession(
   account: SignedInAccount,
   workspaces: readonly SessionWorkspace[],
-  canViewAuditLog: boolean,
+  permissions: { readonly canViewAuditLog: boolean; readonly platformAdmin: boolean },
 ): SessionView {
   const name = account.name.trim()
 
   return {
     account: { name: name.length === 0 ? account.email : name, email: account.email },
     workspaces: workspaces.map(({ id, slug, name: workspaceName, role }) => ({ id, slug, name: workspaceName, role })),
-    canViewAuditLog,
+    canViewAuditLog: permissions.canViewAuditLog,
+    platformAdmin: permissions.platformAdmin,
   }
 }
 

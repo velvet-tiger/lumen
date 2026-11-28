@@ -11,6 +11,7 @@ import { connectDatabase } from './db/connection.ts'
 import { createDatabaseProbe } from './db/probe.ts'
 import { createLogger, stdoutSink } from './logger.ts'
 import { createAuditService } from './services/audit.ts'
+import { createPlatformAdminService } from './services/platformAdmin.ts'
 import { createWorkspaceService } from './services/workspaces.ts'
 import { onShutdown } from './shutdown.ts'
 import { WebBundleError } from './webBundle.ts'
@@ -48,6 +49,13 @@ function main(): void {
       now,
     }),
     audit: createAuditService({ db: connection.db }),
+    admin: createPlatformAdminService({
+      db: connection.db,
+      changes: auth.workspaces,
+      logger,
+      allowedDomains: config.auth.allowedDomains,
+      now,
+    }),
     publicOrigin: config.auth.url,
     webDirectory: hasBuild ? WEB_BUILD_DIRECTORY : null,
   })

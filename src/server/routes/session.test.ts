@@ -68,7 +68,12 @@ describe('GET /v1/session', () => {
 
     expect(response.status).toBe(200)
     expect(response.headers.get('cache-control')).toBe('no-store')
-    expect(await response.json()).toEqual({ account: { name: 'Test Person', email }, workspaces: [], canViewAuditLog: false })
+    expect(await response.json()).toEqual({
+      account: { name: 'Test Person', email },
+      workspaces: [],
+      canViewAuditLog: false,
+      platformAdmin: false,
+    })
   })
 
   it('offers the audit log to a platform admin and to a workspace owner, and to nobody else', async () => {
@@ -88,6 +93,23 @@ describe('GET /v1/session', () => {
 
       expect(await response.json(), person.email).toMatchObject({ canViewAuditLog: expected })
     }
+  })
+
+  it('says whether the person is a platform admin, and gives their role in each workspace', async () => {
+    const admin = await signedInCookies('Admin')
+    const member = await signedInCookies('Member')
+    const ids = await database.db.select({ id: user.id, email: user.email }).from(user).where(inArray(user.email, [admin.email, member.email]))
+    const idOf = (email: string) => ids.find((row) => row.email === email)?.id ?? ''
+    const workspace = await createTestWorkspace(database.db, 'admin-flag')
+    await grantPlatformAdmin(database.db, idOf(admin.email))
+    await addMembership(database.db, workspace.id, idOf(member.email), 'owner')
+    const app = createTestApp(database.db, silentLogger)
+
+    expect(await (await app.request('/v1/session', { headers: { cookie: admin.cookie } })).json()).toMatchObject({ platformAdmin: true, workspaces: [] })
+    expect(await (await app.request('/v1/session', { headers: { cookie: member.cookie } })).json()).toMatchObject({
+      platformAdmin: false,
+      workspaces: [{ id: workspace.id, slug: workspace.slug, name: workspace.name, role: 'owner' }],
+    })
   })
 
   it('shows the address as the name when Google gives no name', async () => {

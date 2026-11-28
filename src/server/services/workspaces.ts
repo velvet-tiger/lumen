@@ -18,9 +18,11 @@ import {
   findPendingInvitation,
   findWorkspaceBySlug,
   hasLiveInvitationAddressedTo,
+  listLiveInvitationsForRecipient,
   listMembers,
+  listPendingInvitations,
 } from '../db/workspaceReads.ts'
-import type { MemberRow } from '../db/workspaceReads.ts'
+import type { InvitationRow, MemberRow } from '../db/workspaceReads.ts'
 import { classifyWorkspaceConstraint } from '../db/workspaceConstraints.ts'
 import { lockMemberRole, setMemberRole } from '../db/workspaceWrites.ts'
 import { findReachableWorkspace, loadWorkspaceScope } from '../db/workspaceScope.ts'
@@ -95,6 +97,14 @@ export interface InvitationView {
 
 export type InviteResult = { readonly created: boolean; readonly invitation: InvitationView }
 
+/** An invitation as the person invited sees it, with the workspace it is for. */
+export interface ReceivedInvitationView {
+  readonly id: string
+  readonly role: WorkspaceRole
+  readonly expiresAt: Date
+  readonly workspace: WorkspaceSummary
+}
+
 export type GrantRoleOutcome =
   | { readonly kind: 'added'; readonly email: string; readonly workspace: string; readonly role: WorkspaceRole }
   | { readonly kind: 'unchanged'; readonly email: string; readonly workspace: string; readonly role: WorkspaceRole }
@@ -127,8 +137,15 @@ export interface WorkspaceService {
     slug: string,
     input: { readonly email: string; readonly role: WorkspaceRole },
   ) => Promise<WorkspaceOutcome<InviteResult>>
+  /** Owners only. Every invitation still pending, expired ones included, so they can be resent or cancelled. */
+  readonly listInvitations: (caller: WorkspaceCaller, slug: string) => Promise<WorkspaceOutcome<readonly InvitationView[]>>
   readonly cancelInvitation: (caller: WorkspaceCaller, slug: string, invitationId: string) => Promise<WorkspaceOutcome<null>>
+  /** Owners only. Replaces a pending invitation with a new one for the same address and role, with a fresh expiry. */
+  readonly resendInvitation: (caller: WorkspaceCaller, slug: string, invitationId: string) => Promise<WorkspaceOutcome<InvitationView>>
+  /** The caller's own live invitations, to workspaces they are not yet in. Changes nothing. */
+  readonly listReceivedInvitations: (caller: WorkspaceCaller) => Promise<readonly ReceivedInvitationView[]>
   readonly acceptInvitation: (caller: WorkspaceCaller, invitationId: string) => Promise<WorkspaceOutcome<WorkspaceView>>
+  readonly declineInvitation: (caller: WorkspaceCaller, invitationId: string) => Promise<WorkspaceOutcome<null>>
   /**
    * For `make member`: gives an existing account a role, with no signed-in
    * caller. An existing different role changes only with `changeRole`.
@@ -147,6 +164,10 @@ const emailSchema = z.email()
 
 function refused<Value>(refusal: WorkspaceServiceRefusal): WorkspaceOutcome<Value> {
   return { kind: 'refused', refusal }
+}
+
+function invitationView(row: InvitationRow): InvitationView {
+  return { id: row.id, email: row.email, role: row.role, expiresAt: row.expiresAt }
 }
 
 /** A workspace the caller can reach, or why not. Owner-only operations pass `requireOwner`. */
@@ -287,6 +308,65 @@ export function createWorkspaceService(dependencies: WorkspaceServiceDependencie
     },
 
     invite: (caller, slug, input) => invite(dependencies, caller, slug, input),
+
+    listInvitations: async (caller, slug) => {
+      const reached = await reach(db, caller, slug, true)
+
+      if (reached.kind === 'refused') {
+        return reached
+      }
+
+      const rows = await listPendingInvitations(db, reached.value.scope, reached.value.workspace.id)
+
+      return { kind: 'ok', value: rows.map(invitationView) }
+    },
+
+    resendInvitation: (caller, slug, invitationId) => resendInvitation(dependencies, caller, slug, invitationId),
+
+    listReceivedInvitations: async (caller) => {
+      const email = normaliseEmail(caller.account.email)
+      const [invitations, scope] = await Promise.all([
+        listLiveInvitationsForRecipient(db, email, dependencies.now()),
+        loadWorkspaceScope(db, caller.account.id),
+      ])
+
+      // One the caller cannot accept, because they are already a member, would only confuse.
+      return invitations
+        .filter((invitation) => findReachableWorkspace(scope, invitation.workspaceSlug) === null)
+        .map((invitation) => ({
+          id: invitation.id,
+          role: invitation.role,
+          expiresAt: invitation.expiresAt,
+          workspace: { id: invitation.workspaceId, slug: invitation.workspaceSlug, name: invitation.workspaceName },
+        }))
+    },
+
+    declineInvitation: async (caller, invitationId) => {
+      const email = normaliseEmail(caller.account.email)
+      const invitation = await findInvitationForRecipient(db, invitationId, email)
+
+      // The plugin does not check expiry when rejecting, so Lumen does: an
+      // expired invitation can be neither accepted nor declined.
+      if (invitation === null || invitation.status !== 'pending' || invitation.expiresAt <= dependencies.now()) {
+        return refused('not_found')
+      }
+
+      const result = await changes.rejectInvitation(caller.credentials, { invitationId }, () => ({
+        action: 'workspace.invitation_declined',
+        actor: actorOf(caller),
+        surface: caller.surface,
+        workspaceId: invitation.workspaceId,
+        targetId: invitationId,
+        details: { email, role: invitation.role },
+      }))
+
+      if (result.kind === 'refused') {
+        return refused(result.refusal)
+      }
+
+      logger.info('workspaces: invitation declined', { workspaceId: invitation.workspaceId, invitationId, accountId: caller.account.id })
+      return { kind: 'ok', value: null }
+    },
 
     cancelInvitation: async (caller, slug, invitationId) => {
       const reached = await reach(db, caller, slug, true)
@@ -466,6 +546,89 @@ async function invite(
 }
 
 /**
+ * Resends a pending invitation: cancels it (reason `resent`) and creates a
+ * new one for the same address and role, with a fresh expiry, in one
+ * transaction. The plugin also has an in-place `resend` option that only
+ * moves the expiry; replacing it instead gives the new invitation its own id
+ * and its own `workspace.invitation_created` entry.
+ *
+ * A retry after a failure is safe: the transaction rolled back, so the old
+ * invitation is still pending and resending it again works.
+ */
+async function resendInvitation(
+  dependencies: WorkspaceServiceDependencies,
+  caller: WorkspaceCaller,
+  slug: string,
+  invitationId: string,
+): Promise<WorkspaceOutcome<InvitationView>> {
+  const { db, changes, logger } = dependencies
+  const reached = await reach(db, caller, slug, true)
+
+  if (reached.kind === 'refused') {
+    return reached
+  }
+
+  const { scope, workspace } = reached.value
+  const invitation = await findInvitation(db, scope, workspace.id, invitationId)
+
+  if (invitation === null || invitation.status !== 'pending') {
+    return refused('not_found')
+  }
+
+  // The same refusals as inviting the address afresh. Checked before the
+  // change, so a refused resend leaves the old invitation alone.
+  if ((await findSignInInvitation(db, invitation.email))?.revokedAt instanceof Date) {
+    return refused('revoked')
+  }
+
+  if ((await findMember(db, scope, workspace.id, { email: invitation.email })) !== null) {
+    return refused('already_member')
+  }
+
+  const result = await changes.replaceInvitation(
+    caller.credentials,
+    { invitationId, workspaceId: workspace.id, email: invitation.email, role: invitation.role },
+    {
+      cancelled: () => ({
+        action: 'workspace.invitation_cancelled',
+        actor: actorOf(caller),
+        surface: caller.surface,
+        workspaceId: workspace.id,
+        targetId: invitationId,
+        details: { email: invitation.email, reason: 'resent' },
+      }),
+      created: (created) => ({
+        action: 'workspace.invitation_created',
+        actor: actorOf(caller),
+        surface: caller.surface,
+        workspaceId: workspace.id,
+        targetId: created.invitationId,
+        details: { email: invitation.email, role: invitation.role },
+      }),
+    },
+  )
+
+  if (result.kind === 'refused') {
+    return refused(result.refusal)
+  }
+
+  // The sign-in invitation may have been removed by hand or never written
+  // (see `invite`). Writing it again is idempotent.
+  await createSignInInvitation(db, caller, invitation.email)
+
+  logger.info('workspaces: invitation resent', {
+    workspaceId: workspace.id,
+    invitationId,
+    replacedBy: result.value.invitationId,
+    by: caller.account.id,
+  })
+  return {
+    kind: 'ok',
+    value: { id: result.value.invitationId, email: invitation.email, role: invitation.role, expiresAt: result.value.expiresAt },
+  }
+}
+
+/**
  * Lets the address sign in, so it can accept a workspace invitation. Records
  * a new sign-in invitation in the same transaction. One that already exists
  * is left alone and records nothing, which keeps a retry of `invite` safe.
@@ -538,67 +701,79 @@ async function removeUnusedSignInInvitation(
   }
 }
 
+/** What a direct role change did. */
+export type DirectRoleChange =
+  | { readonly kind: 'unchanged' }
+  | { readonly kind: 'changed'; readonly from: WorkspaceRole }
+  | { readonly kind: 'last_owner' }
+
+/** Who made a change that has no signed-in caller session behind it: the command line, or a platform admin. */
+export interface ChangeAuthor {
+  readonly actor: AuditActor
+  readonly surface: AuditSurface
+}
+
 /**
- * `make member --change-role`. The role change and its audit entry are one
- * transaction. The role it replaces is read inside that transaction, with the
- * row locked, so `from` is the role that was really there. The owner trigger
- * runs at commit, so a refusal rolls both back.
+ * Changes a member's role with Lumen's own write, not the plugin's: for
+ * `make member --change-role` and a platform admin (ADR-0005). The plugin's
+ * role change needs an owner's session in that workspace, and neither has
+ * one.
+ *
+ * The role change and its audit entry are one transaction. The role it
+ * replaces is read inside that transaction, with the row locked, so `from` is
+ * the role that was really there. The owner trigger runs at commit, so a
+ * refusal rolls both back and answers `last_owner`.
  */
-function changeRoleFromCommandLine(
-  dependencies: WorkspaceServiceDependencies,
-  context: {
-    readonly email: string
-    readonly accountId: string
-    readonly workspaceId: string
-    readonly slug: string
-    readonly memberId: string
-  },
+export function changeMemberRoleDirectly(
+  dependencies: Pick<WorkspaceServiceDependencies, 'db' | 'logger'>,
+  target: { readonly accountId: string; readonly workspaceId: string; readonly memberId: string },
   role: WorkspaceRole,
-): Promise<GrantRoleOutcome> {
+  author: ChangeAuthor,
+): Promise<DirectRoleChange> {
   const change = dependencies.db.transaction(async (tx): Promise<WorkspaceRole> => {
-    const from = await lockMemberRole(tx, context.memberId)
+    const from = await lockMemberRole(tx, target.memberId)
 
     if (from === null) {
-      throw new Error(`Membership ${context.memberId} in workspace ${context.workspaceId} was removed while its role was being changed`)
+      throw new Error(`Membership ${target.memberId} in workspace ${target.workspaceId} was removed while its role was being changed`)
     }
 
     if (from === role) {
       return from
     }
 
-    await setMemberRole(tx, context.memberId, role)
+    await setMemberRole(tx, target.memberId, role)
     await recordAuditEntry(drizzleAuditWriter(tx), {
       action: 'workspace.member_role_changed',
-      actor: OPERATOR,
-      surface: 'cli',
-      workspaceId: context.workspaceId,
-      targetId: context.accountId,
+      actor: author.actor,
+      surface: author.surface,
+      workspaceId: target.workspaceId,
+      targetId: target.accountId,
       details: { from, to: role },
     })
     return from
   })
 
   return change.then(
-    (from): GrantRoleOutcome => {
+    (from): DirectRoleChange => {
       if (from === role) {
-        return { kind: 'unchanged', email: context.email, workspace: context.slug, role }
+        return { kind: 'unchanged' }
       }
 
       dependencies.logger.info('workspaces: member role changed', {
-        workspaceId: context.workspaceId,
-        memberId: context.memberId,
+        workspaceId: target.workspaceId,
+        memberId: target.memberId,
         from,
         to: role,
-        by: 'command line',
+        by: author.actor.kind === 'account' ? author.actor.accountId : 'command line',
       })
-      return { kind: 'changed', email: context.email, workspace: context.slug, from, role }
+      return { kind: 'changed', from }
     },
-    (error: unknown) => {
+    (error: unknown): DirectRoleChange => {
       if (classifyWorkspaceConstraint(error) !== 'last_owner') {
         throw error
       }
 
-      return { kind: 'last_owner', email: context.email, workspace: context.slug }
+      return { kind: 'last_owner' }
     },
   )
 }
@@ -633,11 +808,21 @@ async function grantRole(dependencies: WorkspaceServiceDependencies, input: Gran
       return { kind: 'has_other_role', email, workspace: target.slug, role: current.role }
     }
 
-    return changeRoleFromCommandLine(
+    const changed = await changeMemberRoleDirectly(
       dependencies,
-      { email, accountId: account.id, workspaceId: target.id, slug: target.slug, memberId: member.memberId },
+      { accountId: account.id, workspaceId: target.id, memberId: member.memberId },
       input.role,
+      { actor: OPERATOR, surface: 'cli' },
     )
+
+    switch (changed.kind) {
+      case 'unchanged':
+        return { kind: 'unchanged', email, workspace: target.slug, role: input.role }
+      case 'changed':
+        return { kind: 'changed', email, workspace: target.slug, from: changed.from, role: input.role }
+      case 'last_owner':
+        return { kind: 'last_owner', email, workspace: target.slug }
+    }
   }
 
   const result = await changes.addMember({ workspaceId: target.id, accountId: account.id, role: input.role }, () => ({

@@ -1,6 +1,7 @@
 import { asc, eq } from 'drizzle-orm'
 import type { Hono } from 'hono'
 import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from 'vitest'
+import { z } from 'zod'
 
 import { createInvitation, findInvitation as findSignInInvitation } from '../auth/invitations.ts'
 import { grantPlatformAdmin } from '../auth/platformAdmins.ts'
@@ -90,13 +91,20 @@ function everyRoute(w: World, slug: string) {
     { path: `/v1/workspaces/${slug}/members/${w.viewer.accountId}`, method: 'DELETE' },
     { path: `/v1/workspaces/${slug}/invitations`, method: 'POST', body: { email: uniqueEmail('route'), role: 'viewer' } },
     { path: `/v1/workspaces/${slug}/invitations/${w.invitationId}`, method: 'DELETE' },
+    { path: `/v1/workspaces/${slug}/invitations`, method: 'GET' },
+    { path: `/v1/workspaces/${slug}/invitations/${w.invitationId}/resend`, method: 'POST' },
   ] as const
 }
 
 describe('workspace routes without a session', () => {
   it('answer 401', async () => {
     const w = await world('signed-out')
-    const routes = [...everyRoute(w, w.workspace.slug), { path: `/v1/invitations/${w.invitationId}/accept`, method: 'POST' }]
+    const routes = [
+      ...everyRoute(w, w.workspace.slug),
+      { path: `/v1/invitations/${w.invitationId}/accept`, method: 'POST' },
+      { path: `/v1/invitations/${w.invitationId}/decline`, method: 'POST' },
+      { path: '/v1/invitations', method: 'GET' },
+    ]
 
     for (const route of routes) {
       const response = await w.app.request(route.path, { method: route.method })
@@ -140,7 +148,8 @@ describe('workspace isolation', () => {
 
     // The outsider owns `other`, and names a member and an invitation of `workspace`.
     for (const route of everyRoute(w, w.other.slug).slice(2)) {
-      if (route.method === 'POST') {
+      // Inviting and listing invitations name nothing in `workspace`.
+      if (route.path.endsWith('/invitations')) {
         continue
       }
 
@@ -374,6 +383,131 @@ describe('workspace invitations', () => {
     await revokeAccess(database.db, { email: revoked, now: new Date(), ...FROM_COMMAND_LINE })
     expect((await w.app.request(`/v1/workspaces/${w.workspace.slug}/invitations/${forRevoked}`, as(w.owner, { method: 'DELETE' }))).status).toBe(204)
     expect((await findSignInInvitation(database.db, revoked))?.revokedAt).toBeInstanceOf(Date)
+  })
+})
+
+const invitationListSchema = z.object({
+  invitations: z.array(z.object({ id: z.string(), email: z.string(), role: z.string(), expiresAt: z.iso.datetime() })),
+})
+
+const receivedListSchema = z.object({
+  invitations: z.array(
+    z.object({
+      id: z.string(),
+      role: z.string(),
+      expiresAt: z.iso.datetime(),
+      workspace: z.object({ id: z.string(), slug: z.string(), name: z.string() }),
+    }),
+  ),
+})
+
+/** Signs `email` in through Google, after it was invited to a workspace. */
+async function signInInvitee(w: World, email: string): Promise<SignedInPerson> {
+  const signIn = await signInWithGoogle(w.app, workspaceClaims(email))
+  expect(signIn.location.searchParams.get('error')).toBeNull()
+  const [row] = await database.db.select({ id: user.id }).from(user).where(eq(user.email, email))
+  return { accountId: row?.id ?? '', email, cookie: signIn.jar.header() }
+}
+
+describe('pending invitations, for the workspace owner', () => {
+  it('lists every pending invitation, expired ones too, and nothing else', async () => {
+    const w = await world('list-invitations')
+    const expired = await inviteTo(w, w.workspace, w.owner, uniqueEmail('list-expired'), 'editor')
+    await database.db.update(workspaceInvitation).set({ expiresAt: new Date(Date.now() - 1_000) }).where(eq(workspaceInvitation.id, expired))
+    const cancelled = await inviteTo(w, w.workspace, w.owner, uniqueEmail('list-cancelled'), 'viewer')
+    expect((await w.app.request(`/v1/workspaces/${w.workspace.slug}/invitations/${cancelled}`, as(w.owner, { method: 'DELETE' }))).status).toBe(204)
+
+    const response = await w.app.request(`/v1/workspaces/${w.workspace.slug}/invitations`, as(w.owner))
+
+    expect(response.status).toBe(200)
+    const ids = invitationListSchema.parse(await response.json()).invitations.map((invitation) => invitation.id)
+    expect(ids.sort()).toEqual([w.invitationId, expired].sort())
+  })
+
+  it('resends an invitation as a new one with a fresh expiry, and cancels the old one', async () => {
+    const w = await world('resend')
+    const email = uniqueEmail('resent')
+    const old = await inviteTo(w, w.workspace, w.owner, email, 'editor')
+    await database.db.update(workspaceInvitation).set({ expiresAt: new Date(Date.now() - 1_000) }).where(eq(workspaceInvitation.id, old))
+
+    const response = await w.app.request(`/v1/workspaces/${w.workspace.slug}/invitations/${old}/resend`, as(w.owner, { method: 'POST' }))
+
+    expect(response.status).toBe(201)
+    const { invitation } = z.object({ invitation: invitationListSchema.shape.invitations.element }).parse(await response.json())
+    expect(invitation).toMatchObject({ email, role: 'editor' })
+    expect(invitation.id).not.toBe(old)
+    expect(new Date(invitation.expiresAt).getTime()).toBeGreaterThan(Date.now() + 6 * 24 * 60 * 60 * 1000)
+    const statuses = (await rowsOf(w.workspace.id)).invitations.filter((row) => row.email === email).map((row) => [row.id, row.status])
+    expect(statuses).toEqual(expect.arrayContaining([[old, 'canceled'], [invitation.id, 'pending']]))
+    expect(statuses).toHaveLength(2)
+
+    // The old one is gone: resending or cancelling it again finds nothing.
+    expect((await w.app.request(`/v1/workspaces/${w.workspace.slug}/invitations/${old}/resend`, as(w.owner, { method: 'POST' }))).status).toBe(404)
+  })
+
+  it('will not resend to a revoked address, and changes nothing', async () => {
+    const w = await world('resend-revoked')
+    const email = uniqueEmail('resend-revoked')
+    const invitation = await inviteTo(w, w.workspace, w.owner, email, 'viewer')
+    await revokeAccess(database.db, { email, now: new Date(), ...FROM_COMMAND_LINE })
+    const before = await rowsOf(w.workspace.id)
+
+    const response = await w.app.request(`/v1/workspaces/${w.workspace.slug}/invitations/${invitation}/resend`, as(w.owner, { method: 'POST' }))
+
+    expect(response.status).toBe(409)
+    expect(await response.json()).toEqual({ error: 'revoked' })
+    expect(await rowsOf(w.workspace.id)).toEqual(before)
+  })
+})
+
+describe('invitations, for the person invited', () => {
+  it('lists only the caller’s own live invitations, with their workspace', async () => {
+    const w = await world('received')
+    const email = uniqueEmail('receiver')
+    const live = await inviteTo(w, w.workspace, w.owner, email, 'editor')
+    const expired = await inviteTo(w, w.other, w.outsider, email, 'viewer')
+    await database.db.update(workspaceInvitation).set({ expiresAt: new Date(Date.now() - 1_000) }).where(eq(workspaceInvitation.id, expired))
+    const receiver = await signInInvitee(w, email)
+
+    const response = await w.app.request('/v1/invitations', as(receiver))
+
+    expect(response.status).toBe(200)
+    expect(receivedListSchema.parse(await response.json()).invitations).toEqual([
+      { id: live, role: 'editor', expiresAt: expect.any(String), workspace: { id: w.workspace.id, slug: w.workspace.slug, name: w.workspace.name } },
+    ])
+    // Somebody else sees none of them.
+    expect(receivedListSchema.parse(await (await w.app.request('/v1/invitations', as(w.viewer))).json()).invitations).toEqual([])
+  })
+
+  it('lets the person invited decline, once, and nobody else', async () => {
+    const w = await world('decline')
+    const email = uniqueEmail('decliner')
+    const invitation = await inviteTo(w, w.workspace, w.owner, email, 'viewer')
+    const receiver = await signInInvitee(w, email)
+    const path = `/v1/invitations/${invitation}/decline`
+
+    const before = await rowsOf(w.workspace.id)
+    const stranger = await w.app.request(path, as(w.outsider, { method: 'POST' }))
+    expect(stranger.status).toBe(404)
+    expect(await stranger.json()).toEqual({ error: 'not_found' })
+    expect(await rowsOf(w.workspace.id)).toEqual(before)
+
+    expect((await w.app.request(path, as(receiver, { method: 'POST' }))).status).toBe(204)
+    const [row] = await database.db.select({ status: workspaceInvitation.status }).from(workspaceInvitation).where(eq(workspaceInvitation.id, invitation))
+    expect(row?.status).toBe('rejected')
+    expect((await w.app.request(path, as(receiver, { method: 'POST' }))).status).toBe(404)
+    expect((await w.app.request(`/v1/invitations/${invitation}/accept`, as(receiver, { method: 'POST' }))).status).toBe(404)
+    expect((await w.app.request(`/v1/workspaces/${w.workspace.slug}`, as(receiver))).status).toBe(404)
+  })
+
+  it('answers 404 to declining an expired invitation', async () => {
+    const w = await world('decline-expired')
+    const email = uniqueEmail('decline-late')
+    const invitation = await inviteTo(w, w.workspace, w.owner, email, 'viewer')
+    await database.db.update(workspaceInvitation).set({ expiresAt: new Date(Date.now() - 1_000) }).where(eq(workspaceInvitation.id, invitation))
+    const receiver = await signInInvitee(w, email)
+
+    expect((await w.app.request(`/v1/invitations/${invitation}/decline`, as(receiver, { method: 'POST' }))).status).toBe(404)
   })
 })
 
