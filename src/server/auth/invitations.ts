@@ -17,7 +17,7 @@ export interface Invitation {
   readonly invitedBy: string | null
   readonly createdAt: Date
   readonly acceptedAt: Date | null
-  /** Set by `make revoke`. A revoked invitation counts as no invitation. */
+  /** Set by revoking access, from the command line or the admin screens. A revoked invitation counts as no invitation. */
   readonly revokedAt: Date | null
 }
 

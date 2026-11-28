@@ -8,8 +8,9 @@ import { grantPlatformAdmin } from './platformAdmins.ts'
 import { normaliseEmail } from './signInPolicy.ts'
 
 /**
- * Makes an existing account a platform admin, for `make admin` until the
- * admin screens (LIT-16) exist. The account must exist, so the person signs
+ * Makes an existing account a platform admin, for `make admin`. The admin
+ * screens cannot grant it, so the command line is the only way to make the
+ * first admin, or another. The account must exist, so the person signs
  * in once first. Safe to repeat: a repeat changes nothing and records nothing.
  */
 

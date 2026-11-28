@@ -2,7 +2,7 @@
 
 The internal context layer for Literad and Nextrad: the handbook, vendors, projects, systems and people, in one place, for people and agents.
 
-**Status:** early build. The app scaffold runs, people can sign in with Google, and workspaces exist. There are no records yet.
+**Status:** early build. The app scaffold runs, people can sign in with Google, and a platform admin sets up workspaces and invites people from the UI. There are no records yet.
 
 ## Run it locally
 
@@ -33,38 +33,42 @@ The placeholders in `.env.example` let the API start, but Google rejects them. T
 
 Only invited addresses in an allowed domain can sign in. Personal Google accounts are refused.
 
-### Give yourself a workspace
+### Set up workspaces
 
 A fresh database has no workspaces, so the app says you are not in any. After you have signed in once:
 
-1. Create the three workspaces: `make seed`. Re-running it changes nothing.
-2. Make yourself a workspace owner, once per workspace: `make member EMAIL=you@your-domain WORKSPACE=company ROLE=owner`. The workspaces are `company`, `nextrad` and `literad`. `ROLE` is `owner`, `editor` or `viewer`. The first member of a workspace must be an owner. `make member` leaves an existing different role alone unless you add `CHANGE=yes`. A workspace with members always keeps at least one owner.
-3. Optionally, make yourself a platform admin: `make admin EMAIL=you@your-domain`. That lets you create workspaces later (LIT-16). It gives no access to a workspace by itself.
-4. Reload the app. The workspace switcher lists your workspaces.
+1. Make yourself a platform admin: `make admin EMAIL=you@your-domain`. It gives no access to a workspace by itself.
+2. Reload the app and choose "Open the admin screens", or "Admin" in the account menu. The page is `/admin`.
+3. Create each workspace under "Create a workspace". The name suggests the short name used in the address. You become its first owner unless you pick someone else.
+4. Under "Accounts", invite the first people to sign in. Once someone has signed in, open a workspace on the admin page and add them, as owner if they will run it.
 
-An owner then invites other people through `POST /v1/workspaces/:slug/invitations`, which also invites their address to sign in. They accept with `POST /v1/invitations/:id/accept`. An invitation lasts 48 hours. Cancelling one also removes the person's sign-in invitation if that was all it was for. The admin screens (LIT-16) will put these in the UI.
+A workspace's owners then manage it themselves, in its **Settings** section: invite people with a role, change roles, remove members, and resend or cancel pending invitations. Inviting someone to a workspace also invites their address to sign in. They accept under "Your invitations", on the page they see when they first sign in, or in the account menu. An invitation lasts seven days. Resending replaces it with a new one. Every member can see who is in the workspace. A workspace with members always keeps at least one owner.
+
+The admin screens show each workspace's name, members and invitations. They give no access to its content: that needs a membership. Everything they do goes through `/v1/admin`, the same API an agent would use, and anyone who is not a platform admin gets 404 there.
+
+The command line can do the same for a development database: `make seed` creates Company, Nextrad and Literad, and `make member EMAIL=you@your-domain WORKSPACE=company ROLE=owner` gives a role. `make member` leaves an existing different role alone unless you add `CHANGE=yes`. Creating a workspace on the admin screens with the slug and name of one `make seed` wrote, before anyone has joined it, makes you its owner.
 
 ### Sessions and taking access away
 
 A session lasts 12 hours from sign-in. Using Lumen does not extend it, so everyone signs in with Google at least once a day.
 
-To take someone's access away before then:
+To take someone's access away before then, a platform admin chooses "Revoke" next to them on the admin page. From the command line:
 
 ```bash
 make revoke EMAIL=person@example.com
 ```
 
-This marks their invitation revoked and ends all of their sessions at once. They cannot sign in again, and inviting the address again, to sign in or to a workspace, is refused. Their workspace roles are kept. To let them back in with those roles:
+Either way, their invitation is marked revoked and all of their sessions end at once. They cannot sign in again, and inviting the address again, to sign in or to a workspace, is refused. Their workspace roles are kept. To let them back in with those roles, choose "Reinstate", or:
 
 ```bash
 make reinstate EMAIL=person@example.com
 ```
 
+An admin cannot revoke their own access.
+
 Do not delete the `invitation` row instead. A later invitation from any workspace owner would then let the person back in with all their old roles.
 
-Lumen checks the invitation on every request that uses a session: `GET /v1/session`, the workspace routes, and every `/v1/auth` endpoint except starting sign-in, Google's callback and sign-out. Removing a domain from `AUTH_ALLOWED_DOMAINS` and restarting ends the sessions of everyone in that domain on their next such request, clears the session cookie and answers 401.
-
-The admin screens (LIT-16) will replace these steps.
+Lumen checks the invitation on every request that uses a session: `GET /v1/session`, the workspace and admin routes, and every `/v1/auth` endpoint except starting sign-in, Google's callback and sign-out. Removing a domain from `AUTH_ALLOWED_DOMAINS` and restarting ends the sessions of everyone in that domain on their next such request, clears the session cookie and answers 401.
 
 `make help` lists every command. [`AGENTS.md`](AGENTS.md) explains them.
 

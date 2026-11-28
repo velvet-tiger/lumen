@@ -451,6 +451,8 @@ L1 and L2 can overlap: an early read-only MCP server helps seed content.
 | 16 | The audit log is written in the **same transaction** as each change, and the database keeps it append-only (§5.6, ADR-0004) |
 | 17 | Changes made with `make` commands are recorded with surface **`cli`** and actor **`operator`**, alongside UI, API and MCP (§5.6) |
 | 18 | The audit log holds **email addresses** of actors and invitees. The log stream carries ids only (§5.6) |
+| 19 | A platform admin administers Lumen through **`/v1/admin`**: create and rename workspaces, give any account a role, invite to sign in, revoke and reinstate. Anyone else gets 404. Some of these writes bypass the organization plugin's permission model (§3, §7, ADR-0005) |
+| 20 | Workspace invitations last **seven days**, and an owner can resend one, which replaces it with a new invitation (§3) |
 
 ### To decide
 
