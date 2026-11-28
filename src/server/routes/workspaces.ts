@@ -49,6 +49,9 @@ const STATUS_BY_REFUSAL = {
   already_member: 409,
   already_invited: 409,
   last_owner: 409,
+  limit_reached: 409,
+  revoked: 409,
+  email_unverified: 422,
 } as const satisfies Record<WorkspaceServiceRefusal, number>
 
 function refusal(c: Context, reason: WorkspaceServiceRefusal): Response {
@@ -63,7 +66,14 @@ function caller(c: Context<Env>): WorkspaceCaller {
   return { account: c.get('account'), credentials: { headers: c.req.raw.headers } }
 }
 
-function invitationJson(invitation: InvitationView) {
+interface InvitationJson {
+  readonly id: string
+  readonly email: string
+  readonly role: InvitationView['role']
+  readonly expiresAt: string
+}
+
+function invitationJson(invitation: InvitationView): InvitationJson {
   return { id: invitation.id, email: invitation.email, role: invitation.role, expiresAt: invitation.expiresAt.toISOString() }
 }
 
@@ -91,12 +101,23 @@ function invalidRequest(c: Context): Response {
   return c.json({ error: 'invalid_request' }, 400)
 }
 
-/** Refuses a change whose Origin is not Lumen's own. */
-function requireSameOrigin(publicOrigin: string) {
+/** Methods that change nothing. Every other method is a change. */
+const SAFE_METHODS = new Set(['GET', 'HEAD', 'OPTIONS'])
+
+/**
+ * Refuses a change made with a session cookie unless its Origin is Lumen's
+ * own. A browser sends the cookie whatever page started the request, so the
+ * Origin is what shows the page was Lumen's. A missing Origin, or the literal
+ * "null" a sandboxed page sends, is refused too. Other credentials, such as
+ * API keys (LIT-36), are not sent by browsers on their own, so they skip this.
+ */
+function requireSameOriginForCookies(publicOrigin: string) {
   const origin = new URL(publicOrigin).origin
 
-  return createMiddleware(async (c, next) => {
-    if (c.req.method !== 'GET' && c.req.header('origin') !== origin) {
+  return createMiddleware<Env>(async (c, next) => {
+    const isChange = !SAFE_METHODS.has(c.req.method)
+
+    if (isChange && c.get('credential') === 'session_cookie' && c.req.header('origin') !== origin) {
       c.header('Cache-Control', 'no-store')
       return c.json({ error: 'forbidden_origin' }, 403)
     }
@@ -114,8 +135,10 @@ export function workspaceRoutes(dependencies: WorkspaceRouteDependencies): Hono<
   const routes = new Hono<Env>()
   const { workspaces } = dependencies
 
-  for (const path of [WORKSPACES_PATH, `${WORKSPACES_PATH}/*`, INVITATIONS_PATH, `${INVITATIONS_PATH}/*`]) {
-    routes.use(path, noStore, requireSession(dependencies), requireSameOrigin(dependencies.publicOrigin))
+  // `/*` also matches the bare path in Hono, so each prefix is registered
+  // once and the middleware runs once per request.
+  for (const path of [`${WORKSPACES_PATH}/*`, `${INVITATIONS_PATH}/*`]) {
+    routes.use(path, noStore, requireSession(dependencies), requireSameOriginForCookies(dependencies.publicOrigin))
   }
 
   routes.get(`${WORKSPACES_PATH}/:slug`, async (c) => {

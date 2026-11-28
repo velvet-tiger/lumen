@@ -1,7 +1,7 @@
 import { z } from 'zod'
 
 import type { Database } from '../db/connection.ts'
-import { createInvitation } from './invitations.ts'
+import { createInvitation, findInvitation } from './invitations.ts'
 import { isAllowedDomain, normaliseEmail } from './signInPolicy.ts'
 
 /**
@@ -16,6 +16,7 @@ import { isAllowedDomain, normaliseEmail } from './signInPolicy.ts'
 export type InviteOutcome =
   | { readonly kind: 'invited'; readonly email: string }
   | { readonly kind: 'already_invited'; readonly email: string }
+  | { readonly kind: 'revoked'; readonly email: string }
   | { readonly kind: 'invalid_email'; readonly input: string }
   | { readonly kind: 'domain_not_allowed'; readonly email: string; readonly allowedDomains: readonly string[] }
 
@@ -35,6 +36,14 @@ export async function inviteAddress(
     return { kind: 'domain_not_allowed', email, allowedDomains: input.allowedDomains }
   }
 
+  // Inviting again must not undo `make revoke`: that would restore the
+  // person's old memberships. `make reinstate` is the only way back.
+  const existing = await findInvitation(db, email)
+
+  if (existing !== null && existing.revokedAt !== null) {
+    return { kind: 'revoked', email }
+  }
+
   const result = await createInvitation(db, { email, invitedBy: null })
 
   return result.kind === 'created' ? { kind: 'invited', email } : { kind: 'already_invited', email }
@@ -47,6 +56,8 @@ export function describeInviteOutcome(outcome: InviteOutcome): string {
       return `Invited ${outcome.email}. They can now sign in with Google.`
     case 'already_invited':
       return `${outcome.email} is already invited. Nothing changed.`
+    case 'revoked':
+      return `${outcome.email} had access revoked. Nothing changed. To let them back in, run \`make reinstate EMAIL=${outcome.email}\`.`
     case 'invalid_email':
       return `"${outcome.input}" is not an email address.`
     case 'domain_not_allowed':

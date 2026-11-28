@@ -88,7 +88,9 @@ describe('the guard on Better Auth endpoints', () => {
     expect(current.status).toBe(200)
     expect(JSON.stringify(await current.json())).toContain(email)
 
-    expect((await app.request('/v1/auth/update-user', updateName(cookie, 'Renamed Person'))).status).toBe(200)
+    // update-user is closed for everyone: names come from Google (ADR-0003).
+    // A live session passes the guard and gets Better Auth's 404.
+    expect((await app.request('/v1/auth/update-user', updateName(cookie, 'Renamed Person'))).status).toBe(404)
   })
 
   it('answers 401 from get-session once the invitation is deleted, ends the session and clears the cookie', async () => {

@@ -1,7 +1,8 @@
 import { isAPIError } from 'better-auth/api'
 import { organization } from 'better-auth/plugins'
 import { createAccessControl } from 'better-auth/plugins/access'
-import postgres from 'postgres'
+
+import { classifyWorkspaceConstraint } from '../db/workspaceConstraints.ts'
 
 /**
  * Workspaces on Better Auth 1.7.28's organization plugin (ADR-0003).
@@ -88,6 +89,8 @@ export type WorkspaceRefusal =
   | 'already_member'
   | 'already_invited'
   | 'last_owner'
+  | 'limit_reached'
+  | 'email_unverified'
 
 /** The plugin's error codes Lumen expects, and what each means to a caller. */
 const REFUSAL_BY_CODE: Readonly<Record<string, WorkspaceRefusal>> = {
@@ -109,50 +112,39 @@ const REFUSAL_BY_CODE: Readonly<Record<string, WorkspaceRefusal>> = {
   USER_IS_ALREADY_INVITED_TO_THIS_ORGANIZATION: 'already_invited',
   YOU_CANNOT_LEAVE_THE_ORGANIZATION_AS_THE_ONLY_OWNER: 'last_owner',
   YOU_CANNOT_LEAVE_THE_ORGANIZATION_WITHOUT_AN_OWNER: 'last_owner',
-}
-
-/** Constraint violations in the workspace tables, and what each means to a caller. */
-const REFUSAL_BY_CONSTRAINT: Readonly<Record<string, WorkspaceRefusal>> = {
-  workspace_member_role_check: 'invalid_role',
-  workspace_invitation_role_check: 'invalid_role',
-  workspace_member_workspace_id_user_id_unique: 'already_member',
-}
-
-/** The Postgres error somewhere in an error's cause chain, if there is one. */
-function findPostgresError(error: unknown): InstanceType<typeof postgres.PostgresError> | null {
-  let current: unknown = error
-
-  for (let depth = 0; depth < 5 && current instanceof Error; depth += 1) {
-    if (current instanceof postgres.PostgresError) {
-      return current
-    }
-
-    current = current.cause
-  }
-
-  return null
+  // The plugin's defaults are 100 members and 100 pending invitations per
+  // workspace. Lumen keeps them (ADR-0003): about 5 people use it (plan §3).
+  INVITATION_LIMIT_REACHED: 'limit_reached',
+  ORGANIZATION_MEMBERSHIP_LIMIT_REACHED: 'limit_reached',
+  // Google vouches for every address Lumen signs in, so this should never
+  // happen. If it does, say so rather than fail the request.
+  EMAIL_VERIFICATION_REQUIRED_BEFORE_ACCEPTING_OR_REJECTING_INVITATION: 'email_unverified',
+  // addMember, for an account id that does not exist.
+  USER_NOT_FOUND: 'not_found',
 }
 
 /**
  * The one place a workspace error from Better Auth becomes a Lumen refusal.
  * Returns null for anything unexpected, which the caller rethrows: a bug must
- * fail loudly, not turn into a refusal. A database error is matched on its
- * constraint name only, so no SQL or parameter reaches the caller.
+ * fail loudly, not turn into a refusal.
+ *
+ * Most plugin errors carry a code. A few in 1.7.28 carry only a message,
+ * such as `new APIError("BAD_REQUEST", { message: "ROLE_NOT_FOUND: x" })`
+ * in createInvitation, so the message prefix is checked too.
  */
 export function classifyWorkspaceError(error: unknown): WorkspaceRefusal | null {
   if (isAPIError(error)) {
     const code = error.body?.code
 
-    return typeof code === 'string' ? (REFUSAL_BY_CODE[code] ?? null) : null
+    if (typeof code === 'string') {
+      return REFUSAL_BY_CODE[code] ?? null
+    }
+
+    const message = error.body?.message
+    const prefix = typeof message === 'string' ? message.split(':')[0] : undefined
+
+    return prefix === undefined ? null : (REFUSAL_BY_CODE[prefix] ?? null)
   }
 
-  const database = findPostgresError(error)
-
-  if (database === null || (database.code !== '23514' && database.code !== '23505')) {
-    return null
-  }
-
-  const constraint = database.constraint_name
-
-  return constraint === undefined ? null : (REFUSAL_BY_CONSTRAINT[constraint] ?? null)
+  return classifyWorkspaceConstraint(error)
 }

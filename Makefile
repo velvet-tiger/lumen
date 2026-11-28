@@ -23,7 +23,7 @@ ENV_FILE := .env
 LOCAL_ENV_FILE := .env.local
 
 .DEFAULT_GOAL := help
-.PHONY: help setup up down reset dev worker migrate invite seed admin member test typecheck lint build db-generate psql status
+.PHONY: help setup up down reset dev worker migrate invite seed admin member revoke reinstate test typecheck lint build db-generate psql status
 
 help: ## Show this help
 	@grep -hE '^[a-zA-Z_-]+:.*?## ' $(MAKEFILE_LIST) \
@@ -90,7 +90,7 @@ invite: migrate ## Invite an address to sign in: make invite EMAIL=person@exampl
 seed: migrate ## Create the Company, Nextrad and Literad workspaces if missing
 	@npm run --silent seed
 
-# EMAIL, WORKSPACE and ROLE are read from the shell environment, like invite.
+# EMAIL, WORKSPACE, ROLE and CHANGE are read from the shell environment, like invite.
 admin: migrate ## Make an account a platform admin: make admin EMAIL=person@example.com
 	@if [ -z "$$EMAIL" ]; then \
 		echo "Set EMAIL, for example: make admin EMAIL=person@example.com" >&2; \
@@ -98,12 +98,30 @@ admin: migrate ## Make an account a platform admin: make admin EMAIL=person@exam
 	fi
 	@npm run --silent admin -- "$$EMAIL"
 
-member: migrate ## Give an account a workspace role: make member EMAIL=... WORKSPACE=company ROLE=owner
+member: migrate ## Give an account a workspace role: make member EMAIL=... WORKSPACE=company ROLE=owner [CHANGE=yes]
 	@if [ -z "$$EMAIL" ] || [ -z "$$WORKSPACE" ] || [ -z "$$ROLE" ]; then \
 		echo "Set EMAIL, WORKSPACE and ROLE, for example: make member EMAIL=person@example.com WORKSPACE=company ROLE=owner" >&2; \
 		exit 1; \
 	fi
-	@npm run --silent member -- "$$EMAIL" "$$WORKSPACE" "$$ROLE"
+	@if [ "$$CHANGE" = yes ]; then \
+		npm run --silent member -- "$$EMAIL" "$$WORKSPACE" "$$ROLE" --change-role; \
+	else \
+		npm run --silent member -- "$$EMAIL" "$$WORKSPACE" "$$ROLE"; \
+	fi
+
+revoke: migrate ## Take an address's access away and end its sessions: make revoke EMAIL=person@example.com
+	@if [ -z "$$EMAIL" ]; then \
+		echo "Set EMAIL, for example: make revoke EMAIL=person@example.com" >&2; \
+		exit 1; \
+	fi
+	@npm run --silent revoke -- "$$EMAIL"
+
+reinstate: migrate ## Give a revoked address its access back: make reinstate EMAIL=person@example.com
+	@if [ -z "$$EMAIL" ]; then \
+		echo "Set EMAIL, for example: make reinstate EMAIL=person@example.com" >&2; \
+		exit 1; \
+	fi
+	@npm run --silent reinstate -- "$$EMAIL"
 
 test: up ## Start Postgres, then run the tests
 	npm test

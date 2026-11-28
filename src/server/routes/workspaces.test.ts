@@ -2,10 +2,11 @@ import { asc, eq } from 'drizzle-orm'
 import type { Hono } from 'hono'
 import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from 'vitest'
 
-import { findInvitation as findSignInInvitation } from '../auth/invitations.ts'
+import { createInvitation, findInvitation as findSignInInvitation } from '../auth/invitations.ts'
 import { grantPlatformAdmin } from '../auth/platformAdmins.ts'
-import { workspaceInvitation, workspaceMember } from '../db/schema/index.ts'
-import { createTestApp, signInWithGoogle, uniqueEmail, workspaceClaims } from '../testing/auth.ts'
+import { revokeAccess } from '../auth/revocation.ts'
+import { account, user, workspaceInvitation, workspaceMember } from '../db/schema/index.ts'
+import { createTestApp, signInWithGoogle, testAuthConfig, uniqueEmail, workspaceClaims } from '../testing/auth.ts'
 import { connectTestDatabase } from '../testing/database.ts'
 import type { TestDatabase } from '../testing/database.ts'
 import { silentLogger } from '../testing/logger.ts'
@@ -313,10 +314,13 @@ describe('workspace invitations', () => {
     const { invitation } = (await invited.json()) as { invitation: { id: string } }
     const acceptPath = `/v1/invitations/${invitation.id}/accept`
 
-    // Someone else, signed in, gets the same answer as for no invitation at all.
+    // Someone else, signed in, gets the same answer as for no invitation at all,
+    // and nothing changes.
+    const before = await rowsOf(w.workspace.id)
     const stranger = await w.app.request(acceptPath, as(w.outsider, { method: 'POST' }))
     expect(stranger.status).toBe(404)
     expect(await stranger.json()).toEqual({ error: 'not_found' })
+    expect(await rowsOf(w.workspace.id)).toEqual(before)
 
     // The workspace invitation also lets the address sign in.
     const signIn = await signInWithGoogle(w.app, workspaceClaims(email, { name: 'Invitee' }))
@@ -333,23 +337,244 @@ describe('workspace invitations', () => {
     expect((await w.app.request(acceptPath, as(invitee, { method: 'POST' }))).status).toBe(404)
   })
 
-  it('lets the owner cancel an invitation, after which it cannot be accepted', async () => {
+  it('on cancel, also removes a sign-in invitation that was only for it', async () => {
     const w = await world('cancel')
     const email = uniqueEmail('cancelled')
-    const invited = await w.app.request(`/v1/workspaces/${w.workspace.slug}/invitations`, as(w.owner, { method: 'POST', body: { email, role: 'viewer' } }))
-    const { invitation } = (await invited.json()) as { invitation: { id: string } }
+    const invitation = await inviteTo(w, w.workspace, w.owner, email, 'viewer')
 
-    const cancelled = await w.app.request(`/v1/workspaces/${w.workspace.slug}/invitations/${invitation.id}`, as(w.owner, { method: 'DELETE' }))
+    const cancelled = await w.app.request(`/v1/workspaces/${w.workspace.slug}/invitations/${invitation}`, as(w.owner, { method: 'DELETE' }))
     expect(cancelled.status).toBe(204)
+    expect(await findSignInInvitation(database.db, email)).toBeNull()
 
-    const again = await w.app.request(`/v1/workspaces/${w.workspace.slug}/invitations/${invitation.id}`, as(w.owner, { method: 'DELETE' }))
+    const again = await w.app.request(`/v1/workspaces/${w.workspace.slug}/invitations/${invitation}`, as(w.owner, { method: 'DELETE' }))
     expect(again.status).toBe(404)
 
     const signIn = await signInWithGoogle(w.app, workspaceClaims(email))
-    const accept = await w.app.request(`/v1/invitations/${invitation.id}/accept`, {
-      method: 'POST',
-      headers: { cookie: signIn.jar.header(), origin: 'http://localhost' },
+    expect(signIn.location.searchParams.get('error')).toBe('not_invited')
+  })
+
+  it('on cancel, keeps a sign-in invitation the person still needs', async () => {
+    const w = await world('cancel-keep')
+
+    // Another live workspace invitation for the same address.
+    const twice = uniqueEmail('invited-twice')
+    const inA = await inviteTo(w, w.workspace, w.owner, twice, 'viewer')
+    await inviteTo(w, w.other, w.outsider, twice, 'viewer')
+    expect((await w.app.request(`/v1/workspaces/${w.workspace.slug}/invitations/${inA}`, as(w.owner, { method: 'DELETE' }))).status).toBe(204)
+    expect(await findSignInInvitation(database.db, twice)).not.toBeNull()
+
+    // A person who already signed in and is a member elsewhere.
+    const inOther = await inviteTo(w, w.other, w.outsider, w.viewer.email, 'editor')
+    expect((await w.app.request(`/v1/workspaces/${w.other.slug}/invitations/${inOther}`, as(w.outsider, { method: 'DELETE' }))).status).toBe(204)
+    expect(await findSignInInvitation(database.db, w.viewer.email)).not.toBeNull()
+
+    // A revoked address keeps its revoked invitation.
+    const revoked = uniqueEmail('revoked-after-invite')
+    const forRevoked = await inviteTo(w, w.workspace, w.owner, revoked, 'viewer')
+    await revokeAccess(database.db, { email: revoked, now: new Date() })
+    expect((await w.app.request(`/v1/workspaces/${w.workspace.slug}/invitations/${forRevoked}`, as(w.owner, { method: 'DELETE' }))).status).toBe(204)
+    expect((await findSignInInvitation(database.db, revoked))?.revokedAt).toBeInstanceOf(Date)
+  })
+})
+
+/** Invites `email` to `target` as `inviter`, and returns the invitation id. */
+async function inviteTo(w: World, target: TestWorkspace, inviter: SignedInPerson, email: string, role: string): Promise<string> {
+  const response = await w.app.request(`/v1/workspaces/${target.slug}/invitations`, as(inviter, { method: 'POST', body: { email, role } }))
+  expect(response.status).toBe(201)
+  const { invitation } = (await response.json()) as { invitation: { id: string } }
+  return invitation.id
+}
+
+describe('revoked access', () => {
+  it('is not restored by a workspace invitation from someone in another workspace', async () => {
+    // The scenario a review proved before revocation existed: X is an editor
+    // in B, loses access, then is invited to A by A's owner, who has no role in B.
+    const w = await world('revoked')
+    const x = w.editor
+    const b = w.workspace
+    const a = w.other
+    const ownerOfA = w.outsider
+
+    await revokeAccess(database.db, { email: x.email, now: new Date() })
+
+    const invited = await w.app.request(`/v1/workspaces/${a.slug}/invitations`, as(ownerOfA, { method: 'POST', body: { email: x.email, role: 'viewer' } }))
+    expect(invited.status).toBe(409)
+    expect(await invited.json()).toEqual({ error: 'revoked' })
+    expect((await rowsOf(a.id)).invitations).toEqual([])
+    expect((await findSignInInvitation(database.db, x.email))?.revokedAt).toBeInstanceOf(Date)
+
+    // The old session is gone, and signing in again is refused.
+    expect((await w.app.request(`/v1/workspaces/${b.slug}`, as(x))).status).toBe(401)
+    // The same Google identity as before, so only the revocation can refuse it.
+    const [google] = await database.db.select({ sub: account.accountId }).from(account).where(eq(account.userId, x.accountId))
+    const signIn = await signInWithGoogle(w.app, workspaceClaims(x.email, { sub: google?.sub ?? '' }))
+    expect(signIn.location.searchParams.get('error')).toBe('not_invited')
+  })
+
+  it('is not cleared by inviting the address to sign in again', async () => {
+    const w = await world('revoked-invite')
+    await revokeAccess(database.db, { email: w.viewer.email, now: new Date() })
+
+    expect(await createInvitation(database.db, { email: w.viewer.email, invitedBy: null })).toEqual({ kind: 'already_invited' })
+    expect((await findSignInInvitation(database.db, w.viewer.email))?.revokedAt).toBeInstanceOf(Date)
+  })
+})
+
+describe('concurrent owner changes', () => {
+  // Each round: two owners act on each other at once. Without the deferred
+  // trigger both requests pass the service's owner count and leave none.
+  const ROUNDS = 5
+
+  async function twoOwners(label: string) {
+    const w = await world(label)
+    await database.db.update(workspaceMember).set({ role: 'owner' }).where(eq(workspaceMember.userId, w.editor.accountId))
+    return { w, first: w.owner, second: w.editor }
+  }
+
+  async function owners(workspaceId: string): Promise<number> {
+    return (await rowsOf(workspaceId)).members.filter((member) => member.role === 'owner').length
+  }
+
+  it('never leaves a workspace without an owner when both are removed at once', async () => {
+    for (let round = 0; round < ROUNDS; round += 1) {
+      const { w, first, second } = await twoOwners(`race-delete-${round}`)
+      const path = (target: SignedInPerson) => `/v1/workspaces/${w.workspace.slug}/members/${target.accountId}`
+
+      const responses = await Promise.all([
+        w.app.request(path(second), as(first, { method: 'DELETE' })),
+        w.app.request(path(first), as(second, { method: 'DELETE' })),
+      ])
+      const statuses = responses.map((response) => response.status).sort()
+
+      expect(await owners(w.workspace.id)).toBe(1)
+      expect(statuses).toEqual([204, 409])
+      const refused = responses.find((response) => response.status === 409)
+      expect(await refused?.json()).toEqual({ error: 'last_owner' })
+    }
+  })
+
+  it('never leaves a workspace without an owner when both are demoted at once', async () => {
+    for (let round = 0; round < ROUNDS; round += 1) {
+      const { w, first, second } = await twoOwners(`race-demote-${round}`)
+      const path = (target: SignedInPerson) => `/v1/workspaces/${w.workspace.slug}/members/${target.accountId}`
+
+      const responses = await Promise.all([
+        w.app.request(path(second), as(first, { method: 'PUT', body: { role: 'viewer' } })),
+        w.app.request(path(first), as(second, { method: 'PUT', body: { role: 'viewer' } })),
+      ])
+
+      expect(await owners(w.workspace.id)).toBe(1)
+      expect(responses.map((response) => response.status).sort()).toEqual([204, 409])
+    }
+  })
+})
+
+describe('requests the routes refuse or answer plainly', () => {
+  it('refuses a change with no Origin, or Origin "null"', async () => {
+    const w = await world('origin-missing')
+    const path = `/v1/workspaces/${w.workspace.slug}/members/${w.viewer.accountId}`
+    const body = JSON.stringify({ role: 'editor' })
+
+    const missing = await w.app.request(path, { method: 'PUT', headers: { cookie: w.owner.cookie, 'content-type': 'application/json' }, body })
+    expect(missing.status).toBe(403)
+    expect(await missing.json()).toEqual({ error: 'forbidden_origin' })
+
+    const sandboxed = await w.app.request(path, { method: 'PUT', headers: { cookie: w.owner.cookie, origin: 'null', 'content-type': 'application/json' }, body })
+    expect(sandboxed.status).toBe(403)
+  })
+
+  it('treats HEAD as a read, not a change', async () => {
+    const w = await world('head')
+
+    const response = await w.app.request(`/v1/workspaces/${w.workspace.slug}`, { method: 'HEAD', headers: { cookie: w.viewer.cookie } })
+
+    expect(response.status).toBe(200)
+  })
+
+  it('answers 400 to a body that is not JSON', async () => {
+    const w = await world('not-json')
+
+    const response = await w.app.request(`/v1/workspaces/${w.workspace.slug}/members/${w.viewer.accountId}`, {
+      method: 'PUT',
+      headers: { cookie: w.owner.cookie, origin: testAuthConfig.url, 'content-type': 'application/json' },
+      body: '{not json',
     })
-    expect(accept.status).toBe(404)
+
+    expect(response.status).toBe(400)
+    expect(await response.json()).toEqual({ error: 'invalid_request' })
+  })
+
+  it('answers 400 to an address that is not an email address', async () => {
+    const w = await world('bad-email')
+
+    const response = await w.app.request(`/v1/workspaces/${w.workspace.slug}/invitations`, as(w.owner, { method: 'POST', body: { email: 'not-an-address', role: 'viewer' } }))
+
+    expect(response.status).toBe(400)
+    expect(await response.json()).toEqual({ error: 'invalid_email' })
+  })
+
+  it('lets an owner remove themselves while another owner remains', async () => {
+    const w = await world('self-remove')
+    await database.db.update(workspaceMember).set({ role: 'owner' }).where(eq(workspaceMember.userId, w.editor.accountId))
+
+    const response = await w.app.request(`/v1/workspaces/${w.workspace.slug}/members/${w.owner.accountId}`, as(w.owner, { method: 'DELETE' }))
+
+    expect(response.status).toBe(204)
+    expect((await w.app.request(`/v1/workspaces/${w.workspace.slug}`, as(w.owner))).status).toBe(404)
+  })
+
+  it('answers 404 to accepting an expired invitation', async () => {
+    const w = await world('expired')
+    const email = uniqueEmail('late')
+    const invitation = await inviteTo(w, w.workspace, w.owner, email, 'viewer')
+    await database.db.update(workspaceInvitation).set({ expiresAt: new Date(Date.now() - 1_000) }).where(eq(workspaceInvitation.id, invitation))
+    const signIn = await signInWithGoogle(w.app, workspaceClaims(email))
+
+    const response = await w.app.request(`/v1/invitations/${invitation}/accept`, as({ accountId: '', email, cookie: signIn.jar.header() }, { method: 'POST' }))
+
+    expect(response.status).toBe(404)
+  })
+
+  it('invites an address again once its last invitation expired', async () => {
+    const w = await world('reinvite')
+    const email = uniqueEmail('again')
+    const first = await inviteTo(w, w.workspace, w.owner, email, 'viewer')
+    await database.db.update(workspaceInvitation).set({ expiresAt: new Date(Date.now() - 1_000) }).where(eq(workspaceInvitation.id, first))
+
+    const second = await inviteTo(w, w.workspace, w.owner, email, 'editor')
+
+    expect(second).not.toBe(first)
+    const statuses = (await rowsOf(w.workspace.id)).invitations.filter((row) => row.email === email).map((row) => [row.id, row.status])
+    expect(statuses).toEqual(expect.arrayContaining([[first, 'canceled'], [second, 'pending']]))
+  })
+
+  it('answers 409 to accepting an invitation when already a member', async () => {
+    const w = await world('already-member')
+    const email = uniqueEmail('joins-early')
+    const invitation = await inviteTo(w, w.workspace, w.owner, email, 'viewer')
+    const signIn = await signInWithGoogle(w.app, workspaceClaims(email))
+    const [joined] = await database.db.select({ id: user.id }).from(user).where(eq(user.email, email))
+    await addMembership(database.db, w.workspace.id, joined?.id ?? '', 'editor')
+
+    const response = await w.app.request(`/v1/invitations/${invitation}/accept`, as({ accountId: '', email, cookie: signIn.jar.header() }, { method: 'POST' }))
+
+    expect(response.status).toBe(409)
+    expect(await response.json()).toEqual({ error: 'already_member' })
+  })
+
+  it('keeps an invitation, and lets it be accepted, after the inviter account is deleted', async () => {
+    const w = await world('inviter-gone')
+    // A second owner sends the invitation, then their account is deleted.
+    await database.db.update(workspaceMember).set({ role: 'owner' }).where(eq(workspaceMember.userId, w.editor.accountId))
+    const email = uniqueEmail('orphan')
+    const invitation = await inviteTo(w, w.workspace, w.editor, email, 'viewer')
+    await database.db.delete(user).where(eq(user.id, w.editor.accountId))
+
+    const [row] = await database.db.select({ inviterId: workspaceInvitation.inviterId }).from(workspaceInvitation).where(eq(workspaceInvitation.id, invitation))
+    expect(row).toEqual({ inviterId: null })
+
+    const signIn = await signInWithGoogle(w.app, workspaceClaims(email))
+    const response = await w.app.request(`/v1/invitations/${invitation}/accept`, as({ accountId: '', email, cookie: signIn.jar.header() }, { method: 'POST' }))
+    expect(response.status).toBe(200)
   })
 })

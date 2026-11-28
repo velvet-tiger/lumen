@@ -93,8 +93,8 @@ export const verification = pgTable(
  * Lumen's own table: who may sign in. Sign-up is by invitation only (plan §3).
  *
  * One row per address. `make invite` adds rows until the admin screens
- * (LIT-16) exist. A sign-in is refused unless its address has a row here, so
- * deleting a row stops that address signing in again.
+ * (LIT-16) exist. A sign-in is refused unless its address has a row here that
+ * is not revoked. Revoke with `make revoke`, not by deleting the row.
  */
 export const invitation = pgTable('invitation', {
   id: text().primaryKey(),
@@ -106,4 +106,9 @@ export const invitation = pgTable('invitation', {
   createdAt: timestamp({ withTimezone: true }).defaultNow().notNull(),
   // Set when the invited address first signs in and its account is created.
   acceptedAt: timestamp({ withTimezone: true }),
+  // Set by `make revoke`. A revoked address may not sign in, and nothing but
+  // `make reinstate` clears it: inviting the address again, to sign-in or to
+  // a workspace, is refused. Keeping the row, rather than deleting it, is what
+  // stops a new invitation quietly restoring the person's old memberships.
+  revokedAt: timestamp({ withTimezone: true }),
 })

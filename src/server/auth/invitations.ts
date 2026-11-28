@@ -1,6 +1,6 @@
 import { randomUUID } from 'node:crypto'
 
-import { and, eq, isNull } from 'drizzle-orm'
+import { and, eq, isNotNull, isNull } from 'drizzle-orm'
 
 import type { Database } from '../db/connection.ts'
 import { invitation } from '../db/schema/index.ts'
@@ -17,11 +17,13 @@ export interface Invitation {
   readonly invitedBy: string | null
   readonly createdAt: Date
   readonly acceptedAt: Date | null
+  /** Set by `make revoke`. A revoked invitation counts as no invitation. */
+  readonly revokedAt: Date | null
 }
 
 /** What sign-in needs from invitations. createAuth takes one, so tests can pass a fake. */
 export interface InvitationLookup {
-  /** True when the address has an invitation, accepted or not. */
+  /** True when the address has an invitation, accepted or not, that is not revoked. */
   readonly isInvited: (email: string) => Promise<boolean>
   /** Records the first sign-in. Does nothing if already recorded or if there is no invitation. */
   readonly markAccepted: (email: string, acceptedAt: Date) => Promise<void>
@@ -48,7 +50,9 @@ export type CreateInvitationResult = { readonly kind: 'created' } | { readonly k
 
 /**
  * Adds an invitation. Safe to repeat: inviting an address that already has one
- * changes nothing and says so.
+ * changes nothing and says so. It never touches an existing row, so it never
+ * clears a revocation. Callers that must refuse a revoked address check with
+ * `findInvitation` first.
  */
 export async function createInvitation(
   db: Database,
@@ -63,10 +67,54 @@ export async function createInvitation(
   return inserted.length === 0 ? { kind: 'already_invited' } : { kind: 'created' }
 }
 
+/** True when this invitation lets its address sign in. */
+export function invitationAdmits(found: Invitation | null): boolean {
+  return found !== null && found.revokedAt === null
+}
+
+/**
+ * Marks an invitation revoked, once. Resolves true when this call revoked it,
+ * false when it was already revoked or there is none.
+ */
+export async function revokeInvitation(db: Database, email: string, revokedAt: Date): Promise<boolean> {
+  const updated = await db
+    .update(invitation)
+    .set({ revokedAt })
+    .where(and(eq(invitation.email, normaliseEmail(email)), isNull(invitation.revokedAt)))
+    .returning({ id: invitation.id })
+
+  return updated.length > 0
+}
+
+/** Clears a revocation. Resolves true when this call cleared one. */
+export async function reinstateInvitation(db: Database, email: string): Promise<boolean> {
+  const updated = await db
+    .update(invitation)
+    .set({ revokedAt: null })
+    .where(and(eq(invitation.email, normaliseEmail(email)), isNotNull(invitation.revokedAt)))
+    .returning({ id: invitation.id })
+
+  return updated.length > 0
+}
+
+/**
+ * Deletes an invitation that was never used and never revoked. Resolves true
+ * when it deleted one. A used or revoked invitation is kept, because it
+ * records what happened.
+ */
+export async function deleteUnusedInvitation(db: Database, email: string): Promise<boolean> {
+  const deleted = await db
+    .delete(invitation)
+    .where(and(eq(invitation.email, normaliseEmail(email)), isNull(invitation.acceptedAt), isNull(invitation.revokedAt)))
+    .returning({ id: invitation.id })
+
+  return deleted.length > 0
+}
+
 /** The database-backed lookup the server uses. */
 export function createInvitationLookup(db: Database): InvitationLookup {
   return {
-    isInvited: async (email) => (await findInvitation(db, email)) !== null,
+    isInvited: async (email) => invitationAdmits(await findInvitation(db, email)),
     markAccepted: (email, acceptedAt) => markInvitationAccepted(db, email, acceptedAt),
   }
 }

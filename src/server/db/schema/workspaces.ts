@@ -1,5 +1,5 @@
 import { sql } from 'drizzle-orm'
-import { check, index, pgTable, text, timestamp, unique } from 'drizzle-orm/pg-core'
+import { check, index, pgTable, text, timestamp, unique, uniqueIndex } from 'drizzle-orm/pg-core'
 
 import { user } from './auth.ts'
 
@@ -29,17 +29,26 @@ export const WORKSPACE_ROLES = ['owner', 'editor', 'viewer'] as const
 const roleIsOneOfLumens = (column: string) =>
   sql.raw(`${column} in (${WORKSPACE_ROLES.map((role) => `'${role}'`).join(', ')})`)
 
-export const workspace = pgTable('workspace', {
-  id: text().primaryKey(),
-  name: text().notNull(),
-  // Appears in URLs: /v1/workspaces/:slug.
-  slug: text().notNull().unique(),
-  // Part of the plugin's schema. Lumen does not use it yet.
-  logo: text(),
-  createdAt: timestamp({ withTimezone: true }).defaultNow().notNull(),
-  // Part of the plugin's schema. Lumen does not use it yet.
-  metadata: text(),
-})
+/**
+ * A slug appears in URLs: /v1/workspaces/:slug. Lower-case letters, digits
+ * and single hyphens, the same rule as `src/web/session/session.ts`.
+ */
+export const WORKSPACE_SLUG_PATTERN = '^[a-z0-9]+(?:-[a-z0-9]+)*$'
+
+export const workspace = pgTable(
+  'workspace',
+  {
+    id: text().primaryKey(),
+    name: text().notNull(),
+    slug: text().notNull().unique(),
+    // Part of the plugin's schema. Lumen does not use it yet.
+    logo: text(),
+    createdAt: timestamp({ withTimezone: true }).defaultNow().notNull(),
+    // Part of the plugin's schema. Lumen does not use it yet.
+    metadata: text(),
+  },
+  () => [check('workspace_slug_check', sql.raw(`slug ~ '${WORKSPACE_SLUG_PATTERN}'`))],
+)
 
 export const workspaceMember = pgTable(
   'workspace_member',
@@ -81,13 +90,22 @@ export const workspaceInvitation = pgTable(
     status: text().default('pending').notNull(),
     expiresAt: timestamp({ withTimezone: true }).notNull(),
     createdAt: timestamp({ withTimezone: true }).defaultNow().notNull(),
-    inviterId: text()
-      .notNull()
-      .references(() => user.id, { onDelete: 'cascade' }),
+    // Required in the plugin's schema, but nullable here so deleting the
+    // inviter's account keeps the invitation. The plugin reads it only in
+    // get-invitation, one of its closed HTTP paths; accepting and cancelling
+    // never read it (checked in 1.7.28, routes/crud-invites.mjs).
+    inviterId: text().references(() => user.id, { onDelete: 'set null' }),
   },
   (table) => [
     index('workspace_invitation_workspace_id_idx').on(table.workspaceId),
     index('workspace_invitation_email_idx').on(table.email),
+    // One pending invitation per address per workspace. The plugin checks
+    // first, but two requests at once could both pass the check. An expired
+    // invitation stays "pending" in the plugin, so the service cancels it
+    // before inviting the address again.
+    uniqueIndex('workspace_invitation_pending_unique')
+      .on(table.workspaceId, table.email)
+      .where(sql`status = 'pending'`),
     check('workspace_invitation_role_check', roleIsOneOfLumens('role')),
     check(
       'workspace_invitation_status_check',

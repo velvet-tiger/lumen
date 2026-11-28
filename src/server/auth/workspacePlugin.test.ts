@@ -1,7 +1,8 @@
+import { APIError } from 'better-auth/api'
 import { eq } from 'drizzle-orm'
 import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from 'vitest'
 
-import { workspaceInvitation, workspaceMember } from '../db/schema/index.ts'
+import { user, workspaceInvitation, workspaceMember } from '../db/schema/index.ts'
 import { createTestApp, testAuthConfig } from '../testing/auth.ts'
 import { connectTestDatabase } from '../testing/database.ts'
 import type { TestDatabase } from '../testing/database.ts'
@@ -205,4 +206,45 @@ describe('roles the plugin would accept but the database refuses', () => {
       expect(rows).toEqual([])
     })
   }
+})
+
+describe('classifyWorkspaceError', () => {
+  it('maps each plugin refusal Lumen expects, and nothing else', () => {
+    const cases = [
+      ['INVITATION_LIMIT_REACHED', 'limit_reached'],
+      ['ORGANIZATION_MEMBERSHIP_LIMIT_REACHED', 'limit_reached'],
+      ['EMAIL_VERIFICATION_REQUIRED_BEFORE_ACCEPTING_OR_REJECTING_INVITATION', 'email_unverified'],
+      ['USER_NOT_FOUND', 'not_found'],
+      ['YOU_ARE_NOT_THE_RECIPIENT_OF_THE_INVITATION', 'not_found'],
+      ['YOU_CANNOT_LEAVE_THE_ORGANIZATION_WITHOUT_AN_OWNER', 'last_owner'],
+    ] as const
+
+    for (const [code, refusal] of cases) {
+      expect(classifyWorkspaceError(new APIError('BAD_REQUEST', { code, message: code })), code).toBe(refusal)
+    }
+
+    expect(classifyWorkspaceError(new APIError('BAD_REQUEST', { code: 'SOMETHING_NEW', message: 'new' }))).toBeNull()
+    expect(classifyWorkspaceError(new Error('a bug'))).toBeNull()
+  })
+
+  it('maps a refusal that has only a message, as createInvitation gives for an unknown role', () => {
+    expect(classifyWorkspaceError(new APIError('BAD_REQUEST', { message: 'ROLE_NOT_FOUND: nonsense' }))).toBe('invalid_role')
+    expect(classifyWorkspaceError(new APIError('BAD_REQUEST', { message: 'Something else' }))).toBeNull()
+  })
+})
+
+describe('Better Auth endpoints Lumen closes', () => {
+  it('answers 404 to update-user, so a member cannot rename themselves', async () => {
+    const { app, viewer } = await ownedWorkspace('rename')
+
+    const response = await app.request('/v1/auth/update-user', {
+      method: 'POST',
+      headers: { cookie: viewer.cookie, origin: testAuthConfig.url, 'content-type': 'application/json' },
+      body: JSON.stringify({ name: 'Someone Else' }),
+    })
+
+    expect(response.status).toBe(404)
+    const [row] = await database.db.select({ name: user.name }).from(user).where(eq(user.id, viewer.accountId))
+    expect(row?.name).not.toBe('Someone Else')
+  })
 })

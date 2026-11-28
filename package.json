@@ -16,6 +16,8 @@
     "invite": "node --env-file-if-exists=.env --env-file-if-exists=.env.local src/server/auth/invite.ts",
     "admin": "node --env-file-if-exists=.env --env-file-if-exists=.env.local src/server/auth/admin.ts",
     "member": "node --env-file-if-exists=.env --env-file-if-exists=.env.local src/server/auth/member.ts",
+    "revoke": "node --env-file-if-exists=.env --env-file-if-exists=.env.local src/server/auth/revoke.ts",
+    "reinstate": "node --env-file-if-exists=.env --env-file-if-exists=.env.local src/server/auth/reinstate.ts",
     "seed": "node --env-file-if-exists=.env --env-file-if-exists=.env.local src/server/db/seed.ts",
     "db:generate": "drizzle-kit generate",
     "build": "vite build",

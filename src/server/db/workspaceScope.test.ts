@@ -48,6 +48,9 @@ describe('loadWorkspaceScope and withinScope', () => {
     const theirs = await createTestWorkspace(database.db, 'theirs')
     const me = await account('me')
     const them = await account('them')
+    const mineOwner = await account('mine-owner')
+    // A workspace with members must have an owner (migration 0003).
+    await addMembership(database.db, mine.id, mineOwner, 'owner')
     await addMembership(database.db, mine.id, me, 'editor')
     await addMembership(database.db, theirs.id, them, 'owner')
 
@@ -59,7 +62,7 @@ describe('loadWorkspaceScope and withinScope', () => {
     expect(findReachableWorkspace(scope, 'no-such-workspace')).toBeNull()
 
     const visible = await database.db.select({ userId: workspaceMember.userId }).from(workspaceMember).where(withinScope(scope, workspaceMember))
-    expect(visible.map((row) => row.userId)).toEqual([me])
+    expect(visible.map((row) => row.userId).sort()).toEqual([me, mineOwner].sort())
 
     const asked = await database.db
       .select({ userId: workspaceMember.userId })

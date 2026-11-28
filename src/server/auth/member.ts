@@ -12,14 +12,26 @@ import { createInvitationLookup } from './invitations.ts'
  * Entry point for `npm run member -- <email> <workspace> <role>` and
  * `make member EMAIL=... WORKSPACE=... ROLE=...`, until the admin screens
  * (LIT-16) exist. Adds an existing account to a workspace through the
- * organization plugin. Exits 0 when the account has that role afterwards,
- * including when it already had, and 1 otherwise.
+ * organization plugin, or changes an existing role with --change-role.
+ * Exits 0 when the account has that role afterwards, including when it
+ * already had, and 1 otherwise.
  */
 
 const USAGE =
-  'Usage: npm run member -- person@example.com company owner   (or: make member EMAIL=person@example.com WORKSPACE=company ROLE=owner)'
+  'Usage: npm run member -- person@example.com company owner [--change-role]   (or: make member EMAIL=person@example.com WORKSPACE=company ROLE=owner [CHANGE=yes])'
 
-const argumentsSchema = z.tuple([z.string().min(1), z.string().min(1), workspaceRoleSchema])
+/**
+ * Without --change-role an existing different role is left alone, so a typo
+ * cannot quietly demote someone. With it, the role changes, and the owner
+ * trigger still refuses to leave a workspace without an owner. This is the
+ * recovery path when no owner is left to use the API.
+ */
+const CHANGE_ROLE_FLAG = '--change-role'
+
+const argumentsSchema = z.union([
+  z.tuple([z.string().min(1), z.string().min(1), workspaceRoleSchema]),
+  z.tuple([z.string().min(1), z.string().min(1), workspaceRoleSchema, z.literal(CHANGE_ROLE_FLAG)]),
+])
 
 async function main(argv: readonly string[]): Promise<number> {
   const parsed = argumentsSchema.safeParse(argv)
@@ -30,6 +42,7 @@ async function main(argv: readonly string[]): Promise<number> {
   }
 
   const [email, workspaceSlug, role] = parsed.data
+  const changeRole = parsed.data.length === 4
   const config = parseMemberToolConfig(process.env)
   const logger = createLogger(config.logLevel, stdoutSink)
   const connection = connectDatabase(config.databaseUrl)
@@ -44,8 +57,8 @@ async function main(argv: readonly string[]): Promise<number> {
       allowedDomains: config.auth.allowedDomains,
       now,
     })
-    const outcome = await service.grantRole({ email, workspaceSlug, role })
-    const ok = outcome.kind === 'added' || outcome.kind === 'unchanged'
+    const outcome = await service.grantRole({ email, workspaceSlug, role, changeRole })
+    const ok = outcome.kind === 'added' || outcome.kind === 'unchanged' || outcome.kind === 'changed'
     const stream = ok ? process.stdout : process.stderr
 
     stream.write(`${describeGrantRoleOutcome(outcome)}\n`)

@@ -116,6 +116,9 @@ const RATE_LIMIT = {
 const REVOCATION_EXEMPT_PATHS = ['/sign-in/social', '/sign-out'] as const
 const REVOCATION_EXEMPT_PREFIX = '/callback/'
 
+/** Better Auth's own endpoints that Lumen closes, relative to AUTH_BASE_PATH. */
+export const CLOSED_CORE_PATHS = ['/update-user'] as const
+
 /**
  * Lumen never calls Google after sign-in, so it keeps none of Google's
  * tokens. Merged into every account row Better Auth writes.
@@ -238,7 +241,9 @@ function authOptions(dependencies: AuthDependencies) {
     plugins: [workspaces],
     // The plugin's HTTP paths answer 404. Lumen's routes are the only way in
     // to workspaces, and they call the plugin server-side (ADR-0003).
-    disabledPaths: [...workspacePluginPaths(workspaces)],
+    // update-user is closed too: a person's name comes from Google, and
+    // other members see it, so nobody may set their own.
+    disabledPaths: [...workspacePluginPaths(workspaces), ...CLOSED_CORE_PATHS],
     emailAndPassword: { enabled: false },
     session: {
       expiresIn: SESSION_LIFETIME_SECONDS,

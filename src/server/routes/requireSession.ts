@@ -21,9 +21,17 @@ export interface SessionCheckDependencies {
   readonly logger: Logger
 }
 
+/**
+ * How a request proved who it is. Only a session cookie for now. API keys
+ * (LIT-36) will add their own kind, and checks that exist only because
+ * browsers send cookies on their own, such as the Origin check, key off this.
+ */
+export type RequestCredential = 'session_cookie'
+
 /** What `requireSession` puts on the context for the handler. */
 export interface SessionVariables {
   readonly account: SignedInAccount
+  readonly credential: RequestCredential
 }
 
 type SessionCheck =
@@ -86,6 +94,7 @@ export function requireSession(
     }
 
     c.set('account', check.account)
+    c.set('credential', 'session_cookie')
     await next()
   })
 }
