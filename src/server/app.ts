@@ -1,0 +1,43 @@
+import { Hono } from 'hono'
+
+import type { Logger } from './logger.ts'
+import { healthRoutes } from './routes/health.ts'
+import type { DatabaseProbe } from './services/health.ts'
+import { serveWebBundle } from './webBundle.ts'
+
+/** How long /healthz gives the database before reporting it unavailable. */
+export const HEALTH_TIMEOUT_MS = 2_000
+
+export interface AppDependencies {
+  readonly logger: Logger
+  readonly probe: DatabaseProbe
+  /** Directory of the built UI to serve, or null to serve the API only (development, tests). */
+  readonly webDirectory: string | null
+}
+
+/**
+ * Builds the HTTP app. Routes are thin adapters over `services/`; anything that
+ * touches the outside world arrives in `dependencies`.
+ */
+export function createApp(dependencies: AppDependencies): Hono {
+  const app = new Hono()
+
+  app.onError((error, c) => {
+    dependencies.logger.error('unhandled request error', {
+      method: c.req.method,
+      path: c.req.path,
+      error: error.message,
+    })
+    return c.json({ error: 'internal_error' }, 500)
+  })
+
+  app.route('/', healthRoutes({ probe: dependencies.probe, logger: dependencies.logger, timeoutMs: HEALTH_TIMEOUT_MS }))
+
+  if (dependencies.webDirectory === null) {
+    app.notFound((c) => c.json({ error: 'not_found' }, 404))
+  } else {
+    serveWebBundle(app, dependencies.webDirectory)
+  }
+
+  return app
+}

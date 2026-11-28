@@ -8,7 +8,7 @@ type: Plan
 
 # Lumen: plan
 
-Draft v0.5, 2026-11-28. Moved here from `docs/lumen/plan.md` in the Literad working folder (the folder that holds this repository on the maintainer's machine). Section numbers are unchanged, so Linear issues that cite "`docs/lumen/plan.md` §N" mean §N of this file. Nothing is built. Only the items in §12 "Decided" are decided. Everything else is a proposal.
+Draft v0.5, 2026-11-28. Moved here from `docs/lumen/plan.md` in the Literad working folder (the folder that holds this repository on the maintainer's machine). Section numbers are unchanged, so Linear issues that cite "`docs/lumen/plan.md` §N" mean §N of this file. Only the app scaffold (LIT-9) is built. Only the items in §12 "Decided" are decided. Everything else is a proposal.
 
 ## 1. What Lumen is
 

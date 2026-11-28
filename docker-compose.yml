@@ -1,0 +1,28 @@
+# Local development database only. These credentials are fixed on purpose so
+# .env.example works after `make setup`. Never point a deployed environment at
+# this file.
+services:
+  db:
+    image: postgres:18-alpine
+    environment:
+      POSTGRES_USER: lumen
+      POSTGRES_PASSWORD: lumen
+      POSTGRES_DB: lumen_dev
+    # No fixed host port. Docker publishes 5432 on a free ephemeral one, so a
+    # second checkout, or another project's Postgres, cannot collide with this.
+    # `make up` reads the assigned port back and writes it into `.env.local`.
+    # The port is on 127.0.0.1 only, because the password above is public.
+    ports:
+      - "127.0.0.1::5432"
+    # Postgres 18 images want the whole directory mounted, not the data
+    # subdirectory, so that a later pg_upgrade can cross versions in place.
+    volumes:
+      - lumen_db_data:/var/lib/postgresql
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready --username lumen --dbname lumen_dev"]
+      interval: 5s
+      timeout: 5s
+      retries: 10
+
+volumes:
+  lumen_db_data:

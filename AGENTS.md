@@ -6,7 +6,7 @@ Lumen is an internal tool. It is not part of the Literad product, and Literad's 
 
 ## Current state
 
-**Nothing is built.** This repository holds documentation only. The next build step is the app scaffold (LIT-9).
+**The app scaffold is built (LIT-9).** It has a Hono server, Postgres with Drizzle migrations, pg-boss jobs, a React UI and a health check. There are no records, auth or workspaces yet. Sign-in waits on the LIT-7 spike, and the record schema waits on D3 (LIT-19).
 
 - What is built, and what to work on next: [`docs/plans/state-tracker.md`](docs/plans/state-tracker.md). Read it first.
 - The full plan, with every decision so far: [`docs/plans/plan.md`](docs/plans/plan.md). Only items in its §12 "Decided" table are decided. Everything else is a proposal.
@@ -47,23 +47,38 @@ Lumen is an internal tool. It is not part of the Literad product, and Literad's 
 
 ## Stack
 
-Proposed, not yet built. LIT-9 builds the scaffold. The auth library waits on the LIT-7 spike.
+Built means the scaffold uses it. The stack is still a proposal in the plan's §12, not a recorded decision.
 
-| Layer | Proposal |
-|---|---|
-| Language | TypeScript on Node |
-| Server | Hono |
-| Database | PostgreSQL with Drizzle |
-| Jobs | pg-boss |
-| Auth | Better Auth, pending LIT-7 |
-| UI | React, Vite, React Router, Tailwind, shadcn/ui |
-| MCP | Official TypeScript MCP SDK, Streamable HTTP at `/mcp` |
-| Tests | Vitest against real Postgres in Docker |
-| Hosting | Pending the region decision (LIT-5) |
+| Layer | Choice | State |
+|---|---|---|
+| Language | TypeScript 7 on Node 24 or later. Node runs the `.ts` files directly (type stripping), so only erasable TypeScript is allowed | Built |
+| Server | Hono on `@hono/node-server` | Built |
+| Database | PostgreSQL 18 (Docker locally) with Drizzle and the postgres.js driver | Built |
+| Jobs | pg-boss, in a separate worker process | Built |
+| UI | React, Vite, React Router, Tailwind | Built. shadcn/ui comes with the app shell (LIT-17) |
+| Tests | Vitest against real Postgres in Docker | Built |
+| Lint | oxlint. No formatter | Built |
+| Auth | Better Auth, pending LIT-7 | Not built |
+| MCP | Official TypeScript MCP SDK, Streamable HTTP at `/mcp` | Not built |
+| Hosting | Pending the region decision (LIT-5) | Not built |
 
 ## Commands
 
-None yet. LIT-9 adds one command each to set up, run, test, typecheck and lint, and records them here.
+Run `make help` for the full list. Docker must be running.
+
+| Command | Does |
+|---|---|
+| `make setup` | Installs dependencies, copies `.env.example` to `.env` if missing, starts Postgres, runs migrations. Run once after cloning |
+| `make dev` | Starts Postgres, migrates, then runs the API and the Vite dev server. Open the address Vite prints |
+| `make test` | Starts Postgres, then runs Vitest. Fails without a test database; it never skips |
+| `make typecheck` | `tsc` for the server and for the UI |
+| `make lint` | oxlint |
+| `make worker` | Runs the background job worker |
+| `make migrate` | Applies Drizzle migrations and installs pg-boss's schema. Safe to re-run |
+| `make db-generate` | Generates a migration from `src/server/db/schema/` |
+| `make build` | Builds the UI into `dist/web`. The server serves it when it exists |
+
+Postgres has no fixed host port. `make up` reads the port Docker assigned and writes `DATABASE_URL` and `TEST_DATABASE_URL` into `.env.local`, which overrides `.env`. Read configuration through `src/server/config.ts`. Nothing else reads `process.env`.
 
 ## Repository layout
 
@@ -72,6 +87,20 @@ lumen/
 ├── AGENTS.md          # This file
 ├── CLAUDE.md          # Imports AGENTS.md
 ├── README.md
+├── Makefile           # The commands above
+├── docker-compose.yml # Local Postgres only
+├── src/
+│   ├── server/
+│   │   ├── config.ts      # Parses the environment. The only reader of process.env
+│   │   ├── app.ts         # createApp(deps): the Hono app
+│   │   ├── server.ts      # Web service entry point
+│   │   ├── worker.ts      # Job worker entry point
+│   │   ├── services/      # Behaviour. Knows nothing about HTTP. REST, MCP and the UI share it
+│   │   ├── routes/        # Thin HTTP adapters over services/
+│   │   ├── db/            # Connection, schema barrel, migrations
+│   │   ├── jobs/          # pg-boss queue and job definitions
+│   │   └── testing/       # Test database and logger helpers
+│   └── web/               # React UI, built by Vite
 └── docs/
     ├── index.md       # Start of the docs
     ├── context/       # What Lumen is, and its domain terms
@@ -93,7 +122,7 @@ Ask before adding a new top-level directory.
 - When work lands, update [`docs/plans/state-tracker.md`](docs/plans/state-tracker.md) in the same change. Tick an item only when the code exists and is tested.
 - When a decision is made, move it to the plan's §12 "Decided" table. If it shapes the architecture, also write an ADR from [`docs/adr/template.md`](docs/adr/template.md).
 - Keep this file current as the stack, commands and layout settle.
-- Everything from the `<!-- automatic:rules:start -->` marker down is generated by Automatic and rewritten on each sync. Edit only above it.
+- Everything from Automatic's "rules start" HTML comment down is generated by Automatic and rewritten on each sync. Edit only above it. Don't quote that comment literally in this file: Automatic matches the quoted text as the real marker and drops everything after it.
 - Automatic's managed `.gitignore` block lists `AGENTS.md` and `CLAUDE.md` by mistake. Two lines below the block re-include them. Remove those lines once Automatic is fixed.
 - Use Australian English. Keep sentences short.
 

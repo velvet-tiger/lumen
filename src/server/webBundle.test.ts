@@ -1,0 +1,80 @@
+import { mkdtempSync, mkdirSync, rmSync, writeFileSync } from 'node:fs'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
+
+import { afterAll, beforeAll, describe, expect, it } from 'vitest'
+
+import { createApp } from './app.ts'
+import type { DatabaseProbe } from './services/health.ts'
+import { silentLogger } from './testing/logger.ts'
+import { WebBundleError } from './webBundle.ts'
+
+// These tests cover routing, not the database, so the probe always answers.
+const healthyProbe: DatabaseProbe = { ping: async () => undefined }
+
+let bundle: string
+
+beforeAll(() => {
+  bundle = mkdtempSync(join(tmpdir(), 'lumen-web-'))
+  mkdirSync(join(bundle, 'assets'))
+  writeFileSync(join(bundle, 'index.html'), '<!doctype html><title>Lumen shell</title>')
+  writeFileSync(join(bundle, 'assets', 'app.js'), 'console.log("app")')
+})
+
+afterAll(() => {
+  rmSync(bundle, { recursive: true, force: true })
+})
+
+function app() {
+  return createApp({ logger: silentLogger, probe: healthyProbe, webDirectory: bundle })
+}
+
+describe('serving the built UI', () => {
+  it('serves files from the bundle', async () => {
+    const response = await app().request('/assets/app.js')
+
+    expect(response.status).toBe(200)
+    expect(await response.text()).toContain('console.log')
+  })
+
+  it('serves the app shell for a client-side route', async () => {
+    const response = await app().request('/handbook/some/page')
+
+    expect(response.status).toBe(200)
+    expect(await response.text()).toContain('Lumen shell')
+  })
+
+  it('answers a JSON 404, not the shell, under an API prefix', async () => {
+    for (const path of ['/v1/nothing', '/mcp', '/.well-known/oauth-protected-resource']) {
+      const response = await app().request(path)
+
+      expect(response.status, path).toBe(404)
+      expect(await response.json(), path).toEqual({ error: 'not_found' })
+    }
+  })
+
+  it('still answers the health check', async () => {
+    const response = await app().request('/healthz')
+
+    expect(response.status).toBe(200)
+  })
+
+  it('refuses to start without a build', () => {
+    const empty = mkdtempSync(join(tmpdir(), 'lumen-empty-'))
+
+    try {
+      expect(() => createApp({ logger: silentLogger, probe: healthyProbe, webDirectory: empty })).toThrow(WebBundleError)
+    } finally {
+      rmSync(empty, { recursive: true, force: true })
+    }
+  })
+})
+
+describe('without a UI bundle', () => {
+  it('answers a JSON 404 for any unknown path', async () => {
+    const response = await createApp({ logger: silentLogger, probe: healthyProbe, webDirectory: null }).request('/')
+
+    expect(response.status).toBe(404)
+    expect(await response.json()).toEqual({ error: 'not_found' })
+  })
+})

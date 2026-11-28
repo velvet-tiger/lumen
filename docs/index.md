@@ -10,7 +10,7 @@ type: Index
 
 Lumen is the internal context layer for Literad and Nextrad. It holds the handbook, vendors, projects, systems and people, for people in a web UI and for agents over MCP and REST.
 
-**Nothing is built yet.** These docs hold the plan and the decisions made so far.
+**Only the app scaffold is built.** These docs hold the plan and the decisions made so far. [`plans/state-tracker.md`](plans/state-tracker.md) says what exists.
 
 ## Sections
 

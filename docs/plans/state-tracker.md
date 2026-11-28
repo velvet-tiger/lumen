@@ -20,14 +20,14 @@ Tick an item only when its work exists and is verified: code that builds and is 
 
 ## Snapshot
 
-**Nothing is built.** The repository holds documentation only. The plan is agreed in outline, with four decisions and one question still open.
+**The app scaffold is built (LIT-9).** It has a Hono server, Postgres with Drizzle migrations, a pg-boss worker, a React UI and `/healthz`, with tests against real Postgres. Nothing a user can do yet: no sign-in, workspaces or records. The plan is agreed in outline, with four decisions and one question still open.
 
 ## What to work on next
 
 These issues have nothing left blocking them:
 
-1. **LIT-9: Scaffold the app.** Server, UI, database and tests.
-2. **LIT-7: Spike on Better Auth (D2).** Blocks sign-in, workspaces and everything after them.
+1. **LIT-7: Spike on Better Auth (D2).** Blocks sign-in, workspaces and everything after them.
+2. **LIT-10: Run CI on every push.** The commands it needs now exist.
 3. **LIT-5: Decide the hosting region (D4).** Blocks the staging deploy and attachments.
 4. **LIT-19: Decide how records are stored (D3).** Blocks the record engine in L1. Can start now.
 
@@ -47,7 +47,7 @@ These issues have nothing left blocking them:
 - [x] LIT-6 Decide where the repository lives (D6). Decided as decision 15: `literad/lumen` on GitHub. The Linear issue is still open
 - [ ] LIT-7 Spike: confirm Better Auth covers Lumen's auth needs (D2)
 - [x] LIT-8 Set up the repository and agent docs
-- [ ] LIT-9 Scaffold the app: server, UI, database and tests
+- [x] LIT-9 Scaffold the app: server, UI, database and tests. `make setup` on a fresh copy, then `make test`, `make typecheck` and `make lint`, all pass. No app tables yet: they wait on D3
 - [ ] LIT-10 Run CI on every push
 - [ ] LIT-11 Deploy Lumen to staging
 - [ ] LIT-12 Google Workspace sign-in, invitation only

@@ -11,7 +11,7 @@ related:
 
 # Architecture overview
 
-**Status: proposed.** Nothing is built. This page describes the target. Update it as the code lands, and mark anything still unbuilt.
+**Status: proposed.** Only the scaffold is built (LIT-9): the service, the worker, the database connection and `/healthz`. The rest of this page describes the target. Update it as the code lands, and mark anything still unbuilt.
 
 ## Shape
 
@@ -53,15 +53,15 @@ One service and one background worker, sharing a PostgreSQL database.
 
 | Layer | Proposal | Decided? |
 |---|---|---|
-| Language | TypeScript on Node | Proposed |
-| Server | Hono | Proposed |
-| Database | PostgreSQL with Drizzle | Proposed |
+| Language | TypeScript on Node | Proposed. Built in LIT-9 |
+| Server | Hono | Proposed. Built in LIT-9 |
+| Database | PostgreSQL with Drizzle | Proposed. Built in LIT-9 |
 | Record storage | One generic records table with typed JSON fields | Open: D3, LIT-19 |
-| Jobs | pg-boss | Proposed |
+| Jobs | pg-boss | Proposed. Built in LIT-9 |
 | Auth | Better Auth | Open: D2, LIT-7 |
-| UI | React, Vite, React Router, Tailwind, shadcn/ui | Proposed |
+| UI | React, Vite, React Router, Tailwind, shadcn/ui | Proposed. Built in LIT-9 without shadcn/ui |
 | MCP | Official TypeScript MCP SDK, Streamable HTTP | Proposed |
-| Tests | Vitest against real Postgres in Docker | Proposed |
+| Tests | Vitest against real Postgres in Docker | Proposed. Built in LIT-9 |
 | Hosting and region | Render Singapore, Fly.io Sydney, or another Australian host | Open: D4, LIT-5 |
 
 The plan's §7 and §10 give the reasons.

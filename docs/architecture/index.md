@@ -1,6 +1,6 @@
 ---
 title: Architecture
-description: How Lumen is to be built. Nothing is built yet.
+description: How Lumen is to be built. Only the app scaffold exists so far.
 status: active
 updated: 2026-11-28
 type: Index

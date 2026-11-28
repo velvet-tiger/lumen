@@ -1,0 +1,56 @@
+import { existsSync } from 'node:fs'
+import { fileURLToPath } from 'node:url'
+
+import { serve } from '@hono/node-server'
+
+import { createApp } from './app.ts'
+import { ConfigError, parseServerConfig } from './config.ts'
+import { connectDatabase } from './db/connection.ts'
+import { createDatabaseProbe } from './db/probe.ts'
+import { createLogger, stdoutSink } from './logger.ts'
+import { onShutdown } from './shutdown.ts'
+import { WebBundleError } from './webBundle.ts'
+
+/** Where `npm run build` puts the UI. */
+const WEB_BUILD_DIRECTORY = fileURLToPath(new URL('../../dist/web', import.meta.url))
+
+/** Entry point for the web service: REST, the health check, and the built UI when there is one. */
+function main(): void {
+  const config = parseServerConfig(process.env)
+  const logger = createLogger(config.logLevel, stdoutSink)
+  const connection = connectDatabase(config.databaseUrl)
+
+  const hasBuild = existsSync(WEB_BUILD_DIRECTORY)
+
+  if (!hasBuild) {
+    logger.warn('no UI build found; serving the API only. Under `make dev`, Vite serves the UI. To serve it from here, run `make build`', {
+      directory: WEB_BUILD_DIRECTORY,
+    })
+  }
+
+  const app = createApp({
+    logger,
+    probe: createDatabaseProbe(connection.db),
+    webDirectory: hasBuild ? WEB_BUILD_DIRECTORY : null,
+  })
+
+  const server = serve({ fetch: app.fetch, port: config.port }, (info) => {
+    logger.info('listening', { port: info.port })
+  })
+
+  onShutdown(logger, async () => {
+    await new Promise<void>((resolve, reject) => server.close((error) => (error ? reject(error) : resolve())))
+    await connection.close()
+  })
+}
+
+try {
+  main()
+} catch (error: unknown) {
+  if (error instanceof ConfigError || error instanceof WebBundleError) {
+    process.stderr.write(`${error.message}\n`)
+    process.exit(1)
+  }
+
+  throw error
+}
