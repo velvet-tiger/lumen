@@ -8,37 +8,101 @@ import { z } from 'zod'
 /** The deepest nesting of arrays and objects an input may have. Far past any type's fields. */
 export const INPUT_MAX_DEPTH = 64
 
+/**
+ * The most values (strings, numbers, arrays, objects and the rest) one input
+ * may hold. A Project at its limits holds a few hundred: 50 link rows of
+ * three values each, plus the envelope. This only stops a body built to make
+ * the walk itself expensive.
+ */
+export const INPUT_MAX_VALUES = 100_000
+
 /** Why an input cannot be stored, and where. `path` is dotted, such as `fields.summary`. */
 export interface TextProblem {
   readonly path: string
   readonly message: string
 }
 
+const NUL_MESSAGE = 'Text may not contain the NUL character (U+0000)'
+
+/**
+ * One container being walked: the next child is at `next`. `keys` is null
+ * for an array. `key` is how its parent named it, for building a path only
+ * when there is a problem to report.
+ */
+interface Frame {
+  readonly container: object
+  readonly keys: readonly string[] | null
+  readonly key: string | null
+  next: number
+}
+
+function pathOf(frames: readonly Frame[], last: string | null): string {
+  return [...frames.flatMap((frame) => (frame.key === null ? [] : [frame.key])), ...(last === null ? [] : [last])].join('.')
+}
+
+function childAt(frame: Frame): { readonly key: string; readonly value: unknown } | null {
+  if (frame.keys === null) {
+    const items: readonly unknown[] = Array.isArray(frame.container) ? frame.container : []
+
+    return frame.next < items.length ? { key: String(frame.next), value: items[frame.next] } : null
+  }
+
+  const key = frame.keys[frame.next]
+
+  return key === undefined ? null : { key, value: Object.getOwnPropertyDescriptor(frame.container, key)?.value }
+}
+
 /**
  * The first problem Postgres would have with an input, or null when there
  * is none: a string or object key holding a NUL character (U+0000), which
- * Postgres refuses in `text` and in `jsonb`; or arrays and objects nested
- * deeper than INPUT_MAX_DEPTH.
+ * Postgres refuses in `text` and in `jsonb`; arrays and objects nested
+ * deeper than INPUT_MAX_DEPTH; or more than INPUT_MAX_VALUES values.
  *
- * Walks with its own stack, not recursion, so a deeply nested input is
- * refused rather than overflowing the call stack. Runs before any schema,
- * so it must be safe on anything JSON can hold. Pure.
+ * Runs before any schema or role check, so its cost must stay small for
+ * anything a body can hold. It keeps one frame per open container, never a
+ * copy of each child, so its memory follows the depth, not the size. Pure.
  */
 export function findTextProblem(input: unknown): TextProblem | null {
-  const stack: { readonly value: unknown; readonly path: readonly string[] }[] = [{ value: input, path: [] }]
+  const frames: Frame[] = []
+  let visited = 0
+  let pending: { readonly key: string | null; readonly value: unknown } | null = { key: null, value: input }
 
-  while (stack.length > 0) {
-    const next = stack.pop()
+  while (pending !== null || frames.length > 0) {
+    if (pending === null) {
+      const frame = frames.at(-1)
 
-    if (next === undefined) {
-      break
+      if (frame === undefined) {
+        break
+      }
+
+      const child = childAt(frame)
+
+      if (child === null) {
+        frames.pop()
+        continue
+      }
+
+      frame.next += 1
+
+      if (frame.keys !== null && child.key.includes('\u0000')) {
+        return { path: pathOf(frames, child.key), message: NUL_MESSAGE }
+      }
+
+      pending = child
+      continue
     }
 
-    const { value, path } = next
+    const { key, value } = pending
+    pending = null
+    visited += 1
+
+    if (visited > INPUT_MAX_VALUES) {
+      return { path: pathOf(frames, key), message: `More than ${INPUT_MAX_VALUES} values in one request` }
+    }
 
     if (typeof value === 'string') {
       if (value.includes('\u0000')) {
-        return { path: path.join('.'), message: 'Text may not contain the NUL character (U+0000)' }
+        return { path: pathOf(frames, key), message: NUL_MESSAGE }
       }
 
       continue
@@ -48,22 +112,11 @@ export function findTextProblem(input: unknown): TextProblem | null {
       continue
     }
 
-    if (path.length >= INPUT_MAX_DEPTH) {
-      return { path: path.join('.'), message: `Nested more than ${INPUT_MAX_DEPTH} levels deep` }
+    if (frames.length >= INPUT_MAX_DEPTH) {
+      return { path: pathOf(frames, key), message: `Nested more than ${INPUT_MAX_DEPTH} levels deep` }
     }
 
-    const entries: readonly (readonly [string, unknown])[] = Array.isArray(value)
-      ? value.map((item: unknown, index) => [String(index), item] as const)
-      : Object.entries(value)
-
-    // Pushed in reverse, so the first entry is checked first.
-    for (const [key, item] of [...entries].reverse()) {
-      if (key.includes('\u0000')) {
-        return { path: [...path, key].join('.'), message: 'Text may not contain the NUL character (U+0000)' }
-      }
-
-      stack.push({ value: item, path: [...path, key] })
-    }
+    frames.push({ container: value, keys: Array.isArray(value) ? null : Object.keys(value), key, next: 0 })
   }
 
   return null

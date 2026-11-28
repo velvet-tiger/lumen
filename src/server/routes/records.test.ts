@@ -572,6 +572,20 @@ describe('deeply nested input', () => {
   })
 })
 
+describe('a large flat input', () => {
+  it('answers fields holding a million values with 400, before reading the workspace', async () => {
+    const w = await world('rec-flat')
+    const fields = { topic: 'x', list: new Array<number>(1_000_000).fill(0) }
+
+    for (const person of [w.editor, w.outsider]) {
+      const response = await w.app.request(recordsPath(w.workspace.slug), as(person, { method: 'POST', body: noteBody(w.person.id, { slug: 'flat', fields }) }))
+
+      expect(response.status).toBe(400)
+      expect(await response.json()).toMatchObject({ error: 'invalid_input', issues: [{ message: 'More than 100000 values in one request' }] })
+    }
+  })
+})
+
 describe('paging in title order past the longest titles', () => {
   it('follows a cursor after a 200-character title of quotes or multibyte characters', async () => {
     const w = await world('rec-long-title')
