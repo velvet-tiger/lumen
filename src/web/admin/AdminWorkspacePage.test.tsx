@@ -86,6 +86,44 @@ describe('one workspace, for a platform admin', () => {
     expect(await screen.findByRole('alert')).toHaveTextContent('A workspace with members must keep an owner.')
   })
 
+  it('says why nobody can be added when the accounts cannot be read', async () => {
+    stubApi({
+      'GET /v1/admin/workspaces/nextrad': () => Response.json(detail),
+      'GET /v1/admin/accounts': () => Response.json({ error: 'boom' }, { status: 500 }),
+    })
+    renderApp(fakeSessionSource({ session: admin }), '/admin/workspaces/nextrad')
+
+    expect(await screen.findByText(/Could not load the accounts/u)).toBeInTheDocument()
+    expect(screen.queryByText(/Everyone who has signed in is already a member/u)).not.toBeInTheDocument()
+    expect(screen.queryByRole('combobox', { name: 'Account' })).not.toBeInTheDocument()
+  })
+
+  it('says so when the session cannot be read again after the admin changes their own role', async () => {
+    const own = { ...detail, members: [...detail.members, { accountId: 'acc-admin', name: 'Admin Person', email: 'admin@example.invalid', role: 'viewer', joinedAt: '2026-11-01T00:00:00.000Z' }] }
+    const api = stubApi({ 'GET /v1/admin/workspaces/nextrad': () => Response.json(own), 'GET /v1/admin/accounts': () => Response.json(accounts) })
+    api.on('PUT', '/v1/admin/workspaces/nextrad/members/acc-admin', () => Response.json({ result: 'changed', role: 'owner' }))
+    const source = fakeSessionSource({ session: admin })
+    const { user } = renderApp(source, '/admin/workspaces/nextrad')
+
+    const picker = await screen.findByRole('combobox', { name: 'Role for Admin Person' })
+    source.getSession.mockImplementation(() => Promise.reject(new Error('the API is down')))
+    await user.selectOptions(picker, 'owner')
+
+    expect(await screen.findByRole('alert')).toHaveTextContent('But Lumen could not reload your session: the API is down')
+  })
+
+  it('shows an expired invitation as expired', async () => {
+    stubApi({
+      'GET /v1/admin/workspaces/nextrad': () =>
+        Response.json({ ...detail, invitations: [{ id: 'inv-2', email: 'late@example.invalid', role: 'viewer', expiresAt: '2020-01-01T00:00:00.000Z' }] }),
+      'GET /v1/admin/accounts': () => Response.json(accounts),
+    })
+    renderApp(fakeSessionSource({ session: admin }), '/admin/workspaces/nextrad')
+
+    const row = (await screen.findByText('late@example.invalid')).closest('tr')
+    expect(within(row as HTMLElement).getByText('Expired')).toBeInTheDocument()
+  })
+
   it('shows "Page not found" for a workspace the server does not show', async () => {
     stubApi({ 'GET /v1/admin/workspaces/nextrad': () => refusal(404, 'not_found'), 'GET /v1/admin/accounts': () => refusal(404, 'not_found') })
     renderApp(fakeSessionSource({ session: admin }), '/admin/workspaces/nextrad')

@@ -1,4 +1,4 @@
-import { asc, eq, isNull } from 'drizzle-orm'
+import { asc, eq, isNull, sql } from 'drizzle-orm'
 
 import type { Database } from './connection.ts'
 import { invitation, platformAdmin, user } from './schema/index.ts'
@@ -8,6 +8,9 @@ import { invitation, platformAdmin, user } from './schema/index.ts'
  * screens only (ADR-0005). The caller checks the admin first. Nothing here
  * reads workspace content, and nothing here writes.
  */
+
+/** An invitation and an account for the same address, ignoring case and surrounding spaces, like `normaliseEmail`. */
+const sameAddress = sql`lower(trim(${invitation.email})) = lower(trim(${user.email}))`
 
 export interface AccountRow {
   readonly id: string
@@ -33,7 +36,9 @@ export async function listAccountsForAdministration(db: Database): Promise<reado
     })
     .from(user)
     .leftJoin(platformAdmin, eq(platformAdmin.accountId, user.id))
-    .leftJoin(invitation, eq(invitation.email, user.email))
+    // Both are stored normalised, but compared the way `normaliseEmail` does,
+    // so an address written another way still finds its invitation.
+    .leftJoin(invitation, sameAddress)
     .orderBy(asc(user.email))
 
   return rows.map((row) => ({
@@ -58,7 +63,7 @@ export async function listUnusedSignInInvitations(db: Database): Promise<readonl
   return db
     .select({ id: invitation.id, email: invitation.email, createdAt: invitation.createdAt, revokedAt: invitation.revokedAt })
     .from(invitation)
-    .leftJoin(user, eq(user.email, invitation.email))
+    .leftJoin(user, sameAddress)
     .where(isNull(user.id))
     .orderBy(asc(invitation.email))
 }

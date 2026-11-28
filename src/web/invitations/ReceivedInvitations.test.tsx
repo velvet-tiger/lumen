@@ -64,16 +64,38 @@ describe('invitations for the person invited', () => {
     expect(api.sent('POST', '/v1/invitations/inv-1/decline')).toHaveLength(1)
   })
 
-  it('shows a refusal as a readable message', async () => {
+  it('shows a refusal as a readable message, and reads the list again', async () => {
+    let answered = [invitation]
     stubApi({
-      'GET /v1/invitations': () => Response.json({ invitations: [invitation] }),
-      'POST /v1/invitations/inv-1/accept': () => refusal(404, 'not_found'),
+      'GET /v1/invitations': () => Response.json({ invitations: answered }),
+      'POST /v1/invitations/inv-1/accept': () => {
+        // Cancelled by the owner meanwhile.
+        answered = []
+        return refusal(404, 'not_found')
+      },
     })
     const { user } = renderApp(fakeSessionSource({ session: newcomer }), '/')
 
     await user.click(await screen.findByRole('button', { name: 'Accept the invitation to Nextrad' }))
 
     expect(await screen.findByRole('alert')).toHaveTextContent('Lumen could not find that.')
+    expect(await screen.findByText('You have no invitations waiting.')).toBeInTheDocument()
+  })
+
+  it('says so when the session cannot be read again after accepting', async () => {
+    stubApi({
+      'GET /v1/invitations': () => Response.json({ invitations: [invitation] }),
+      'POST /v1/invitations/inv-1/accept': () => Response.json({ workspace: { ...invitation.workspace, role: 'editor' } }),
+    })
+    const source = fakeSessionSource({ session: newcomer })
+    const { user } = renderApp(source, '/')
+
+    const accept = await screen.findByRole('button', { name: 'Accept the invitation to Nextrad' })
+    source.getSession.mockImplementation(() => Promise.reject(new Error('the API is down')))
+    await user.click(accept)
+
+    expect(await screen.findByRole('alert')).toHaveTextContent('You joined Nextrad, but Lumen could not reload your session: the API is down')
+    expect(screen.getByRole('heading', { name: 'You are not in any workspace yet' })).toBeInTheDocument()
   })
 
   it('are reachable from the account menu', async () => {

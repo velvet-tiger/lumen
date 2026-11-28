@@ -2,7 +2,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { Outlet, useSearchParams } from 'react-router'
 
 import { SessionFailedPage, SessionLoadingPage, SignInPage, SignOutFailedPage } from '../pages/SessionStatePages.tsx'
-import type { Session } from './session.ts'
+import type { Session, SessionLookup } from './session.ts'
 import { SignedInSessionContext, useSessionSource } from './sessionContext.ts'
 import type { SignedInSession } from './sessionContext.ts'
 import { signInErrorMessage } from './signInErrors.ts'
@@ -28,6 +28,13 @@ type SessionState =
       readonly signingIn: boolean
       readonly failure: string | null
     }
+
+/** The state a session lookup leads to, on load and on refresh. */
+function stateFor(lookup: SessionLookup): SessionState {
+  return lookup.kind === 'signedIn'
+    ? { kind: 'signedIn', session: lookup.session }
+    : { kind: 'signedOut', afterSignOut: false, signingIn: false, failure: null }
+}
 
 function messageOf(error: unknown): string {
   return error instanceof Error ? error.message : String(error)
@@ -56,11 +63,7 @@ export function SessionRoot() {
           return
         }
 
-        setState(
-          lookup.kind === 'signedIn'
-            ? { kind: 'signedIn', session: lookup.session }
-            : { kind: 'signedOut', afterSignOut: false, signingIn: false, failure: null },
-        )
+        setState(stateFor(lookup))
       },
       (error: unknown) => {
         if (!controller.signal.aborted) {
@@ -150,13 +153,7 @@ export function SessionRoot() {
   )
 
   const refresh = useCallback(async () => {
-    const lookup = await source.getSession(new AbortController().signal)
-
-    setState(
-      lookup.kind === 'signedIn'
-        ? { kind: 'signedIn', session: lookup.session }
-        : { kind: 'signedOut', afterSignOut: false, signingIn: false, failure: null },
-    )
+    setState(stateFor(await source.getSession(new AbortController().signal)))
   }, [source])
 
   const signedIn = useMemo<SignedInSession | null>(

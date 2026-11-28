@@ -28,6 +28,7 @@ const MESSAGE_TABLE: Readonly<Record<string, string>> = {
   unknown_account: 'There is no account for that person. They must sign in once first.',
   not_invited: 'That address has no invitation to sign in.',
   cannot_revoke_self: 'You cannot revoke your own access.',
+  last_platform_admin: 'That is the last platform admin who can sign in. Make someone else a platform admin first.',
 }
 
 // A Map, so a code such as `constructor` cannot reach Object's prototype.

@@ -7,6 +7,8 @@ import type { AdminAccount, AdminAccounts, AdminWorkspace } from '../api/adminAp
 import { applyChange } from '../api/applyChange.ts'
 import { messageOf } from '../api/request.ts'
 import { useApiRead } from '../api/useApiRead.ts'
+import type { ReadState } from '../api/useApiRead.ts'
+import { useInFlight } from '../api/useInFlight.ts'
 import { ConfirmDialog } from '../components/ConfirmDialog.tsx'
 import { Notice } from '../components/Notice.tsx'
 import { ReadStatus } from '../components/ReadStatus.tsx'
@@ -67,7 +69,7 @@ export function AdminPage() {
         {workspaces.state.kind === 'loaded' ? <WorkspaceTable workspaces={workspaces.state.value} /> : <ReadStatus state={workspaces.state} what="the workspaces" />}
         <h3 className="mt-2 font-medium text-ink">Create a workspace</h3>
         <CreateWorkspaceForm
-          accounts={accounts.state.kind === 'loaded' ? accounts.state.value.accounts : []}
+          accounts={accounts.state}
           onCreated={(text) => {
             report.onChanged(text)
             workspaces.reload()
@@ -144,48 +146,62 @@ function WorkspaceTable({ workspaces }: { readonly workspaces: readonly AdminWor
 /** The value of the owner picker that means "the admin creating it". */
 const YOU = ''
 
-function CreateWorkspaceForm({
-  accounts,
-  onCreated,
-  onFailed,
-}: {
-  readonly accounts: readonly AdminAccount[]
+type CreateCallbacks = {
   readonly onCreated: (message: string) => void
   readonly onFailed: (message: string) => void
-}) {
-  const { session, refresh } = useSignedInSession()
+}
+
+/**
+ * Sends a new workspace. When the admin is its owner, the session is read
+ * again, so it appears in their workspace switcher.
+ */
+function useCreateWorkspace({ onCreated, onFailed }: CreateCallbacks) {
+  const { refresh } = useSignedInSession()
+  const { busy, run } = useInFlight()
+
+  const create = (input: { readonly slug: string; readonly name: string; readonly owner: string }): Promise<boolean> => {
+    let created = false
+
+    return run('create', async () => {
+      const outcome = await applyChange(() => createWorkspace({ slug: input.slug, name: input.name, ownerAccountId: input.owner === YOU ? null : input.owner }))
+
+      if (outcome.kind === 'failed') {
+        onFailed(outcome.message)
+        return
+      }
+
+      created = true
+      onCreated(`Created ${outcome.value.name}.`)
+
+      if (input.owner === YOU) {
+        try {
+          await refresh()
+        } catch (error: unknown) {
+          onFailed(`Created ${outcome.value.name}, but Lumen could not reload your session: ${messageOf(error)} Reload the page.`)
+        }
+      }
+    }).then(() => created)
+  }
+
+  return { busy: busy !== null, create }
+}
+
+function CreateWorkspaceForm({ accounts, ...callbacks }: CreateCallbacks & { readonly accounts: ReadState<AdminAccounts> }) {
   const [name, setName] = useState('')
   const [slug, setSlug] = useState('')
   // Until the admin types a short name, it follows the name.
   const [slugEdited, setSlugEdited] = useState(false)
   const [owner, setOwner] = useState(YOU)
-  const [busy, setBusy] = useState(false)
-  const candidates = accounts.filter((account) => account.access === 'signed_in' && account.email !== session.account.email)
+  const { busy, create } = useCreateWorkspace(callbacks)
 
   const submit = async (event: FormEvent<HTMLFormElement>): Promise<void> => {
     event.preventDefault()
-    setBusy(true)
-    const outcome = await applyChange(() => createWorkspace({ slug, name, ownerAccountId: owner === YOU ? null : owner }))
-    setBusy(false)
 
-    if (outcome.kind === 'failed') {
-      onFailed(outcome.message)
-      return
-    }
-
-    setName('')
-    setSlug('')
-    setSlugEdited(false)
-    setOwner(YOU)
-    onCreated(`Created ${outcome.value.name}.`)
-
-    // The admin owns it, so it belongs in their workspace switcher now.
-    if (owner === YOU) {
-      try {
-        await refresh()
-      } catch (error: unknown) {
-        onFailed(`Created ${outcome.value.name}, but Lumen could not reload your session: ${messageOf(error)} Reload the page.`)
-      }
+    if (await create({ slug, name, owner })) {
+      setName('')
+      setSlug('')
+      setSlugEdited(false)
+      setOwner(YOU)
     }
   }
 
@@ -219,9 +235,33 @@ function CreateWorkspaceForm({
           }}
         />
       </Label>
+      <OwnerPicker accounts={accounts} value={owner} onChange={setOwner} />
+      <Button type="submit" disabled={busy} aria-busy={busy}>
+        {busy ? 'Creating…' : 'Create'}
+      </Button>
+    </form>
+  )
+}
+
+/** Who will own the new workspace: the admin, or anyone else who has signed in. */
+function OwnerPicker({
+  accounts,
+  value,
+  onChange,
+}: {
+  readonly accounts: ReadState<AdminAccounts>
+  readonly value: string
+  readonly onChange: (owner: string) => void
+}) {
+  const { session } = useSignedInSession()
+  const candidates =
+    accounts.kind === 'loaded' ? accounts.value.accounts.filter((account) => account.access === 'signed_in' && account.email !== session.account.email) : []
+
+  return (
+    <div className="flex flex-col gap-1">
       <Label>
         First owner
-        <Select value={owner} onChange={(event) => setOwner(event.target.value)}>
+        <Select value={value} onChange={(event) => onChange(event.target.value)}>
           <option value={YOU}>You</option>
           {candidates.map((account) => (
             <option key={account.id} value={account.id}>
@@ -230,10 +270,8 @@ function CreateWorkspaceForm({
           ))}
         </Select>
       </Label>
-      <Button type="submit" disabled={busy} aria-busy={busy}>
-        {busy ? 'Creating…' : 'Create'}
-      </Button>
-    </form>
+      {accounts.kind === 'loaded' ? null : <ReadStatus state={accounts} what="the other accounts" />}
+    </div>
   )
 }
 

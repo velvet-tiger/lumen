@@ -94,6 +94,31 @@ describe('the admin page', () => {
     await waitFor(() => expect(source.getSession.mock.calls.length).toBeGreaterThan(2))
   })
 
+  it('says so when the session cannot be read again after creating a workspace the admin owns', async () => {
+    const api = adminApi()
+    api.on('POST', '/v1/admin/workspaces', () => Response.json({ workspace: { id: 'ws-2', slug: 'nextrad', name: 'Nextrad' } }, { status: 201 }))
+    const source = fakeSessionSource({ session: admin })
+    const { user } = renderApp(source, '/admin')
+
+    await user.type(await screen.findByRole('textbox', { name: 'Name' }), 'Nextrad')
+    source.getSession.mockImplementation(() => Promise.reject(new Error('the API is down')))
+    await user.click(screen.getByRole('button', { name: 'Create' }))
+
+    expect(await screen.findByRole('alert')).toHaveTextContent('Created Nextrad, but Lumen could not reload your session: the API is down')
+  })
+
+  it('says why the other accounts are missing from the owner picker when they cannot be read', async () => {
+    stubApi({
+      'GET /v1/admin/workspaces': () => Response.json({ workspaces }),
+      'GET /v1/admin/accounts': () => Response.json({ error: 'boom' }, { status: 500 }),
+      'GET /v1/invitations': () => Response.json({ invitations: [] }),
+    })
+    renderApp(fakeSessionSource({ session: admin }), '/admin')
+
+    expect(await screen.findByText(/Could not load the other accounts/u)).toBeInTheDocument()
+    expect(within(screen.getByRole('combobox', { name: 'First owner' })).getAllByRole('option').map((option) => option.textContent)).toEqual(['You'])
+  })
+
   it('makes another account the first owner when one is picked', async () => {
     const api = adminApi()
     api.on('POST', '/v1/admin/workspaces', () => Response.json({ workspace: { id: 'ws-3', slug: 'literad', name: 'Literad' } }, { status: 201 }))

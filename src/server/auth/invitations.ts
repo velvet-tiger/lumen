@@ -101,14 +101,23 @@ export async function reinstateInvitation(db: DatabaseExecutor, email: string): 
 }
 
 /**
- * Deletes an invitation that was never used and never revoked. Resolves with
- * the id of the one it deleted, or null when it deleted none. A used or
- * revoked invitation is kept, because it records what happened.
+ * Deletes an invitation that was never used, never revoked, and was sent by
+ * `invitedBy`. Resolves with the id of the one it deleted, or null when it
+ * deleted none. A used or revoked invitation is kept, because it records what
+ * happened. One someone else sent, such as a platform admin or the command
+ * line, is theirs to take back, so it is kept too.
  */
-export async function deleteUnusedInvitation(db: DatabaseExecutor, email: string): Promise<string | null> {
+export async function deleteUnusedInvitation(db: DatabaseExecutor, email: string, invitedBy: string): Promise<string | null> {
   const deleted = await db
     .delete(invitation)
-    .where(and(eq(invitation.email, normaliseEmail(email)), isNull(invitation.acceptedAt), isNull(invitation.revokedAt)))
+    .where(
+      and(
+        eq(invitation.email, normaliseEmail(email)),
+        eq(invitation.invitedBy, invitedBy),
+        isNull(invitation.acceptedAt),
+        isNull(invitation.revokedAt),
+      ),
+    )
     .returning({ id: invitation.id })
 
   return deleted[0]?.id ?? null

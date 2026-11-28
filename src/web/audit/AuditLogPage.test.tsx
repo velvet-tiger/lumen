@@ -114,7 +114,7 @@ describe('the audit log page', () => {
     expect(within(filter).getAllByRole('option').map((option) => option.textContent)).toEqual(['All entries you can see', 'Alpha'])
   })
 
-  it('offers no filter to a platform admin who owns no workspace', async () => {
+  it('offers no filter to someone who owns no workspace and is not a platform admin', async () => {
     stubAuditApi(() => Response.json({ entries: [entry('e-1', 'auth.signed_in')], nextCursor: null }))
     renderApp(fakeSessionSource({ session: { ...session, workspaces: [] } }), '/audit')
 

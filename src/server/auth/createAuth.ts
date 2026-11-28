@@ -468,6 +468,11 @@ async function change<Value>(call: () => Promise<Value>): Promise<WorkspaceChang
   try {
     return { kind: 'done', value: await call() }
   } catch (error: unknown) {
+    // Another change got to the invitation first. To the caller it is gone.
+    if (error instanceof InvitationNotPendingError) {
+      return { kind: 'refused', refusal: 'not_found' }
+    }
+
     const refusal = classifyWorkspaceError(error)
 
     if (refusal === null) {
@@ -475,6 +480,45 @@ async function change<Value>(call: () => Promise<Value>): Promise<WorkspaceChang
     }
 
     return { kind: 'refused', refusal }
+  }
+}
+
+/** Thrown inside a change when its invitation is no longer pending. The change rolls back. */
+class InvitationNotPendingError extends Error {
+  override readonly name = 'InvitationNotPendingError'
+}
+
+/**
+ * Locks a workspace invitation row until the transaction ends, and throws
+ * unless it is still pending. Call it first inside a change's transaction.
+ *
+ * The service checks the status before the change, outside the transaction,
+ * and the plugin's `cancelInvitation` does not check it at all (1.7.28,
+ * `routes/crud-invites.mjs:414`). Without the lock, a cancel and an accept at
+ * the same moment could leave a cancelled invitation with a membership, and a
+ * resend could undo another owner's cancel.
+ *
+ * The lock is an update that sets the status to what it already is, with
+ * `status = 'pending'` in its condition. Postgres locks the row and, if
+ * another transaction changed it first, waits and checks the condition again
+ * against the committed row. The adapter returns no row when it matched none.
+ */
+async function lockPendingInvitation(auth: BetterAuthInstance, invitationId: string): Promise<void> {
+  const { adapter } = await auth.$context
+
+  requireActiveTransaction((await getCurrentDBAdapterAsyncLocalStorage()).getStore(), 'invitation lock')
+
+  const locked = await (await getCurrentAdapter(adapter)).update<{ readonly id: string }>({
+    model: 'invitation',
+    where: [
+      { field: 'id', value: invitationId },
+      { field: 'status', value: 'pending' },
+    ],
+    update: { status: 'pending' },
+  })
+
+  if (locked === null || locked === undefined) {
+    throw new InvitationNotPendingError(`Workspace invitation ${invitationId} is no longer pending`)
   }
 }
 
@@ -612,6 +656,7 @@ function workspaceChanges(auth: BetterAuthInstance): WorkspaceChanges {
       changeRecorded(
         auth,
         async () => {
+          await lockPendingInvitation(auth, input.invitationId)
           await auth.api.cancelInvitation({ headers: caller.headers, body: { invitationId: input.invitationId } })
           return null
         },
@@ -622,6 +667,7 @@ function workspaceChanges(auth: BetterAuthInstance): WorkspaceChanges {
       changeRecorded(
         auth,
         async () => {
+          await lockPendingInvitation(auth, input.invitationId)
           await auth.api.acceptInvitation({ headers: caller.headers, body: { invitationId: input.invitationId } })
           return null
         },
@@ -635,6 +681,7 @@ function workspaceChanges(auth: BetterAuthInstance): WorkspaceChanges {
       changeRecorded(
         auth,
         async () => {
+          await lockPendingInvitation(auth, input.invitationId)
           await auth.api.rejectInvitation({ headers: caller.headers, body: { invitationId: input.invitationId } })
           return null
         },
@@ -647,6 +694,7 @@ function workspaceChanges(auth: BetterAuthInstance): WorkspaceChanges {
     // invited" check sees the cancellation.
     replaceInvitation: (caller, input, audit) =>
       changesRecorded(auth, async (record) => {
+        await lockPendingInvitation(auth, input.invitationId)
         await auth.api.cancelInvitation({ headers: caller.headers, body: { invitationId: input.invitationId } })
         await record(audit.cancelled(null))
 

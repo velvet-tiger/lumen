@@ -2,6 +2,7 @@ import type { Context } from 'hono'
 import { createMiddleware } from 'hono/factory'
 import { z } from 'zod'
 
+import { WORKSPACE_SLUG_PATTERN } from '../db/schema/workspaces.ts'
 import type { SessionVariables } from './requireSession.ts'
 
 /**
@@ -13,8 +14,8 @@ import type { SessionVariables } from './requireSession.ts'
 
 type Env = { Variables: SessionVariables }
 
-// Matches WORKSPACE_SLUG_PATTERN in db/schema/workspaces.ts and the slug rule in src/web/session/session.ts.
-export const slugSchema = z.string().regex(/^[a-z0-9]+(?:-[a-z0-9]+)*$/u).max(100)
+// The slug rule in src/web/session/session.ts is the same.
+export const slugSchema = z.string().regex(new RegExp(WORKSPACE_SLUG_PATTERN, 'u')).max(100)
 export const idSchema = z.string().min(1).max(200)
 
 /** The request's JSON body checked against `schema`, or null when it is not JSON or does not match. */

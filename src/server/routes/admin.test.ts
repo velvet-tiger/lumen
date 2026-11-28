@@ -4,8 +4,9 @@ import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from 'vitest
 import { z } from 'zod'
 
 import { createInvitation, findInvitation as findSignInInvitation } from '../auth/invitations.ts'
+import { revokeAccess } from '../auth/revocation.ts'
 import { grantPlatformAdmin } from '../auth/platformAdmins.ts'
-import { session, user, workspace, workspaceMember } from '../db/schema/index.ts'
+import { platformAdmin, session, user, workspace, workspaceMember } from '../db/schema/index.ts'
 import { SEED_WORKSPACES } from '../db/seedWorkspaces.ts'
 import { auditEntriesAbout, auditEntriesMentioning, failAuditEntries } from '../testing/audit.ts'
 import type { StoredAuditEntry } from '../testing/audit.ts'
@@ -357,6 +358,7 @@ describe('members, for a platform admin', () => {
 
     const firstNotOwner = await w.app.request(`/v1/admin/workspaces/${empty.slug}/members/${w.loner.accountId}`, as(w.admin, { method: 'PUT', body: { role: 'viewer' } }))
     expect(firstNotOwner.status).toBe(409)
+    expect(await firstNotOwner.json()).toEqual({ error: 'last_owner' })
     expect(await membersOf(empty.id)).toEqual([])
   })
 
@@ -442,6 +444,19 @@ describe('accounts, for a platform admin', () => {
     expect(only(entries, 'invitation.reinstated')).toMatchObject({ actorAccountId: w.admin.accountId, surface: 'ui' })
   })
 
+  it('finds an account’s invitation whatever the case of its stored address', async () => {
+    const w = await world('admin-accounts-case')
+    const id = crypto.randomUUID()
+    const email = uniqueEmail('case')
+    await database.db.insert(user).values({ id, name: 'Case', email: email.toUpperCase() })
+    await createInvitation(database.db, { email, invitedBy: null })
+
+    const body = accountsSchema.parse(await (await w.app.request('/v1/admin/accounts', as(w.admin))).json())
+
+    expect(body.accounts.find((row) => row.id === id)).toMatchObject({ access: 'signed_in' })
+    expect(body.invitations.some((row) => row.email === email)).toBe(false)
+  })
+
   it('will not let an admin revoke themselves, and says when an address has no invitation', async () => {
     const w = await world('admin-revoke-self')
 
@@ -456,6 +471,48 @@ describe('accounts, for a platform admin', () => {
       expect(await response.json()).toEqual({ error: 'not_invited' })
     }
   })
+})
+
+describe('the last platform admin', () => {
+  // Counted across the whole test database, so start from no admins. Every
+  // test in this file grants the admins it needs.
+  async function twoAdminsOnly(label: string) {
+    const w = await world(label)
+    await database.db.delete(platformAdmin)
+    await grantPlatformAdmin(database.db, w.admin.accountId)
+    await grantPlatformAdmin(database.db, w.owner.accountId)
+    return { w, first: w.admin, second: w.owner }
+  }
+
+  const actorOf = (person: SignedInPerson) => ({ actor: { kind: 'account', accountId: person.accountId, email: person.email }, surface: 'ui' }) as const
+
+  it('cannot be revoked, so someone can always reinstate access', async () => {
+    const { w, first, second } = await twoAdminsOnly('last-admin')
+
+    const revoked = await w.app.request('/v1/admin/accounts/revoke', as(first, { method: 'POST', body: { email: second.email } }))
+    expect(revoked.status).toBe(200)
+
+    // Only `first` can still sign in. Nothing may revoke them, whoever asks.
+    expect(await revokeAccess(database.db, { email: first.email, now: new Date(), ...actorOf(second) })).toEqual({ kind: 'last_platform_admin', email: first.email })
+    const kept = await findSignInInvitation(database.db, first.email)
+    expect(kept?.revokedAt).toBeNull()
+    expect((await auditEntriesAbout(database.db, kept?.id ?? '')).filter((entry) => entry.action === 'invitation.revoked')).toEqual([])
+  })
+
+  it('is kept when two admins revoke each other at once', async () => {
+    for (let round = 0; round < 3; round += 1) {
+      const { first, second } = await twoAdminsOnly(`admin-race-${round}`)
+
+      const outcomes = await Promise.all([
+        revokeAccess(database.db, { email: second.email, now: new Date(), ...actorOf(first) }),
+        revokeAccess(database.db, { email: first.email, now: new Date(), ...actorOf(second) }),
+      ])
+
+      expect(outcomes.map((outcome) => outcome.kind).sort()).toEqual(['last_platform_admin', 'revoked'])
+    }
+  })
+  // Through the route alone the refusal needs two admins acting at once:
+  // the caller is an admin with access, and may not revoke themselves.
 })
 
 describe('an admin change and its audit entry commit together', () => {

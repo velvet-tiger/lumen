@@ -6,6 +6,7 @@ import { drizzleAuditWriter } from '../db/auditWrites.ts'
 import type { Database, DatabaseExecutor } from '../db/connection.ts'
 import { user } from '../db/schema/index.ts'
 import { findInvitation, reinstateInvitation, revokeInvitation } from './invitations.ts'
+import { countOtherAdminsWithAccess, isPlatformAdminIn, lockPlatformAdmins } from './platformAdmins.ts'
 import { revokeAccountSessions } from './sessions.ts'
 import { normaliseEmail } from './signInPolicy.ts'
 
@@ -27,6 +28,8 @@ export type RevokeOutcome =
   | { readonly kind: 'revoked'; readonly email: string; readonly sessionsEnded: number }
   | { readonly kind: 'already_revoked'; readonly email: string; readonly sessionsEnded: number }
   | { readonly kind: 'not_invited'; readonly email: string }
+  /** The address is the last platform admin who can sign in. Revoking it would leave nobody to reinstate anyone. */
+  | { readonly kind: 'last_platform_admin'; readonly email: string }
 
 export type ReinstateOutcome =
   | { readonly kind: 'reinstated'; readonly email: string }
@@ -58,8 +61,18 @@ export async function revokeAccess(
   }
 
   return db.transaction(async (tx): Promise<RevokeOutcome> => {
-    const revoked = await revokeInvitation(tx, email, input.now)
     const accountId = await findAccountId(tx, email)
+
+    if (existing.revokedAt === null && accountId !== null && (await isPlatformAdminIn(tx, accountId))) {
+      // Two admins revoking each other at once would otherwise both pass.
+      await lockPlatformAdmins(tx)
+
+      if ((await countOtherAdminsWithAccess(tx, accountId)) === 0) {
+        return { kind: 'last_platform_admin', email }
+      }
+    }
+
+    const revoked = await revokeInvitation(tx, email, input.now)
     // Ended on every run, so a repeat also ends a session that slipped in.
     const sessionsEnded = accountId === null ? 0 : await revokeAccountSessions(tx, accountId)
     const writer = drizzleAuditWriter(tx)
@@ -123,6 +136,8 @@ export function describeRevokeOutcome(outcome: RevokeOutcome): string {
       return `${outcome.email} was already revoked. Ended ${outcome.sessionsEnded} session(s).`
     case 'not_invited':
       return `${outcome.email} has no invitation, so cannot sign in. Nothing changed.`
+    case 'last_platform_admin':
+      return `${outcome.email} is the last platform admin who can sign in. Nothing changed. Make someone else a platform admin first (\`make admin\`).`
   }
 }
 

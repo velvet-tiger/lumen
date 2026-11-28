@@ -71,6 +71,8 @@ export type PlatformAdminRefusal =
   | 'not_invited'
   /** An admin may not revoke their own access: they would lock themselves out mid-request. */
   | 'cannot_revoke_self'
+  /** The address is the last platform admin who can sign in. */
+  | 'last_platform_admin'
 
 export type PlatformAdminOutcome<Value> =
   | { readonly kind: 'ok'; readonly value: Value }
@@ -275,8 +277,8 @@ export function createPlatformAdminService(dependencies: PlatformAdminDependenci
 
         const outcome = await revokeAccess(db, { email, now: dependencies.now(), actor: actorOf(caller), surface: caller.surface })
 
-        if (outcome.kind === 'not_invited') {
-          return refused('not_invited')
+        if (outcome.kind === 'not_invited' || outcome.kind === 'last_platform_admin') {
+          return refused(outcome.kind)
         }
 
         dependencies.logger.info('admin: access revoked', { by: caller.account.id, changed: outcome.kind === 'revoked', sessionsEnded: outcome.sessionsEnded })
@@ -317,7 +319,7 @@ async function createWorkspace(
   caller: PlatformAdminCaller,
   input: { readonly slug: string; readonly name: string; readonly ownerAccountId: string | null },
 ): Promise<PlatformAdminOutcome<{ readonly created: boolean; readonly workspace: WorkspaceSummary }>> {
-  const { db, changes, logger } = dependencies
+  const { db, logger } = dependencies
   const slug = slugSchema.safeParse(input.slug)
   const name = nameSchema.safeParse(input.name)
 
@@ -336,10 +338,29 @@ async function createWorkspace(
     return refused('unknown_account')
   }
 
-  const insertedId = await db.transaction(async (tx): Promise<string | null> => {
+  const insertedId = await insertWorkspaceRecorded(db, caller, slug.data, name.data)
+  const workspaceId = insertedId ?? (await findUnfinishedWorkspace(db, slug.data, name.data))
+
+  if (workspaceId === null) {
+    return refused('slug_taken')
+  }
+
+  const added = await addFirstOwner(dependencies, caller, workspaceId, owner.id)
+
+  if (added !== null) {
+    return refused(added)
+  }
+
+  logger.info('admin: workspace created', { workspaceId, ownerAccountId: owner.id, resumed: insertedId === null, by: caller.account.id })
+  return ok({ created: insertedId !== null, workspace: { id: workspaceId, slug: slug.data, name: name.data } })
+}
+
+/** Inserts a workspace and its `workspace.created` entry in one transaction. Null when the slug is taken. */
+async function insertWorkspaceRecorded(db: Database, caller: PlatformAdminCaller, slug: string, name: string): Promise<string | null> {
+  return db.transaction(async (tx): Promise<string | null> => {
     const [created] = await tx
       .insert(workspace)
-      .values({ id: randomUUID(), slug: slug.data, name: name.data })
+      .values({ id: randomUUID(), slug, name })
       .onConflictDoNothing({ target: workspace.slug })
       .returning({ id: workspace.id })
 
@@ -353,48 +374,57 @@ async function createWorkspace(
       surface: caller.surface,
       workspaceId: created.id,
       targetId: created.id,
-      details: { slug: slug.data, name: name.data },
+      details: { slug, name },
     })
     return created.id
   })
+}
 
-  let workspaceId = insertedId
+/**
+ * The id of a workspace with this slug and name and no members: a create
+ * that stopped before its owner was added, or one `make seed` wrote. Null for
+ * a slug in use any other way. Reads only.
+ */
+async function findUnfinishedWorkspace(db: Database, slug: string, name: string): Promise<string | null> {
+  const existing = await findWorkspaceBySlug(db, slug)
 
-  if (workspaceId === null) {
-    const existing = await findWorkspaceBySlug(db, slug.data)
-
-    if (existing === null || existing.name !== name.data || (await countMembersForAdministration(db, existing.id)) > 0) {
-      return refused('slug_taken')
-    }
-
-    workspaceId = existing.id
+  if (existing === null || existing.name !== name || (await countMembersForAdministration(db, existing.id)) > 0) {
+    return null
   }
 
-  const added = await changes.addMember({ workspaceId, accountId: owner.id, role: 'owner' }, () => ({
+  return existing.id
+}
+
+/** Adds the first owner through the plugin, which records `workspace.member_added`. Null when it worked, else why not. */
+async function addFirstOwner(
+  dependencies: PlatformAdminDependencies,
+  caller: PlatformAdminCaller,
+  workspaceId: string,
+  ownerId: string,
+): Promise<PlatformAdminRefusal | null> {
+  const added = await dependencies.changes.addMember({ workspaceId, accountId: ownerId, role: 'owner' }, () => ({
     action: 'workspace.member_added',
     actor: actorOf(caller),
     surface: caller.surface,
     workspaceId,
-    targetId: owner.id,
+    targetId: ownerId,
     details: { role: 'owner' },
   }))
 
-  if (added.kind === 'refused') {
-    // Someone else finished the same unfinished workspace at the same moment.
-    if (added.refusal === 'already_member') {
-      return refused('slug_taken')
-    }
-
-    // The account was deleted between the check above and this call.
-    if (added.refusal === 'not_found') {
-      return refused('unknown_account')
-    }
-
-    throw new Error(`The organization plugin refused to add the first owner of workspace ${workspaceId}: ${added.refusal}`)
+  if (added.kind === 'done') {
+    return null
   }
 
-  logger.info('admin: workspace created', { workspaceId, ownerAccountId: owner.id, resumed: insertedId === null, by: caller.account.id })
-  return ok({ created: insertedId !== null, workspace: { id: workspaceId, slug: slug.data, name: name.data } })
+  switch (added.refusal) {
+    // Someone else finished the same unfinished workspace at the same moment.
+    case 'already_member':
+      return 'slug_taken'
+    // The account was deleted between the check and this call.
+    case 'not_found':
+      return 'unknown_account'
+    default:
+      throw new Error(`The organization plugin refused to add the first owner of workspace ${workspaceId}: ${added.refusal}`)
+  }
 }
 
 /**

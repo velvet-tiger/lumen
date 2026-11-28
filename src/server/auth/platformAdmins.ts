@@ -1,7 +1,7 @@
-import { eq } from 'drizzle-orm'
+import { and, count, eq, isNull, ne, sql } from 'drizzle-orm'
 
 import type { Database, DatabaseExecutor } from '../db/connection.ts'
-import { platformAdmin } from '../db/schema/index.ts'
+import { invitation, platformAdmin, user } from '../db/schema/index.ts'
 
 /**
  * Platform admins (plan §3). Each function reads or writes, never both.
@@ -31,4 +31,38 @@ export async function grantPlatformAdmin(db: DatabaseExecutor, accountId: string
     .returning({ accountId: platformAdmin.accountId })
 
   return inserted.length === 0 ? { kind: 'already_admin' } : { kind: 'granted' }
+}
+
+/**
+ * Locks every platform admin row until the transaction ends. A change that
+ * could leave no admin able to sign in takes this first, so two such changes
+ * run one after the other and the second sees the first. Pass the
+ * transaction that makes the change.
+ */
+export async function lockPlatformAdmins(tx: DatabaseExecutor): Promise<void> {
+  await tx.select({ accountId: platformAdmin.accountId }).from(platformAdmin).for('update')
+}
+
+/**
+ * How many platform admins other than `exceptAccountId` can still sign in:
+ * their sign-in invitation exists and is not revoked. Read after
+ * `lockPlatformAdmins`, in the same transaction, so the answer holds until it
+ * commits.
+ */
+export async function countOtherAdminsWithAccess(tx: DatabaseExecutor, exceptAccountId: string): Promise<number> {
+  const [row] = await tx
+    .select({ admins: count() })
+    .from(platformAdmin)
+    .innerJoin(user, eq(user.id, platformAdmin.accountId))
+    .innerJoin(invitation, sql`lower(trim(${invitation.email})) = lower(trim(${user.email}))`)
+    .where(and(ne(platformAdmin.accountId, exceptAccountId), isNull(invitation.revokedAt)))
+
+  return row?.admins ?? 0
+}
+
+/** True when the account is a platform admin. For use inside a transaction. */
+export async function isPlatformAdminIn(tx: DatabaseExecutor, accountId: string): Promise<boolean> {
+  const rows = await tx.select({ accountId: platformAdmin.accountId }).from(platformAdmin).where(eq(platformAdmin.accountId, accountId)).limit(1)
+
+  return rows.length > 0
 }

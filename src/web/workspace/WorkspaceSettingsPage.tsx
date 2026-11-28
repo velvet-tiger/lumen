@@ -7,6 +7,7 @@ import { messageOf } from '../api/request.ts'
 import type { ApiResult } from '../api/request.ts'
 import type { ReadState } from '../api/useApiRead.ts'
 import { useApiRead } from '../api/useApiRead.ts'
+import { useInFlight } from '../api/useInFlight.ts'
 import { cancelInvitation, changeRole, fetchInvitations, fetchMembers, invite, removeMember, resendInvitation, ROLES } from '../api/workspaceApi.ts'
 import type { Invitation, Member, Role } from '../api/workspaceApi.ts'
 import { ConfirmDialog } from '../components/ConfirmDialog.tsx'
@@ -21,7 +22,9 @@ import { Select } from '../components/ui/select.tsx'
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '../components/ui/table.tsx'
 import type { Workspace } from '../session/session.ts'
 import { useSignedInSession } from '../session/sessionContext.ts'
+import { InvitationExpiry } from './InvitationExpiry.tsx'
 import { formatDate, roleLabel } from './labels.ts'
+import { RoleSelect } from './RoleSelect.tsx'
 
 /**
  * A workspace's Settings section. Every member sees who is in it. An owner
@@ -111,21 +114,16 @@ type ChangeCallbacks = {
   readonly onFailed: (message: string) => void
 }
 
-function MembersList({
-  workspace,
-  state,
-  isOwner,
-  onChanged,
-  onFailed,
-}: ChangeCallbacks & { readonly workspace: Workspace; readonly state: ReadState<readonly Member[]>; readonly isOwner: boolean }) {
+/**
+ * The owner's changes to members: a role, or removal. After a change to the
+ * person's own membership the session's workspaces and roles are stale, so
+ * it is read again, and after removing themselves they go to `/`.
+ */
+function useMemberChanges(workspace: Workspace, { onChanged, onFailed }: ChangeCallbacks) {
   const { session, refresh } = useSignedInSession()
   const navigate = useNavigate()
+  const { busy, run } = useInFlight()
 
-  if (state.kind !== 'loaded') {
-    return <ReadStatus state={state} what="the members" />
-  }
-
-  /** After a change to the person's own membership, the session's workspaces and roles are stale. */
   const afterOwnChange = async (removed: boolean): Promise<void> => {
     try {
       await refresh()
@@ -139,34 +137,41 @@ function MembersList({
     }
   }
 
-  const setRole = async (member: Member, role: Role): Promise<void> => {
-    const outcome = await applyChange(() => changeRole(workspace.slug, member.accountId, role))
+  const apply = (member: Member, removed: boolean, call: () => Promise<ApiResult<null>>, success: string): Promise<void> =>
+    run(member.accountId, async () => {
+      const outcome = await applyChange(call)
 
-    if (outcome.kind === 'failed') {
-      onFailed(outcome.message)
-      return
-    }
+      if (outcome.kind === 'failed') {
+        onFailed(outcome.message)
+        return
+      }
 
-    onChanged(`${member.name} is now ${roleLabel(role).toLowerCase()}.`)
+      onChanged(success)
 
-    if (member.email === session.account.email) {
-      await afterOwnChange(false)
-    }
+      if (member.email === session.account.email) {
+        await afterOwnChange(removed)
+      }
+    })
+
+  return {
+    busy,
+    setRole: (member: Member, role: Role) =>
+      apply(member, false, () => changeRole(workspace.slug, member.accountId, role), `${member.name} is now ${roleLabel(role).toLowerCase()}.`),
+    remove: (member: Member) =>
+      apply(member, true, () => removeMember(workspace.slug, member.accountId), `${member.name} was removed from ${workspace.name}.`),
   }
+}
 
-  const remove = async (member: Member): Promise<void> => {
-    const outcome = await applyChange(() => removeMember(workspace.slug, member.accountId))
+function MembersList({
+  workspace,
+  state,
+  isOwner,
+  ...callbacks
+}: ChangeCallbacks & { readonly workspace: Workspace; readonly state: ReadState<readonly Member[]>; readonly isOwner: boolean }) {
+  const changes = useMemberChanges(workspace, callbacks)
 
-    if (outcome.kind === 'failed') {
-      onFailed(outcome.message)
-      return
-    }
-
-    onChanged(`${member.name} was removed from ${workspace.name}.`)
-
-    if (member.email === session.account.email) {
-      await afterOwnChange(true)
-    }
+  if (state.kind !== 'loaded') {
+    return <ReadStatus state={state} what="the members" />
   }
 
   return (
@@ -185,52 +190,56 @@ function MembersList({
       </TableHeader>
       <TableBody>
         {state.value.map((member) => (
-          <TableRow key={member.accountId}>
-            <TableCell>{member.name}</TableCell>
-            <TableCell className="text-ink-muted">{member.email}</TableCell>
-            <TableCell>
-              {isOwner ? (
-                <Select
-                  aria-label={`Role for ${member.name}`}
-                  className="w-32"
-                  value={member.role}
-                  onChange={(event) => {
-                    const role = ROLES.find((candidate) => candidate === event.target.value)
-
-                    if (role !== undefined) {
-                      void setRole(member, role)
-                    }
-                  }}
-                >
-                  {ROLES.map((role) => (
-                    <option key={role} value={role}>
-                      {roleLabel(role)}
-                    </option>
-                  ))}
-                </Select>
-              ) : (
-                <Badge>{roleLabel(member.role)}</Badge>
-              )}
-            </TableCell>
-            {isOwner ? (
-              <TableCell className="text-right">
-                <ConfirmDialog
-                  trigger={
-                    <Button variant="ghost" size="sm" aria-label={`Remove ${member.name}`}>
-                      Remove
-                    </Button>
-                  }
-                  title={`Remove ${member.name}?`}
-                  description={`They lose access to ${workspace.name}. You can invite them again later.`}
-                  confirmLabel="Remove"
-                  onConfirm={() => remove(member)}
-                />
-              </TableCell>
-            ) : null}
-          </TableRow>
+          <MemberRow key={member.accountId} workspace={workspace} member={member} isOwner={isOwner} changes={changes} />
         ))}
       </TableBody>
     </Table>
+  )
+}
+
+function MemberRow({
+  workspace,
+  member,
+  isOwner,
+  changes,
+}: {
+  readonly workspace: Workspace
+  readonly member: Member
+  readonly isOwner: boolean
+  readonly changes: ReturnType<typeof useMemberChanges>
+}) {
+  return (
+    <TableRow>
+      <TableCell>{member.name}</TableCell>
+      <TableCell className="text-ink-muted">{member.email}</TableCell>
+      <TableCell>
+        {isOwner ? (
+          <RoleSelect
+            label={`Role for ${member.name}`}
+            value={member.role}
+            disabled={changes.busy === member.accountId}
+            onChange={(role) => void changes.setRole(member, role)}
+          />
+        ) : (
+          <Badge>{roleLabel(member.role)}</Badge>
+        )}
+      </TableCell>
+      {isOwner ? (
+        <TableCell className="text-right">
+          <ConfirmDialog
+            trigger={
+              <Button variant="ghost" size="sm" aria-label={`Remove ${member.name}`}>
+                Remove
+              </Button>
+            }
+            title={`Remove ${member.name}?`}
+            description={`They lose access to ${workspace.name}. You can invite them again later.`}
+            confirmLabel="Remove"
+            onConfirm={() => changes.remove(member)}
+          />
+        </TableCell>
+      ) : null}
+    </TableRow>
   )
 }
 
@@ -289,6 +298,7 @@ function InvitationsList({
   // When the list was first shown. Enough to mark an invitation expired; a
   // page left open for days shows it as expired once reloaded.
   const [now] = useState(() => Date.now())
+  const { busy, run } = useInFlight()
 
   if (state.kind !== 'loaded') {
     return <ReadStatus state={state} what="the invitations" />
@@ -298,16 +308,17 @@ function InvitationsList({
     return <p className="text-ink-muted">No pending invitations.</p>
   }
 
-  const resend = async (invitation: Invitation): Promise<void> => {
-    const outcome = await applyChange(() => resendInvitation(workspace.slug, invitation.id))
+  const resend = (invitation: Invitation): Promise<void> =>
+    run(invitation.id, async () => {
+      const outcome = await applyChange(() => resendInvitation(workspace.slug, invitation.id))
 
-    if (outcome.kind === 'failed') {
-      onFailed(outcome.message)
-      return
-    }
+      if (outcome.kind === 'failed') {
+        onFailed(outcome.message)
+        return
+      }
 
-    onChanged(`Sent a new invitation to ${invitation.email}. It lasts until ${formatDate(outcome.value.expiresAt)}.`)
-  }
+      onChanged(`Sent a new invitation to ${invitation.email}. It lasts until ${formatDate(outcome.value.expiresAt)}.`)
+    })
 
   const cancel = async (invitation: Invitation): Promise<void> => {
     const outcome = await applyChange(() => cancelInvitation(workspace.slug, invitation.id))
@@ -338,14 +349,17 @@ function InvitationsList({
             <TableCell>{invitation.email}</TableCell>
             <TableCell>{roleLabel(invitation.role)}</TableCell>
             <TableCell>
-              {new Date(invitation.expiresAt).getTime() <= now ? (
-                <Badge tone="warning">Expired</Badge>
-              ) : (
-                <time dateTime={invitation.expiresAt}>{formatDate(invitation.expiresAt)}</time>
-              )}
+              <InvitationExpiry expiresAt={invitation.expiresAt} now={now} />
             </TableCell>
             <TableCell className="text-right whitespace-nowrap">
-              <Button variant="secondary" size="sm" aria-label={`Resend the invitation to ${invitation.email}`} onClick={() => void resend(invitation)}>
+              <Button
+                variant="secondary"
+                size="sm"
+                aria-label={`Resend the invitation to ${invitation.email}`}
+                disabled={busy === invitation.id}
+                aria-busy={busy === invitation.id}
+                onClick={() => void resend(invitation)}
+              >
                 Resend
               </Button>{' '}
               <ConfirmDialog

@@ -447,6 +447,37 @@ export function createWorkspaceService(dependencies: WorkspaceServiceDependencie
 }
 
 /**
+ * Why `email` may not be invited to the workspace, or null when it may. The
+ * one check for inviting and for resending. `email` must be normalised.
+ */
+async function refusalToInvite(
+  dependencies: WorkspaceServiceDependencies,
+  scope: WorkspaceScope,
+  workspaceId: string,
+  email: string,
+): Promise<WorkspaceServiceRefusal | null> {
+  if (!emailSchema.safeParse(email).success) {
+    return 'invalid_email'
+  }
+
+  // Sign-in would refuse this address anyway, so the invitation could never be used.
+  if (!isAllowedDomain(email, dependencies.allowedDomains)) {
+    return 'domain_not_allowed'
+  }
+
+  // Inviting a revoked address would let it back in with its old memberships.
+  if ((await findSignInInvitation(dependencies.db, email))?.revokedAt instanceof Date) {
+    return 'revoked'
+  }
+
+  if ((await findMember(dependencies.db, scope, workspaceId, { email })) !== null) {
+    return 'already_member'
+  }
+
+  return null
+}
+
+/**
  * Invites an address to a workspace, and to sign in.
  *
  * Order matters for retries. The workspace invitation is created first, and
@@ -470,22 +501,10 @@ async function invite(
 
   const { scope, workspace } = reached.value
   const email = normaliseEmail(input.email)
+  const refusal = await refusalToInvite(dependencies, scope, workspace.id, email)
 
-  if (!emailSchema.safeParse(email).success) {
-    return refused('invalid_email')
-  }
-
-  // Sign-in would refuse this address anyway, so the invitation could never be used.
-  if (!isAllowedDomain(email, dependencies.allowedDomains)) {
-    return refused('domain_not_allowed')
-  }
-
-  if ((await findSignInInvitation(db, email))?.revokedAt instanceof Date) {
-    return refused('revoked')
-  }
-
-  if ((await findMember(db, scope, workspace.id, { email })) !== null) {
-    return refused('already_member')
+  if (refusal !== null) {
+    return refused(refusal)
   }
 
   const now = dependencies.now()
@@ -575,14 +594,13 @@ async function resendInvitation(
     return refused('not_found')
   }
 
-  // The same refusals as inviting the address afresh. Checked before the
-  // change, so a refused resend leaves the old invitation alone.
-  if ((await findSignInInvitation(db, invitation.email))?.revokedAt instanceof Date) {
-    return refused('revoked')
-  }
+  // The same refusals as inviting the address afresh, such as a domain no
+  // longer allowed. Checked before the change, so a refused resend leaves the
+  // old invitation alone.
+  const refusal = await refusalToInvite(dependencies, scope, workspace.id, invitation.email)
 
-  if ((await findMember(db, scope, workspace.id, { email: invitation.email })) !== null) {
-    return refused('already_member')
+  if (refusal !== null) {
+    return refused(refusal)
   }
 
   const result = await changes.replaceInvitation(
@@ -653,8 +671,10 @@ async function createSignInInvitation(db: Database, caller: WorkspaceCaller, ema
 /**
  * After a workspace invitation is cancelled, deletes the address's sign-in
  * invitation too, but only when the workspace invitation was all it was for:
- * never accepted, not revoked, no other live workspace invitation and no
- * membership. Otherwise the person keeps their way in.
+ * the caller sent it, it was never accepted, it is not revoked, and the
+ * address has no other live workspace invitation and no membership.
+ * Otherwise the person keeps their way in. A sign-in invitation a platform
+ * admin or the command line sent is never removed here.
  */
 async function removeUnusedSignInInvitation(
   dependencies: WorkspaceServiceDependencies,
@@ -664,7 +684,7 @@ async function removeUnusedSignInInvitation(
   const { db, logger } = dependencies
   const signIn = await findSignInInvitation(db, email)
 
-  if (signIn === null || signIn.acceptedAt !== null || signIn.revokedAt !== null) {
+  if (signIn === null || signIn.invitedBy !== caller.account.id || signIn.acceptedAt !== null || signIn.revokedAt !== null) {
     return
   }
 
@@ -678,9 +698,9 @@ async function removeUnusedSignInInvitation(
     return
   }
 
-  // Deletes only if still unused and unrevoked, checked again in the statement.
+  // Deletes only if still the caller's, unused and unrevoked, checked again in the statement.
   const removed = await db.transaction(async (tx) => {
-    const invitationId = await deleteUnusedInvitation(tx, email)
+    const invitationId = await deleteUnusedInvitation(tx, email, caller.account.id)
 
     if (invitationId !== null) {
       await recordAuditEntry(drizzleAuditWriter(tx), {

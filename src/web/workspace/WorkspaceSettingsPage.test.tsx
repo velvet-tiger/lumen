@@ -59,9 +59,11 @@ describe('workspace settings, for an owner', () => {
 
   it('invites someone, and shows the new invitation', async () => {
     const api = ownerApi()
-    api.on('POST', '/v1/workspaces/alpha/invitations', () =>
-      Response.json({ invitation: { id: 'inv-new', email: 'new@example.invalid', role: 'editor', expiresAt: future } }, { status: 201 }),
-    )
+    const created = { id: 'inv-new', email: 'new@example.invalid', role: 'editor', expiresAt: future }
+    api.on('POST', '/v1/workspaces/alpha/invitations', () => {
+      api.on('GET', '/v1/workspaces/alpha/invitations', () => Response.json({ invitations: [...invitations, created] }))
+      return Response.json({ invitation: created }, { status: 201 })
+    })
     const { user } = renderApp(fakeSessionSource({ session }), '/w/alpha/settings')
 
     await user.type(await screen.findByRole('textbox', { name: 'Email address' }), 'new@example.invalid')
@@ -70,8 +72,9 @@ describe('workspace settings, for an owner', () => {
 
     expect(await screen.findByRole('status')).toHaveTextContent('Invited new@example.invalid as editor.')
     expect(api.sent('POST', '/v1/workspaces/alpha/invitations').map((request) => request.body)).toEqual([{ email: 'new@example.invalid', role: 'editor' }])
-    // The list is read again after the change.
-    await waitFor(() => expect(api.sent('GET', '/v1/workspaces/alpha/invitations').length).toBeGreaterThan(2))
+    // The list is read again after the change, and shows it.
+    const pending = within(screen.getByRole('region', { name: 'Pending invitations' }))
+    expect(await pending.findByText('new@example.invalid')).toBeInTheDocument()
   })
 
   it('shows a refusal as a readable message', async () => {
@@ -119,6 +122,75 @@ describe('workspace settings, for an owner', () => {
 
     expect(await screen.findByText('Cancelled the invitation to live@example.invalid.')).toBeInTheDocument()
     expect(api.sent('DELETE', '/v1/workspaces/alpha/invitations/inv-live')).toHaveLength(1)
+  })
+})
+
+describe('workspace settings, when the owner changes their own membership', () => {
+  it('reads the session again after an owner steps down', async () => {
+    const api = ownerApi()
+    api.on('PUT', '/v1/workspaces/alpha/members/acc-owner', () => noContent())
+    const source = fakeSessionSource({ session })
+    const steppedDown: Session = { ...session, workspaces: [{ ...session.workspaces[0]!, role: 'editor' }, session.workspaces[1]!] }
+    const { user } = renderApp(source, '/w/alpha/settings')
+
+    const picker = await screen.findByRole('combobox', { name: 'Role for Owner Person' })
+    source.getSession.mockImplementation(() => Promise.resolve({ kind: 'signedIn', session: steppedDown }))
+    await user.selectOptions(picker, 'editor')
+
+    expect(await screen.findByText('Only an owner of this workspace can change who is in it.')).toBeInTheDocument()
+    expect(screen.queryByRole('heading', { name: 'Invite someone' })).not.toBeInTheDocument()
+  })
+
+  it('goes to the first remaining workspace after an owner removes themselves', async () => {
+    const api = ownerApi()
+    api.on('DELETE', '/v1/workspaces/alpha/members/acc-owner', () => noContent())
+    const source = fakeSessionSource({ session })
+    const { user, router } = renderApp(source, '/w/alpha/settings')
+
+    await user.click(await screen.findByRole('button', { name: 'Remove Owner Person' }))
+    source.getSession.mockImplementation(() => Promise.resolve({ kind: 'signedIn', session: { ...session, workspaces: [session.workspaces[1]!] } }))
+    await user.click(within(await screen.findByRole('dialog')).getByRole('button', { name: 'Remove' }))
+
+    expect(await screen.findByRole('heading', { level: 1, name: 'Handbook in Beta' })).toBeInTheDocument()
+    expect(router.state.location.pathname).toBe('/w/beta/handbook')
+  })
+
+  it('says so when the session cannot be read again after the change', async () => {
+    const api = ownerApi()
+    api.on('PUT', '/v1/workspaces/alpha/members/acc-owner', () => noContent())
+    const source = fakeSessionSource({ session })
+    const { user } = renderApp(source, '/w/alpha/settings')
+
+    const picker = await screen.findByRole('combobox', { name: 'Role for Owner Person' })
+    source.getSession.mockImplementation(() => Promise.reject(new Error('the API is down')))
+    await user.selectOptions(picker, 'editor')
+
+    expect(await screen.findByRole('alert')).toHaveTextContent('The change was saved, but Lumen could not reload your session: the API is down')
+  })
+})
+
+describe('workspace settings, while a change is in flight', () => {
+  it('sends one resend for a double click, and holds the role picker until its change is answered', async () => {
+    const api = ownerApi()
+    let answerResend: (response: Response) => void = () => undefined
+    api.on('POST', '/v1/workspaces/alpha/invitations/inv-old/resend', () => new Promise<Response>((resolve) => (answerResend = resolve)))
+    let answerRole: (response: Response) => void = () => undefined
+    api.on('PUT', '/v1/workspaces/alpha/members/acc-editor', () => new Promise<Response>((resolve) => (answerRole = resolve)))
+    const { user } = renderApp(fakeSessionSource({ session }), '/w/alpha/settings')
+
+    const resend = await screen.findByRole('button', { name: 'Resend the invitation to old@example.invalid' })
+    await user.dblClick(resend)
+    expect(resend).toBeDisabled()
+    expect(api.sent('POST', '/v1/workspaces/alpha/invitations/inv-old/resend')).toHaveLength(1)
+
+    const picker = screen.getByRole('combobox', { name: 'Role for Editor Person' })
+    await user.selectOptions(picker, 'viewer')
+    expect(picker).toBeDisabled()
+    expect(api.sent('PUT', '/v1/workspaces/alpha/members/acc-editor')).toHaveLength(1)
+
+    answerResend(Response.json({ invitation: { id: 'inv-fresh', email: 'old@example.invalid', role: 'editor', expiresAt: future } }, { status: 201 }))
+    answerRole(noContent())
+    await waitFor(() => expect(picker).not.toBeDisabled())
   })
 })
 

@@ -60,6 +60,7 @@ export const ADMIN_REFUSAL_STATUSES = {
   revoked: 409,
   not_invited: 404,
   cannot_revoke_self: 409,
+  last_platform_admin: 409,
 } as const satisfies Record<PlatformAdminRefusal, number>
 
 function refusal(c: Context, reason: PlatformAdminRefusal): Response {

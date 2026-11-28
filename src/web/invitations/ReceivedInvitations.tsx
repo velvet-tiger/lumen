@@ -33,6 +33,8 @@ export function ReceivedInvitations() {
     if (outcome.kind === 'failed') {
       setBusy(null)
       setNotice({ tone: 'error', text: outcome.message })
+      // The invitation may have expired or been cancelled meanwhile.
+      reload()
       return
     }
 
@@ -54,6 +56,7 @@ export function ReceivedInvitations() {
 
     if (outcome.kind === 'failed') {
       setNotice({ tone: 'error', text: outcome.message })
+      reload()
       return
     }
 

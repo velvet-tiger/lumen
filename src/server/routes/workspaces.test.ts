@@ -8,6 +8,7 @@ import { grantPlatformAdmin } from '../auth/platformAdmins.ts'
 import { revokeAccess } from '../auth/revocation.ts'
 import { account, user, workspaceInvitation, workspaceMember } from '../db/schema/index.ts'
 import { createTestApp, FROM_COMMAND_LINE, signInWithGoogle, testAuthConfig, uniqueEmail, workspaceClaims } from '../testing/auth.ts'
+import { auditEntriesMentioning } from '../testing/audit.ts'
 import { connectTestDatabase } from '../testing/database.ts'
 import type { TestDatabase } from '../testing/database.ts'
 import { silentLogger } from '../testing/logger.ts'
@@ -362,6 +363,19 @@ describe('workspace invitations', () => {
     expect(signIn.location.searchParams.get('error')).toBe('not_invited')
   })
 
+  it('on cancel, keeps a sign-in invitation someone else sent, and records no removal', async () => {
+    const w = await world('cancel-admin-invite')
+    await grantPlatformAdmin(database.db, w.outsider.accountId)
+    const email = uniqueEmail('admin-invited')
+    expect((await w.app.request('/v1/admin/accounts/invite', as(w.outsider, { method: 'POST', body: { email } }))).status).toBe(201)
+    const invitation = await inviteTo(w, w.workspace, w.owner, email, 'viewer')
+
+    expect((await w.app.request(`/v1/workspaces/${w.workspace.slug}/invitations/${invitation}`, as(w.owner, { method: 'DELETE' }))).status).toBe(204)
+
+    expect((await findSignInInvitation(database.db, email))?.invitedBy).toBe(w.outsider.accountId)
+    expect((await auditEntriesMentioning(database.db, email)).filter((entry) => entry.action === 'invitation.removed')).toEqual([])
+  })
+
   it('on cancel, keeps a sign-in invitation the person still needs', async () => {
     const w = await world('cancel-keep')
 
@@ -443,6 +457,35 @@ describe('pending invitations, for the workspace owner', () => {
 
     // The old one is gone: resending or cancelling it again finds nothing.
     expect((await w.app.request(`/v1/workspaces/${w.workspace.slug}/invitations/${old}/resend`, as(w.owner, { method: 'POST' }))).status).toBe(404)
+  })
+
+  it('will not resend to an address outside the allowed domains, or to someone now a member', async () => {
+    const w = await world('resend-refused')
+    // An invitation written before its domain left AUTH_ALLOWED_DOMAINS.
+    const outside = crypto.randomUUID()
+    await database.db.insert(workspaceInvitation).values({
+      id: outside,
+      workspaceId: w.workspace.id,
+      email: uniqueEmail('gone', 'example.net'),
+      role: 'viewer',
+      status: 'pending',
+      expiresAt: new Date(Date.now() + 60_000),
+      inviterId: w.owner.accountId,
+    })
+    const joinerEmail = uniqueEmail('joined-meanwhile')
+    const joining = await inviteTo(w, w.workspace, w.owner, joinerEmail, 'viewer')
+    const joiner = await signInInvitee(w, joinerEmail)
+    await addMembership(database.db, w.workspace.id, joiner.accountId, 'editor')
+    const before = await rowsOf(w.workspace.id)
+
+    const domain = await w.app.request(`/v1/workspaces/${w.workspace.slug}/invitations/${outside}/resend`, as(w.owner, { method: 'POST' }))
+    const member = await w.app.request(`/v1/workspaces/${w.workspace.slug}/invitations/${joining}/resend`, as(w.owner, { method: 'POST' }))
+
+    expect(domain.status).toBe(422)
+    expect(await domain.json()).toEqual({ error: 'domain_not_allowed' })
+    expect(member.status).toBe(409)
+    expect(await member.json()).toEqual({ error: 'already_member' })
+    expect(await rowsOf(w.workspace.id)).toEqual(before)
   })
 
   it('will not resend to a revoked address, and changes nothing', async () => {

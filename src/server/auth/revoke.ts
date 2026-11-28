@@ -6,7 +6,7 @@ import { describeRevokeOutcome, revokeAccess } from './revocation.ts'
  * Entry point for `npm run revoke -- <email>` and `make revoke EMAIL=<email>`.
  * Marks an address revoked and ends its sessions.
  * Exits 0 when it is revoked afterwards, including when it already was,
- * and 1 when it has no invitation.
+ * and 1 when it has no invitation or is the last platform admin who can sign in.
  */
 
 const USAGE = 'Usage: npm run revoke -- person@example.com   (or: make revoke EMAIL=person@example.com)'
@@ -24,7 +24,7 @@ async function main(argv: readonly string[]): Promise<number> {
 
   try {
     const outcome = await revokeAccess(connection.db, { email, now: new Date(), actor: { kind: 'operator' }, surface: 'cli' })
-    const ok = outcome.kind !== 'not_invited'
+    const ok = outcome.kind === 'revoked' || outcome.kind === 'already_revoked'
     const stream = ok ? process.stdout : process.stderr
 
     stream.write(`${describeRevokeOutcome(outcome)}\n`)

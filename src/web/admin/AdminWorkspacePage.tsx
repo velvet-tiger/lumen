@@ -3,10 +3,12 @@ import type { FormEvent } from 'react'
 import { Link, useParams } from 'react-router'
 
 import { fetchAdminAccounts, fetchAdminWorkspace, renameWorkspace, setMemberRole } from '../api/adminApi.ts'
-import type { AdminAccount, AdminWorkspaceDetail } from '../api/adminApi.ts'
+import type { AdminAccount, AdminAccounts, AdminWorkspaceDetail } from '../api/adminApi.ts'
 import { applyChange } from '../api/applyChange.ts'
 import { messageOf } from '../api/request.ts'
 import { useApiRead } from '../api/useApiRead.ts'
+import type { ReadState } from '../api/useApiRead.ts'
+import { useInFlight } from '../api/useInFlight.ts'
 import { ROLES } from '../api/workspaceApi.ts'
 import type { Role } from '../api/workspaceApi.ts'
 import { Notice } from '../components/Notice.tsx'
@@ -20,7 +22,9 @@ import { Select } from '../components/ui/select.tsx'
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '../components/ui/table.tsx'
 import { NotFoundPage } from '../pages/NotFoundPage.tsx'
 import { useSignedInSession } from '../session/sessionContext.ts'
-import { formatDate, roleLabel } from '../workspace/labels.ts'
+import { InvitationExpiry } from '../workspace/InvitationExpiry.tsx'
+import { roleLabel } from '../workspace/labels.ts'
+import { RoleSelect } from '../workspace/RoleSelect.tsx'
 import { ADMIN_PAGE_PATH } from './adminPaths.ts'
 
 function roleFrom(value: string): Role | undefined {
@@ -38,6 +42,9 @@ export function AdminWorkspacePage() {
   const detail = useApiRead((signal) => fetchAdminWorkspace(workspaceSlug, signal), workspaceSlug)
   const accounts = useApiRead(fetchAdminAccounts, 'accounts')
   const [notice, setNotice] = useState<NoticeValue | null>(null)
+  const { busy, run } = useInFlight()
+  // When the page was opened, for marking invitations expired.
+  const [now] = useState(() => Date.now())
 
   if (detail.state.kind === 'refused' && detail.state.status === 404) {
     return <NotFoundPage />
@@ -58,17 +65,18 @@ export function AdminWorkspacePage() {
   }
   const failed = (text: string): void => setNotice({ tone: 'error', text })
 
-  const setRole = async (accountId: string, label: string, email: string, role: Role): Promise<void> => {
-    const outcome = await applyChange(() => setMemberRole(workspaceSlug, accountId, role))
+  const setRole = (accountId: string, label: string, email: string, role: Role): Promise<void> =>
+    run(accountId, async () => {
+      const outcome = await applyChange(() => setMemberRole(workspaceSlug, accountId, role))
 
-    if (outcome.kind === 'failed') {
-      failed(outcome.message)
-      return
-    }
+      if (outcome.kind === 'failed') {
+        failed(outcome.message)
+        return
+      }
 
-    const verb = outcome.value.result === 'added' ? 'was added as' : 'is now'
-    await changed(`${label} ${verb} ${roleLabel(role).toLowerCase()}.`, email === session.account.email)
-  }
+      const verb = outcome.value.result === 'added' ? 'was added as' : 'is now'
+      await changed(`${label} ${verb} ${roleLabel(role).toLowerCase()}.`, email === session.account.email)
+    })
 
   return (
     <main className="mx-auto flex max-w-4xl flex-col gap-8 p-4 sm:p-8">
@@ -89,12 +97,8 @@ export function AdminWorkspacePage() {
             onRenamed={(text) => void changed(text, session.workspaces.some((workspace) => workspace.slug === workspaceSlug))}
             onFailed={failed}
           />
-          <MembersSection
-            detail={detail.state.value}
-            accounts={accounts.state.kind === 'loaded' ? accounts.state.value.accounts : []}
-            onSetRole={setRole}
-          />
-          <InvitationsSection detail={detail.state.value} />
+          <MembersSection detail={detail.state.value} accounts={accounts.state} busy={busy} onSetRole={setRole} />
+          <InvitationsSection detail={detail.state.value} now={now} />
         </>
       ) : (
         <ReadStatus state={detail.state} what="the workspace" />
@@ -159,33 +163,15 @@ function RenameForm({
 function MembersSection({
   detail,
   accounts,
+  busy,
   onSetRole,
 }: {
   readonly detail: AdminWorkspaceDetail
-  readonly accounts: readonly AdminAccount[]
+  readonly accounts: ReadState<AdminAccounts>
+  /** The account whose role is being set, if any. */
+  readonly busy: string | null
   readonly onSetRole: (accountId: string, label: string, email: string, role: Role) => Promise<void>
 }) {
-  const memberIds = new Set(detail.members.map((member) => member.accountId))
-  // Only accounts that may sign in, and are not members yet.
-  const candidates = accounts.filter((account) => account.access === 'signed_in' && !memberIds.has(account.id))
-  const [adding, setAdding] = useState('')
-  const [role, setRole] = useState<Role>('owner')
-  const [busy, setBusy] = useState(false)
-
-  const add = async (event: FormEvent<HTMLFormElement>): Promise<void> => {
-    event.preventDefault()
-    const account = candidates.find((candidate) => candidate.id === adding)
-
-    if (account === undefined) {
-      return
-    }
-
-    setBusy(true)
-    await onSetRole(account.id, account.name, account.email, role)
-    setBusy(false)
-    setAdding('')
-  }
-
   return (
     <section aria-labelledby="admin-members-heading" className="flex flex-col gap-3">
       <h2 id="admin-members-heading" className="text-lg font-semibold text-ink">
@@ -208,24 +194,12 @@ function MembersSection({
                 <TableCell>{member.name}</TableCell>
                 <TableCell className="text-ink-muted">{member.email}</TableCell>
                 <TableCell>
-                  <Select
-                    aria-label={`Role for ${member.name}`}
-                    className="w-32"
+                  <RoleSelect
+                    label={`Role for ${member.name}`}
                     value={member.role}
-                    onChange={(event) => {
-                      const next = roleFrom(event.target.value)
-
-                      if (next !== undefined) {
-                        void onSetRole(member.accountId, member.name, member.email, next)
-                      }
-                    }}
-                  >
-                    {ROLES.map((option) => (
-                      <option key={option} value={option}>
-                        {roleLabel(option)}
-                      </option>
-                    ))}
-                  </Select>
+                    disabled={busy === member.accountId}
+                    onChange={(role) => void onSetRole(member.accountId, member.name, member.email, role)}
+                  />
                 </TableCell>
               </TableRow>
             ))}
@@ -234,43 +208,79 @@ function MembersSection({
       )}
 
       <h3 className="mt-2 font-medium text-ink">Add someone who has signed in</h3>
-      {candidates.length === 0 ? (
-        <p className="text-sm text-ink-muted">Everyone who has signed in is already a member. Invite an address to sign in from the admin page first.</p>
+      {accounts.kind === 'loaded' ? (
+        <AddMemberForm detail={detail} accounts={accounts.value.accounts} busy={busy !== null} onSetRole={onSetRole} />
       ) : (
-        <form className="flex flex-col gap-3 sm:flex-row sm:items-end" onSubmit={(event) => void add(event)}>
-          <Label className="flex-1">
-            Account
-            <Select required value={adding} onChange={(event) => setAdding(event.target.value)}>
-              <option value="" disabled>
-                Choose someone
-              </option>
-              {candidates.map((account) => (
-                <option key={account.id} value={account.id}>
-                  {account.name} ({account.email})
-                </option>
-              ))}
-            </Select>
-          </Label>
-          <Label className="sm:w-40">
-            Role
-            <Select value={role} onChange={(event) => setRole(roleFrom(event.target.value) ?? 'owner')}>
-              {ROLES.map((option) => (
-                <option key={option} value={option}>
-                  {roleLabel(option)}
-                </option>
-              ))}
-            </Select>
-          </Label>
-          <Button type="submit" disabled={busy || adding === ''} aria-busy={busy}>
-            {busy ? 'Adding…' : 'Add'}
-          </Button>
-        </form>
+        <ReadStatus state={accounts} what="the accounts" />
       )}
     </section>
   )
 }
 
-function InvitationsSection({ detail }: { readonly detail: AdminWorkspaceDetail }) {
+function AddMemberForm({
+  detail,
+  accounts,
+  busy,
+  onSetRole,
+}: {
+  readonly detail: AdminWorkspaceDetail
+  readonly accounts: readonly AdminAccount[]
+  readonly busy: boolean
+  readonly onSetRole: (accountId: string, label: string, email: string, role: Role) => Promise<void>
+}) {
+  const memberIds = new Set(detail.members.map((member) => member.accountId))
+  // Only accounts that may sign in, and are not members yet.
+  const candidates = accounts.filter((account) => account.access === 'signed_in' && !memberIds.has(account.id))
+  const [adding, setAdding] = useState('')
+  const [role, setRole] = useState<Role>('owner')
+
+  if (candidates.length === 0) {
+    return <p className="text-sm text-ink-muted">Everyone who has signed in is already a member. Invite an address to sign in from the admin page first.</p>
+  }
+
+  const add = async (event: FormEvent<HTMLFormElement>): Promise<void> => {
+    event.preventDefault()
+    const account = candidates.find((candidate) => candidate.id === adding)
+
+    if (account !== undefined) {
+      await onSetRole(account.id, account.name, account.email, role)
+      setAdding('')
+    }
+  }
+
+  return (
+    <form className="flex flex-col gap-3 sm:flex-row sm:items-end" onSubmit={(event) => void add(event)}>
+      <Label className="flex-1">
+        Account
+        <Select required value={adding} onChange={(event) => setAdding(event.target.value)}>
+          <option value="" disabled>
+            Choose someone
+          </option>
+          {candidates.map((account) => (
+            <option key={account.id} value={account.id}>
+              {account.name} ({account.email})
+            </option>
+          ))}
+        </Select>
+      </Label>
+      <Label className="sm:w-40">
+        Role
+        <Select value={role} onChange={(event) => setRole(roleFrom(event.target.value) ?? 'owner')}>
+          {ROLES.map((option) => (
+            <option key={option} value={option}>
+              {roleLabel(option)}
+            </option>
+          ))}
+        </Select>
+      </Label>
+      <Button type="submit" disabled={busy || adding === ''} aria-busy={busy}>
+        {busy ? 'Adding…' : 'Add'}
+      </Button>
+    </form>
+  )
+}
+
+function InvitationsSection({ detail, now }: { readonly detail: AdminWorkspaceDetail; readonly now: number }) {
   return (
     <section aria-labelledby="admin-invitations-heading" className="flex flex-col gap-3">
       <h2 id="admin-invitations-heading" className="text-lg font-semibold text-ink">
@@ -293,7 +303,7 @@ function InvitationsSection({ detail }: { readonly detail: AdminWorkspaceDetail 
                 <TableCell>{invitation.email}</TableCell>
                 <TableCell>{roleLabel(invitation.role)}</TableCell>
                 <TableCell>
-                  <time dateTime={invitation.expiresAt}>{formatDate(invitation.expiresAt)}</time>
+                  <InvitationExpiry expiresAt={invitation.expiresAt} now={now} />
                 </TableCell>
               </TableRow>
             ))}
