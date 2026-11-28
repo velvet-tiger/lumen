@@ -10,7 +10,7 @@ related:
 
 # State tracker
 
-Last evaluated 2026-11-28.
+Last evaluated 2026-11-29.
 
 Tick an item only when its work exists and is verified: code that builds and is tested, or a decision recorded in the plan's §12. Update this file in the same change as the work.
 
@@ -20,7 +20,7 @@ Tick an item only when its work exists and is verified: code that builds and is 
 
 ## Snapshot
 
-**The app scaffold is built (LIT-9).** It has a Hono server, Postgres with Drizzle migrations, a pg-boss worker, a React UI and `/healthz`, with tests against real Postgres. Google sign-in for invited addresses is built (LIT-12) and works against real Google. Workspaces, roles and workspace isolation are built (LIT-15) on Better Auth's organization plugin, behind Lumen's own routes (ADR-0003). The app shell (LIT-17) reads the real session, which now lists the person's workspaces. The audit log is built (LIT-13, ADR-0004): every L0 security event writes an append-only entry in the same transaction as its change. The admin screens are built (LIT-16, ADR-0005): a platform admin sets up workspaces and invites the first people from the UI, and owners manage members and invitations in each workspace's Settings. No records yet. The plan is agreed in outline, with three decisions and one question still open.
+**The app scaffold is built (LIT-9).** It has a Hono server, Postgres with Drizzle migrations, a pg-boss worker, a React UI and `/healthz`, with tests against real Postgres. Google sign-in for invited addresses is built (LIT-12) and works against real Google. Workspaces, roles and workspace isolation are built (LIT-15) on Better Auth's organization plugin, behind Lumen's own routes (ADR-0003). The app shell (LIT-17) reads the real session, which now lists the person's workspaces. The audit log is built (LIT-13, ADR-0004): every L0 security event writes an append-only entry in the same transaction as its change. The admin screens are built (LIT-16, ADR-0005): a platform admin sets up workspaces and invites the first people from the UI, and owners manage members and invitations in each workspace's Settings. The record engine is built (LIT-20, ADR-0006): one `record` table, a type registry in code and a service for create, read, list, update, archive, restore and hard delete. No record types exist yet, so there are no records, and no routes or screens for them. The plan is agreed in outline, with three decisions and one question still open.
 
 ## What to work on next
 
@@ -59,7 +59,7 @@ These issues have nothing left blocking them:
 ## L1: Records and handbook
 
 - [x] LIT-19 Decide how records are stored (D3). Decided as decision 21: one generic `record` table (ADR-0006)
-- [ ] LIT-20 Record engine
+- [x] LIT-20 Record engine. Built and tested (ADR-0006). One `record` table (migration 0007) with the envelope columns, CHECK constraints on title, slug, classification, fields and revision, a unique slug per workspace and type, and `workspace_id` that refuses a workspace delete while it has records. `record` is in the scope registry. The type registry (`src/server/records/`) declares each type's Zod fields schema, statuses, review interval in months, classification, owner rule and allowed links, and gives JSON Schema for a type's fields for LIT-25 and the MCP tools. The service (`src/server/services/records.ts`) checks every write against the type, derives a slug from the title, sets the review date from the type, and uses the revision for optimistic concurrency: a write on an old revision answers `stale` with the current version. Any role reads; editors and owners write; viewers get `forbidden`; a record outside the caller's scope is `not_found`. Hard delete is for platform admins only, on archived records. Every write records `record.created`, `record.updated`, `record.archived`, `record.restored` or `record.deleted` in the same transaction. A stored record that no longer matches its type makes reads throw. Known limits: the production registry is empty until LIT-27 to LIT-31; no capabilities (LIT-23); no revision history (LIT-21); an owner is checked to be a Person in any workspace, and owner visibility across workspaces waits on LIT-22; hard-deleting a Person leaves the records it owned with no owner, even where the type requires one; no routes or screens (LIT-25, LIT-26)
 - [ ] LIT-21 Revisions, history and revert
 - [ ] LIT-22 Links between records, including across workspaces
 - [ ] LIT-23 Capabilities taxonomy
