@@ -6,7 +6,7 @@ Lumen is an internal tool. It is not part of the Literad product, and Literad's 
 
 ## Current state
 
-**The app scaffold is built (LIT-9), with the app shell (LIT-17).** It has a Hono server, Postgres with Drizzle migrations, pg-boss jobs, a React UI with a workspace switcher, and a health check. There are no records, auth or workspaces yet. The UI runs on a placeholder session in `src/web/session/placeholderSessionSource.ts` until LIT-12 and LIT-15 replace it. Sign-in waits on the LIT-7 spike, and the record schema waits on D3 (LIT-19).
+**The app scaffold is built (LIT-9), with the app shell (LIT-17) and Google sign-in (LIT-12).** It has a Hono server, Postgres with Drizzle migrations, pg-boss jobs, a React UI with a workspace switcher, and a health check. Sign-in is Better Auth with Google only, limited to invited addresses in `AUTH_ALLOWED_DOMAINS`. The code is in `src/server/auth/`. There are no records or workspaces yet, so every signed-in person sees "not in any workspace" until LIT-15. Real Google sign-in has not been tried in a browser. The record schema waits on D3 (LIT-19).
 
 - What is built, and what to work on next: [`docs/plans/state-tracker.md`](docs/plans/state-tracker.md). Read it first.
 - The full plan, with every decision so far: [`docs/plans/plan.md`](docs/plans/plan.md). Only items in its §12 "Decided" table are decided. Everything else is a proposal.
@@ -58,7 +58,7 @@ Built means the scaffold uses it. The stack is still a proposal in the plan's §
 | UI | React, Vite, React Router, Tailwind, shadcn/ui on Radix. Design tokens in `src/web/styles.css`, kit in `src/web/components/ui/` | Built |
 | Tests | Vitest. Server tests against real Postgres in Docker. UI tests in jsdom with Testing Library | Built |
 | Lint | oxlint. No formatter | Built |
-| Auth | Better Auth, pending LIT-7 | Not built |
+| Auth | Better Auth, pinned at exactly 1.7.28 (LIT-7 still open). Google sign-in only, mounted at `/v1/auth` | Built for sign-in. Organisations, API keys and OAuth for MCP not built |
 | MCP | Official TypeScript MCP SDK, Streamable HTTP at `/mcp` | Not built |
 | Hosting | Pending the region decision (LIT-5) | Not built |
 
@@ -75,10 +75,11 @@ Run `make help` for the full list. Docker must be running.
 | `make lint` | oxlint |
 | `make worker` | Runs the background job worker |
 | `make migrate` | Applies Drizzle migrations and installs pg-boss's schema. Safe to re-run |
+| `make invite EMAIL=...` | Invites an address to sign in. Refuses an address outside `AUTH_ALLOWED_DOMAINS`. Inviting again changes nothing. Also `npm run invite -- <email>` |
 | `make db-generate` | Generates a migration from `src/server/db/schema/` |
 | `make build` | Builds the UI into `dist/web`. The server serves it when it exists |
 
-Postgres has no fixed host port. `make up` reads the port Docker assigned and writes `DATABASE_URL` and `TEST_DATABASE_URL` into `.env.local`, which overrides `.env`. Read configuration through `src/server/config.ts`. Nothing else reads `process.env`.
+Postgres has no fixed host port. `make up` reads the port Docker assigned and writes `DATABASE_URL` and `TEST_DATABASE_URL` into `.env.local`, which overrides `.env`. Read configuration through `src/server/config.ts`. Nothing else reads `process.env`. Better Auth reads a few variables itself, such as `NODE_ENV` and `BETTER_AUTH_TELEMETRY`. `src/server/auth/createAuth.ts` passes every setting it can explicitly, so those reads change nothing it relies on.
 
 ## Repository layout
 
@@ -95,11 +96,12 @@ lumen/
 │   │   ├── app.ts         # createApp(deps): the Hono app
 │   │   ├── server.ts      # Web service entry point
 │   │   ├── worker.ts      # Job worker entry point
+│   │   ├── auth/          # Sign-in: Better Auth setup, the sign-in policy, invitations, `make invite`
 │   │   ├── services/      # Behaviour. Knows nothing about HTTP. REST, MCP and the UI share it
 │   │   ├── routes/        # Thin HTTP adapters over services/
 │   │   ├── db/            # Connection, schema barrel, migrations
 │   │   ├── jobs/          # pg-boss queue and job definitions
-│   │   └── testing/       # Test database and logger helpers
+│   │   └── testing/       # Test database, logger and sign-in helpers
 │   └── web/               # React UI, built by Vite
 └── docs/
     ├── index.md       # Start of the docs

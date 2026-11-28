@@ -20,13 +20,13 @@ Tick an item only when its work exists and is verified: code that builds and is 
 
 ## Snapshot
 
-**The app scaffold is built (LIT-9).** It has a Hono server, Postgres with Drizzle migrations, a pg-boss worker, a React UI and `/healthz`, with tests against real Postgres. The app shell (LIT-17) runs on a placeholder session. Nothing a user can do yet: no sign-in, workspaces or records. The plan is agreed in outline, with four decisions and one question still open.
+**The app scaffold is built (LIT-9).** It has a Hono server, Postgres with Drizzle migrations, a pg-boss worker, a React UI and `/healthz`, with tests against real Postgres. Google sign-in for invited addresses is built (LIT-12) but not yet tried against real Google. The app shell (LIT-17) reads the real session, which has no workspaces until LIT-15, so a signed-in person sees "not in any workspace". No records yet. The plan is agreed in outline, with four decisions and one question still open.
 
 ## What to work on next
 
 These issues have nothing left blocking them:
 
-1. **LIT-7: Spike on Better Auth (D2).** Blocks sign-in, workspaces and everything after them.
+1. **LIT-7: Spike on Better Auth (D2).** Sign-in is built on the pinned version. The combined test still blocks workspaces and everything after them.
 2. **LIT-10: Run CI on every push.** The commands it needs now exist.
 3. **LIT-5: Decide the hosting region (D4).** Blocks the staging deploy and attachments.
 4. **LIT-19: Decide how records are stored (D3).** Blocks the record engine in L1. Can start now.
@@ -45,17 +45,17 @@ These issues have nothing left blocking them:
 
 - [ ] LIT-5 Decide the hosting region (D4)
 - [x] LIT-6 Decide where the repository lives (D6). Decided as decision 15: `literad/lumen` on GitHub. The Linear issue is still open
-- [~] LIT-7 Spike: confirm Better Auth covers Lumen's auth needs (D2). The docs review is recorded in ADR-0002, provisional. Missing: a pinned version checked against the npm package, and one combined test of all five needs.
+- [~] LIT-7 Spike: confirm Better Auth covers Lumen's auth needs (D2). The docs review is recorded in ADR-0002, provisional. better-auth is now pinned at exactly 1.7.28 and its Google sign-in is checked against the package (LIT-12). Missing: one combined test of all five needs, including organisations, API keys, the passkey and OAuth for MCP.
 - [x] LIT-8 Set up the repository and agent docs
 - [x] LIT-9 Scaffold the app: server, UI, database and tests. `make setup` on a fresh copy, then `make test`, `make typecheck` and `make lint`, all pass. No app tables yet: they wait on D3
 - [ ] LIT-10 Run CI on every push
 - [ ] LIT-11 Deploy Lumen to staging
-- [ ] LIT-12 Google Workspace sign-in, invitation only
+- [~] LIT-12 Google Workspace sign-in, invitation only. Built and tested: Better Auth with Google only, a sign-in gate that refuses unverified, uninvited and wrong-domain addresses on every sign-in, the invitation table, `make invite`, `GET /v1/session`, the sign-in page and sign-out. Tests drive the real Better Auth flow against Postgres with only Google's token endpoint stubbed. Missing: a sign-in with a real Google OAuth client in a browser, which needs a client created per README.md. Open sessions are not ended when an invitation is deleted or a domain is removed; they last until they expire (Better Auth's default, 7 days). Sign-in events go to the log stream only, until LIT-13. `npm audit --omit=dev` now lists drizzle-kit's moderate esbuild advisory (GHSA-67mh-4wv8-2f99), because better-auth names drizzle-kit as an optional peer and npm then counts it as production. Lumen never loads drizzle-kit at runtime
 - [ ] LIT-13 Audit log
 - [ ] LIT-14 Break-glass passkey sign-in for the platform admin
 - [ ] LIT-15 Workspaces, roles and workspace isolation
 - [ ] LIT-16 Admin screens: workspaces, invitations and members
-- [~] LIT-17 App shell and workspace switcher. Shell, switcher, account menu, tokens and component kit are built and tested, on laptop and phone. Missing: real data. The session is a placeholder until LIT-12 (sign-in) and LIT-15 (workspaces), so "sees only their workspaces" is not yet true. The placeholder ships in `make build` output with only a visible badge, so swap it before any deploy. Also needs the design review before L1 screens build on it
+- [~] LIT-17 App shell and workspace switcher. Shell, switcher, account menu, tokens and component kit are built and tested, on laptop and phone. The placeholder session is gone: the shell reads the real session from `/v1/session` (LIT-12). Missing: workspaces. The session lists none until LIT-15, so the switcher has nothing to show yet. Also needs the design review before L1 screens build on it
 - [ ] LIT-18 Access-review export
 
 ## L1: Records and handbook
