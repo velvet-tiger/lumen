@@ -1,0 +1,856 @@
+import { randomUUID } from 'node:crypto'
+
+import { z } from 'zod'
+
+import type { AuditActor, AuditSurface } from '../audit/events.ts'
+import { recordAuditEntry } from '../audit/record.ts'
+import { isPlatformAdmin } from '../auth/platformAdmins.ts'
+import { drizzleAuditWriter } from '../db/auditWrites.ts'
+import type { Database } from '../db/connection.ts'
+import { classifyRecordConstraint } from '../db/recordConstraints.ts'
+import type { RecordConstraintRefusal } from '../db/recordConstraints.ts'
+import { findOwnerType, findRecord, findRecordForPlatformAdmin, listRecords, RECORD_POSITION_TIME_PATTERN } from '../db/recordReads.ts'
+import type { RecordPosition, RecordRow } from '../db/recordReads.ts'
+import { deleteArchivedRecordAtRevision, insertRecord, updateRecordAtRevision } from '../db/recordWrites.ts'
+import type { NewRecordRow, RecordChanges, RecordState } from '../db/recordWrites.ts'
+import { findReachableWorkspace, loadWorkspaceScope } from '../db/workspaceScope.ts'
+import type { ScopedWorkspace, WorkspaceScope } from '../db/workspaceScope.ts'
+import type { Logger } from '../logger.ts'
+import { classificationSchema } from '../records/classification.ts'
+import type { Classification } from '../records/classification.ts'
+import { checkFields, envelopeRefusal, toRecordIssues } from '../records/recordRules.ts'
+import type { EnvelopeRefusal, RecordIssue } from '../records/recordRules.ts'
+import { PERSON_RECORD_TYPE } from '../records/recordTypes.ts'
+import type { RecordFields, RecordTypeDefinition, RecordTypeRegistry } from '../records/recordTypes.ts'
+import { addMonths } from '../records/reviewDate.ts'
+import { recordSlugSchema, slugFromTitle } from '../records/slug.ts'
+import { isRealTime } from './audit.ts'
+import type { SignedInAccount } from './session.ts'
+
+/**
+ * The record engine (LIT-20): create, read, list, update, archive, restore
+ * and hard-delete records of any type in the registry. Knows nothing about
+ * HTTP: the REST routes (LIT-25) and the MCP tools (L2) call it.
+ *
+ * Every call reads the caller's workspace scope first. A workspace outside
+ * it, and a record in one, is `not_found`, exactly like one that does not
+ * exist. Any role may read. Writing needs editor or owner, or `forbidden`.
+ * Hard delete is the exception: platform admins only, with no membership
+ * needed (ADR-0005).
+ *
+ * Every change after create names the revision it was based on. A record
+ * that has moved on answers `stale`, with its current version, so the
+ * caller re-reads rather than overwrites (plan §9.1).
+ *
+ * Every write commits with its audit entry. The log stream carries ids only,
+ * never an email address or a title.
+ *
+ * Not built here: capabilities (LIT-23), revision history (LIT-21), links
+ * (LIT-22).
+ */
+
+/** Someone signed in, acting on their own behalf. `WorkspaceCaller` fits this shape. */
+export interface RecordCaller {
+  readonly account: SignedInAccount
+  /** Where the request came from, for the audit log. */
+  readonly surface: AuditSurface
+}
+
+export type RecordRefusal =
+  /** No such workspace or record, or one the caller cannot reach. Hard delete: also a caller who is not a platform admin. */
+  | 'not_found'
+  /** The caller is a viewer in the workspace. */
+  | 'forbidden'
+  /** The input has the wrong shape. `issues` says where. */
+  | 'invalid_input'
+  /** The registry has no such type. */
+  | 'unknown_type'
+  | 'invalid_title'
+  | 'invalid_slug'
+  /** No slug was given, and the title gives none. */
+  | 'slug_required'
+  /** Another record of the same type in the workspace has this slug. */
+  | 'slug_taken'
+  | EnvelopeRefusal
+  /** Not on the classification scale. */
+  | 'invalid_classification'
+  /** The owner is not a record of type `person`, or does not exist. */
+  | 'invalid_owner'
+  /** The fields break the type's schema. `issues` says where. */
+  | 'invalid_fields'
+  /** Not a `YYYY-MM-DD` date. */
+  | 'invalid_review_by'
+  /** An archived record cannot be changed. Restore it first. */
+  | 'archived'
+  | 'already_archived'
+  /** Restore and hard delete need an archived record. */
+  | 'not_archived'
+  | 'invalid_cursor'
+
+/** A record as callers see it. `fields` are the type's schema output. */
+export interface RecordView {
+  readonly id: string
+  readonly workspaceId: string
+  readonly type: string
+  readonly title: string
+  readonly slug: string
+  readonly status: string
+  readonly ownerId: string | null
+  readonly body: string
+  readonly fields: RecordFields
+  readonly classification: Classification | null
+  /** `YYYY-MM-DD`, or null for no review date. */
+  readonly reviewBy: string | null
+  readonly revision: number
+  readonly archivedAt: Date | null
+  readonly createdAt: Date
+  readonly updatedAt: Date
+}
+
+type Refused = { readonly kind: 'refused'; readonly refusal: RecordRefusal; readonly issues: readonly RecordIssue[] }
+
+export type RecordOutcome<Value> = { readonly kind: 'ok'; readonly value: Value } | Refused
+
+/** A change based on an old revision changes nothing and gives back the record as it is now. */
+export type RecordWriteOutcome<Value> = RecordOutcome<Value> | { readonly kind: 'stale'; readonly current: RecordView }
+
+/**
+ * A stale hard delete gives back the current revision only. The admin may
+ * not be a member of the record's workspace, so they see no content.
+ */
+export type RecordDeleteOutcome = RecordOutcome<null> | { readonly kind: 'stale'; readonly revision: number }
+
+export interface RecordPage {
+  readonly records: readonly RecordView[]
+  /** Pass back to get the next page. Null on the last page. */
+  readonly nextCursor: string | null
+}
+
+/** `fields` is checked against the type's schema, so its shape is whatever JSON the caller sent. */
+export interface CreateRecordInput {
+  readonly type: string
+  readonly title: string
+  /** Derived from the title when left out. */
+  readonly slug?: string
+  readonly status: string
+  readonly ownerId?: string | null
+  readonly body: string
+  readonly fields: unknown
+  readonly classification?: Classification | null
+  /** Today plus the type's review interval when left out. Null for no review date. */
+  readonly reviewBy?: string | null
+}
+
+/** Only what is given changes. `fields` replaces the fields as a whole. */
+export interface RecordChangeInput {
+  readonly title?: string
+  readonly slug?: string
+  readonly status?: string
+  readonly ownerId?: string | null
+  readonly body?: string
+  readonly fields?: unknown
+  readonly classification?: Classification | null
+  readonly reviewBy?: string | null
+}
+
+export interface UpdateRecordInput {
+  readonly expectedRevision: number
+  readonly changes: RecordChangeInput
+}
+
+export interface RevisionInput {
+  readonly expectedRevision: number
+}
+
+export interface ListRecordsInput {
+  readonly type?: string
+  readonly includeArchived?: boolean
+  /** 1 to RECORD_PAGE_LIMIT_MAX. */
+  readonly limit?: number
+  /** From a previous page's `nextCursor`. */
+  readonly cursor?: string
+}
+
+/** The most records one page holds. */
+export const RECORD_PAGE_LIMIT_MAX = 100
+
+/** A page's size when the caller names none. */
+export const RECORD_PAGE_LIMIT_DEFAULT = 50
+
+export interface RecordServiceDependencies {
+  readonly db: Database
+  readonly registry: RecordTypeRegistry
+  readonly logger: Logger
+  readonly now: () => Date
+}
+
+export interface RecordService {
+  readonly create: (caller: RecordCaller, workspaceSlug: string, input: CreateRecordInput) => Promise<RecordOutcome<RecordView>>
+  readonly get: (caller: RecordCaller, workspaceSlug: string, recordId: string) => Promise<RecordOutcome<RecordView>>
+  /** Most recently updated first. Archived records only with `includeArchived`. */
+  readonly list: (caller: RecordCaller, workspaceSlug: string, input: ListRecordsInput) => Promise<RecordOutcome<RecordPage>>
+  readonly update: (
+    caller: RecordCaller,
+    workspaceSlug: string,
+    recordId: string,
+    input: UpdateRecordInput,
+  ) => Promise<RecordWriteOutcome<RecordView>>
+  readonly archive: (
+    caller: RecordCaller,
+    workspaceSlug: string,
+    recordId: string,
+    input: RevisionInput,
+  ) => Promise<RecordWriteOutcome<RecordView>>
+  readonly restore: (
+    caller: RecordCaller,
+    workspaceSlug: string,
+    recordId: string,
+    input: RevisionInput,
+  ) => Promise<RecordWriteOutcome<RecordView>>
+  /** Platform admins only, and only an archived record. Gone for good: there is no undo. */
+  readonly hardDelete: (caller: RecordCaller, recordId: string, input: RevisionInput) => Promise<RecordDeleteOutcome>
+}
+
+/** Thrown when a stored record breaks its type: an unknown type, a status it no longer allows, or fields that no longer match. A bug or a missing data migration (ADR-0006). */
+export class StoredRecordMismatchError extends Error {
+  override readonly name = 'StoredRecordMismatchError'
+}
+
+const typeNameSchema = z.string().min(1).max(100)
+const titleSchema = z.string().trim().min(1).max(200)
+const idSchema = z.string().min(1).max(200)
+const reviewBySchema = z.iso.date().nullable()
+const revisionSchema = z.number().int().min(1)
+
+const createInputSchema = z
+  .object({
+    type: typeNameSchema,
+    title: titleSchema,
+    slug: recordSlugSchema.optional(),
+    status: z.string().min(1).max(100),
+    ownerId: idSchema.nullable().optional(),
+    body: z.string(),
+    fields: z.unknown(),
+    classification: classificationSchema.nullable().optional(),
+    reviewBy: reviewBySchema.optional(),
+  })
+  .strict()
+
+const changesSchema = z
+  .object({
+    title: titleSchema.optional(),
+    slug: recordSlugSchema.optional(),
+    status: z.string().min(1).max(100).optional(),
+    ownerId: idSchema.nullable().optional(),
+    body: z.string().optional(),
+    fields: z.unknown().optional(),
+    classification: classificationSchema.nullable().optional(),
+    reviewBy: reviewBySchema.optional(),
+  })
+  .strict()
+  .refine((changes) => Object.values(changes).some((value) => value !== undefined), { message: 'Name at least one change' })
+
+const updateInputSchema = z.object({ expectedRevision: revisionSchema, changes: changesSchema }).strict()
+const revisionInputSchema = z.object({ expectedRevision: revisionSchema }).strict()
+
+const listInputSchema = z
+  .object({
+    type: typeNameSchema.optional(),
+    includeArchived: z.boolean().optional(),
+    limit: z.number().int().min(1).max(RECORD_PAGE_LIMIT_MAX).optional(),
+    cursor: z.string().min(1).max(500).optional(),
+  })
+  .strict()
+
+/** The refusal an input key gives when it is the one at fault. Any other key gives `invalid_input`. */
+const REFUSAL_BY_INPUT_KEY: Readonly<Record<string, RecordRefusal>> = {
+  title: 'invalid_title',
+  slug: 'invalid_slug',
+  classification: 'invalid_classification',
+  reviewBy: 'invalid_review_by',
+  cursor: 'invalid_cursor',
+}
+
+function refused(refusal: RecordRefusal, issues: readonly RecordIssue[] = []): Refused {
+  return { kind: 'refused', refusal, issues }
+}
+
+function ok<Value>(value: Value): { readonly kind: 'ok'; readonly value: Value } {
+  return { kind: 'ok', value }
+}
+
+/** Parses an input at the service boundary. A failure names the field at fault when it can. */
+function parseInput<Output>(schema: z.ZodType<Output>, input: unknown): RecordOutcome<Output> {
+  const parsed = schema.safeParse(input)
+
+  if (parsed.success) {
+    return ok(parsed.data)
+  }
+
+  const [first] = parsed.error.issues
+  const key = first?.path.map(String).find((segment) => REFUSAL_BY_INPUT_KEY[segment] !== undefined)
+
+  return refused(key === undefined ? 'invalid_input' : (REFUSAL_BY_INPUT_KEY[key] ?? 'invalid_input'), toRecordIssues(parsed.error, null))
+}
+
+function actorOf(caller: RecordCaller): AuditActor {
+  return { kind: 'account', accountId: caller.account.id, email: caller.account.email }
+}
+
+function canWrite(workspace: ScopedWorkspace): boolean {
+  return workspace.role === 'owner' || workspace.role === 'editor'
+}
+
+interface Reached {
+  readonly scope: WorkspaceScope
+  readonly workspace: ScopedWorkspace
+}
+
+/** The workspace, if the caller can reach it, or why not. Writes need editor or owner. */
+async function reach(db: Database, caller: RecordCaller, workspaceSlug: string, access: 'read' | 'write'): Promise<RecordOutcome<Reached>> {
+  const scope = await loadWorkspaceScope(db, caller.account.id)
+  const workspace = findReachableWorkspace(scope, workspaceSlug)
+
+  if (workspace === null) {
+    return refused('not_found')
+  }
+
+  if (access === 'write' && !canWrite(workspace)) {
+    return refused('forbidden')
+  }
+
+  return ok({ scope, workspace })
+}
+
+/**
+ * A stored row as callers see it, read back through its type. Throws
+ * `StoredRecordMismatchError` for a row that breaks its type: that is a bug,
+ * not something the caller can fix.
+ */
+function toView(registry: RecordTypeRegistry, row: RecordRow): RecordView {
+  const mismatch = (problem: string) => new StoredRecordMismatchError(`Stored record ${row.id} (type "${row.type}") ${problem}`)
+  const definition = registry.find(row.type)
+
+  if (definition === null) {
+    throw mismatch('has a type the registry does not know')
+  }
+
+  if (!definition.statuses.includes(row.status)) {
+    throw mismatch(`has status "${row.status}", which its type does not allow`)
+  }
+
+  const fields = definition.fields.safeParse(row.fields)
+
+  if (!fields.success) {
+    throw mismatch(`has fields that do not match its type: ${z.prettifyError(fields.error)}`)
+  }
+
+  // The database allows only the scale, so a parse failure is a broken constraint.
+  const classification = classificationSchema.nullable().parse(row.classification)
+
+  return { ...row, fields: fields.data, classification }
+}
+
+/** Why the owner may not own a record, or null when it may. Only a Person can own (plan §4). */
+async function ownerRefusal(db: Database, ownerId: string | null): Promise<RecordRefusal | null> {
+  if (ownerId === null) {
+    return null
+  }
+
+  return (await findOwnerType(db, ownerId)) === PERSON_RECORD_TYPE ? null : 'invalid_owner'
+}
+
+type Written<Value> = { readonly kind: 'written'; readonly value: Value } | { readonly kind: 'refused'; readonly refusal: RecordConstraintRefusal }
+
+/** Runs a write, turning a known record constraint violation into its refusal. Anything else is thrown. */
+async function refusingOnConstraint<Value>(write: () => Promise<Value>): Promise<Written<Value>> {
+  try {
+    return { kind: 'written', value: await write() }
+  } catch (error: unknown) {
+    const refusal = classifyRecordConstraint(error)
+
+    if (refusal === null) {
+      throw error
+    }
+
+    return { kind: 'refused', refusal }
+  }
+}
+
+/** Builds the service. Everything it touches arrives in `dependencies`. */
+export function createRecordService(dependencies: RecordServiceDependencies): RecordService {
+  return {
+    create: (caller, workspaceSlug, input) => createRecord(dependencies, caller, workspaceSlug, input),
+    get: (caller, workspaceSlug, recordId) => getRecord(dependencies, caller, workspaceSlug, recordId),
+    list: (caller, workspaceSlug, input) => listRecordPage(dependencies, caller, workspaceSlug, input),
+    update: (caller, workspaceSlug, recordId, input) => updateRecord(dependencies, caller, workspaceSlug, recordId, input),
+    archive: (caller, workspaceSlug, recordId, input) => moveRecord(dependencies, caller, { workspaceSlug, recordId, to: 'archived' }, input),
+    restore: (caller, workspaceSlug, recordId, input) => moveRecord(dependencies, caller, { workspaceSlug, recordId, to: 'active' }, input),
+    hardDelete: (caller, recordId, input) => hardDeleteRecord(dependencies, caller, recordId, input),
+  }
+}
+
+type CreateInput = z.infer<typeof createInputSchema>
+
+/** The row a create would insert, or why it may not. Reads only: the owner's type. */
+async function prepareCreate(
+  dependencies: RecordServiceDependencies,
+  workspaceId: string,
+  definition: RecordTypeDefinition,
+  input: CreateInput,
+): Promise<RecordOutcome<NewRecordRow>> {
+  const slug = input.slug ?? slugFromTitle(input.title)
+
+  if (slug === null) {
+    return refused('slug_required')
+  }
+
+  const envelope = { status: input.status, classification: input.classification ?? null, ownerId: input.ownerId ?? null }
+  const envelopeProblem = envelopeRefusal(definition, envelope)
+
+  if (envelopeProblem !== null) {
+    return refused(envelopeProblem)
+  }
+
+  const fields = checkFields(definition, input.fields)
+
+  if (fields.kind === 'invalid') {
+    return refused('invalid_fields', fields.issues)
+  }
+
+  const ownerProblem = await ownerRefusal(dependencies.db, envelope.ownerId)
+
+  if (ownerProblem !== null) {
+    return refused(ownerProblem)
+  }
+
+  const now = dependencies.now()
+
+  return ok({
+    id: randomUUID(),
+    workspaceId,
+    type: definition.name,
+    title: input.title,
+    slug,
+    ...envelope,
+    body: input.body,
+    fields: fields.fields,
+    reviewBy: input.reviewBy === undefined ? addMonths(now, definition.reviewIntervalMonths) : input.reviewBy,
+    revision: 1,
+    createdAt: now,
+    updatedAt: now,
+  })
+}
+
+async function createRecord(
+  dependencies: RecordServiceDependencies,
+  caller: RecordCaller,
+  workspaceSlug: string,
+  input: CreateRecordInput,
+): Promise<RecordOutcome<RecordView>> {
+  const { db, registry, logger } = dependencies
+  const parsed = parseInput(createInputSchema, input)
+
+  if (parsed.kind === 'refused') {
+    return parsed
+  }
+
+  const reached = await reach(db, caller, workspaceSlug, 'write')
+
+  if (reached.kind === 'refused') {
+    return reached
+  }
+
+  const definition = registry.find(parsed.value.type)
+
+  if (definition === null) {
+    return refused('unknown_type')
+  }
+
+  const prepared = await prepareCreate(dependencies, reached.value.workspace.id, definition, parsed.value)
+
+  if (prepared.kind === 'refused') {
+    return prepared
+  }
+
+  const written = await refusingOnConstraint(() =>
+    db.transaction(async (tx) => {
+      const row = await insertRecord(tx, prepared.value)
+
+      await recordAuditEntry(drizzleAuditWriter(tx), auditEntryFor(caller, 'record.created', row))
+      return row
+    }),
+  )
+
+  if (written.kind === 'refused') {
+    return refused(written.refusal)
+  }
+
+  logger.info('records: created', logFields(caller, written.value))
+  return ok(toView(registry, written.value))
+}
+
+type RecordAction = 'record.created' | 'record.updated' | 'record.archived' | 'record.restored' | 'record.deleted'
+
+/** The audit entry for a write. Never the title, the fields or the body. */
+function auditEntryFor(caller: RecordCaller, action: RecordAction, row: RecordRow) {
+  return {
+    action,
+    actor: actorOf(caller),
+    surface: caller.surface,
+    workspaceId: row.workspaceId,
+    targetId: row.id,
+    details: { type: row.type, slug: row.slug, revision: row.revision },
+  }
+}
+
+/** What the log stream gets about a write: ids, the type and the revision. */
+function logFields(caller: RecordCaller, row: RecordRow): Readonly<Record<string, string | number>> {
+  return { workspaceId: row.workspaceId, recordId: row.id, type: row.type, revision: row.revision, by: caller.account.id }
+}
+
+async function getRecord(
+  dependencies: RecordServiceDependencies,
+  caller: RecordCaller,
+  workspaceSlug: string,
+  recordId: string,
+): Promise<RecordOutcome<RecordView>> {
+  const reached = await reach(dependencies.db, caller, workspaceSlug, 'read')
+
+  if (reached.kind === 'refused') {
+    return reached
+  }
+
+  const row = await findRecord(dependencies.db, reached.value.scope, reached.value.workspace.id, recordId)
+
+  return row === null ? refused('not_found') : ok(toView(dependencies.registry, row))
+}
+
+const positionSchema = z.object({ t: z.string().regex(RECORD_POSITION_TIME_PATTERN), id: z.string().min(1).max(200) }).strict()
+
+/** An opaque cursor for a position. Pure. */
+export function encodeRecordCursor(position: RecordPosition): string {
+  return Buffer.from(JSON.stringify({ t: position.updatedAt, id: position.id })).toString('base64url')
+}
+
+/** The position a cursor names, or null when it is not one this service made. Pure. */
+export function decodeRecordCursor(cursor: string): RecordPosition | null {
+  let decoded: unknown
+
+  try {
+    decoded = JSON.parse(Buffer.from(cursor, 'base64url').toString('utf8'))
+  } catch (error: unknown) {
+    // Only text that is not JSON is expected here.
+    if (!(error instanceof SyntaxError)) {
+      throw error
+    }
+
+    return null
+  }
+
+  const parsed = positionSchema.safeParse(decoded)
+
+  // The pattern alone allows impossible dates, which Postgres would refuse with an error.
+  return parsed.success && isRealTime(parsed.data.t) ? { updatedAt: parsed.data.t, id: parsed.data.id } : null
+}
+
+async function listRecordPage(
+  dependencies: RecordServiceDependencies,
+  caller: RecordCaller,
+  workspaceSlug: string,
+  input: ListRecordsInput,
+): Promise<RecordOutcome<RecordPage>> {
+  const { db, registry } = dependencies
+  const parsed = parseInput(listInputSchema, input)
+
+  if (parsed.kind === 'refused') {
+    return parsed
+  }
+
+  const { type, includeArchived, cursor } = parsed.value
+  const limit = parsed.value.limit ?? RECORD_PAGE_LIMIT_DEFAULT
+  const after = cursor === undefined ? null : decodeRecordCursor(cursor)
+
+  if (cursor !== undefined && after === null) {
+    return refused('invalid_cursor')
+  }
+
+  const reached = await reach(db, caller, workspaceSlug, 'read')
+
+  if (reached.kind === 'refused') {
+    return reached
+  }
+
+  if (type !== undefined && registry.find(type) === null) {
+    return refused('unknown_type')
+  }
+
+  // One more than asked for says whether there is a next page.
+  const rows = await listRecords(db, reached.value.scope, reached.value.workspace.id, {
+    type: type ?? null,
+    includeArchived: includeArchived ?? false,
+    after,
+    limit: limit + 1,
+  })
+  const page = rows.slice(0, limit)
+  const last = page.at(-1)
+
+  return ok({
+    records: page.map(({ row }) => toView(registry, row)),
+    nextCursor: rows.length > limit && last !== undefined ? encodeRecordCursor(last.position) : null,
+  })
+}
+
+/** The record a change is about, as it is now, or why the change may not go ahead. */
+interface ChangeTarget {
+  readonly reached: Reached
+  readonly row: RecordRow
+  readonly view: RecordView
+}
+
+/**
+ * Reaches the record for a change based on `expectedRevision`. Refuses as
+ * `not_found` or `forbidden`, and answers `stale` when the record has moved
+ * on. Reads only.
+ */
+async function reachForChange(
+  dependencies: RecordServiceDependencies,
+  caller: RecordCaller,
+  workspaceSlug: string,
+  recordId: string,
+  expectedRevision: number,
+): Promise<RecordWriteOutcome<ChangeTarget>> {
+  const reached = await reach(dependencies.db, caller, workspaceSlug, 'write')
+
+  if (reached.kind === 'refused') {
+    return reached
+  }
+
+  const row = await findRecord(dependencies.db, reached.value.scope, reached.value.workspace.id, recordId)
+
+  if (row === null) {
+    return refused('not_found')
+  }
+
+  const view = toView(dependencies.registry, row)
+
+  return row.revision === expectedRevision ? ok({ reached: reached.value, row, view }) : { kind: 'stale', current: view }
+}
+
+/**
+ * Applies a change at the expected revision, with its audit entry, in one
+ * transaction. When the record moved on in the meantime, nothing changes and
+ * the answer is `stale` with the record as it is now.
+ */
+async function applyChange(
+  dependencies: RecordServiceDependencies,
+  caller: RecordCaller,
+  change: { readonly target: ChangeTarget; readonly state: RecordState; readonly action: RecordAction; readonly changes: RecordChanges },
+): Promise<RecordWriteOutcome<RecordView>> {
+  const { db, registry, logger } = dependencies
+  const { reached, row } = change.target
+  const revisionTarget = { workspaceId: reached.workspace.id, recordId: row.id, revision: row.revision, state: change.state }
+
+  const written = await refusingOnConstraint(() =>
+    db.transaction(async (tx) => {
+      const updated = await updateRecordAtRevision(tx, reached.scope, revisionTarget, change.changes)
+
+      if (updated !== null) {
+        await recordAuditEntry(drizzleAuditWriter(tx), auditEntryFor(caller, change.action, updated))
+      }
+
+      return updated
+    }),
+  )
+
+  if (written.kind === 'refused') {
+    return refused(written.refusal)
+  }
+
+  if (written.value === null) {
+    const current = await findRecord(db, reached.scope, reached.workspace.id, row.id)
+
+    return current === null ? refused('not_found') : { kind: 'stale', current: toView(registry, current) }
+  }
+
+  logger.info(`records: ${change.action.slice('record.'.length)}`, logFields(caller, written.value))
+  return ok(toView(registry, written.value))
+}
+
+type ParsedChanges = z.infer<typeof changesSchema>
+
+/** The record's envelope after `changes`. A value left out keeps the current one; null is a real value. */
+function nextEnvelope(view: RecordView, changes: ParsedChanges) {
+  return {
+    status: changes.status ?? view.status,
+    classification: changes.classification === undefined ? view.classification : changes.classification,
+    ownerId: changes.ownerId === undefined ? view.ownerId : changes.ownerId,
+  }
+}
+
+/** The changes to write, or why they break the record's type. Reads only: a new owner's type. */
+async function prepareChanges(
+  dependencies: RecordServiceDependencies,
+  view: RecordView,
+  changes: ParsedChanges,
+): Promise<RecordOutcome<RecordChanges>> {
+  const definition = dependencies.registry.find(view.type)
+
+  // toView has already read this record through its type.
+  if (definition === null) {
+    throw new StoredRecordMismatchError(`Stored record ${view.id} has a type the registry does not know`)
+  }
+
+  const envelopeProblem = envelopeRefusal(definition, nextEnvelope(view, changes))
+
+  if (envelopeProblem !== null) {
+    return refused(envelopeProblem)
+  }
+
+  const fields = changes.fields === undefined ? null : checkFields(definition, changes.fields)
+
+  if (fields?.kind === 'invalid') {
+    return refused('invalid_fields', fields.issues)
+  }
+
+  if (changes.ownerId !== undefined && changes.ownerId !== view.ownerId) {
+    const ownerProblem = await ownerRefusal(dependencies.db, changes.ownerId)
+
+    if (ownerProblem !== null) {
+      return refused(ownerProblem)
+    }
+  }
+
+  const { fields: _replaced, ...envelopeChanges } = changes
+
+  return ok({ ...envelopeChanges, ...(fields === null ? {} : { fields: fields.fields }), updatedAt: dependencies.now() })
+}
+
+async function updateRecord(
+  dependencies: RecordServiceDependencies,
+  caller: RecordCaller,
+  workspaceSlug: string,
+  recordId: string,
+  input: UpdateRecordInput,
+): Promise<RecordWriteOutcome<RecordView>> {
+  const parsed = parseInput(updateInputSchema, input)
+
+  if (parsed.kind === 'refused') {
+    return parsed
+  }
+
+  const target = await reachForChange(dependencies, caller, workspaceSlug, recordId, parsed.value.expectedRevision)
+
+  if (target.kind !== 'ok') {
+    return target
+  }
+
+  if (target.value.row.archivedAt !== null) {
+    return refused('archived')
+  }
+
+  const changes = await prepareChanges(dependencies, target.value.view, parsed.value.changes)
+
+  if (changes.kind === 'refused') {
+    return changes
+  }
+
+  return applyChange(dependencies, caller, { target: target.value, state: 'active', action: 'record.updated', changes: changes.value })
+}
+
+/** Archives a record (`to: 'archived'`) or restores it (`to: 'active'`). */
+async function moveRecord(
+  dependencies: RecordServiceDependencies,
+  caller: RecordCaller,
+  move: { readonly workspaceSlug: string; readonly recordId: string; readonly to: RecordState },
+  input: RevisionInput,
+): Promise<RecordWriteOutcome<RecordView>> {
+  const parsed = parseInput(revisionInputSchema, input)
+
+  if (parsed.kind === 'refused') {
+    return parsed
+  }
+
+  const target = await reachForChange(dependencies, caller, move.workspaceSlug, move.recordId, parsed.value.expectedRevision)
+
+  if (target.kind !== 'ok') {
+    return target
+  }
+
+  const archiving = move.to === 'archived'
+
+  if ((target.value.row.archivedAt !== null) === archiving) {
+    return refused(archiving ? 'already_archived' : 'not_archived')
+  }
+
+  const now = dependencies.now()
+
+  return applyChange(dependencies, caller, {
+    target: target.value,
+    state: archiving ? 'active' : 'archived',
+    action: archiving ? 'record.archived' : 'record.restored',
+    changes: { archivedAt: archiving ? now : null, updatedAt: now },
+  })
+}
+
+/**
+ * Deletes an archived record for good. Platform admins only: anyone else
+ * gets `not_found` before anything about the record is read. No membership
+ * is needed (ADR-0005), so nothing here shows the admin the record's content.
+ */
+async function hardDeleteRecord(
+  dependencies: RecordServiceDependencies,
+  caller: RecordCaller,
+  recordId: string,
+  input: RevisionInput,
+): Promise<RecordDeleteOutcome> {
+  const { db, logger } = dependencies
+
+  if (!(await isPlatformAdmin(db, caller.account.id))) {
+    return refused('not_found')
+  }
+
+  const parsed = parseInput(revisionInputSchema, input)
+
+  if (parsed.kind === 'refused') {
+    return parsed
+  }
+
+  const expectedRevision = parsed.value.expectedRevision
+  const refusal = deleteRefusal(await findRecordForPlatformAdmin(db, recordId), expectedRevision)
+
+  if (refusal !== null) {
+    return refusal
+  }
+
+  const deleted = await db.transaction(async (tx) => {
+    const row = await deleteArchivedRecordAtRevision(tx, recordId, expectedRevision)
+
+    if (row !== null) {
+      await recordAuditEntry(drizzleAuditWriter(tx), auditEntryFor(caller, 'record.deleted', row))
+    }
+
+    return row
+  })
+
+  if (deleted === null) {
+    // Changed between the read and the delete: answer for the record as it is now.
+    return deleteRefusal(await findRecordForPlatformAdmin(db, recordId), expectedRevision) ?? refused('not_found')
+  }
+
+  logger.info('records: deleted', logFields(caller, deleted))
+  return ok(null)
+}
+
+/** Why a hard delete at `expectedRevision` may not go ahead on `row`, or null when it may. Pure. */
+function deleteRefusal(row: RecordRow | null, expectedRevision: number): RecordDeleteOutcome | null {
+  if (row === null) {
+    return refused('not_found')
+  }
+
+  if (row.revision !== expectedRevision) {
+    return { kind: 'stale', revision: row.revision }
+  }
+
+  return row.archivedAt === null ? refused('not_archived') : null
+}

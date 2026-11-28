@@ -50,6 +50,13 @@
       "when": 1795863666557,
       "tag": "0006_audit_entry_hardening",
       "breakpoints": true
+    },
+    {
+      "idx": 7,
+      "version": "7",
+      "when": 1795900894005,
+      "tag": "0007_record",
+      "breakpoints": true
     }
   ]
 }

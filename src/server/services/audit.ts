@@ -59,7 +59,7 @@ const positionSchema = z.object({ t: z.string().regex(AUDIT_POSITION_TIME_PATTER
  * but Postgres has no year 0 and refuses it. Years 0001 to 9999 are well
  * inside both ranges (Postgres reads up to 294276 AD).
  */
-function isRealTime(time: string): boolean {
+export function isRealTime(time: string): boolean {
   const parsed = new Date(time)
 
   if (Number(time.slice(0, 4)) < 1) {

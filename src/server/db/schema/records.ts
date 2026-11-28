@@ -1,0 +1,76 @@
+import { sql } from 'drizzle-orm'
+import { check, date, index, integer, jsonb, pgTable, text, timestamp, unique } from 'drizzle-orm/pg-core'
+import type { AnyPgColumn } from 'drizzle-orm/pg-core'
+
+import { WORKSPACE_SLUG_PATTERN, workspace } from './workspaces.ts'
+
+/**
+ * Records (plan §4, §5.1, ADR-0006): one table for every type. The envelope
+ * columns have real types and CHECK constraints. The typed fields sit in
+ * `fields` and are checked in code against the type registry
+ * (`src/server/records/`), so `type` and `status` have no CHECK here: adding
+ * a type or a status is a code change, not a migration.
+ *
+ * Capabilities (LIT-23), revisions (LIT-21) and links (LIT-22) get their own
+ * tables. `revision` is the optimistic-concurrency counter only.
+ */
+
+/**
+ * The one classification scale, shared by every type that has one (plan
+ * §5.6, ISO 27001 A.5.12). A record of a type without a classification
+ * stores null.
+ */
+export const RECORD_CLASSIFICATIONS = ['none', 'internal', 'personal_information', 'health_information'] as const
+
+/**
+ * A record's slug appears in URLs, so it follows the workspace slug rule:
+ * lower-case letters, digits and single hyphens.
+ */
+export const RECORD_SLUG_PATTERN = WORKSPACE_SLUG_PATTERN
+
+export const record = pgTable(
+  'record',
+  {
+    id: text().primaryKey(),
+    // Restrict, unlike the membership tables, which cascade. A membership
+    // means nothing without its workspace, but records are the content.
+    // Lumen has no way to delete a workspace, and a delete made by hand
+    // must not take every record with it.
+    workspaceId: text()
+      .notNull()
+      .references(() => workspace.id, { onDelete: 'restrict' }),
+    type: text().notNull(),
+    title: text().notNull(),
+    slug: text().notNull(),
+    status: text().notNull(),
+    // A record of type `person`. The service checks the type. Owners become
+    // links in LIT-22.
+    ownerId: text().references((): AnyPgColumn => record.id, { onDelete: 'set null' }),
+    // Markdown. May be empty.
+    body: text().notNull(),
+    fields: jsonb().notNull(),
+    classification: text(),
+    // A calendar date, read and written as `YYYY-MM-DD`.
+    reviewBy: date({ mode: 'string' }),
+    revision: integer().notNull(),
+    archivedAt: timestamp({ withTimezone: true }),
+    createdAt: timestamp({ withTimezone: true }).defaultNow().notNull(),
+    updatedAt: timestamp({ withTimezone: true }).defaultNow().notNull(),
+  },
+  (table) => [
+    // The service maps a clash on this to `slug_taken` (db/recordConstraints.ts).
+    unique('record_workspace_id_type_slug_unique').on(table.workspaceId, table.type, table.slug),
+    index('record_workspace_id_type_idx').on(table.workspaceId, table.type),
+    index('record_owner_id_idx').on(table.ownerId),
+    index('record_review_by_idx').on(table.reviewBy),
+    index('record_status_idx').on(table.status),
+    check('record_title_check', sql`length(btrim(title)) > 0`),
+    check('record_slug_check', sql.raw(`slug ~ '${RECORD_SLUG_PATTERN}'`)),
+    check(
+      'record_classification_check',
+      sql.raw(`classification is null or classification in (${RECORD_CLASSIFICATIONS.map((value) => `'${value}'`).join(', ')})`),
+    ),
+    check('record_fields_check', sql`jsonb_typeof(fields) = 'object'`),
+    check('record_revision_check', sql`revision >= 1`),
+  ],
+)
