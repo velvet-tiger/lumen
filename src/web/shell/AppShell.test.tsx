@@ -1,5 +1,5 @@
-import { screen, within } from '@testing-library/react'
-import { describe, expect, it } from 'vitest'
+import { act, screen, waitFor, within } from '@testing-library/react'
+import { afterEach, describe, expect, it, vi } from 'vitest'
 
 import type { Session } from '../session/session.ts'
 import { fakeSessionSource, renderApp } from '../testing/renderApp.tsx'
@@ -14,11 +14,48 @@ const session: Session = {
   ],
 }
 
-async function openSwitcher(user: ReturnType<typeof renderApp>['user']): Promise<HTMLElement> {
-  await user.click(await screen.findByRole('button', { name: /workspace/i }))
+type User = ReturnType<typeof renderApp>['user']
+
+async function openSwitcher(user: User, within_: HTMLElement = document.body): Promise<HTMLElement> {
+  await user.click(await within(within_).findByRole('button', { name: /workspace/i }))
 
   return screen.findByRole('menu')
 }
+
+async function openAccountMenu(user: User): Promise<HTMLElement> {
+  await user.click(await screen.findByRole('button', { name: 'Account menu for Test Person' }))
+
+  return screen.findByRole('menu')
+}
+
+async function openDrawer(user: User): Promise<HTMLElement> {
+  await user.click(await screen.findByRole('button', { name: 'Open navigation' }))
+
+  return screen.findByRole('dialog', { name: 'Lumen' })
+}
+
+/**
+ * A stand-in for `window.matchMedia`, which jsdom lacks. Tests flip `matches`
+ * and fire `change` the way a browser does when the window is resized.
+ */
+function stubMatchMedia(): { readonly widen: () => void } {
+  const queryList = Object.assign(new EventTarget(), { matches: false, media: '(min-width: 48rem)' })
+  vi.stubGlobal(
+    'matchMedia',
+    vi.fn(() => queryList),
+  )
+
+  return {
+    widen: () => {
+      queryList.matches = true
+      queryList.dispatchEvent(Object.assign(new Event('change'), { matches: true }))
+    },
+  }
+}
+
+afterEach(() => {
+  vi.unstubAllGlobals()
+})
 
 describe('the app shell', () => {
   it('opens the first workspace handbook from the root', async () => {
@@ -100,23 +137,25 @@ describe('the app shell', () => {
     expect(await screen.findByRole('heading', { name: 'You are not in any workspace yet' })).toBeInTheDocument()
   })
 
-  it('shows an error, with a retry, when the session cannot be read', async () => {
-    const source = fakeSessionSource({ failure: new Error('the API is down') })
+  it('shows an error when the session cannot be read, and the shell after a retry', async () => {
+    const source = fakeSessionSource({ session })
+    let apiUp = false
+    source.getSession.mockImplementation(() => (apiUp ? Promise.resolve(session) : Promise.reject(new Error('the API is down'))))
     const { user } = renderApp(source, '/w/alpha/handbook')
 
     expect(await screen.findByRole('alert')).toHaveTextContent('the API is down')
 
+    apiUp = true
     await user.click(screen.getByRole('button', { name: 'Try again' }))
 
-    expect(source.getSession).toHaveBeenCalledTimes(2)
+    expect(await screen.findByRole('heading', { level: 1, name: 'Handbook in Alpha' })).toBeInTheDocument()
   })
 
   it('shows the account and signs out from the account menu', async () => {
     const source = fakeSessionSource({ session })
     const { user } = renderApp(source, '/w/alpha/handbook')
 
-    await user.click(await screen.findByRole('button', { name: 'Account menu for Test Person' }))
-    const menu = await screen.findByRole('menu')
+    const menu = await openAccountMenu(user)
 
     expect(menu).toHaveTextContent('test.person@example.invalid')
 
@@ -126,11 +165,163 @@ describe('the app shell', () => {
     expect(await screen.findByRole('heading', { name: 'You have signed out' })).toBeInTheDocument()
   })
 
+  it('returns to the shell after signing in again', async () => {
+    const { user } = renderApp(fakeSessionSource({ session }), '/w/alpha/vendors')
+
+    const menu = await openAccountMenu(user)
+    await user.click(within(menu).getByRole('menuitem', { name: 'Sign out' }))
+    await user.click(await screen.findByRole('button', { name: 'Sign in again' }))
+
+    expect(await screen.findByRole('heading', { level: 1, name: 'Vendors in Alpha' })).toBeInTheDocument()
+  })
+
+  it('retries sign-out, not sign-in, when sign-out fails', async () => {
+    const source = fakeSessionSource({ session })
+    source.signOut.mockRejectedValueOnce(new Error('the network dropped'))
+    const { user } = renderApp(source, '/w/alpha/handbook')
+
+    const menu = await openAccountMenu(user)
+    await user.click(within(menu).getByRole('menuitem', { name: 'Sign out' }))
+
+    expect(await screen.findByRole('heading', { name: 'Lumen could not sign you out' })).toBeInTheDocument()
+    expect(screen.getByRole('alert')).toHaveTextContent('the network dropped')
+
+    await user.click(screen.getByRole('button', { name: 'Try again' }))
+
+    expect(await screen.findByRole('heading', { name: 'You have signed out' })).toBeInTheDocument()
+    expect(source.signOut).toHaveBeenCalledTimes(2)
+  })
+
+  it('goes back to the session when the person gives up on a failed sign-out', async () => {
+    const source = fakeSessionSource({ session })
+    source.signOut.mockRejectedValueOnce(new Error('the network dropped'))
+    const { user } = renderApp(source, '/w/beta/people')
+
+    const menu = await openAccountMenu(user)
+    await user.click(within(menu).getByRole('menuitem', { name: 'Sign out' }))
+    await user.click(await screen.findByRole('button', { name: 'Back to Lumen' }))
+
+    expect(await screen.findByRole('heading', { level: 1, name: 'People in Beta' })).toBeInTheDocument()
+  })
+
+  it('links to the service status page, which links back to the same screen', async () => {
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(() => Promise.reject(new Error('offline in tests'))),
+    )
+    const { user, router } = renderApp(fakeSessionSource({ session }), '/w/beta/systems')
+
+    const menu = await openAccountMenu(user)
+    const statusLink = within(menu).getByRole('menuitem', { name: 'Service status' })
+
+    expect(statusLink).toHaveAttribute('href', '/status')
+
+    await user.click(statusLink)
+
+    expect(await screen.findByRole('heading', { level: 1, name: 'Service status' })).toBeInTheDocument()
+    expect(router.state.location.pathname).toBe('/status')
+    expect(screen.getByRole('link', { name: 'Back to Lumen' })).toHaveAttribute('href', '/w/beta/systems')
+  })
+
+  it('links the status page back to / when opened directly', async () => {
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(() => Promise.reject(new Error('offline in tests'))),
+    )
+    renderApp(fakeSessionSource({ session }), '/status')
+
+    expect(await screen.findByRole('link', { name: 'Back to Lumen' })).toHaveAttribute('href', '/')
+  })
+
+  it('opens a workspace at its handbook', async () => {
+    const { router } = renderApp(fakeSessionSource({ session }), '/w/beta')
+
+    expect(await screen.findByRole('heading', { level: 1, name: 'Handbook in Beta' })).toBeInTheDocument()
+    expect(router.state.location.pathname).toBe('/w/beta/handbook')
+  })
+
+  it('has a skip link to the main content', async () => {
+    renderApp(fakeSessionSource({ session }), '/w/alpha/handbook')
+
+    const skip = await screen.findByRole('link', { name: 'Skip to content' })
+
+    expect(skip).toHaveAttribute('href', '#main-content')
+    expect(screen.getByRole('main')).toHaveAttribute('id', 'main-content')
+  })
+
+  it('moves focus to the heading after navigation, but not on first load', async () => {
+    const { user } = renderApp(fakeSessionSource({ session }), '/w/alpha/handbook')
+
+    expect(await screen.findByRole('heading', { level: 1, name: 'Handbook in Alpha' })).not.toHaveFocus()
+
+    await user.click(within(screen.getByRole('navigation', { name: 'Alpha sections' })).getByRole('link', { name: 'Vendors' }))
+
+    await waitFor(() => expect(screen.getByRole('heading', { level: 1, name: 'Vendors in Alpha' })).toHaveFocus())
+
+    const menu = await openSwitcher(user)
+    await user.click(within(menu).getByRole('menuitemradio', { name: 'Beta' }))
+
+    await waitFor(() => expect(screen.getByRole('heading', { level: 1, name: 'Vendors in Beta' })).toHaveFocus())
+  })
+
   it('shows no placeholder badge for a real session source', async () => {
     renderApp(fakeSessionSource({ session }), '/w/alpha/handbook')
 
     await screen.findByRole('heading', { level: 1, name: 'Handbook in Alpha' })
 
     expect(screen.queryByText('Placeholder session')).not.toBeInTheDocument()
+  })
+})
+
+describe('the phone drawer', () => {
+  it('opens the rail in a dialog', async () => {
+    const { user } = renderApp(fakeSessionSource({ session }), '/w/alpha/handbook')
+
+    const drawer = await openDrawer(user)
+
+    expect(within(drawer).getByRole('navigation', { name: 'Alpha sections' })).toBeInTheDocument()
+  })
+
+  it('closes after choosing a section', async () => {
+    const { user } = renderApp(fakeSessionSource({ session }), '/w/alpha/handbook')
+
+    const drawer = await openDrawer(user)
+    await user.click(within(drawer).getByRole('link', { name: 'Projects' }))
+
+    expect(await screen.findByRole('heading', { level: 1, name: 'Projects in Alpha' })).toBeInTheDocument()
+    expect(screen.queryByRole('dialog')).not.toBeInTheDocument()
+    await waitFor(() => expect(screen.getByRole('heading', { level: 1, name: 'Projects in Alpha' })).toHaveFocus())
+  })
+
+  it('closes after choosing a workspace, and opens that workspace', async () => {
+    const { user, router } = renderApp(fakeSessionSource({ session }), '/w/alpha/people')
+
+    const drawer = await openDrawer(user)
+    const menu = await openSwitcher(user, drawer)
+    await user.click(within(menu).getByRole('menuitemradio', { name: 'Beta' }))
+
+    expect(await screen.findByRole('heading', { level: 1, name: 'People in Beta' })).toBeInTheDocument()
+    expect(router.state.location.pathname).toBe('/w/beta/people')
+    expect(screen.queryByRole('dialog')).not.toBeInTheDocument()
+  })
+
+  it('closes with its close button', async () => {
+    const { user } = renderApp(fakeSessionSource({ session }), '/w/alpha/handbook')
+
+    const drawer = await openDrawer(user)
+    await user.click(within(drawer).getByRole('button', { name: 'Close navigation' }))
+
+    expect(screen.queryByRole('dialog')).not.toBeInTheDocument()
+    expect(screen.getByRole('button', { name: 'Open navigation' })).toHaveFocus()
+  })
+
+  it('closes when the window widens past the phone layout', async () => {
+    const media = stubMatchMedia()
+    const { user } = renderApp(fakeSessionSource({ session }), '/w/alpha/handbook')
+
+    await openDrawer(user)
+    act(() => media.widen())
+
+    expect(screen.queryByRole('dialog')).not.toBeInTheDocument()
   })
 })

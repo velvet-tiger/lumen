@@ -41,6 +41,35 @@ export function SessionFailedPage({ message, onRetry }: { readonly message: stri
 }
 
 /**
+ * Shown when sign-out failed. The person may still be signed in, so "Try
+ * again" signs out again, and "Back to Lumen" returns to the session.
+ */
+export function SignOutFailedPage({
+  message,
+  onRetry,
+  onCancel,
+}: {
+  readonly message: string
+  readonly onRetry: () => void
+  readonly onCancel: () => void
+}) {
+  return (
+    <StatePanel title="Lumen could not sign you out">
+      <p>You may still be signed in.</p>
+      <p role="alert" className="mt-3 rounded-md bg-danger-soft p-3 text-sm text-danger">
+        {message}
+      </p>
+      <div className="mt-4 flex flex-wrap gap-2">
+        <Button onClick={onRetry}>Try again</Button>
+        <Button variant="secondary" onClick={onCancel}>
+          Back to Lumen
+        </Button>
+      </div>
+    </StatePanel>
+  )
+}
+
+/**
  * Shown after sign-out. TODO(LIT-12): "Sign in again" only reloads the
  * session. With real sign-in it should start the Google sign-in flow.
  */

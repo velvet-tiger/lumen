@@ -54,6 +54,11 @@ export function parseSession(input: unknown): Session {
  * Where the UI gets its session from. The app takes one as a dependency, so
  * tests pass a fake and the real source can replace the placeholder without
  * touching any screen.
+ *
+ * Every implementation must run what it receives through `parseSession`
+ * before returning it. The `Session` return type only describes the shape. It
+ * cannot stop a source from casting an unchecked response body to `Session`,
+ * and the UI trusts the workspace list it gets.
  */
 export interface SessionSource {
   /**

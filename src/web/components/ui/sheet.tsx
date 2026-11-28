@@ -1,12 +1,13 @@
+import * as DialogPrimitive from '@radix-ui/react-dialog'
 import { XIcon } from 'lucide-react'
-import { Dialog as DialogPrimitive } from 'radix-ui'
 import type { ComponentProps } from 'react'
 
 import { cn } from '../../lib/cn.ts'
 
 /*
- * A panel that slides in from the left edge. Built on Radix's dialog, so it
- * traps focus, closes on Escape and returns focus to its trigger.
+ * A panel fixed to the left edge, over a dimmed backdrop. It appears without
+ * animation. Built on Radix's dialog, so it traps focus, closes on Escape and
+ * returns focus to its trigger.
  */
 
 export const Sheet = DialogPrimitive.Root

@@ -1,4 +1,5 @@
 import { ChevronsUpDownIcon } from 'lucide-react'
+import { useRef } from 'react'
 import { useNavigate } from 'react-router'
 
 import {
@@ -28,8 +29,12 @@ export type WorkspaceSwitcherProps = {
  */
 export function WorkspaceSwitcher({ workspaces, current, section, onNavigate }: WorkspaceSwitcherProps) {
   const navigate = useNavigate()
+  // Set when a workspace is chosen. Radix would otherwise return focus to the
+  // trigger, over the new page's heading, which the shell focuses.
+  const chose = useRef(false)
 
   function choose(slug: string): void {
+    chose.current = true
     void navigate(sectionPath(slug, section.slug))
     onNavigate?.()
   }
@@ -43,7 +48,16 @@ export function WorkspaceSwitcher({ workspaces, current, section, onNavigate }: 
         </span>
         <ChevronsUpDownIcon className="size-4 shrink-0 text-sidebar-muted" aria-hidden="true" />
       </DropdownMenuTrigger>
-      <DropdownMenuContent align="start" className="w-60">
+      <DropdownMenuContent
+        align="start"
+        className="w-60"
+        onCloseAutoFocus={(event) => {
+          if (chose.current) {
+            chose.current = false
+            event.preventDefault()
+          }
+        }}
+      >
         <DropdownMenuLabel>Switch workspace</DropdownMenuLabel>
         <DropdownMenuRadioGroup value={current.slug} onValueChange={choose}>
           {workspaces.map((workspace) => (

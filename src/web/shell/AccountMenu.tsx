@@ -1,5 +1,5 @@
 import { ActivityIcon, LogOutIcon } from 'lucide-react'
-import { Link } from 'react-router'
+import { Link, useLocation } from 'react-router'
 
 import { Avatar, AvatarFallback } from '../components/ui/avatar.tsx'
 import {
@@ -11,6 +11,7 @@ import {
   DropdownMenuTrigger,
 } from '../components/ui/dropdown-menu.tsx'
 import { initialsOf } from '../lib/initials.ts'
+import { statusPageState } from '../pages/statusPageState.ts'
 import type { Account } from '../session/session.ts'
 
 export type AccountMenuProps = {
@@ -20,6 +21,8 @@ export type AccountMenuProps = {
 
 /** The signed-in person, with their email, the service status and sign-out. */
 export function AccountMenu({ account, onSignOut }: AccountMenuProps) {
+  const { pathname } = useLocation()
+
   return (
     <DropdownMenu>
       <DropdownMenuTrigger
@@ -38,7 +41,7 @@ export function AccountMenu({ account, onSignOut }: AccountMenuProps) {
         </DropdownMenuLabel>
         <DropdownMenuSeparator />
         <DropdownMenuItem asChild>
-          <Link to="/status">
+          <Link to="/status" state={statusPageState(pathname)}>
             <ActivityIcon aria-hidden="true" />
             Service status
           </Link>

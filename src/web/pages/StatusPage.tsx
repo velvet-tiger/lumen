@@ -1,10 +1,10 @@
 import { useEffect, useState } from 'react'
-import { Link } from 'react-router'
+import { Link, useLocation } from 'react-router'
 
 import { buttonVariants } from '../components/ui/button-variants.ts'
-
 import { fetchHealth } from '../health.ts'
 import type { HealthReport } from '../health.ts'
+import { returnPathFrom } from './statusPageState.ts'
 
 type HealthState =
   | { readonly kind: 'loading' }
@@ -30,6 +30,7 @@ function describe(state: HealthState): string {
  */
 export function StatusPage() {
   const [health, setHealth] = useState<HealthState>({ kind: 'loading' })
+  const returnPath = returnPathFrom(useLocation().state)
 
   useEffect(() => {
     const controller = new AbortController()
@@ -53,7 +54,7 @@ export function StatusPage() {
       <p className="mt-6 rounded-md border border-border bg-surface-sunken p-4 text-ink" role="status" data-testid="health">
         {describe(health)}
       </p>
-      <Link className={buttonVariants({ variant: 'secondary', className: 'mt-6' })} to="/">
+      <Link className={buttonVariants({ variant: 'secondary', className: 'mt-6' })} to={returnPath}>
         Back to Lumen
       </Link>
     </main>

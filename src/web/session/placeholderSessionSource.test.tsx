@@ -1,4 +1,4 @@
-import { screen } from '@testing-library/react'
+import { screen, within } from '@testing-library/react'
 import { describe, expect, it } from 'vitest'
 
 import { renderApp } from '../testing/renderApp.tsx'
@@ -20,6 +20,16 @@ describe('the placeholder session source', () => {
 
     renderApp(source, '/w/nextrad/handbook')
 
-    expect(await screen.findAllByText('Placeholder session')).not.toHaveLength(0)
+    expect(within(await screen.findByRole('banner')).getByText('Placeholder session')).toBeInTheDocument()
+  })
+
+  it('shows one badge on a phone with the drawer open, in the top bar', async () => {
+    const { user } = renderApp(createPlaceholderSessionSource(), '/w/nextrad/handbook')
+
+    await user.click(await screen.findByRole('button', { name: 'Open navigation' }))
+    const drawer = await screen.findByRole('dialog', { name: 'Lumen' })
+
+    expect(within(drawer).queryByText('Placeholder session')).not.toBeInTheDocument()
+    expect(within(screen.getByRole('banner', { hidden: true })).getByText('Placeholder session')).toBeInTheDocument()
   })
 })

@@ -2,6 +2,7 @@ import { render } from '@testing-library/react'
 import type { RenderResult } from '@testing-library/react'
 import { userEvent } from '@testing-library/user-event'
 import type { UserEvent } from '@testing-library/user-event'
+import { StrictMode } from 'react'
 import { createMemoryRouter } from 'react-router'
 import type { DataRouter } from 'react-router'
 import { vi } from 'vitest'
@@ -33,11 +34,19 @@ export type RenderedApp = RenderResult & {
   readonly router: DataRouter
 }
 
-/** Renders the real routes at `path`, with an in-memory history. */
+/**
+ * Renders the real routes at `path`, with an in-memory history. Wrapped in
+ * StrictMode like the browser entry point, so effects run twice on mount here
+ * too. Assert what the screen shows, not how often a source was called.
+ */
 export function renderApp(source: SessionSource, path: string): RenderedApp {
   const router = createMemoryRouter(createRoutes(), { initialEntries: [path] })
   const user = userEvent.setup()
-  const result = render(<LumenApp sessionSource={source} router={router} />)
+  const result = render(
+    <StrictMode>
+      <LumenApp sessionSource={source} router={router} />
+    </StrictMode>,
+  )
 
   return { ...result, user, router }
 }
