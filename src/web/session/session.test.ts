@@ -4,7 +4,7 @@ import { parseSession, SessionParseError } from './session.ts'
 
 const valid = {
   account: { name: 'Test Person', email: 'test.person@example.invalid' },
-  workspaces: [{ id: 'ws-1', slug: 'alpha', name: 'Alpha' }],
+  workspaces: [{ id: 'ws-1', slug: 'alpha', name: 'Alpha', role: 'owner' }],
   canViewAuditLog: false,
 }
 
@@ -14,7 +14,7 @@ describe('parseSession', () => {
   })
 
   it('rejects duplicate workspace slugs', () => {
-    const duplicated = { ...valid, workspaces: [...valid.workspaces, { id: 'ws-2', slug: 'alpha', name: 'Alpha again' }] }
+    const duplicated = { ...valid, workspaces: [...valid.workspaces, { id: 'ws-2', slug: 'alpha', name: 'Alpha again', role: 'owner' }] }
 
     expect(() => parseSession(duplicated)).toThrow(SessionParseError)
   })
@@ -24,7 +24,7 @@ describe('parseSession', () => {
   })
 
   it('rejects a slug that is not safe in a URL', () => {
-    const unsafe = { ...valid, workspaces: [{ id: 'ws-1', slug: 'Alpha/Beta', name: 'Alpha' }] }
+    const unsafe = { ...valid, workspaces: [{ id: 'ws-1', slug: 'Alpha/Beta', name: 'Alpha', role: 'owner' }] }
 
     expect(() => parseSession(unsafe)).toThrow(SessionParseError)
   })

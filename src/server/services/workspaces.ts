@@ -22,7 +22,7 @@ import {
 } from '../db/workspaceReads.ts'
 import type { MemberRow } from '../db/workspaceReads.ts'
 import { classifyWorkspaceConstraint } from '../db/workspaceConstraints.ts'
-import { setMemberRole } from '../db/workspaceWrites.ts'
+import { lockMemberRole, setMemberRole } from '../db/workspaceWrites.ts'
 import { findReachableWorkspace, loadWorkspaceScope } from '../db/workspaceScope.ts'
 import type { ScopedWorkspace, WorkspaceScope } from '../db/workspaceScope.ts'
 import type { Logger } from '../logger.ts'
@@ -111,8 +111,8 @@ export type GrantRoleOutcome =
   | { readonly kind: 'no_workspace'; readonly workspace: string }
 
 export interface WorkspaceService {
-  /** The caller's workspaces, for the session. Changes nothing. */
-  readonly listForAccount: (accountId: string) => Promise<readonly WorkspaceSummary[]>
+  /** The caller's workspaces and their role in each, for the session. Changes nothing. */
+  readonly listForAccount: (accountId: string) => Promise<readonly WorkspaceView[]>
   readonly getWorkspace: (caller: WorkspaceCaller, slug: string) => Promise<WorkspaceOutcome<WorkspaceView>>
   readonly listMembers: (caller: WorkspaceCaller, slug: string) => Promise<WorkspaceOutcome<readonly MemberRow[]>>
   readonly changeMemberRole: (
@@ -178,7 +178,7 @@ export function createWorkspaceService(dependencies: WorkspaceServiceDependencie
     listForAccount: async (accountId) => {
       const scope = await loadWorkspaceScope(db, accountId)
 
-      return scope.workspaces.map(({ id, slug, name }) => ({ id, slug, name }))
+      return scope.workspaces.map(({ id, slug, name, role }) => ({ id, slug, name, role }))
     },
 
     getWorkspace: async (caller, slug) => {
@@ -221,6 +221,9 @@ export function createWorkspaceService(dependencies: WorkspaceServiceDependencie
         return refused('last_owner')
       }
 
+      // `from` is the role read above, outside the plugin's transaction. A
+      // concurrent change could make it stale. Accepted: an internal tool with
+      // about 5 users, and the entry still records the role set.
       const result = await changes.updateMemberRole(
         caller.credentials,
         { workspaceId: workspace.id, memberId: member.memberId, role },
@@ -537,8 +540,9 @@ async function removeUnusedSignInInvitation(
 
 /**
  * `make member --change-role`. The role change and its audit entry are one
- * transaction. The owner trigger runs at its commit, so a refusal rolls both
- * back.
+ * transaction. The role it replaces is read inside that transaction, with the
+ * row locked, so `from` is the role that was really there. The owner trigger
+ * runs at commit, so a refusal rolls both back.
  */
 function changeRoleFromCommandLine(
   dependencies: WorkspaceServiceDependencies,
@@ -549,10 +553,19 @@ function changeRoleFromCommandLine(
     readonly slug: string
     readonly memberId: string
   },
-  from: WorkspaceRole,
   role: WorkspaceRole,
 ): Promise<GrantRoleOutcome> {
-  const change = dependencies.db.transaction(async (tx) => {
+  const change = dependencies.db.transaction(async (tx): Promise<WorkspaceRole> => {
+    const from = await lockMemberRole(tx, context.memberId)
+
+    if (from === null) {
+      throw new Error(`Membership ${context.memberId} in workspace ${context.workspaceId} was removed while its role was being changed`)
+    }
+
+    if (from === role) {
+      return from
+    }
+
     await setMemberRole(tx, context.memberId, role)
     await recordAuditEntry(drizzleAuditWriter(tx), {
       action: 'workspace.member_role_changed',
@@ -562,10 +575,15 @@ function changeRoleFromCommandLine(
       targetId: context.accountId,
       details: { from, to: role },
     })
+    return from
   })
 
   return change.then(
-    () => {
+    (from): GrantRoleOutcome => {
+      if (from === role) {
+        return { kind: 'unchanged', email: context.email, workspace: context.slug, role }
+      }
+
       dependencies.logger.info('workspaces: member role changed', {
         workspaceId: context.workspaceId,
         memberId: context.memberId,
@@ -618,7 +636,6 @@ async function grantRole(dependencies: WorkspaceServiceDependencies, input: Gran
     return changeRoleFromCommandLine(
       dependencies,
       { email, accountId: account.id, workspaceId: target.id, slug: target.slug, memberId: member.memberId },
-      current.role,
       input.role,
     )
   }

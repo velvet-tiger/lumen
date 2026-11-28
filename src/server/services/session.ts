@@ -1,6 +1,7 @@
 import type { AuditEntry, AuditSurface } from '../audit/events.ts'
 import { recheckSession } from '../auth/signInPolicy.ts'
 import type { Logger } from '../logger.ts'
+import type { WorkspaceRole } from '../workspaceRole.ts'
 
 /**
  * What the signed-in person sees about themselves: their account and their
@@ -23,6 +24,8 @@ export interface SessionWorkspace {
   readonly id: string
   readonly slug: string
   readonly name: string
+  /** The person's role there, so the UI knows what to offer. The server still decides. */
+  readonly role: WorkspaceRole
 }
 
 export interface SessionView {
@@ -67,7 +70,7 @@ export function describeSession(
 
   return {
     account: { name: name.length === 0 ? account.email : name, email: account.email },
-    workspaces: workspaces.map(({ id, slug, name: workspaceName }) => ({ id, slug, name: workspaceName })),
+    workspaces: workspaces.map(({ id, slug, name: workspaceName, role }) => ({ id, slug, name: workspaceName, role })),
     canViewAuditLog,
   }
 }

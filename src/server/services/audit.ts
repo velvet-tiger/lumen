@@ -51,6 +51,14 @@ export interface AuditService {
 
 const positionSchema = z.object({ t: z.string().regex(AUDIT_POSITION_TIME_PATTERN), id: z.string().min(1).max(200) }).strict()
 
+/** True when `time` (to the microsecond, in UTC) names a moment that exists. Pure. */
+function isRealTime(time: string): boolean {
+  const parsed = new Date(time)
+
+  // Date keeps milliseconds only, so compare up to those.
+  return !Number.isNaN(parsed.getTime()) && parsed.toISOString().slice(0, 23) === time.slice(0, 23)
+}
+
 /** An opaque cursor for a position. Pure. */
 export function encodeAuditCursor(position: AuditPosition): string {
   return Buffer.from(JSON.stringify({ t: position.occurredAt, id: position.id })).toString('base64url')
@@ -73,7 +81,13 @@ export function decodeAuditCursor(cursor: string): AuditPosition | null {
 
   const parsed = positionSchema.safeParse(decoded)
 
-  return parsed.success ? { occurredAt: parsed.data.t, id: parsed.data.id } : null
+  // The pattern alone allows impossible dates such as month 99, which
+  // Postgres would refuse with an error. A real date reads back the same.
+  if (!parsed.success || !isRealTime(parsed.data.t)) {
+    return null
+  }
+
+  return { occurredAt: parsed.data.t, id: parsed.data.id }
 }
 
 /** The caller's scope cut down to the workspaces they own. */

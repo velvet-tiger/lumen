@@ -1,6 +1,7 @@
 import { ActivityIcon, LogOutIcon, ScrollTextIcon } from 'lucide-react'
 import { Link, useLocation } from 'react-router'
 
+import { AUDIT_LOG_PATH } from '../audit/auditLog.ts'
 import { Avatar, AvatarFallback } from '../components/ui/avatar.tsx'
 import {
   DropdownMenu,
@@ -12,7 +13,6 @@ import {
 } from '../components/ui/dropdown-menu.tsx'
 import { initialsOf } from '../lib/initials.ts'
 import { statusPageState } from '../pages/statusPageState.ts'
-import { AUDIT_LOG_PATH } from '../audit/auditLog.ts'
 import type { Account } from '../session/session.ts'
 
 export type AccountMenuProps = {

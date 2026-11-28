@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from 'react'
+import { useCallback, useEffect, useRef, useState } from 'react'
 import { Link, useLocation } from 'react-router'
 
 import { Button } from '../components/ui/button.tsx'
@@ -39,7 +39,8 @@ function EntryRow({ entry }: { readonly entry: AuditLogEntry }) {
       <td className="py-2 pr-4">{describeActor(entry)}</td>
       <td className="py-2 pr-4">{entry.workspace === null ? '–' : (entry.workspace.slug ?? entry.workspace.id)}</td>
       <td className="py-2 pr-4 uppercase">{entry.surface}</td>
-      <td className="py-2 text-ink-muted">{describeDetails(entry)}</td>
+      <td className="py-2 pr-4 text-ink-muted">{describeDetails(entry)}</td>
+      <td className="py-2 font-mono text-xs">{entry.clientReportedIp ?? '–'}</td>
     </tr>
   )
 }
@@ -55,6 +56,13 @@ export function AuditLogPage() {
   const returnPath = returnPathFrom(useLocation().state)
   const [workspace, setWorkspace] = useState(ALL_ENTRIES)
   const [state, setState] = useState<LogState>({ kind: 'loading' })
+  // The "Load older entries" request in flight, if any. Changing the filter
+  // aborts it, so an older page of the previous filter never lands in the new list.
+  const loadMoreRequest = useRef<AbortController | null>(null)
+  // Filtering is offered by workspace owned. A platform admin with no
+  // memberships sees every entry unfiltered; listing all workspaces for
+  // admins comes with the admin screens (LIT-16).
+  const ownedWorkspaces = session.workspaces.filter((candidate) => candidate.role === 'owner')
 
   useEffect(() => {
     const controller = new AbortController()
@@ -78,14 +86,26 @@ export function AuditLogPage() {
       },
     )
 
-    return () => controller.abort()
+    return () => {
+      controller.abort()
+      loadMoreRequest.current?.abort()
+      loadMoreRequest.current = null
+    }
   }, [workspace])
 
   const loadMore = useCallback(
     (cursor: string) => {
+      loadMoreRequest.current?.abort()
+      const controller = new AbortController()
+      loadMoreRequest.current = controller
+
       setState((previous) => (previous.kind === 'loaded' ? { ...previous, loadingMore: true, moreFailed: null } : previous))
-      fetchAuditLog({ workspace: workspace === ALL_ENTRIES ? null : workspace, cursor }, new AbortController().signal).then(
+      fetchAuditLog({ workspace: workspace === ALL_ENTRIES ? null : workspace, cursor }, controller.signal).then(
         (lookup) => {
+          if (controller.signal.aborted) {
+            return
+          }
+
           setState((previous) => {
             if (previous.kind !== 'loaded') {
               return previous
@@ -103,6 +123,10 @@ export function AuditLogPage() {
           })
         },
         (error: unknown) => {
+          if (controller.signal.aborted) {
+            return
+          }
+
           setState((previous) => (previous.kind === 'loaded' ? { ...previous, loadingMore: false, moreFailed: messageOf(error) } : previous))
         },
       )
@@ -121,24 +145,26 @@ export function AuditLogPage() {
       <h1 className="mt-2 text-2xl font-semibold text-ink">Audit log</h1>
       <p className="mt-2 text-ink-muted">Every sign-in, invitation and workspace change. Entries cannot be changed or deleted.</p>
 
-      <label className="mt-6 flex max-w-sm flex-col gap-1 text-sm font-medium text-ink">
-        Workspace
-        <select
-          className="rounded-md border border-border bg-surface px-3 py-2"
-          value={workspace}
-          onChange={(event) => {
-            setState({ kind: 'loading' })
-            setWorkspace(event.target.value)
-          }}
-        >
-          <option value={ALL_ENTRIES}>All entries you can see</option>
-          {session.workspaces.map((option) => (
-            <option key={option.id} value={option.slug}>
-              {option.name}
-            </option>
-          ))}
-        </select>
-      </label>
+      {ownedWorkspaces.length > 0 ? (
+        <label className="mt-6 flex max-w-sm flex-col gap-1 text-sm font-medium text-ink">
+          Workspace
+          <select
+            className="rounded-md border border-border bg-surface px-3 py-2"
+            value={workspace}
+            onChange={(event) => {
+              setState({ kind: 'loading' })
+              setWorkspace(event.target.value)
+            }}
+          >
+            <option value={ALL_ENTRIES}>All entries you can see</option>
+            {ownedWorkspaces.map((option) => (
+              <option key={option.id} value={option.slug}>
+                {option.name}
+              </option>
+            ))}
+          </select>
+        </label>
+      ) : null}
 
       <div className="mt-6" role="status">
         {state.kind === 'loading' ? <p className="text-ink-muted">Loading the audit log…</p> : null}
@@ -157,7 +183,8 @@ export function AuditLogPage() {
                 <th scope="col" className="py-2 pr-4 font-medium">Who</th>
                 <th scope="col" className="py-2 pr-4 font-medium">Workspace</th>
                 <th scope="col" className="py-2 pr-4 font-medium">Surface</th>
-                <th scope="col" className="py-2 font-medium">Details</th>
+                <th scope="col" className="py-2 pr-4 font-medium">Details</th>
+                <th scope="col" className="py-2 font-medium">Client-reported IP</th>
               </tr>
             </thead>
             <tbody>

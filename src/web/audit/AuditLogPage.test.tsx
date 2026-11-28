@@ -1,4 +1,4 @@
-import { screen, within } from '@testing-library/react'
+import { act, screen, within } from '@testing-library/react'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 
 import type { Session } from '../session/session.ts'
@@ -7,7 +7,7 @@ import { AUDIT_API_URL } from './auditLog.ts'
 
 const session: Session = {
   account: { name: 'Test Person', email: 'test.person@example.invalid' },
-  workspaces: [{ id: 'ws-1', slug: 'alpha', name: 'Alpha' }],
+  workspaces: [{ id: 'ws-1', slug: 'alpha', name: 'Alpha', role: 'owner' }],
   canViewAuditLog: true,
 }
 
@@ -21,7 +21,7 @@ function entry(id: string, action: string) {
     workspace: { id: 'ws-1', slug: 'alpha' },
     target: { type: 'account', id: 'acc-2' },
     details: { from: 'viewer', to: 'editor' },
-    ipAddress: null,
+    clientReportedIp: '203.0.113.7',
   }
 }
 
@@ -29,7 +29,7 @@ function entry(id: string, action: string) {
  * Answers /v1/audit by URL, and records the URLs asked for. Keyed by URL
  * rather than call order, because StrictMode runs the page's effect twice.
  */
-function stubAuditApi(respond: (url: string) => Response): { readonly urls: string[] } {
+function stubAuditApi(respond: (url: string) => Response | Promise<Response>): { readonly urls: string[] } {
   const urls: string[] = []
 
   vi.stubGlobal(
@@ -75,6 +75,8 @@ describe('the audit log page', () => {
     expect(await screen.findByText('workspace.member_role_changed')).toBeInTheDocument()
     expect(screen.getByText('owner@example.invalid')).toBeInTheDocument()
     expect(screen.getByText('from: viewer, to: editor')).toBeInTheDocument()
+    expect(screen.getByRole('columnheader', { name: 'Client-reported IP' })).toBeInTheDocument()
+    expect(screen.getByText('203.0.113.7')).toBeInTheDocument()
 
     await user.click(screen.getByRole('button', { name: 'Load older entries' }))
 
@@ -93,6 +95,60 @@ describe('the audit log page', () => {
 
     expect(await screen.findByText('No entries yet.')).toBeInTheDocument()
     expect(urls).toContain(`${AUDIT_API_URL}?workspace=alpha`)
+  })
+
+  it('offers only the workspaces the person owns as filters', async () => {
+    stubAuditApi(() => Response.json({ entries: [], nextCursor: null }))
+    const mixed: Session = {
+      ...session,
+      workspaces: [
+        { id: 'ws-1', slug: 'alpha', name: 'Alpha', role: 'owner' },
+        { id: 'ws-2', slug: 'beta', name: 'Beta', role: 'editor' },
+      ],
+    }
+    renderApp(fakeSessionSource({ session: mixed }), '/audit')
+
+    const filter = await screen.findByRole('combobox', { name: 'Workspace' })
+
+    expect(within(filter).getAllByRole('option').map((option) => option.textContent)).toEqual(['All entries you can see', 'Alpha'])
+  })
+
+  it('offers no filter to a platform admin who owns no workspace', async () => {
+    stubAuditApi(() => Response.json({ entries: [entry('e-1', 'auth.signed_in')], nextCursor: null }))
+    renderApp(fakeSessionSource({ session: { ...session, workspaces: [] } }), '/audit')
+
+    expect(await screen.findByText('auth.signed_in')).toBeInTheDocument()
+    expect(screen.queryByRole('combobox', { name: 'Workspace' })).not.toBeInTheDocument()
+  })
+
+  it('drops an older page that arrives after the filter changed', async () => {
+    let answerOlder: (response: Response) => void = () => undefined
+    const older = new Promise<Response>((resolve) => {
+      answerOlder = resolve
+    })
+    stubAuditApi((url) => {
+      if (url.includes('cursor=')) {
+        return older
+      }
+
+      return url.includes('workspace=alpha')
+        ? Response.json({ entries: [entry('e-9', 'workspace.member_removed')], nextCursor: null })
+        : Response.json({ entries: [entry('e-2', 'workspace.member_role_changed')], nextCursor: 'next-page' })
+    })
+    const { user } = renderApp(fakeSessionSource({ session }), '/audit')
+
+    await user.click(await screen.findByRole('button', { name: 'Load older entries' }))
+    await user.selectOptions(screen.getByRole('combobox', { name: 'Workspace' }), 'alpha')
+    expect(await screen.findByText('workspace.member_removed')).toBeInTheDocument()
+
+    // Let the late answer, and anything React would do with it, run to the end.
+    await act(async () => {
+      answerOlder(Response.json({ entries: [entry('e-1', 'workspace.member_added')], nextCursor: null }))
+      await new Promise((resolve) => setTimeout(resolve, 20))
+    })
+
+    expect(screen.queryByText('workspace.member_added')).not.toBeInTheDocument()
+    expect(screen.getAllByRole('row')).toHaveLength(2)
   })
 
   it('shows "Page not found" when the server refuses the log', async () => {

@@ -34,6 +34,7 @@ const pageSchema = z.object({
       action: z.string(),
       workspace: z.object({ id: z.string(), slug: z.string().nullable() }).nullable(),
       actor: z.object({ accountId: z.string().nullable() }),
+      clientReportedIp: z.string().nullable(),
     }),
   ),
   nextCursor: z.string().nullable(),
@@ -172,6 +173,26 @@ describe('GET /v1/audit', () => {
     for (const query of ['limit=0', 'limit=101', 'limit=ten', 'cursor=not-a-cursor', 'workspace=Not_A_Slug', 'sort=oldest']) {
       expect((await w.app.request(`/v1/audit?${query}`, as(w.admin))).status, query).toBe(400)
     }
+  })
+
+  it('answers 400 invalid_cursor to a cursor naming a date that does not exist', async () => {
+    const w = await world('audit-impossible-cursor')
+    const cursor = Buffer.from(JSON.stringify({ t: '2024-99-99T99:99:99.000000Z', id: 'x' })).toString('base64url')
+
+    const response = await w.app.request(`/v1/audit?cursor=${cursor}`, as(w.admin))
+
+    expect(response.status).toBe(400)
+    expect(await response.json()).toEqual({ error: 'invalid_cursor' })
+  })
+
+  it("names the stored IP as the client's own claim", async () => {
+    const w = await world('audit-ip')
+
+    const response = await w.app.request(`/v1/audit?limit=100`, as(w.admin))
+    const body: unknown = await response.json()
+
+    expect(JSON.stringify(body)).not.toContain('"ipAddress"')
+    expect(pageSchema.parse(body).entries.some((entry) => entry.clientReportedIp !== null)).toBe(true)
   })
 
   it('has no way to change or delete an entry', async () => {

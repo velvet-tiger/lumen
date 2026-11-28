@@ -1,4 +1,4 @@
-import { getCurrentAdapter, runWithTransaction } from '@better-auth/core/context'
+import { getCurrentAdapter, getCurrentDBAdapterAsyncLocalStorage, runWithTransaction } from '@better-auth/core/context'
 import { DrizzleQueryError, eq } from 'drizzle-orm'
 import { betterAuth } from 'better-auth'
 import type { BetterAuthAdvancedOptions } from 'better-auth'
@@ -68,6 +68,10 @@ export const SESSION_LIFETIME_SECONDS = 12 * 60 * 60
  * proxy that appends to the header, Better Auth finds no client IP at all,
  * every client lands in one shared bucket per path, and one client can lock
  * everyone out of sign-in.
+ *
+ * The audit log depends on this too. Sessions, and so `auth.signed_in`
+ * entries, and refused sign-ins store the IP read here. Until LIT-5 it is
+ * whatever the client claims, so the API calls it `clientReportedIp`.
  */
 const IP_ADDRESS: NonNullable<BetterAuthAdvancedOptions['ipAddress']> = {}
 
@@ -93,6 +97,15 @@ function sharesRateLimitBucket(request: Request): boolean {
   const ip = getIP(request, { advanced: { ipAddress: IP_ADDRESS } })
 
   return ip === null || ip === '127.0.0.1' || ip === '::1'
+}
+
+/**
+ * The client IP of a sign-in request, read the way Better Auth reads it for a
+ * session (`db/internal-adapter.mjs` in 1.7.28: `getIP` over the endpoint's
+ * headers), so a refused sign-in and a session record the same value.
+ */
+function clientIpOf(headers: Headers): string | null {
+  return getIP(headers, { advanced: { ipAddress: IP_ADDRESS } })
 }
 
 function limitFor(kind: 'sign_in' | 'callback') {
@@ -331,6 +344,7 @@ function authOptions(dependencies: AuthDependencies) {
         logger,
         // A refusal writes nothing else, so its entry is a write of its own.
         recordAudit: (entry) => recordAuditEntry(drizzleAuditWriter(db), entry),
+        clientIpOf,
       }),
     },
     databaseHooks: {
@@ -466,6 +480,23 @@ async function change<Value>(call: () => Promise<Value>): Promise<WorkspaceChang
  * it refuses, the commit fails, the audit row rolls back with the change, and
  * `change` turns the error into a `last_owner` refusal.
  */
+/** The part of Better Auth's transaction store this module checks. */
+interface TransactionStore {
+  readonly isTransactionActive: boolean
+}
+
+/**
+ * Throws unless a transaction is active. `getCurrentAdapter` falls back to
+ * the plain adapter when no transaction is in the store (`context/
+ * transaction.mjs:22`), which would write the audit row on its own and let
+ * it commit without the change. Better to fail loudly. Pure.
+ */
+export function requireActiveTransaction(store: TransactionStore | undefined, action: string): void {
+  if (store?.isTransactionActive !== true) {
+    throw new Error(`No Better Auth transaction is active, so the ${action} audit entry would not commit with its change`)
+  }
+}
+
 async function changeRecorded<Value>(
   auth: BetterAuthInstance,
   call: () => Promise<Value>,
@@ -479,8 +510,10 @@ async function changeRecorded<Value>(
     async () =>
       await runWithTransaction(adapter, async () => {
         const value = await call()
+        const entry = audit(value)
 
-        await recordAuditEntry(adapterAuditWriter(await getCurrentAdapter(adapter)), audit(value))
+        requireActiveTransaction((await getCurrentDBAdapterAsyncLocalStorage()).getStore(), entry.action)
+        await recordAuditEntry(adapterAuditWriter(await getCurrentAdapter(adapter)), entry)
         return value
       }),
   )

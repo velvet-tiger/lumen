@@ -167,7 +167,7 @@ describe('workspace isolation', () => {
     const response = await w.app.request('/v1/session', as(w.editor))
     const body = (await response.json()) as { workspaces: unknown }
 
-    expect(body.workspaces).toEqual([{ id: w.workspace.id, slug: w.workspace.slug, name: w.workspace.name }])
+    expect(body.workspaces).toEqual([{ id: w.workspace.id, slug: w.workspace.slug, name: w.workspace.name, role: 'editor' }])
   })
 })
 
@@ -332,7 +332,7 @@ describe('workspace invitations', () => {
     expect(await accepted.json()).toEqual({ workspace: { ...w.workspace, role: 'editor' } })
 
     const session = (await (await w.app.request('/v1/session', as(invitee))).json()) as { workspaces: unknown }
-    expect(session.workspaces).toEqual([{ id: w.workspace.id, slug: w.workspace.slug, name: w.workspace.name }])
+    expect(session.workspaces).toEqual([{ id: w.workspace.id, slug: w.workspace.slug, name: w.workspace.name, role: 'editor' }])
 
     expect((await w.app.request(acceptPath, as(invitee, { method: 'POST' }))).status).toBe(404)
   })

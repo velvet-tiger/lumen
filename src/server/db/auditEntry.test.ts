@@ -8,7 +8,7 @@ import { recordAuditEntry } from '../audit/record.ts'
 import { connectTestDatabase } from '../testing/database.ts'
 import type { TestDatabase } from '../testing/database.ts'
 import { drizzleAuditWriter } from './auditWrites.ts'
-import { auditEntry } from './schema/index.ts'
+import { auditEntry, session, user } from './schema/index.ts'
 
 /**
  * The database's own guarantees for the audit log (migration 0005): nobody,
@@ -48,13 +48,22 @@ async function recordOne(): Promise<string> {
   return row.id
 }
 
-/** Inserts an entry that happened `years` ago, as a clean-up job would find it. */
+/**
+ * Inserts an entry that happened `years` ago, as a clean-up job would find
+ * it. The database stamps every insert with its own clock (migration 0006),
+ * so this turns that trigger off for one insert, inside one transaction, the
+ * way only the table's owner can. The app's code has no such path.
+ */
 async function recordOneFrom(years: number): Promise<string> {
   const id = randomUUID()
 
-  await database.db.execute(
-    sql`insert into audit_entry (id, occurred_at, action, actor_kind, surface) values (${id}, now() - make_interval(years => ${years}), 'platform_admin.granted', 'operator', 'cli')`,
-  )
+  await database.db.transaction(async (tx) => {
+    await tx.execute(sql`alter table audit_entry disable trigger audit_entry_set_occurred_at`)
+    await tx.execute(
+      sql`insert into audit_entry (id, occurred_at, action, actor_kind, surface) values (${id}, now() - make_interval(years => ${years}), 'platform_admin.granted', 'operator', 'cli')`,
+    )
+    await tx.execute(sql`alter table audit_entry enable trigger audit_entry_set_occurred_at`)
+  })
   return id
 }
 
@@ -123,6 +132,63 @@ describe('the audit_entry table', () => {
 
     expect(error.constraint_name).toBe('audit_entry_append_only')
     expect(await exists(id)).toBe(true)
+  })
+
+  it('sets occurred_at itself, so an entry cannot be back-dated and then deleted', async () => {
+    const id = randomUUID()
+
+    await database.db.execute(
+      sql`insert into audit_entry (id, occurred_at, action, actor_kind, surface) values (${id}, now() - interval '8 years', 'platform_admin.granted', 'operator', 'cli')`,
+    )
+
+    const [row] = await database.db.select({ occurredAt: auditEntry.occurredAt }).from(auditEntry).where(eq(auditEntry.id, id))
+    expect(Math.abs((row?.occurredAt.getTime() ?? 0) - Date.now())).toBeLessThan(60_000)
+    const error = await postgresErrorOf(database.db.delete(auditEntry).where(eq(auditEntry.id, id)))
+    expect(error.constraint_name).toBe('audit_entry_append_only')
+  })
+
+  it('keeps entries written in one transaction in the order they were written', async () => {
+    const ids = [randomUUID(), randomUUID(), randomUUID()]
+
+    await database.db.transaction(async (tx) => {
+      for (const id of ids) {
+        await tx.execute(sql`insert into audit_entry (id, action, actor_kind, surface) values (${id}, 'platform_admin.granted', 'operator', 'cli')`)
+      }
+    })
+
+    const rows = await database.db.execute<{ id: string }>(
+      sql`select id from audit_entry where id in (${sql.join(ids.map((id) => sql`${id}`), sql`, `)}) order by occurred_at, id`,
+    )
+    expect(rows.map((row) => row.id)).toEqual(ids)
+  })
+
+  it('runs every audit trigger function with a fixed search_path', async () => {
+    const functions = ['audit_entry_append_only', 'audit_entry_set_occurred_at', 'audit_account_created', 'audit_signed_in']
+    const rows = await database.db.execute<{ proname: string; proconfig: string[] | null }>(
+      sql`select proname, proconfig from pg_proc where proname in (${sql.join(functions.map((name) => sql`${name}`), sql`, `)})`,
+    )
+
+    expect(rows.map((row) => row.proname).sort()).toEqual([...functions].sort())
+    for (const row of rows) {
+      expect(row.proconfig, row.proname).toContain('search_path=public')
+    }
+  })
+
+  it('keeps at most 512 characters of a sign-in user agent', async () => {
+    const accountId = randomUUID()
+    const sessionId = randomUUID()
+    await database.db.insert(user).values({ id: accountId, name: 'Agent', email: `agent-${accountId}@example.com` })
+
+    await database.db.insert(session).values({
+      id: sessionId,
+      token: randomUUID(),
+      userId: accountId,
+      expiresAt: new Date(Date.now() + 60_000),
+      userAgent: 'x'.repeat(5000),
+    })
+
+    const [row] = await database.db.select({ details: auditEntry.details }).from(auditEntry).where(eq(auditEntry.targetId, sessionId))
+    expect(row?.details).toEqual({ userAgent: 'x'.repeat(512) })
   })
 
   it('refuses an actor kind or surface it does not know', async () => {

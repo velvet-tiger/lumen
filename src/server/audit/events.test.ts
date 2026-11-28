@@ -10,10 +10,17 @@ import { inviteAddress } from '../auth/inviteAddress.ts'
 import { makePlatformAdmin } from '../auth/makeAdmin.ts'
 import { reinstateAccess, revokeAccess } from '../auth/revocation.ts'
 import { findWorkspaceBySlug } from '../db/workspaceReads.ts'
-import { invitation, session, user, workspace, workspaceInvitation, workspaceMember } from '../db/schema/index.ts'
+import { invitation, platformAdmin, session, user, workspace, workspaceInvitation, workspaceMember } from '../db/schema/index.ts'
 import { SEED_WORKSPACES, seedWorkspaces } from '../db/seedWorkspaces.ts'
 import { createWorkspaceService } from '../services/workspaces.ts'
-import { auditEntriesAbout, auditEntriesBy, auditEntriesIn, auditEntriesMentioning, failAuditEntriesIn } from '../testing/audit.ts'
+import {
+  auditEntriesAbout,
+  auditEntriesBy,
+  auditEntriesIn,
+  auditEntriesMentioning,
+  failAuditEntries,
+  failAuditEntriesIn,
+} from '../testing/audit.ts'
 import type { StoredAuditEntry } from '../testing/audit.ts'
 import { createTestApp, createTestAuth, signInWithGoogle, testAuthConfig, testClientIp, uniqueEmail, workspaceClaims } from '../testing/auth.ts'
 import { connectTestDatabase } from '../testing/database.ts'
@@ -134,8 +141,9 @@ describe('sign-in', () => {
 
   it('records a refused sign-in, with the address tried and no account', async () => {
     const email = uniqueEmail('refused')
+    const clientIp = testClientIp()
 
-    const attempt = await signInWithGoogle(createTestApp(database.db, silentLogger), workspaceClaims(email))
+    const attempt = await signInWithGoogle(createTestApp(database.db, silentLogger), workspaceClaims(email), { clientIp })
 
     expect(attempt.location.searchParams.get('error')).toBe('not_invited')
     expect(only(await auditEntriesMentioning(database.db, email), 'auth.sign_in_refused')).toMatchObject({
@@ -147,6 +155,8 @@ describe('sign-in', () => {
       targetType: null,
       targetId: null,
       details: { reason: 'not_invited', hostedDomain: 'example.com' },
+      // The same IP a session would record: the client's own x-forwarded-for until LIT-5.
+      ipAddress: clientIp,
     })
   })
 
@@ -468,5 +478,164 @@ describe('a change and its audit entry commit together', () => {
     expect(await roleOf(target.id, owner.id)).toBe('owner')
     expect(await auditEntriesIn(database.db, target.id)).toEqual([])
     expect(await auditEntriesIn(database.db, empty.id)).toEqual([])
+  })
+
+  it('undoes accepting an invitation, membership included, when its entry cannot be written', async () => {
+    // Accepting opens its own nested runWithTransaction in the plugin, which joins Lumen's.
+    const t = await team('rollback-accept')
+    const email = uniqueEmail('rollback-accepter')
+    const invited = await inviteThroughApi(t, email)
+    const signIn = await signInWithGoogle(t.app, workspaceClaims(email))
+    const accepter: SignedInPerson = { accountId: await accountIdOf(email), email, cookie: signIn.jar.header() }
+    const restore = await failAuditEntries(database.db, { action: 'workspace.invitation_accepted', targetId: invited.id })
+
+    try {
+      expect((await t.app.request(`/v1/invitations/${invited.id}/accept`, as(accepter, { method: 'POST' }))).status).toBe(500)
+    } finally {
+      await restore()
+    }
+
+    const [row] = await database.db.select({ status: workspaceInvitation.status }).from(workspaceInvitation).where(eq(workspaceInvitation.id, invited.id))
+    expect(row?.status).toBe('pending')
+    expect(await roleOf(t.workspace.id, accepter.accountId)).toBeUndefined()
+    // Still acceptable once the audit log works again.
+    expect((await t.app.request(`/v1/invitations/${invited.id}/accept`, as(accepter, { method: 'POST' }))).status).toBe(200)
+  })
+
+  it('undoes removing a member when its entry cannot be written', async () => {
+    const t = await team('rollback-remove')
+    const restore = await failAuditEntriesIn(database.db, t.workspace.id)
+
+    try {
+      const response = await t.app.request(`/v1/workspaces/${t.workspace.slug}/members/${t.viewer.accountId}`, as(t.owner, { method: 'DELETE' }))
+      expect(response.status).toBe(500)
+    } finally {
+      await restore()
+    }
+
+    expect(await roleOf(t.workspace.id, t.viewer.accountId)).toBe('viewer')
+  })
+
+  it('undoes cancelling an invitation when its entry cannot be written', async () => {
+    const t = await team('rollback-cancel')
+    const email = uniqueEmail('rollback-cancelled')
+    const invited = await inviteThroughApi(t, email)
+    const restore = await failAuditEntries(database.db, { action: 'workspace.invitation_cancelled', targetId: invited.id })
+
+    try {
+      const response = await t.app.request(`/v1/workspaces/${t.workspace.slug}/invitations/${invited.id}`, as(t.owner, { method: 'DELETE' }))
+      expect(response.status).toBe(500)
+    } finally {
+      await restore()
+    }
+
+    const [row] = await database.db.select({ status: workspaceInvitation.status }).from(workspaceInvitation).where(eq(workspaceInvitation.id, invited.id))
+    expect(row?.status).toBe('pending')
+    expect(await findInvitation(database.db, email)).not.toBeNull()
+  })
+
+  it('keeps the unused sign-in invitation when the entry for removing it cannot be written', async () => {
+    const t = await team('rollback-unused')
+    const email = uniqueEmail('rollback-unused')
+    const invited = await inviteThroughApi(t, email)
+    const restore = await failAuditEntries(database.db, { action: 'invitation.removed', email })
+
+    try {
+      const response = await t.app.request(`/v1/workspaces/${t.workspace.slug}/invitations/${invited.id}`, as(t.owner, { method: 'DELETE' }))
+      // The workspace invitation is cancelled in its own transaction, which committed first.
+      expect(response.status).toBe(500)
+    } finally {
+      await restore()
+    }
+
+    expect(await findInvitation(database.db, email)).not.toBeNull()
+    expect((await auditEntriesMentioning(database.db, email)).filter((entry) => entry.action === 'invitation.removed')).toEqual([])
+  })
+
+  it('undoes `make member` adding someone when its entry cannot be written', async () => {
+    const target = await createTestWorkspace(database.db, 'rollback-add')
+    const owner = await plainAccount('rollback-add-owner')
+    const restore = await failAuditEntriesIn(database.db, target.id)
+
+    try {
+      await expect(workspaceService().grantRole({ email: owner.email, workspaceSlug: target.slug, role: 'owner', changeRole: false })).rejects.toThrow()
+    } finally {
+      await restore()
+    }
+
+    expect(await roleOf(target.id, owner.id)).toBeUndefined()
+  })
+
+  it('undoes `make invite` when its entry cannot be written', async () => {
+    const email = uniqueEmail('rollback-cli-invite')
+    const restore = await failAuditEntries(database.db, { action: 'invitation.created', email })
+
+    try {
+      await expect(inviteAddress(database.db, { email, allowedDomains: testAuthConfig.allowedDomains })).rejects.toThrow()
+    } finally {
+      await restore()
+    }
+
+    expect(await findInvitation(database.db, email)).toBeNull()
+  })
+
+  it('undoes `make revoke`, sessions included, when its entry cannot be written', async () => {
+    const app = createTestApp(database.db, silentLogger)
+    const person = await signInPerson(database.db, app, 'rollback-revoke')
+    const restore = await failAuditEntries(database.db, { action: 'invitation.revoked', email: person.email })
+
+    try {
+      await expect(revokeAccess(database.db, { email: person.email, now: new Date() })).rejects.toThrow()
+    } finally {
+      await restore()
+    }
+
+    expect((await findInvitation(database.db, person.email))?.revokedAt).toBeNull()
+    expect(await database.db.select().from(session).where(eq(session.userId, person.accountId))).toHaveLength(1)
+    expect((await app.request('/v1/session', { headers: { cookie: person.cookie } })).status).toBe(200)
+  })
+
+  it('undoes `make reinstate` when its entry cannot be written', async () => {
+    const email = uniqueEmail('rollback-reinstate')
+    await inviteAddress(database.db, { email, allowedDomains: testAuthConfig.allowedDomains })
+    await revokeAccess(database.db, { email, now: new Date() })
+    const restore = await failAuditEntries(database.db, { action: 'invitation.reinstated', email })
+
+    try {
+      await expect(reinstateAccess(database.db, { email })).rejects.toThrow()
+    } finally {
+      await restore()
+    }
+
+    expect((await findInvitation(database.db, email))?.revokedAt).toBeInstanceOf(Date)
+  })
+
+  it('undoes `make admin` when its entry cannot be written', async () => {
+    const person = await plainAccount('rollback-admin')
+    const restore = await failAuditEntries(database.db, { action: 'platform_admin.granted', targetId: person.id })
+
+    try {
+      await expect(makePlatformAdmin(database.db, { email: person.email })).rejects.toThrow()
+    } finally {
+      await restore()
+    }
+
+    expect(await database.db.select().from(platformAdmin).where(eq(platformAdmin.accountId, person.id))).toEqual([])
+  })
+
+  it('undoes `make seed` creating a workspace when its entry cannot be written', async () => {
+    const [missing] = SEED_WORKSPACES
+    await database.db.delete(workspace).where(eq(workspace.slug, missing.slug))
+    const restore = await failAuditEntries(database.db, { action: 'workspace.created' })
+
+    try {
+      await expect(seedWorkspaces(database.db)).rejects.toThrow()
+    } finally {
+      await restore()
+    }
+
+    expect(await findWorkspaceBySlug(database.db, missing.slug)).toBeNull()
+    // Put it back for the rest of the suite.
+    await seedWorkspaces(database.db)
   })
 })

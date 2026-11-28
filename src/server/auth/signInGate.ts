@@ -44,6 +44,18 @@ export interface SignInGateDependencies {
   readonly logger: Logger
   /** Writes one audit entry. A refused sign-in changes nothing else, so it is a write of its own. */
   readonly recordAudit: (entry: AuditEntry) => Promise<void>
+  /** The client IP of the request, read as Better Auth reads it for a session. */
+  readonly clientIpOf: (headers: Headers) => string | null
+}
+
+/**
+ * The parts of Better Auth's endpoint context the gate reads. Better Auth
+ * 1.7.28 passes the context as the hook's second argument
+ * (`utils/validate-user-info.mjs`: `validate(data, ctx)`).
+ */
+export interface SignInGateContext {
+  readonly headers?: Headers | undefined
+  readonly request?: Request | undefined
 }
 
 /** Google's `hd` claim from the raw profile, or null. A missing profile fails closed. */
@@ -54,9 +66,9 @@ function hostedDomainOf(source: SignInGateInput['source']): string | null {
 }
 
 export function createSignInGate(dependencies: SignInGateDependencies) {
-  const { allowedDomains, invitations, logger, recordAudit } = dependencies
+  const { allowedDomains, invitations, logger, recordAudit, clientIpOf } = dependencies
 
-  return async ({ user, source }: SignInGateInput): Promise<SignInGateRefusal | undefined> => {
+  return async ({ user, source }: SignInGateInput, context?: SignInGateContext): Promise<SignInGateRefusal | undefined> => {
     const email = user.email === undefined ? null : normaliseEmail(user.email)
     const isInvited = email === null || email.length === 0 ? false : await invitations.isInvited(email)
     const hostedDomain = hostedDomainOf(source)
@@ -77,8 +89,10 @@ export function createSignInGate(dependencies: SignInGateDependencies) {
       return undefined
     }
 
-    // Better Auth gives this hook no request, so there is no client address
-    // to record. The audit log keeps the address tried; the log stream does not.
+    // The same headers Better Auth reads a session's IP from. Until LIT-5 the
+    // IP is whatever the client claims. The audit log keeps the address
+    // tried; the log stream does not.
+    const headers = context?.headers ?? context?.request?.headers
     await recordAudit({
       action: 'auth.sign_in_refused',
       actor: { kind: 'anonymous', email: email === null || email.length === 0 ? null : email },
@@ -86,6 +100,7 @@ export function createSignInGate(dependencies: SignInGateDependencies) {
       workspaceId: null,
       targetId: null,
       details: { reason: decision.reason, hostedDomain, action: source.action },
+      ipAddress: headers === undefined ? null : clientIpOf(headers),
     })
     logger.warn('auth: sign-in refused', { hostedDomain, reason: decision.reason, action: source.action })
 
