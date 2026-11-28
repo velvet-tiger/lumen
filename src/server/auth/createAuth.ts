@@ -1,3 +1,4 @@
+import { getCurrentAdapter, runWithTransaction } from '@better-auth/core/context'
 import { DrizzleQueryError, eq } from 'drizzle-orm'
 import { betterAuth } from 'better-auth'
 import type { BetterAuthAdvancedOptions } from 'better-auth'
@@ -5,12 +6,25 @@ import { drizzleAdapter } from 'better-auth/adapters/drizzle'
 import { getIP } from 'better-auth/api'
 import { getCookies, parseCookies } from 'better-auth/cookies'
 
+import type { AuditEntry } from '../audit/events.ts'
+import { recordAuditEntry } from '../audit/record.ts'
 import type { AuthConfig } from '../config.ts'
+import { drizzleAuditWriter } from '../db/auditWrites.ts'
 import type { Database } from '../db/connection.ts'
-import { account, session, user, verification, workspace, workspaceInvitation, workspaceMember } from '../db/schema/index.ts'
+import {
+  account,
+  auditEntry,
+  session,
+  user,
+  verification,
+  workspace,
+  workspaceInvitation,
+  workspaceMember,
+} from '../db/schema/index.ts'
 import type { Logger } from '../logger.ts'
 import { safeErrorMessage } from '../safeErrorMessage.ts'
 import type { WorkspaceRole } from '../workspaceRole.ts'
+import { adapterAuditWriter, AUDIT_MODEL, auditLogPlugin } from './auditLogPlugin.ts'
 import { createBetterAuthLogger } from './betterAuthLogger.ts'
 import type { InvitationLookup } from './invitations.ts'
 import { isPlatformAdmin } from './platformAdmins.ts'
@@ -157,31 +171,54 @@ export type WorkspaceChange<Value> =
   | { readonly kind: 'refused'; readonly refusal: WorkspaceRefusal }
 
 /**
+ * The audit entry for a change, given what the change returned. The service
+ * supplies it, so it decides the actor, surface and details. It is written in
+ * the same transaction as the change: if either fails, neither happens.
+ */
+export type AuditEntryFor<Value> = (value: Value) => AuditEntry
+
+/**
  * The workspace changes services make through the organization plugin. Reads
  * do not come through here: they go through the scope (db/workspaceScope.ts).
  * Every role is typed as Lumen's; the database refuses any other (ADR-0003).
+ * Every change writes its audit entry in its own transaction.
  */
 export interface WorkspaceChanges {
   /** Adds an account to a workspace with no caller session. For the command line and other trusted code only. */
-  readonly addMember: (input: {
-    readonly workspaceId: string
-    readonly accountId: string
-    readonly role: WorkspaceRole
-  }) => Promise<WorkspaceChange<{ readonly memberId: string }>>
+  readonly addMember: (
+    input: { readonly workspaceId: string; readonly accountId: string; readonly role: WorkspaceRole },
+    audit: AuditEntryFor<{ readonly memberId: string }>,
+  ) => Promise<WorkspaceChange<{ readonly memberId: string }>>
   readonly updateMemberRole: (
     caller: CallerCredentials,
     input: { readonly workspaceId: string; readonly memberId: string; readonly role: WorkspaceRole },
+    audit: AuditEntryFor<null>,
   ) => Promise<WorkspaceChange<null>>
   readonly removeMember: (
     caller: CallerCredentials,
     input: { readonly workspaceId: string; readonly memberId: string },
+    audit: AuditEntryFor<null>,
   ) => Promise<WorkspaceChange<null>>
   readonly createInvitation: (
     caller: CallerCredentials,
     input: { readonly workspaceId: string; readonly email: string; readonly role: WorkspaceRole },
-  ) => Promise<WorkspaceChange<{ readonly invitationId: string; readonly expiresAt: Date }>>
-  readonly cancelInvitation: (caller: CallerCredentials, input: { readonly invitationId: string }) => Promise<WorkspaceChange<null>>
-  readonly acceptInvitation: (caller: CallerCredentials, input: { readonly invitationId: string }) => Promise<WorkspaceChange<null>>
+    audit: AuditEntryFor<CreatedInvitation>,
+  ) => Promise<WorkspaceChange<CreatedInvitation>>
+  readonly cancelInvitation: (
+    caller: CallerCredentials,
+    input: { readonly invitationId: string },
+    audit: AuditEntryFor<null>,
+  ) => Promise<WorkspaceChange<null>>
+  readonly acceptInvitation: (
+    caller: CallerCredentials,
+    input: { readonly invitationId: string },
+    audit: AuditEntryFor<null>,
+  ) => Promise<WorkspaceChange<null>>
+}
+
+export interface CreatedInvitation {
+  readonly invitationId: string
+  readonly expiresAt: Date
 }
 
 export interface Authenticator {
@@ -189,8 +226,12 @@ export interface Authenticator {
   readonly handle: (request: Request) => Promise<Response>
   /** Reads the session the request's cookies name, if it is live. Changes nothing. */
   readonly lookUpSession: (requestHeaders: Headers) => Promise<SessionLookupResult>
-  /** Ends every session of one account. Resolves with how many were ended. */
-  readonly revokeSessions: (accountId: string) => Promise<number>
+  /**
+   * Ends every session of one account. Resolves with how many were ended.
+   * `audit` gives the entry for that number, or null to record nothing; it is
+   * written in the same transaction as the deletion.
+   */
+  readonly revokeSessions: (accountId: string, audit: (ended: number) => AuditEntry | null) => Promise<number>
   /** True when the request's cookies name a session, live or not. */
   readonly carriesSession: (requestHeaders: Headers) => boolean
   /**
@@ -219,6 +260,20 @@ async function findAccountEmail(db: Database, userId: string): Promise<string | 
   return rows[0]?.email ?? null
 }
 
+/** Ends an account's sessions and records it, in one transaction. */
+function revokeSessionsRecorded(db: Database, accountId: string, audit: (ended: number) => AuditEntry | null): Promise<number> {
+  return db.transaction(async (tx) => {
+    const ended = await revokeAccountSessions(tx, accountId)
+    const entry = audit(ended)
+
+    if (entry !== null) {
+      await recordAuditEntry(drizzleAuditWriter(tx), entry)
+    }
+
+    return ended
+  })
+}
+
 /** The Better Auth options, separate so the types of `betterAuth` infer from one literal. */
 function authOptions(dependencies: AuthDependencies) {
   const { config, db, logger, invitations, now } = dependencies
@@ -233,12 +288,12 @@ function authOptions(dependencies: AuthDependencies) {
     trustedOrigins: [publicUrl.origin],
     database: drizzleAdapter(db, {
       provider: 'pg',
-      schema: { user, session, account, verification, workspace, workspaceMember, workspaceInvitation },
+      schema: { user, session, account, verification, workspace, workspaceMember, workspaceInvitation, [AUDIT_MODEL]: auditEntry },
       // Creating an account writes a user and its Google account. Without a
       // transaction a failure between the two leaves a user who cannot sign in.
       transaction: true,
     }),
-    plugins: [workspaces],
+    plugins: [workspaces, auditLogPlugin()],
     // The plugin's HTTP paths answer 404. Lumen's routes are the only way in
     // to workspaces, and they call the plugin server-side (ADR-0003).
     // update-user is closed too: a person's name comes from Google, and
@@ -270,7 +325,13 @@ function authOptions(dependencies: AuthDependencies) {
       accountLinking: { enabled: false },
     },
     user: {
-      validateUserInfo: createSignInGate({ allowedDomains: config.allowedDomains, invitations, logger }),
+      validateUserInfo: createSignInGate({
+        allowedDomains: config.allowedDomains,
+        invitations,
+        logger,
+        // A refusal writes nothing else, so its entry is a write of its own.
+        recordAudit: (entry) => recordAuditEntry(drizzleAuditWriter(db), entry),
+      }),
     },
     databaseHooks: {
       account: {
@@ -280,10 +341,11 @@ function authOptions(dependencies: AuthDependencies) {
       },
       user: {
         create: {
-          // Runs after the account's transaction commits.
-          after: async (created: { readonly id: string; readonly email: string }) => {
-            // TODO(LIT-13): write this to the audit log, not just the log stream.
-            logger.info('auth: account created', { userId: created.id, email: created.email })
+          // Runs after the account's transaction commits. The audit entry is
+          // not written here but by a trigger on the user table (migration
+          // 0005), so it commits with the account. The log stream gets ids only.
+          after: async (created: { readonly id: string }) => {
+            logger.info('auth: account created', { userId: created.id })
           },
         },
       },
@@ -317,8 +379,10 @@ function authOptions(dependencies: AuthDependencies) {
               })
             }
 
-            // TODO(LIT-13): write this to the audit log, not just the log stream.
-            logger.info('auth: signed in', { userId: started.userId, email })
+            // The audit entry is written by a trigger on the session table
+            // (migration 0005), in the same statement as the session. The log
+            // stream gets ids only.
+            logger.info('auth: signed in', { userId: started.userId })
           },
         },
       },
@@ -384,76 +448,122 @@ async function change<Value>(call: () => Promise<Value>): Promise<WorkspaceChang
   }
 }
 
+/**
+ * Runs one plugin call and writes its audit entry, in one transaction.
+ *
+ * `runWithTransaction` opens a Drizzle transaction and holds Better Auth's
+ * transaction adapter in AsyncLocalStorage while the call runs
+ * (@better-auth/core 1.7.28, `context/transaction.mjs:69`). Every write the
+ * organization plugin makes goes through `getCurrentAdapter(baseAdapter)`
+ * (better-auth 1.7.28, `plugins/organization/adapter.mjs`), so it joins that
+ * transaction, and so does the audit row written through the same adapter.
+ * Where the plugin opens its own transaction (accepting an invitation,
+ * `routes/crud-invites.mjs:295`), it joins this one, because one is already
+ * active. Server-side `auth.api` calls do not reset that storage: only the
+ * HTTP handler does (`auth/base.mjs:46`).
+ *
+ * The owner trigger (migration 0003) is deferred, so it runs at commit. When
+ * it refuses, the commit fails, the audit row rolls back with the change, and
+ * `change` turns the error into a `last_owner` refusal.
+ */
+async function changeRecorded<Value>(
+  auth: BetterAuthInstance,
+  call: () => Promise<Value>,
+  audit: AuditEntryFor<Value>,
+): Promise<WorkspaceChange<Value>> {
+  const { adapter } = await auth.$context
+
+  // runWithTransaction's declared type wraps an async callback's promise in
+  // another; awaiting it here gives the value it resolves with.
+  return change(
+    async () =>
+      await runWithTransaction(adapter, async () => {
+        const value = await call()
+
+        await recordAuditEntry(adapterAuditWriter(await getCurrentAdapter(adapter)), audit(value))
+        return value
+      }),
+  )
+}
+
 function workspaceChanges(auth: BetterAuthInstance): WorkspaceChanges {
   return {
-    addMember: async (input) => {
-      const result = await change(() =>
-        auth.api.addMember({ body: { userId: input.accountId, organizationId: input.workspaceId, role: input.role } }),
-      )
+    addMember: (input, audit) =>
+      changeRecorded(
+        auth,
+        async () => {
+          const added = await auth.api.addMember({
+            body: { userId: input.accountId, organizationId: input.workspaceId, role: input.role },
+          })
 
-      if (result.kind === 'refused') {
-        return result
-      }
+          if (added === null) {
+            throw new Error(`The organization plugin added no member for account ${input.accountId} in workspace ${input.workspaceId}`)
+          }
 
-      if (result.value === null) {
-        throw new Error(`The organization plugin added no member for account ${input.accountId} in workspace ${input.workspaceId}`)
-      }
+          return { memberId: added.id }
+        },
+        audit,
+      ),
 
-      return { kind: 'done', value: { memberId: result.value.id } }
-    },
+    updateMemberRole: (caller, input, audit) =>
+      changeRecorded(
+        auth,
+        async () => {
+          await auth.api.updateMemberRole({
+            headers: caller.headers,
+            body: { memberId: input.memberId, role: input.role, organizationId: input.workspaceId },
+          })
+          return null
+        },
+        audit,
+      ),
 
-    updateMemberRole: async (caller, input) => {
-      const result = await change(() =>
-        auth.api.updateMemberRole({
-          headers: caller.headers,
-          body: { memberId: input.memberId, role: input.role, organizationId: input.workspaceId },
-        }),
-      )
+    removeMember: (caller, input, audit) =>
+      changeRecorded(
+        auth,
+        async () => {
+          await auth.api.removeMember({
+            headers: caller.headers,
+            body: { memberIdOrEmail: input.memberId, organizationId: input.workspaceId },
+          })
+          return null
+        },
+        audit,
+      ),
 
-      return result.kind === 'refused' ? result : { kind: 'done', value: null }
-    },
+    createInvitation: (caller, input, audit) =>
+      changeRecorded(
+        auth,
+        async () => {
+          const created = await auth.api.createInvitation({
+            headers: caller.headers,
+            body: { email: input.email, role: input.role, organizationId: input.workspaceId },
+          })
 
-    removeMember: async (caller, input) => {
-      const result = await change(() =>
-        auth.api.removeMember({
-          headers: caller.headers,
-          body: { memberIdOrEmail: input.memberId, organizationId: input.workspaceId },
-        }),
-      )
+          return { invitationId: created.id, expiresAt: new Date(created.expiresAt) }
+        },
+        audit,
+      ),
 
-      return result.kind === 'refused' ? result : { kind: 'done', value: null }
-    },
+    cancelInvitation: (caller, input, audit) =>
+      changeRecorded(
+        auth,
+        async () => {
+          await auth.api.cancelInvitation({ headers: caller.headers, body: { invitationId: input.invitationId } })
+          return null
+        },
+        audit,
+      ),
 
-    createInvitation: async (caller, input) => {
-      const result = await change(() =>
-        auth.api.createInvitation({
-          headers: caller.headers,
-          body: { email: input.email, role: input.role, organizationId: input.workspaceId },
-        }),
-      )
-
-      if (result.kind === 'refused') {
-        return result
-      }
-
-      return { kind: 'done', value: { invitationId: result.value.id, expiresAt: new Date(result.value.expiresAt) } }
-    },
-
-    cancelInvitation: async (caller, input) => {
-      const result = await change(() =>
-        auth.api.cancelInvitation({ headers: caller.headers, body: { invitationId: input.invitationId } }),
-      )
-
-      return result.kind === 'refused' ? result : { kind: 'done', value: null }
-    },
-
-    acceptInvitation: async (caller, input) => {
-      const result = await change(() =>
-        auth.api.acceptInvitation({ headers: caller.headers, body: { invitationId: input.invitationId } }),
-      )
-
-      return result.kind === 'refused' ? result : { kind: 'done', value: null }
-    },
+    acceptInvitation: (caller, input, audit) =>
+      changeRecorded(
+        auth,
+        async () => {
+          await auth.api.acceptInvitation({ headers: caller.headers, body: { invitationId: input.invitationId } })
+          return null
+        },
+        audit,
+      ),
   }
 }
 
@@ -482,7 +592,7 @@ export function createAuth(dependencies: AuthDependencies): Authenticator {
       }
     },
 
-    revokeSessions: (accountId) => revokeAccountSessions(dependencies.db, accountId),
+    revokeSessions: (accountId, audit) => revokeSessionsRecorded(dependencies.db, accountId, audit),
 
     carriesSession: (requestHeaders) => {
       const header = requestHeaders.get('cookie')

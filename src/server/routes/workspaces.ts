@@ -5,7 +5,7 @@ import { z } from 'zod'
 
 import type { InvitationView, WorkspaceCaller, WorkspaceService, WorkspaceServiceRefusal } from '../services/workspaces.ts'
 import { workspaceRoleSchema } from '../workspaceRole.ts'
-import { requireSession } from './requireSession.ts'
+import { requireSession, surfaceOf } from './requireSession.ts'
 import type { SessionCheckDependencies, SessionVariables } from './requireSession.ts'
 
 /**
@@ -63,7 +63,7 @@ function notFound(c: Context): Response {
 }
 
 function caller(c: Context<Env>): WorkspaceCaller {
-  return { account: c.get('account'), credentials: { headers: c.req.raw.headers } }
+  return { account: c.get('account'), credentials: { headers: c.req.raw.headers }, surface: surfaceOf(c.get('credential')) }
 }
 
 interface InvitationJson {

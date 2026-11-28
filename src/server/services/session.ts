@@ -1,3 +1,4 @@
+import type { AuditEntry, AuditSurface } from '../audit/events.ts'
 import { recheckSession } from '../auth/signInPolicy.ts'
 import type { Logger } from '../logger.ts'
 
@@ -68,19 +69,45 @@ export async function assessSession(account: SignedInAccount, rules: SessionAcce
   return recheck.allowed ? { kind: 'allowed' } : { kind: 'revoked', reason: recheck.reason }
 }
 
-/** Ends every session of an account that may no longer sign in, and says so in the log. */
+export interface EndRevokedSessionsDependencies {
+  readonly revokeSessions: (accountId: string, audit: (ended: number) => AuditEntry | null) => Promise<number>
+  readonly logger: Logger
+}
+
+/**
+ * The audit entry for sessions ended because access was withdrawn. The
+ * account's own request found it out, so the account is the actor. Ending
+ * none, because another request got there first, changed nothing and records
+ * nothing.
+ */
+export function sessionsEndedEntry(
+  account: SignedInAccount,
+  reason: Extract<SessionAssessment, { readonly kind: 'revoked' }>['reason'],
+  surface: AuditSurface,
+  ended: number,
+): AuditEntry | null {
+  if (ended === 0) {
+    return null
+  }
+
+  return {
+    action: 'auth.sessions_ended',
+    actor: { kind: 'account', accountId: account.id, email: account.email },
+    surface,
+    workspaceId: null,
+    targetId: account.id,
+    details: { reason, sessions: ended },
+  }
+}
+
+/** Ends every session of an account that may no longer sign in, and records it. */
 export async function endRevokedSessions(
   account: SignedInAccount,
-  reason: string,
-  dependencies: { readonly revokeSessions: (accountId: string) => Promise<number>; readonly logger: Logger },
+  reason: Extract<SessionAssessment, { readonly kind: 'revoked' }>['reason'],
+  surface: AuditSurface,
+  dependencies: EndRevokedSessionsDependencies,
 ): Promise<void> {
-  const ended = await dependencies.revokeSessions(account.id)
+  const ended = await dependencies.revokeSessions(account.id, (count) => sessionsEndedEntry(account, reason, surface, count))
 
-  // TODO(LIT-13): write this to the audit log, not just the log stream.
-  dependencies.logger.warn('auth: sessions ended because access was withdrawn', {
-    userId: account.id,
-    email: account.email,
-    reason,
-    sessions: ended,
-  })
+  dependencies.logger.warn('auth: sessions ended because access was withdrawn', { userId: account.id, reason, sessions: ended })
 }

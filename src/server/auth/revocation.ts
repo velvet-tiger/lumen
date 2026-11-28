@@ -1,6 +1,8 @@
 import { eq } from 'drizzle-orm'
 
-import type { Database } from '../db/connection.ts'
+import { recordAuditEntry } from '../audit/record.ts'
+import { drizzleAuditWriter } from '../db/auditWrites.ts'
+import type { Database, DatabaseExecutor } from '../db/connection.ts'
 import { user } from '../db/schema/index.ts'
 import { findInvitation, reinstateInvitation, revokeInvitation } from './invitations.ts'
 import { revokeAccountSessions } from './sessions.ts'
@@ -14,6 +16,9 @@ import { normaliseEmail } from './signInPolicy.ts'
  * person's workspace memberships stay, so reinstating restores exactly what
  * they had. Nothing else restores it: inviting the address again, to sign-in
  * or to a workspace, is refused while it is revoked. Both are safe to repeat.
+ *
+ * Each runs in one transaction with its audit entry. A repeat that changes
+ * nothing records nothing.
  */
 
 export type RevokeOutcome =
@@ -26,7 +31,10 @@ export type ReinstateOutcome =
   | { readonly kind: 'not_revoked'; readonly email: string }
   | { readonly kind: 'not_invited'; readonly email: string }
 
-async function findAccountId(db: Database, email: string): Promise<string | null> {
+/** `make revoke` and `make reinstate` run at the command line, with no account. */
+const OPERATOR = { kind: 'operator' } as const
+
+async function findAccountId(db: DatabaseExecutor, email: string): Promise<string | null> {
   const [row] = await db.select({ id: user.id }).from(user).where(eq(user.email, email)).limit(1)
 
   return row?.id ?? null
@@ -35,26 +43,67 @@ async function findAccountId(db: Database, email: string): Promise<string | null
 export async function revokeAccess(db: Database, input: { readonly email: string; readonly now: Date }): Promise<RevokeOutcome> {
   const email = normaliseEmail(input.email)
 
-  if ((await findInvitation(db, email)) === null) {
+  const existing = await findInvitation(db, email)
+
+  if (existing === null) {
     return { kind: 'not_invited', email }
   }
 
-  const revoked = await revokeInvitation(db, email, input.now)
-  const accountId = await findAccountId(db, email)
-  // Ended on every run, so a repeat also ends a session that slipped in.
-  const sessionsEnded = accountId === null ? 0 : await revokeAccountSessions(db, accountId)
+  return db.transaction(async (tx): Promise<RevokeOutcome> => {
+    const revoked = await revokeInvitation(tx, email, input.now)
+    const accountId = await findAccountId(tx, email)
+    // Ended on every run, so a repeat also ends a session that slipped in.
+    const sessionsEnded = accountId === null ? 0 : await revokeAccountSessions(tx, accountId)
+    const writer = drizzleAuditWriter(tx)
 
-  return { kind: revoked ? 'revoked' : 'already_revoked', email, sessionsEnded }
+    if (revoked) {
+      await recordAuditEntry(writer, {
+        action: 'invitation.revoked',
+        actor: OPERATOR,
+        surface: 'cli',
+        workspaceId: null,
+        targetId: existing.id,
+        details: { email, sessionsEnded },
+      })
+    } else if (accountId !== null && sessionsEnded > 0) {
+      await recordAuditEntry(writer, {
+        action: 'auth.sessions_ended',
+        actor: OPERATOR,
+        surface: 'cli',
+        workspaceId: null,
+        targetId: accountId,
+        details: { reason: 'access_revoked', sessions: sessionsEnded },
+      })
+    }
+
+    return { kind: revoked ? 'revoked' : 'already_revoked', email, sessionsEnded }
+  })
 }
 
 export async function reinstateAccess(db: Database, input: { readonly email: string }): Promise<ReinstateOutcome> {
   const email = normaliseEmail(input.email)
 
-  if ((await findInvitation(db, email)) === null) {
+  const existing = await findInvitation(db, email)
+
+  if (existing === null) {
     return { kind: 'not_invited', email }
   }
 
-  return { kind: (await reinstateInvitation(db, email)) ? 'reinstated' : 'not_revoked', email }
+  return db.transaction(async (tx): Promise<ReinstateOutcome> => {
+    if (!(await reinstateInvitation(tx, email))) {
+      return { kind: 'not_revoked', email }
+    }
+
+    await recordAuditEntry(drizzleAuditWriter(tx), {
+      action: 'invitation.reinstated',
+      actor: OPERATOR,
+      surface: 'cli',
+      workspaceId: null,
+      targetId: existing.id,
+      details: { email },
+    })
+    return { kind: 'reinstated', email }
+  })
 }
 
 /** One line for the person running `make revoke`. */

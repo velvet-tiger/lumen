@@ -78,7 +78,7 @@ describe('revokeAccess', () => {
     await revokeAccess(database.db, { email, now: new Date() })
 
     expect(await inviteAddress(database.db, { email, allowedDomains: ['example.com'] })).toEqual({ kind: 'revoked', email })
-    expect(await deleteUnusedInvitation(database.db, email)).toBe(false)
+    expect(await deleteUnusedInvitation(database.db, email)).toBeNull()
     expect((await findInvitation(database.db, email))?.revokedAt).toBeInstanceOf(Date)
   })
 })

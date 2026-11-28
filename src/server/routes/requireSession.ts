@@ -1,6 +1,7 @@
 import type { Context, MiddlewareHandler } from 'hono'
 import { createMiddleware } from 'hono/factory'
 
+import type { AuditSurface } from '../audit/events.ts'
 import type { Authenticator } from '../auth/createAuth.ts'
 import type { Logger } from '../logger.ts'
 import { assessSession, endRevokedSessions } from '../services/session.ts'
@@ -27,6 +28,18 @@ export interface SessionCheckDependencies {
  * browsers send cookies on their own, such as the Origin check, key off this.
  */
 export type RequestCredential = 'session_cookie'
+
+/**
+ * The surface a request's changes are recorded under in the audit log. Only
+ * the browser holds a session cookie, so a cookie means the UI. An API key
+ * (LIT-36) will mean the API.
+ */
+export function surfaceOf(credential: RequestCredential): AuditSurface {
+  switch (credential) {
+    case 'session_cookie':
+      return 'ui'
+  }
+}
 
 /** What `requireSession` puts on the context for the handler. */
 export interface SessionVariables {
@@ -64,7 +77,7 @@ async function checkSession(c: Context, dependencies: SessionCheckDependencies):
     return { kind: 'allowed', account, setCookies }
   }
 
-  await endRevokedSessions(account, assessment.reason, {
+  await endRevokedSessions(account, assessment.reason, surfaceOf('session_cookie'), {
     revokeSessions: dependencies.auth.revokeSessions,
     logger: dependencies.logger,
   })

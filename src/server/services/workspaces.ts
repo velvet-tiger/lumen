@@ -1,9 +1,12 @@
 import { eq } from 'drizzle-orm'
 import { z } from 'zod'
 
+import type { AuditActor, AuditSurface } from '../audit/events.ts'
+import { recordAuditEntry } from '../audit/record.ts'
 import type { CallerCredentials, WorkspaceChanges, WorkspaceRefusal } from '../auth/createAuth.ts'
 import { createInvitation, deleteUnusedInvitation, findInvitation as findSignInInvitation } from '../auth/invitations.ts'
 import { isAllowedDomain, normaliseEmail } from '../auth/signInPolicy.ts'
+import { drizzleAuditWriter } from '../db/auditWrites.ts'
 import type { Database } from '../db/connection.ts'
 import { user } from '../db/schema/index.ts'
 import {
@@ -34,13 +37,25 @@ import type { SignedInAccount } from './session.ts'
  * `not_found`, exactly like one that does not exist. A workspace inside it
  * where the caller's role is too low is `forbidden`. Only then does a change
  * go to the organization plugin, which checks again.
+ *
+ * Every change is recorded in the audit log in the same transaction as the
+ * change. The log stream carries ids only, never an email address.
  */
 
 /** Someone signed in, acting on their own behalf. */
 export interface WorkspaceCaller {
   readonly account: SignedInAccount
   readonly credentials: CallerCredentials
+  /** Where the request came from, for the audit log. */
+  readonly surface: AuditSurface
 }
+
+function actorOf(caller: WorkspaceCaller): AuditActor {
+  return { kind: 'account', accountId: caller.account.id, email: caller.account.email }
+}
+
+/** `make member` runs at the command line, with no account. */
+const OPERATOR: AuditActor = { kind: 'operator' }
 
 /**
  * `revoked`: the address had access revoked (`make revoke`). Inviting it to a
@@ -206,13 +221,23 @@ export function createWorkspaceService(dependencies: WorkspaceServiceDependencie
         return refused('last_owner')
       }
 
-      const result = await changes.updateMemberRole(caller.credentials, { workspaceId: workspace.id, memberId: member.memberId, role })
+      const result = await changes.updateMemberRole(
+        caller.credentials,
+        { workspaceId: workspace.id, memberId: member.memberId, role },
+        () => ({
+          action: 'workspace.member_role_changed',
+          actor: actorOf(caller),
+          surface: caller.surface,
+          workspaceId: workspace.id,
+          targetId: accountId,
+          details: { from: member.role, to: role },
+        }),
+      )
 
       if (result.kind === 'refused') {
         return refused(result.refusal)
       }
 
-      // TODO(LIT-13): write this to the audit log, not just the log stream.
       logger.info('workspaces: member role changed', {
         workspaceId: workspace.id,
         accountId,
@@ -241,13 +266,19 @@ export function createWorkspaceService(dependencies: WorkspaceServiceDependencie
         return refused('last_owner')
       }
 
-      const result = await changes.removeMember(caller.credentials, { workspaceId: workspace.id, memberId: member.memberId })
+      const result = await changes.removeMember(caller.credentials, { workspaceId: workspace.id, memberId: member.memberId }, () => ({
+        action: 'workspace.member_removed',
+        actor: actorOf(caller),
+        surface: caller.surface,
+        workspaceId: workspace.id,
+        targetId: accountId,
+        details: { role: member.role },
+      }))
 
       if (result.kind === 'refused') {
         return refused(result.refusal)
       }
 
-      // TODO(LIT-13): write this to the audit log, not just the log stream.
       logger.info('workspaces: member removed', { workspaceId: workspace.id, accountId, role: member.role, by: caller.account.id })
       return { kind: 'ok', value: null }
     },
@@ -268,15 +299,21 @@ export function createWorkspaceService(dependencies: WorkspaceServiceDependencie
         return refused('not_found')
       }
 
-      const result = await changes.cancelInvitation(caller.credentials, { invitationId })
+      const result = await changes.cancelInvitation(caller.credentials, { invitationId }, () => ({
+        action: 'workspace.invitation_cancelled',
+        actor: actorOf(caller),
+        surface: caller.surface,
+        workspaceId: workspace.id,
+        targetId: invitationId,
+        details: { email: invitation.email, reason: 'cancelled' },
+      }))
 
       if (result.kind === 'refused') {
         return refused(result.refusal)
       }
 
-      // TODO(LIT-13): write this to the audit log, not just the log stream.
       logger.info('workspaces: invitation cancelled', { workspaceId: workspace.id, invitationId, by: caller.account.id })
-      await removeUnusedSignInInvitation(dependencies, invitation.email)
+      await removeUnusedSignInInvitation(dependencies, caller, invitation.email)
       return { kind: 'ok', value: null }
     },
 
@@ -287,13 +324,29 @@ export function createWorkspaceService(dependencies: WorkspaceServiceDependencie
         return refused('not_found')
       }
 
-      const result = await changes.acceptInvitation(caller.credentials, { invitationId })
+      // The database refuses a second membership too, but inside the
+      // transaction the plugin's own clean-up then fails on the aborted
+      // transaction and hides that refusal. Checking first gives the clear
+      // answer. A membership added between this read and the change still
+      // rolls everything back, but answers as an unexpected error.
+      if (findReachableWorkspace(await loadWorkspaceScope(db, caller.account.id), invitation.workspaceSlug) !== null) {
+        return refused('already_member')
+      }
+
+      // One entry: accepting is how the membership is made, so it records both.
+      const result = await changes.acceptInvitation(caller.credentials, { invitationId }, () => ({
+        action: 'workspace.invitation_accepted',
+        actor: actorOf(caller),
+        surface: caller.surface,
+        workspaceId: invitation.workspaceId,
+        targetId: invitationId,
+        details: { role: invitation.role },
+      }))
 
       if (result.kind === 'refused') {
         return refused(result.refusal)
       }
 
-      // TODO(LIT-13): write this to the audit log, not just the log stream.
       logger.info('workspaces: invitation accepted', {
         workspaceId: invitation.workspaceId,
         invitationId,
@@ -360,35 +413,46 @@ async function invite(
       return refused('already_invited')
     }
 
-    await createInvitation(db, { email, invitedBy: caller.account.id })
+    await createSignInInvitation(db, caller, email)
     return { kind: 'ok', value: { created: false, invitation: pending } }
   }
 
   // An expired invitation is still "pending" to the plugin, and the unique
   // index allows one pending invitation per address. Cancel it first.
   for (const expired of await findExpiredPendingInvitations(db, scope, workspace.id, email, now)) {
-    const cancelled = await changes.cancelInvitation(caller.credentials, { invitationId: expired.id })
+    const cancelled = await changes.cancelInvitation(caller.credentials, { invitationId: expired.id }, () => ({
+      action: 'workspace.invitation_cancelled',
+      actor: actorOf(caller),
+      surface: caller.surface,
+      workspaceId: workspace.id,
+      targetId: expired.id,
+      details: { email, reason: 'expired' },
+    }))
 
     if (cancelled.kind === 'refused') {
       return refused(cancelled.refusal)
     }
   }
 
-  const result = await changes.createInvitation(caller.credentials, { workspaceId: workspace.id, email, role: input.role })
+  const result = await changes.createInvitation(caller.credentials, { workspaceId: workspace.id, email, role: input.role }, (created) => ({
+    action: 'workspace.invitation_created',
+    actor: actorOf(caller),
+    surface: caller.surface,
+    workspaceId: workspace.id,
+    targetId: created.invitationId,
+    details: { email, role: input.role },
+  }))
 
   if (result.kind === 'refused') {
     return refused(result.refusal)
   }
 
-  await createInvitation(db, { email, invitedBy: caller.account.id })
+  await createSignInInvitation(db, caller, email)
 
-  // TODO(LIT-13): write this to the audit log, not just the log stream. The
-  // invitee's address is personal data in the log stream; decide then
-  // whether logs may hold it.
+  // The invitee's address is in the audit log. The log stream gets ids only.
   logger.info('workspaces: invitation created', {
     workspaceId: workspace.id,
     invitationId: result.value.invitationId,
-    email,
     role: input.role,
     by: caller.account.id,
   })
@@ -399,12 +463,38 @@ async function invite(
 }
 
 /**
+ * Lets the address sign in, so it can accept a workspace invitation. Records
+ * a new sign-in invitation in the same transaction. One that already exists
+ * is left alone and records nothing, which keeps a retry of `invite` safe.
+ */
+async function createSignInInvitation(db: Database, caller: WorkspaceCaller, email: string): Promise<void> {
+  await db.transaction(async (tx) => {
+    const created = await createInvitation(tx, { email, invitedBy: caller.account.id })
+
+    if (created.kind === 'created') {
+      await recordAuditEntry(drizzleAuditWriter(tx), {
+        action: 'invitation.created',
+        actor: actorOf(caller),
+        surface: caller.surface,
+        workspaceId: null,
+        targetId: created.id,
+        details: { email },
+      })
+    }
+  })
+}
+
+/**
  * After a workspace invitation is cancelled, deletes the address's sign-in
  * invitation too, but only when the workspace invitation was all it was for:
  * never accepted, not revoked, no other live workspace invitation and no
  * membership. Otherwise the person keeps their way in.
  */
-async function removeUnusedSignInInvitation(dependencies: WorkspaceServiceDependencies, email: string): Promise<void> {
+async function removeUnusedSignInInvitation(
+  dependencies: WorkspaceServiceDependencies,
+  caller: WorkspaceCaller,
+  email: string,
+): Promise<void> {
   const { db, logger } = dependencies
   const signIn = await findSignInInvitation(db, email)
 
@@ -423,21 +513,59 @@ async function removeUnusedSignInInvitation(dependencies: WorkspaceServiceDepend
   }
 
   // Deletes only if still unused and unrevoked, checked again in the statement.
-  if (await deleteUnusedInvitation(db, email)) {
-    // TODO(LIT-13): write this to the audit log, not just the log stream.
-    logger.info('workspaces: unused sign-in invitation removed with its workspace invitation', { email })
+  const removed = await db.transaction(async (tx) => {
+    const invitationId = await deleteUnusedInvitation(tx, email)
+
+    if (invitationId !== null) {
+      await recordAuditEntry(drizzleAuditWriter(tx), {
+        action: 'invitation.removed',
+        actor: actorOf(caller),
+        surface: caller.surface,
+        workspaceId: null,
+        targetId: invitationId,
+        details: { email },
+      })
+    }
+
+    return invitationId
+  })
+
+  if (removed !== null) {
+    logger.info('workspaces: unused sign-in invitation removed with its workspace invitation', { invitationId: removed })
   }
 }
 
+/**
+ * `make member --change-role`. The role change and its audit entry are one
+ * transaction. The owner trigger runs at its commit, so a refusal rolls both
+ * back.
+ */
 function changeRoleFromCommandLine(
   dependencies: WorkspaceServiceDependencies,
-  context: { readonly email: string; readonly workspaceId: string; readonly slug: string; readonly memberId: string },
+  context: {
+    readonly email: string
+    readonly accountId: string
+    readonly workspaceId: string
+    readonly slug: string
+    readonly memberId: string
+  },
   from: WorkspaceRole,
   role: WorkspaceRole,
 ): Promise<GrantRoleOutcome> {
-  return setMemberRole(dependencies.db, context.memberId, role).then(
+  const change = dependencies.db.transaction(async (tx) => {
+    await setMemberRole(tx, context.memberId, role)
+    await recordAuditEntry(drizzleAuditWriter(tx), {
+      action: 'workspace.member_role_changed',
+      actor: OPERATOR,
+      surface: 'cli',
+      workspaceId: context.workspaceId,
+      targetId: context.accountId,
+      details: { from, to: role },
+    })
+  })
+
+  return change.then(
     () => {
-      // TODO(LIT-13): write this to the audit log, not just the log stream.
       dependencies.logger.info('workspaces: member role changed', {
         workspaceId: context.workspaceId,
         memberId: context.memberId,
@@ -489,13 +617,20 @@ async function grantRole(dependencies: WorkspaceServiceDependencies, input: Gran
 
     return changeRoleFromCommandLine(
       dependencies,
-      { email, workspaceId: target.id, slug: target.slug, memberId: member.memberId },
+      { email, accountId: account.id, workspaceId: target.id, slug: target.slug, memberId: member.memberId },
       current.role,
       input.role,
     )
   }
 
-  const result = await changes.addMember({ workspaceId: target.id, accountId: account.id, role: input.role })
+  const result = await changes.addMember({ workspaceId: target.id, accountId: account.id, role: input.role }, () => ({
+    action: 'workspace.member_added',
+    actor: OPERATOR,
+    surface: 'cli',
+    workspaceId: target.id,
+    targetId: account.id,
+    details: { role: input.role },
+  }))
 
   if (result.kind === 'refused') {
     // A membership added between the read above and this call.
@@ -511,7 +646,6 @@ async function grantRole(dependencies: WorkspaceServiceDependencies, input: Gran
     throw new Error(`The organization plugin refused to add ${email} to ${target.slug}: ${result.refusal}`)
   }
 
-  // TODO(LIT-13): write this to the audit log, not just the log stream.
   logger.info('workspaces: member added', { workspaceId: target.id, accountId: account.id, role: input.role, by: 'command line' })
   return { kind: 'added', email, workspace: target.slug, role: input.role }
 }

@@ -1,3 +1,4 @@
+import type { AuditEntry } from '../audit/events.ts'
 import type { Logger } from '../logger.ts'
 import type { InvitationLookup } from './invitations.ts'
 import { decideSignIn, normaliseEmail } from './signInPolicy.ts'
@@ -41,6 +42,8 @@ export interface SignInGateDependencies {
   readonly allowedDomains: readonly string[]
   readonly invitations: InvitationLookup
   readonly logger: Logger
+  /** Writes one audit entry. A refused sign-in changes nothing else, so it is a write of its own. */
+  readonly recordAudit: (entry: AuditEntry) => Promise<void>
 }
 
 /** Google's `hd` claim from the raw profile, or null. A missing profile fails closed. */
@@ -51,7 +54,7 @@ function hostedDomainOf(source: SignInGateInput['source']): string | null {
 }
 
 export function createSignInGate(dependencies: SignInGateDependencies) {
-  const { allowedDomains, invitations, logger } = dependencies
+  const { allowedDomains, invitations, logger, recordAudit } = dependencies
 
   return async ({ user, source }: SignInGateInput): Promise<SignInGateRefusal | undefined> => {
     const email = user.email === undefined ? null : normaliseEmail(user.email)
@@ -74,8 +77,17 @@ export function createSignInGate(dependencies: SignInGateDependencies) {
       return undefined
     }
 
-    // TODO(LIT-13): write refusals to the audit log, not just the log stream.
-    logger.warn('auth: sign-in refused', { email, hostedDomain, reason: decision.reason, action: source.action })
+    // Better Auth gives this hook no request, so there is no client address
+    // to record. The audit log keeps the address tried; the log stream does not.
+    await recordAudit({
+      action: 'auth.sign_in_refused',
+      actor: { kind: 'anonymous', email: email === null || email.length === 0 ? null : email },
+      surface: 'ui',
+      workspaceId: null,
+      targetId: null,
+      details: { reason: decision.reason, hostedDomain, action: source.action },
+    })
+    logger.warn('auth: sign-in refused', { hostedDomain, reason: decision.reason, action: source.action })
 
     return { error: decision.reason }
   }

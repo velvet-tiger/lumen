@@ -1,5 +1,7 @@
 import { z } from 'zod'
 
+import { recordAuditEntry } from '../audit/record.ts'
+import { drizzleAuditWriter } from '../db/auditWrites.ts'
 import type { Database } from '../db/connection.ts'
 import { createInvitation, findInvitation } from './invitations.ts'
 import { isAllowedDomain, normaliseEmail } from './signInPolicy.ts'
@@ -11,6 +13,9 @@ import { isAllowedDomain, normaliseEmail } from './signInPolicy.ts'
  * It refuses an address outside AUTH_ALLOWED_DOMAINS. Sign-in would refuse
  * that address anyway, so inviting it can only be a typo, and saying so now
  * beats a confusing refusal at sign-in.
+ *
+ * A new invitation and its audit entry commit together. Inviting again
+ * changes nothing, so it records nothing.
  */
 
 export type InviteOutcome =
@@ -44,9 +49,23 @@ export async function inviteAddress(
     return { kind: 'revoked', email }
   }
 
-  const result = await createInvitation(db, { email, invitedBy: null })
+  return db.transaction(async (tx): Promise<InviteOutcome> => {
+    const result = await createInvitation(tx, { email, invitedBy: null })
 
-  return result.kind === 'created' ? { kind: 'invited', email } : { kind: 'already_invited', email }
+    if (result.kind === 'already_invited') {
+      return { kind: 'already_invited', email }
+    }
+
+    await recordAuditEntry(drizzleAuditWriter(tx), {
+      action: 'invitation.created',
+      actor: { kind: 'operator' },
+      surface: 'cli',
+      workspaceId: null,
+      targetId: result.id,
+      details: { email },
+    })
+    return { kind: 'invited', email }
+  })
 }
 
 /** One line for the person running the command. */

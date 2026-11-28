@@ -1,5 +1,7 @@
 import { eq } from 'drizzle-orm'
 
+import { recordAuditEntry } from '../audit/record.ts'
+import { drizzleAuditWriter } from '../db/auditWrites.ts'
 import type { Database } from '../db/connection.ts'
 import { user } from '../db/schema/index.ts'
 import { grantPlatformAdmin } from './platformAdmins.ts'
@@ -8,7 +10,7 @@ import { normaliseEmail } from './signInPolicy.ts'
 /**
  * Makes an existing account a platform admin, for `make admin` until the
  * admin screens (LIT-16) exist. The account must exist, so the person signs
- * in once first. Safe to repeat.
+ * in once first. Safe to repeat: a repeat changes nothing and records nothing.
  */
 
 export type MakeAdminOutcome =
@@ -24,9 +26,22 @@ export async function makePlatformAdmin(db: Database, input: { readonly email: s
     return { kind: 'no_account', email }
   }
 
-  const result = await grantPlatformAdmin(db, account.id)
+  return db.transaction(async (tx): Promise<MakeAdminOutcome> => {
+    const result = await grantPlatformAdmin(tx, account.id)
 
-  return { kind: result.kind, email }
+    if (result.kind === 'granted') {
+      await recordAuditEntry(drizzleAuditWriter(tx), {
+        action: 'platform_admin.granted',
+        actor: { kind: 'operator' },
+        surface: 'cli',
+        workspaceId: null,
+        targetId: account.id,
+        details: { email },
+      })
+    }
+
+    return { kind: result.kind, email }
+  })
 }
 
 /** One line for the person running the command. */

@@ -195,15 +195,18 @@ describe('Google sign-in', () => {
     expect(again.jar.names()).not.toContain('lumen.session_token')
   })
 
-  it('logs a sign-in with the account address', async () => {
+  it('logs a sign-in with the account id, and no address', async () => {
     const email = uniqueEmail('logged')
     await invite(email)
     const { logger, lines } = createRecordingLogger()
 
     await signInWithGoogle(createTestApp(database.db, logger), workspaceClaims(email))
 
+    const [account] = await database.db.select({ id: user.id }).from(user).where(eq(user.email, email))
     const signedIn = lines.find((line) => line.includes('auth: signed in'))
-    expect(signedIn).toContain(email)
+    expect(signedIn).toContain(account?.id ?? 'no account')
+    // The audit log keeps the address. The log stream carries ids only.
+    expect(lines.join('\n')).not.toContain(email)
     expect(lines.join('\n')).not.toContain('test-access-token')
   })
 

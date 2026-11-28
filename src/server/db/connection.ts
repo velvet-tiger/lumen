@@ -6,6 +6,15 @@ import * as schema from './schema/index.ts'
 
 export type Database = PostgresJsDatabase<typeof schema>
 
+/** The transaction `db.transaction` hands its callback. */
+export type DatabaseTransaction = Parameters<Parameters<Database['transaction']>[0]>[0]
+
+/**
+ * Either the database or one transaction on it. Write functions take this,
+ * so a caller can put a change and its audit entry in one transaction.
+ */
+export type DatabaseExecutor = Database | DatabaseTransaction
+
 /** An open database connection pool and the Drizzle client over it. */
 export interface DatabaseConnection {
   readonly db: Database
