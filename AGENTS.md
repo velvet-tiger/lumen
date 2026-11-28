@@ -6,7 +6,7 @@ Lumen is an internal tool. It is not part of the Literad product, and Literad's 
 
 ## Current state
 
-**The app scaffold is built (LIT-9), with the app shell (LIT-17) and Google sign-in (LIT-12).** It has a Hono server, Postgres with Drizzle migrations, pg-boss jobs, a React UI with a workspace switcher, and a health check. Sign-in is Better Auth with Google only, limited to invited addresses in `AUTH_ALLOWED_DOMAINS`. The code is in `src/server/auth/`. There are no records or workspaces yet, so every signed-in person sees "not in any workspace" until LIT-15. Real Google sign-in has not been tried in a browser. The record schema waits on D3 (LIT-19).
+**The app scaffold is built (LIT-9), with the app shell (LIT-17) and Google sign-in (LIT-12).** It has a Hono server, Postgres with Drizzle migrations, pg-boss jobs, a React UI with a workspace switcher, and a health check. Sign-in is Better Auth with Google only, limited to invited addresses in `AUTH_ALLOWED_DOMAINS`. The code is in `src/server/auth/`. There are no records or workspaces yet, so every signed-in person sees "not in any workspace" until LIT-15. Real Google sign-in is confirmed in a browser. The record schema waits on D3 (LIT-19).
 
 - What is built, and what to work on next: [`docs/plans/state-tracker.md`](docs/plans/state-tracker.md). Read it first.
 - The full plan, with every decision so far: [`docs/plans/plan.md`](docs/plans/plan.md). Only items in its §12 "Decided" table are decided. Everything else is a proposal.
