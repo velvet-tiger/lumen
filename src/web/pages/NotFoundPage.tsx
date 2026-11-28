@@ -1,12 +1,23 @@
 import { Link } from 'react-router'
 
+import { buttonVariants } from '../components/ui/button-variants.ts'
+
+/**
+ * Shown for any path that does not exist, and for a workspace the person
+ * cannot see. The two look the same on purpose, so the page never reveals
+ * which workspaces exist.
+ */
 export function NotFoundPage() {
   return (
-    <main className="mx-auto max-w-2xl p-8 font-sans text-slate-900">
-      <h1 className="text-2xl font-semibold">Page not found</h1>
-      <Link className="mt-4 inline-block text-blue-700 underline" to="/">
-        Back to Lumen
-      </Link>
+    <main className="flex min-h-full items-center justify-center bg-surface-sunken p-4">
+      <div className="w-full max-w-md rounded-lg border border-border bg-surface-raised p-6 shadow-sm">
+        <p className="text-sm font-semibold tracking-wide text-accent">Lumen</p>
+        <h1 className="mt-2 text-xl font-semibold text-ink">Page not found</h1>
+        <p className="mt-3 text-ink-muted">This page does not exist, or you do not have access to it.</p>
+        <Link className={buttonVariants({ variant: 'secondary', className: 'mt-4' })} to="/">
+          Back to Lumen
+        </Link>
+      </div>
     </main>
   )
 }

@@ -1,4 +1,7 @@
 import { useEffect, useState } from 'react'
+import { Link } from 'react-router'
+
+import { buttonVariants } from '../components/ui/button-variants.ts'
 
 import { fetchHealth } from '../health.ts'
 import type { HealthReport } from '../health.ts'
@@ -22,10 +25,10 @@ function describe(state: HealthState): string {
 }
 
 /**
- * Placeholder home page. It proves the UI, routing, Tailwind and the API proxy
- * work together. TODO(LIT-17): replace with the app shell and workspace switcher.
+ * Shows whether the service and its database are up. Linked from the account
+ * menu, so it is there when something looks wrong but out of the way.
  */
-export function HomePage() {
+export function StatusPage() {
   const [health, setHealth] = useState<HealthState>({ kind: 'loading' })
 
   useEffect(() => {
@@ -44,12 +47,15 @@ export function HomePage() {
   }, [])
 
   return (
-    <main className="mx-auto max-w-2xl p-8 font-sans text-slate-900">
-      <h1 className="text-3xl font-semibold">Lumen</h1>
-      <p className="mt-2 text-slate-600">The context layer for Literad and Nextrad.</p>
-      <p className="mt-6 rounded border border-slate-200 bg-slate-50 p-4" data-testid="health">
+    <main className="mx-auto max-w-2xl p-8">
+      <p className="text-sm font-semibold tracking-wide text-accent">Lumen</p>
+      <h1 className="mt-2 text-2xl font-semibold text-ink">Service status</h1>
+      <p className="mt-6 rounded-md border border-border bg-surface-sunken p-4 text-ink" role="status" data-testid="health">
         {describe(health)}
       </p>
+      <Link className={buttonVariants({ variant: 'secondary', className: 'mt-6' })} to="/">
+        Back to Lumen
+      </Link>
     </main>
   )
 }

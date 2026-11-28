@@ -1,15 +1,17 @@
 import { StrictMode } from 'react'
 import { createRoot } from 'react-dom/client'
-import { RouterProvider, createBrowserRouter } from 'react-router'
+import { createBrowserRouter } from 'react-router'
 
-import { HomePage } from './pages/HomePage.tsx'
-import { NotFoundPage } from './pages/NotFoundPage.tsx'
+import { LumenApp } from './LumenApp.tsx'
+import { createRoutes } from './routes.tsx'
+import { createPlaceholderSessionSource } from './session/placeholderSessionSource.ts'
 import './styles.css'
 
-const router = createBrowserRouter([
-  { path: '/', element: <HomePage /> },
-  { path: '*', element: <NotFoundPage /> },
-])
+const router = createBrowserRouter(createRoutes())
+
+// TODO(LIT-12, LIT-15): swap for a session source backed by `/v1` once
+// sign-in and workspaces exist. The placeholder enforces no isolation.
+const sessionSource = createPlaceholderSessionSource()
 
 const rootElement = document.getElementById('root')
 
@@ -19,6 +21,6 @@ if (rootElement === null) {
 
 createRoot(rootElement).render(
   <StrictMode>
-    <RouterProvider router={router} />
+    <LumenApp sessionSource={sessionSource} router={router} />
   </StrictMode>,
 )

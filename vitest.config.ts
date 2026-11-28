@@ -1,6 +1,7 @@
 import { existsSync } from 'node:fs'
 import { fileURLToPath } from 'node:url'
 
+import react from '@vitejs/plugin-react'
 import { defineConfig } from 'vitest/config'
 
 /**
@@ -22,13 +23,35 @@ if (existsSync(environmentFile)) {
   process.loadEnvFile(environmentFile)
 }
 
+/**
+ * Two projects. `server` runs in Node against real Postgres. `web` renders the
+ * UI in jsdom and touches no database or network.
+ */
 export default defineConfig({
   test: {
-    include: ['src/server/**/*.test.ts'],
-    environment: 'node',
-    // Tests make real round trips to Postgres in Docker. The first file in a
-    // worker also creates and migrates a database, which takes a few seconds.
-    testTimeout: 20_000,
-    hookTimeout: 60_000,
+    projects: [
+      {
+        extends: true,
+        test: {
+          name: 'server',
+          include: ['src/server/**/*.test.ts'],
+          environment: 'node',
+          // Tests make real round trips to Postgres in Docker. The first file in a
+          // worker also creates and migrates a database, which takes a few seconds.
+          testTimeout: 20_000,
+          hookTimeout: 60_000,
+        },
+      },
+      {
+        extends: true,
+        plugins: [react()],
+        test: {
+          name: 'web',
+          include: ['src/web/**/*.test.ts', 'src/web/**/*.test.tsx'],
+          environment: 'jsdom',
+          setupFiles: ['src/web/testing/setup.ts'],
+        },
+      },
+    ],
   },
 })

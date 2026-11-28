@@ -1,0 +1,68 @@
+import type { ReactNode } from 'react'
+
+import { Button } from '../components/ui/button.tsx'
+
+/** A centred card for the screens shown before a signed-in shell exists. */
+function StatePanel({ title, children }: { readonly title: string; readonly children: ReactNode }) {
+  return (
+    <main className="flex min-h-full items-center justify-center bg-surface-sunken p-4">
+      <div className="w-full max-w-md rounded-lg border border-border bg-surface-raised p-6 shadow-sm">
+        <p className="text-sm font-semibold tracking-wide text-accent">Lumen</p>
+        <h1 className="mt-2 text-xl font-semibold text-ink">{title}</h1>
+        <div className="mt-3 text-ink-muted">{children}</div>
+      </div>
+    </main>
+  )
+}
+
+/** Shown while the session loads. */
+export function SessionLoadingPage() {
+  return (
+    <main className="flex min-h-full items-center justify-center p-4">
+      <p role="status" className="text-ink-muted">
+        Loading Lumen…
+      </p>
+    </main>
+  )
+}
+
+/** Shown when the session could not be read. */
+export function SessionFailedPage({ message, onRetry }: { readonly message: string; readonly onRetry: () => void }) {
+  return (
+    <StatePanel title="Lumen could not load your session">
+      <p role="alert" className="rounded-md bg-danger-soft p-3 text-sm text-danger">
+        {message}
+      </p>
+      <Button className="mt-4" onClick={onRetry}>
+        Try again
+      </Button>
+    </StatePanel>
+  )
+}
+
+/**
+ * Shown after sign-out. TODO(LIT-12): "Sign in again" only reloads the
+ * session. With real sign-in it should start the Google sign-in flow.
+ */
+export function SignedOutPage({ onSignIn }: { readonly onSignIn: () => void }) {
+  return (
+    <StatePanel title="You have signed out">
+      <p>Sign in again to keep using Lumen.</p>
+      <Button className="mt-4" onClick={onSignIn}>
+        Sign in again
+      </Button>
+    </StatePanel>
+  )
+}
+
+/** Shown to a signed-in person who belongs to no workspace yet. */
+export function NoWorkspacesPage({ onSignOut }: { readonly onSignOut: () => void }) {
+  return (
+    <StatePanel title="You are not in any workspace yet">
+      <p>Ask the platform admin to add you to a workspace.</p>
+      <Button className="mt-4" variant="secondary" onClick={onSignOut}>
+        Sign out
+      </Button>
+    </StatePanel>
+  )
+}
