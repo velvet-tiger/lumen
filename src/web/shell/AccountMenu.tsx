@@ -1,6 +1,7 @@
-import { ActivityIcon, LogOutIcon } from 'lucide-react'
+import { ActivityIcon, LogOutIcon, ScrollTextIcon } from 'lucide-react'
 import { Link, useLocation } from 'react-router'
 
+import { AUDIT_LOG_PATH } from '../audit/auditLog.ts'
 import { Avatar, AvatarFallback } from '../components/ui/avatar.tsx'
 import {
   DropdownMenu,
@@ -16,11 +17,13 @@ import type { Account } from '../session/session.ts'
 
 export type AccountMenuProps = {
   readonly account: Account
+  /** Platform admins and workspace owners get a link to the audit log. */
+  readonly canViewAuditLog: boolean
   readonly onSignOut: () => void
 }
 
-/** The signed-in person, with their email, the service status and sign-out. */
-export function AccountMenu({ account, onSignOut }: AccountMenuProps) {
+/** The signed-in person, with their email, the service status, the audit log if allowed, and sign-out. */
+export function AccountMenu({ account, canViewAuditLog, onSignOut }: AccountMenuProps) {
   const { pathname } = useLocation()
 
   return (
@@ -46,6 +49,14 @@ export function AccountMenu({ account, onSignOut }: AccountMenuProps) {
             Service status
           </Link>
         </DropdownMenuItem>
+        {canViewAuditLog ? (
+          <DropdownMenuItem asChild>
+            <Link to={AUDIT_LOG_PATH} state={statusPageState(pathname)}>
+              <ScrollTextIcon aria-hidden="true" />
+              Audit log
+            </Link>
+          </DropdownMenuItem>
+        ) : null}
         <DropdownMenuItem variant="danger" onSelect={onSignOut}>
           <LogOutIcon aria-hidden="true" />
           Sign out

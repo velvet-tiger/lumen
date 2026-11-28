@@ -9,9 +9,10 @@ import { fakeSessionSource, renderApp } from '../testing/renderApp.tsx'
 const session: Session = {
   account: { name: 'Test Person', email: 'test.person@example.invalid' },
   workspaces: [
-    { id: 'ws-1', slug: 'alpha', name: 'Alpha' },
-    { id: 'ws-2', slug: 'beta', name: 'Beta' },
+    { id: 'ws-1', slug: 'alpha', name: 'Alpha', role: 'owner' },
+    { id: 'ws-2', slug: 'beta', name: 'Beta', role: 'viewer' },
   ],
+  canViewAuditLog: false,
 }
 
 type User = ReturnType<typeof renderApp>['user']

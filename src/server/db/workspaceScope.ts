@@ -4,7 +4,7 @@ import type { SQL } from 'drizzle-orm'
 import type { WorkspaceRole } from '../workspaceRole.ts'
 import { workspaceRoleSchema } from '../workspaceRole.ts'
 import type { Database } from './connection.ts'
-import { workspace, workspaceInvitation, workspaceMember } from './schema/index.ts'
+import { auditEntry, workspace, workspaceInvitation, workspaceMember } from './schema/index.ts'
 
 /**
  * Workspace isolation, in one place (plan §3).
@@ -24,8 +24,13 @@ import { workspace, workspaceInvitation, workspaceMember } from './schema/index.
  * Every table whose rows belong to one workspace. A table with a
  * `workspace_id` column must be listed, or `workspaceScope.test.ts` fails:
  * the type of `withinScope` only accepts tables named here.
+ *
+ * `audit_entry.workspace_id` is null for platform-level events, such as a
+ * sign-in. `withinScope` matches a list of workspace ids, which a null never
+ * equals, so those entries are outside every scope. Only a platform admin
+ * reads them (services/audit.ts).
  */
-export const WORKSPACE_OWNED_TABLES = [workspaceMember, workspaceInvitation] as const
+export const WORKSPACE_OWNED_TABLES = [workspaceMember, workspaceInvitation, auditEntry] as const
 
 export type WorkspaceOwnedTable = (typeof WORKSPACE_OWNED_TABLES)[number]
 

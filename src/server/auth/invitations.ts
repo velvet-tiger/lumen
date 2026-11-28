@@ -2,7 +2,7 @@ import { randomUUID } from 'node:crypto'
 
 import { and, eq, isNotNull, isNull } from 'drizzle-orm'
 
-import type { Database } from '../db/connection.ts'
+import type { Database, DatabaseExecutor } from '../db/connection.ts'
 import { invitation } from '../db/schema/index.ts'
 import { normaliseEmail } from './signInPolicy.ts'
 
@@ -29,7 +29,7 @@ export interface InvitationLookup {
   readonly markAccepted: (email: string, acceptedAt: Date) => Promise<void>
 }
 
-export async function findInvitation(db: Database, email: string): Promise<Invitation | null> {
+export async function findInvitation(db: DatabaseExecutor, email: string): Promise<Invitation | null> {
   const rows = await db.select().from(invitation).where(eq(invitation.email, normaliseEmail(email))).limit(1)
 
   return rows[0] ?? null
@@ -46,16 +46,17 @@ export async function markInvitationAccepted(db: Database, email: string, accept
     .where(and(eq(invitation.email, normaliseEmail(email)), isNull(invitation.acceptedAt)))
 }
 
-export type CreateInvitationResult = { readonly kind: 'created' } | { readonly kind: 'already_invited' }
+export type CreateInvitationResult = { readonly kind: 'created'; readonly id: string } | { readonly kind: 'already_invited' }
 
 /**
  * Adds an invitation. Safe to repeat: inviting an address that already has one
  * changes nothing and says so. It never touches an existing row, so it never
  * clears a revocation. Callers that must refuse a revoked address check with
- * `findInvitation` first.
+ * `findInvitation` first. Pass a transaction to record it in the audit log
+ * with the same commit.
  */
 export async function createInvitation(
-  db: Database,
+  db: DatabaseExecutor,
   input: { readonly email: string; readonly invitedBy: string | null },
 ): Promise<CreateInvitationResult> {
   const inserted = await db
@@ -64,7 +65,9 @@ export async function createInvitation(
     .onConflictDoNothing({ target: invitation.email })
     .returning({ id: invitation.id })
 
-  return inserted.length === 0 ? { kind: 'already_invited' } : { kind: 'created' }
+  const [created] = inserted
+
+  return created === undefined ? { kind: 'already_invited' } : { kind: 'created', id: created.id }
 }
 
 /** True when this invitation lets its address sign in. */
@@ -76,7 +79,7 @@ export function invitationAdmits(found: Invitation | null): boolean {
  * Marks an invitation revoked, once. Resolves true when this call revoked it,
  * false when it was already revoked or there is none.
  */
-export async function revokeInvitation(db: Database, email: string, revokedAt: Date): Promise<boolean> {
+export async function revokeInvitation(db: DatabaseExecutor, email: string, revokedAt: Date): Promise<boolean> {
   const updated = await db
     .update(invitation)
     .set({ revokedAt })
@@ -87,7 +90,7 @@ export async function revokeInvitation(db: Database, email: string, revokedAt: D
 }
 
 /** Clears a revocation. Resolves true when this call cleared one. */
-export async function reinstateInvitation(db: Database, email: string): Promise<boolean> {
+export async function reinstateInvitation(db: DatabaseExecutor, email: string): Promise<boolean> {
   const updated = await db
     .update(invitation)
     .set({ revokedAt: null })
@@ -98,17 +101,17 @@ export async function reinstateInvitation(db: Database, email: string): Promise<
 }
 
 /**
- * Deletes an invitation that was never used and never revoked. Resolves true
- * when it deleted one. A used or revoked invitation is kept, because it
- * records what happened.
+ * Deletes an invitation that was never used and never revoked. Resolves with
+ * the id of the one it deleted, or null when it deleted none. A used or
+ * revoked invitation is kept, because it records what happened.
  */
-export async function deleteUnusedInvitation(db: Database, email: string): Promise<boolean> {
+export async function deleteUnusedInvitation(db: DatabaseExecutor, email: string): Promise<string | null> {
   const deleted = await db
     .delete(invitation)
     .where(and(eq(invitation.email, normaliseEmail(email)), isNull(invitation.acceptedAt), isNull(invitation.revokedAt)))
     .returning({ id: invitation.id })
 
-  return deleted.length > 0
+  return deleted[0]?.id ?? null
 }
 
 /** The database-backed lookup the server uses. */

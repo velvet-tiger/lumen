@@ -1,6 +1,6 @@
 import { eq } from 'drizzle-orm'
 
-import type { Database } from '../db/connection.ts'
+import type { Database, DatabaseExecutor } from '../db/connection.ts'
 import { platformAdmin } from '../db/schema/index.ts'
 
 /**
@@ -23,7 +23,7 @@ export async function isPlatformAdmin(db: Database, accountId: string): Promise<
 export type GrantPlatformAdminResult = { readonly kind: 'granted' } | { readonly kind: 'already_admin' }
 
 /** Makes an account a platform admin. Safe to repeat: a second grant changes nothing and says so. */
-export async function grantPlatformAdmin(db: Database, accountId: string): Promise<GrantPlatformAdminResult> {
+export async function grantPlatformAdmin(db: DatabaseExecutor, accountId: string): Promise<GrantPlatformAdminResult> {
   const inserted = await db
     .insert(platformAdmin)
     .values({ accountId })

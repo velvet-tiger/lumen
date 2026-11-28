@@ -13,6 +13,8 @@ const workspaceSchema = z.object({
   // Slugs appear in URLs, so keep them to lower-case letters, digits and hyphens.
   slug: z.string().regex(/^[a-z0-9]+(?:-[a-z0-9]+)*$/),
   name: z.string().min(1),
+  // The person's role there. Only decides what the UI offers; the server checks every request.
+  role: z.enum(['owner', 'editor', 'viewer']),
 })
 
 const accountSchema = z.object({
@@ -22,6 +24,8 @@ const accountSchema = z.object({
 
 export const sessionSchema = z.object({
   account: accountSchema,
+  // Whether to offer the audit log. The server decides what it shows.
+  canViewAuditLog: z.boolean(),
   workspaces: z
     .array(workspaceSchema)
     .readonly()

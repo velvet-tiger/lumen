@@ -29,6 +29,27 @@
       "when": 1795858854783,
       "tag": "0003_workspace_owner_required",
       "breakpoints": true
+    },
+    {
+      "idx": 4,
+      "version": "7",
+      "when": 1795862070820,
+      "tag": "0004_audit_entry",
+      "breakpoints": true
+    },
+    {
+      "idx": 5,
+      "version": "7",
+      "when": 1795862075835,
+      "tag": "0005_audit_entry_append_only",
+      "breakpoints": true
+    },
+    {
+      "idx": 6,
+      "version": "7",
+      "when": 1795863666557,
+      "tag": "0006_audit_entry_hardening",
+      "breakpoints": true
     }
   ]
 }

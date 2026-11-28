@@ -1,0 +1,138 @@
+import { z } from 'zod'
+
+import { SIGN_IN_REFUSALS } from '../auth/signInPolicy.ts'
+import { AUDIT_ACTOR_KINDS, AUDIT_SURFACES } from '../db/schema/audit.ts'
+import { workspaceRoleSchema } from '../workspaceRole.ts'
+
+/**
+ * Every event the audit log records, and the shape of its details.
+ *
+ * Event types live here, not in the database, so a later phase (API keys and
+ * OAuth grants in L2, record writes in L1) adds an entry to this registry and
+ * nothing else. Each event names the kind of thing it is about, or null when
+ * it is about nothing in particular.
+ *
+ * Details hold flat values only: strings, numbers, booleans and null. Email
+ * addresses are allowed here (owner decision, LIT-13). The log stream carries
+ * ids only.
+ */
+
+export { AUDIT_ACTOR_KINDS, AUDIT_SURFACES }
+
+export type AuditSurface = (typeof AUDIT_SURFACES)[number]
+export type AuditActorKind = (typeof AUDIT_ACTOR_KINDS)[number]
+
+export const auditSurfaceSchema = z.enum(AUDIT_SURFACES)
+
+/** What an entry can be about. */
+export const AUDIT_TARGET_TYPES = [
+  'account',
+  'session',
+  'sign_in_invitation',
+  'workspace',
+  'workspace_invitation',
+] as const
+
+export type AuditTargetType = (typeof AUDIT_TARGET_TYPES)[number]
+
+const email = z.string().min(1)
+
+/** Why every session of an account was ended. The first two come from the session re-check. */
+export const SESSIONS_ENDED_REASONS = ['domain_not_allowed', 'not_invited', 'access_revoked'] as const
+
+export const AUDIT_EVENTS = {
+  // Written by the database (migration 0005), in the same statement as the
+  // account and session rows. The names there must match these.
+  'auth.account_created': { target: 'account', details: z.object({}).strict() },
+  'auth.signed_in': { target: 'session', details: z.object({ userAgent: z.string().nullable() }).strict() },
+
+  // The attempted address is the actor's email.
+  'auth.sign_in_refused': {
+    target: null,
+    details: z
+      .object({ reason: z.enum(SIGN_IN_REFUSALS), hostedDomain: z.string().nullable(), action: z.string().min(1) })
+      .strict(),
+  },
+  'auth.sessions_ended': {
+    target: 'account',
+    details: z.object({ reason: z.enum(SESSIONS_ENDED_REASONS), sessions: z.number().int().positive() }).strict(),
+  },
+
+  // Sign-in invitations: who may sign in at all.
+  'invitation.created': { target: 'sign_in_invitation', details: z.object({ email }).strict() },
+  'invitation.revoked': {
+    target: 'sign_in_invitation',
+    details: z.object({ email, sessionsEnded: z.number().int().nonnegative() }).strict(),
+  },
+  'invitation.reinstated': { target: 'sign_in_invitation', details: z.object({ email }).strict() },
+  // An unused sign-in invitation, removed when the workspace invitation it was for was cancelled.
+  'invitation.removed': { target: 'sign_in_invitation', details: z.object({ email }).strict() },
+
+  'platform_admin.granted': { target: 'account', details: z.object({ email }).strict() },
+
+  'workspace.created': {
+    target: 'workspace',
+    details: z.object({ slug: z.string().min(1), name: z.string().min(1) }).strict(),
+  },
+  'workspace.invitation_created': {
+    target: 'workspace_invitation',
+    details: z.object({ email, role: workspaceRoleSchema }).strict(),
+  },
+  // `expired`: cancelled by Lumen so the address could be invited again.
+  'workspace.invitation_cancelled': {
+    target: 'workspace_invitation',
+    details: z.object({ email, reason: z.enum(['cancelled', 'expired']) }).strict(),
+  },
+  'workspace.invitation_accepted': { target: 'workspace_invitation', details: z.object({ role: workspaceRoleSchema }).strict() },
+  // Member events are about the account, which outlives the membership row.
+  'workspace.member_added': { target: 'account', details: z.object({ role: workspaceRoleSchema }).strict() },
+  'workspace.member_role_changed': {
+    target: 'account',
+    details: z.object({ from: workspaceRoleSchema, to: workspaceRoleSchema }).strict(),
+  },
+  'workspace.member_removed': { target: 'account', details: z.object({ role: workspaceRoleSchema }).strict() },
+} as const satisfies Readonly<
+  Record<string, { readonly target: AuditTargetType | null; readonly details: z.ZodObject<Record<string, z.ZodType<AuditDetailValue>>> }>
+>
+
+/** The only kinds of value a detail may hold. */
+export type AuditDetailValue = string | number | boolean | null
+
+export type AuditAction = keyof typeof AUDIT_EVENTS
+
+/** The actions the database writes itself. The UI and services never record these. */
+export const DATABASE_RECORDED_ACTIONS = ['auth.account_created', 'auth.signed_in'] as const satisfies readonly AuditAction[]
+
+type DatabaseRecordedAction = (typeof DATABASE_RECORDED_ACTIONS)[number]
+
+/** An action Lumen's code records. */
+export type RecordedAuditAction = Exclude<AuditAction, DatabaseRecordedAction>
+
+export type AuditDetails<Action extends AuditAction> = z.input<(typeof AUDIT_EVENTS)[Action]['details']>
+
+/**
+ * Who acted. API keys and OAuth clients acting for an account (L2) will add
+ * their own kinds here; the database already allows them.
+ */
+export type AuditActor =
+  | { readonly kind: 'account'; readonly accountId: string; readonly email: string }
+  /** Someone at the command line. The `make` commands have no account. */
+  | { readonly kind: 'operator' }
+  /** Nobody signed in, such as a refused sign-in. The email is the address tried, if any. */
+  | { readonly kind: 'anonymous'; readonly email: string | null }
+
+type TargetIdFor<Action extends AuditAction> = (typeof AUDIT_EVENTS)[Action]['target'] extends null ? null : string
+
+/** One entry, as a service hands it over. The action decides the details and whether there is a target. */
+export type AuditEntry = {
+  readonly [Action in RecordedAuditAction]: {
+    readonly action: Action
+    readonly actor: AuditActor
+    readonly surface: AuditSurface
+    /** Null for a platform-level event. */
+    readonly workspaceId: string | null
+    readonly targetId: TargetIdFor<Action>
+    readonly details: AuditDetails<Action>
+    readonly ipAddress?: string | null
+  }
+}[RecordedAuditAction]

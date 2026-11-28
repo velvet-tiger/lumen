@@ -81,7 +81,7 @@ describe('the sign-in page', () => {
   })
 
   it('ignores an error in the address once the person is signed in', async () => {
-    const session = { account: { name: 'Test Person', email: 'test.person@example.invalid' }, workspaces: [] }
+    const session = { account: { name: 'Test Person', email: 'test.person@example.invalid' }, workspaces: [], canViewAuditLog: false }
     renderApp(fakeSessionSource({ session }), '/?error=not_invited')
 
     expect(await screen.findByRole('heading', { name: 'You are not in any workspace yet' })).toBeInTheDocument()

@@ -3,11 +3,13 @@ import { Hono } from 'hono'
 import { AUTH_BASE_PATH } from './auth/createAuth.ts'
 import type { Authenticator } from './auth/createAuth.ts'
 import type { Logger } from './logger.ts'
+import { auditRoutes } from './routes/audit.ts'
 import { healthRoutes } from './routes/health.ts'
 import { guardAuthEndpoints } from './routes/requireSession.ts'
 import { sessionRoutes } from './routes/session.ts'
 import { workspaceRoutes } from './routes/workspaces.ts'
 import { safeErrorMessage } from './safeErrorMessage.ts'
+import type { AuditService } from './services/audit.ts'
 import type { DatabaseProbe } from './services/health.ts'
 import type { SessionAccessRules } from './services/session.ts'
 import type { WorkspaceService } from './services/workspaces.ts'
@@ -25,6 +27,8 @@ export interface AppDependencies {
   readonly sessionAccess: SessionAccessRules
   /** Workspaces, members and workspace invitations. */
   readonly workspaces: WorkspaceService
+  /** Reading the audit log. Writing it is part of each change, never a route. */
+  readonly audit: AuditService
   /** The public origin (BETTER_AUTH_URL). Changes with a session cookie must come from it. */
   readonly publicOrigin: string
   /** Directory of the built UI to serve, or null to serve the API only (development, tests). */
@@ -51,7 +55,8 @@ export function createApp(dependencies: AppDependencies): Hono {
   app.route('/', healthRoutes({ probe: dependencies.probe, logger: dependencies.logger, timeoutMs: HEALTH_TIMEOUT_MS }))
   const sessionChecks = { auth: dependencies.auth, access: dependencies.sessionAccess, logger: dependencies.logger }
 
-  app.route('/', sessionRoutes({ ...sessionChecks, workspaces: dependencies.workspaces }))
+  app.route('/', sessionRoutes({ ...sessionChecks, workspaces: dependencies.workspaces, audit: dependencies.audit }))
+  app.route('/', auditRoutes({ ...sessionChecks, audit: dependencies.audit }))
   app.route('/', workspaceRoutes({ ...sessionChecks, workspaces: dependencies.workspaces, publicOrigin: dependencies.publicOrigin }))
   // Better Auth routes its own paths: sign-in, the Google callback, sign-out,
   // and its session endpoints. The guard first ends any session whose access

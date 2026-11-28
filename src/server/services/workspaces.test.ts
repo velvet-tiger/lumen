@@ -55,7 +55,7 @@ describe('grantRole, for `make member`', () => {
     const added = await workspaces.grantRole({ email: person.email, workspaceSlug: target.slug, role: 'owner', changeRole: false })
     expect(added).toEqual({ kind: 'added', email: person.email, workspace: target.slug, role: 'owner' })
     expect(lines.some((line) => line.includes('workspaces: member added'))).toBe(true)
-    expect(await workspaces.listForAccount(person.id)).toEqual([target])
+    expect(await workspaces.listForAccount(person.id)).toEqual([{ ...target, role: 'owner' }])
 
     const again = await workspaces.grantRole({ email: person.email, workspaceSlug: target.slug, role: 'owner', changeRole: false })
     expect(again.kind).toBe('unchanged')

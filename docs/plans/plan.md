@@ -260,7 +260,7 @@ Each requirement below shapes something in L0 to L2. Control numbers are ISO 270
 | Policies approved, communicated and reviewed | A.5.1, clause 7.5 | Page kind "policy", review dates, revisions. Approval needed for agent edits (D5). L1 to L4 |
 | Documented operating procedures | A.5.37 | Runbooks as Pages, linked from Systems. L1 |
 | Access control and periodic access review | A.5.15, A.5.18 | Workspace roles. An export of members, roles, API keys and OAuth grants, with last use, for a quarterly review. L0 and L2 |
-| Logging | A.8.15 | The audit log covers sign-ins, membership changes, key and grant changes, and every record write. It is append-only and kept for 7 years (decided). L0 |
+| Logging | A.8.15 | The audit log covers sign-ins, membership changes, key and grant changes, and every record write. It is append-only and kept for 7 years (decided). Built in L0 (LIT-13, ADR-0004). Retention rule: an entry may be deleted only once it is more than 7 years old. The database refuses any earlier delete and every change. A scheduled clean-up job deletes older entries; it is not needed until the first entries reach 7 years, in 2033 |
 | Controlled change to documented information | Clause 7.5 | Revisions with actor, summary and sources. Revert. L1 |
 
 Lumen is itself an in-scope System. Its own record should cover hosting region, backups and restore tests, encryption at rest, who has admin access, and its audit log retention.
@@ -448,6 +448,9 @@ L1 and L2 can overlap: an early read-only MCP server helps seed content.
 | 13 | The audit log is kept for **7 years** (§5.6) |
 | 14 | There is **no parent entity**. Contracting entity is Literad, Nextrad or both (§3) |
 | 15 | The code lives in the private GitHub repository **`literad/lumen`** (https://github.com/literad/lumen), cloned locally at `projects/lumen/lumen` in the Literad working folder. Default branch `main` |
+| 16 | The audit log is written in the **same transaction** as each change, and the database keeps it append-only (§5.6, ADR-0004) |
+| 17 | Changes made with `make` commands are recorded with surface **`cli`** and actor **`operator`**, alongside UI, API and MCP (§5.6) |
+| 18 | The audit log holds **email addresses** of actors and invitees. The log stream carries ids only (§5.6) |
 
 ### To decide
 

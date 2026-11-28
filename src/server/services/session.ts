@@ -1,5 +1,7 @@
+import type { AuditEntry, AuditSurface } from '../audit/events.ts'
 import { recheckSession } from '../auth/signInPolicy.ts'
 import type { Logger } from '../logger.ts'
+import type { WorkspaceRole } from '../workspaceRole.ts'
 
 /**
  * What the signed-in person sees about themselves: their account and their
@@ -22,11 +24,18 @@ export interface SessionWorkspace {
   readonly id: string
   readonly slug: string
   readonly name: string
+  /** The person's role there, so the UI knows what to offer. The server still decides. */
+  readonly role: WorkspaceRole
 }
 
 export interface SessionView {
   readonly account: SessionAccount
   readonly workspaces: readonly SessionWorkspace[]
+  /**
+   * True for a platform admin or a workspace owner, so the UI knows whether
+   * to offer the audit log. Only a hint: `GET /v1/audit` decides.
+   */
+  readonly canViewAuditLog: boolean
 }
 
 /** The signed-in account, from whichever surface found it. */
@@ -52,12 +61,17 @@ export type SessionAssessment =
  * A Google profile can have an empty name. The UI needs something to show, and
  * the address identifies the person, so it stands in for the name.
  */
-export function describeSession(account: SignedInAccount, workspaces: readonly SessionWorkspace[]): SessionView {
+export function describeSession(
+  account: SignedInAccount,
+  workspaces: readonly SessionWorkspace[],
+  canViewAuditLog: boolean,
+): SessionView {
   const name = account.name.trim()
 
   return {
     account: { name: name.length === 0 ? account.email : name, email: account.email },
-    workspaces: workspaces.map(({ id, slug, name: workspaceName }) => ({ id, slug, name: workspaceName })),
+    workspaces: workspaces.map(({ id, slug, name: workspaceName, role }) => ({ id, slug, name: workspaceName, role })),
+    canViewAuditLog,
   }
 }
 
@@ -68,19 +82,45 @@ export async function assessSession(account: SignedInAccount, rules: SessionAcce
   return recheck.allowed ? { kind: 'allowed' } : { kind: 'revoked', reason: recheck.reason }
 }
 
-/** Ends every session of an account that may no longer sign in, and says so in the log. */
+export interface EndRevokedSessionsDependencies {
+  readonly revokeSessions: (accountId: string, audit: (ended: number) => AuditEntry | null) => Promise<number>
+  readonly logger: Logger
+}
+
+/**
+ * The audit entry for sessions ended because access was withdrawn. The
+ * account's own request found it out, so the account is the actor. Ending
+ * none, because another request got there first, changed nothing and records
+ * nothing.
+ */
+export function sessionsEndedEntry(
+  account: SignedInAccount,
+  reason: Extract<SessionAssessment, { readonly kind: 'revoked' }>['reason'],
+  surface: AuditSurface,
+  ended: number,
+): AuditEntry | null {
+  if (ended === 0) {
+    return null
+  }
+
+  return {
+    action: 'auth.sessions_ended',
+    actor: { kind: 'account', accountId: account.id, email: account.email },
+    surface,
+    workspaceId: null,
+    targetId: account.id,
+    details: { reason, sessions: ended },
+  }
+}
+
+/** Ends every session of an account that may no longer sign in, and records it. */
 export async function endRevokedSessions(
   account: SignedInAccount,
-  reason: string,
-  dependencies: { readonly revokeSessions: (accountId: string) => Promise<number>; readonly logger: Logger },
+  reason: Extract<SessionAssessment, { readonly kind: 'revoked' }>['reason'],
+  surface: AuditSurface,
+  dependencies: EndRevokedSessionsDependencies,
 ): Promise<void> {
-  const ended = await dependencies.revokeSessions(account.id)
+  const ended = await dependencies.revokeSessions(account.id, (count) => sessionsEndedEntry(account, reason, surface, count))
 
-  // TODO(LIT-13): write this to the audit log, not just the log stream.
-  dependencies.logger.warn('auth: sessions ended because access was withdrawn', {
-    userId: account.id,
-    email: account.email,
-    reason,
-    sessions: ended,
-  })
+  dependencies.logger.warn('auth: sessions ended because access was withdrawn', { userId: account.id, reason, sessions: ended })
 }
