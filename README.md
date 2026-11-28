@@ -2,7 +2,7 @@
 
 The internal context layer for Literad and Nextrad: the handbook, vendors, projects, systems and people, in one place, for people and agents.
 
-**Status:** early build. The app scaffold runs, and people can sign in with Google. There are no workspaces or records yet.
+**Status:** early build. The app scaffold runs, people can sign in with Google, and workspaces exist. There are no records yet.
 
 ## Run it locally
 
@@ -32,6 +32,17 @@ The placeholders in `.env.example` let the API start, but Google rejects them. T
 8. Run `make dev`, open `http://localhost:5173` and choose "Sign in with Google".
 
 Only invited addresses in an allowed domain can sign in. Personal Google accounts are refused.
+
+### Give yourself a workspace
+
+A fresh database has no workspaces, so the app says you are not in any. After you have signed in once:
+
+1. Create the three workspaces: `make seed`. Re-running it changes nothing.
+2. Make yourself a workspace owner, once per workspace: `make member EMAIL=you@your-domain WORKSPACE=company ROLE=owner`. The workspaces are `company`, `nextrad` and `literad`. `ROLE` is `owner`, `editor` or `viewer`.
+3. Optionally, make yourself a platform admin: `make admin EMAIL=you@your-domain`. That lets you create workspaces later (LIT-16). It gives no access to a workspace by itself.
+4. Reload the app. The workspace switcher lists your workspaces.
+
+An owner then invites other people through `POST /v1/workspaces/:slug/invitations`, which also invites their address to sign in. They accept with `POST /v1/invitations/:id/accept`. The admin screens (LIT-16) will put these in the UI.
 
 ### Sessions and taking access away
 
