@@ -20,7 +20,7 @@ Tick an item only when its work exists and is verified: code that builds and is 
 
 ## Snapshot
 
-**The app scaffold is built (LIT-9).** It has a Hono server, Postgres with Drizzle migrations, a pg-boss worker, a React UI and `/healthz`, with tests against real Postgres. Nothing a user can do yet: no sign-in, workspaces or records. The plan is agreed in outline, with four decisions and one question still open.
+**The app scaffold is built (LIT-9).** It has a Hono server, Postgres with Drizzle migrations, a pg-boss worker, a React UI and `/healthz`, with tests against real Postgres. The app shell (LIT-17) runs on a placeholder session. Nothing a user can do yet: no sign-in, workspaces or records. The plan is agreed in outline, with four decisions and one question still open.
 
 ## What to work on next
 
@@ -55,7 +55,7 @@ These issues have nothing left blocking them:
 - [ ] LIT-14 Break-glass passkey sign-in for the platform admin
 - [ ] LIT-15 Workspaces, roles and workspace isolation
 - [ ] LIT-16 Admin screens: workspaces, invitations and members
-- [ ] LIT-17 App shell and workspace switcher
+- [~] LIT-17 App shell and workspace switcher. Shell, switcher, account menu, tokens and component kit are built and tested, on laptop and phone. Missing: real data. The session is a placeholder until LIT-12 (sign-in) and LIT-15 (workspaces), so "sees only their workspaces" is not yet true. The placeholder ships in `make build` output with only a visible badge, so swap it before any deploy. Also needs the design review before L1 screens build on it
 - [ ] LIT-18 Access-review export
 
 ## L1: Records and handbook

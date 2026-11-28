@@ -6,7 +6,7 @@ Lumen is an internal tool. It is not part of the Literad product, and Literad's 
 
 ## Current state
 
-**The app scaffold is built (LIT-9).** It has a Hono server, Postgres with Drizzle migrations, pg-boss jobs, a React UI and a health check. There are no records, auth or workspaces yet. Sign-in waits on the LIT-7 spike, and the record schema waits on D3 (LIT-19).
+**The app scaffold is built (LIT-9), with the app shell (LIT-17).** It has a Hono server, Postgres with Drizzle migrations, pg-boss jobs, a React UI with a workspace switcher, and a health check. There are no records, auth or workspaces yet. The UI runs on a placeholder session in `src/web/session/placeholderSessionSource.ts` until LIT-12 and LIT-15 replace it. Sign-in waits on the LIT-7 spike, and the record schema waits on D3 (LIT-19).
 
 - What is built, and what to work on next: [`docs/plans/state-tracker.md`](docs/plans/state-tracker.md). Read it first.
 - The full plan, with every decision so far: [`docs/plans/plan.md`](docs/plans/plan.md). Only items in its §12 "Decided" table are decided. Everything else is a proposal.
@@ -55,8 +55,8 @@ Built means the scaffold uses it. The stack is still a proposal in the plan's §
 | Server | Hono on `@hono/node-server` | Built |
 | Database | PostgreSQL 18 (Docker locally) with Drizzle and the postgres.js driver | Built |
 | Jobs | pg-boss, in a separate worker process | Built |
-| UI | React, Vite, React Router, Tailwind | Built. shadcn/ui comes with the app shell (LIT-17) |
-| Tests | Vitest against real Postgres in Docker | Built |
+| UI | React, Vite, React Router, Tailwind, shadcn/ui on Radix. Design tokens in `src/web/styles.css`, kit in `src/web/components/ui/` | Built |
+| Tests | Vitest. Server tests against real Postgres in Docker. UI tests in jsdom with Testing Library | Built |
 | Lint | oxlint. No formatter | Built |
 | Auth | Better Auth, pending LIT-7 | Not built |
 | MCP | Official TypeScript MCP SDK, Streamable HTTP at `/mcp` | Not built |

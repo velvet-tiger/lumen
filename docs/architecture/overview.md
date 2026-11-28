@@ -59,7 +59,7 @@ One service and one background worker, sharing a PostgreSQL database.
 | Record storage | One generic records table with typed JSON fields | Open: D3, LIT-19 |
 | Jobs | pg-boss | Proposed. Built in LIT-9 |
 | Auth | Better Auth | Open: D2, LIT-7 |
-| UI | React, Vite, React Router, Tailwind, shadcn/ui | Proposed. Built in LIT-9 without shadcn/ui |
+| UI | React, Vite, React Router, Tailwind, shadcn/ui | Proposed. Built in LIT-9, with shadcn/ui added in LIT-17 |
 | MCP | Official TypeScript MCP SDK, Streamable HTTP | Proposed |
 | Tests | Vitest against real Postgres in Docker | Proposed. Built in LIT-9 |
 | Hosting and region | Render Singapore, Fly.io Sydney, or another Australian host | Open: D4, LIT-5 |
