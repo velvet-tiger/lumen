@@ -6,7 +6,7 @@ Lumen is an internal tool. It is not part of the Literad product, and Literad's 
 
 ## Current state
 
-**The app scaffold is built (LIT-9), with the app shell (LIT-17), Google sign-in (LIT-12) and workspaces (LIT-15).** It has a Hono server, Postgres with Drizzle migrations, pg-boss jobs, a React UI with a workspace switcher, and a health check. Sign-in is Better Auth with Google only, limited to invited addresses in `AUTH_ALLOWED_DOMAINS`. The code is in `src/server/auth/`. Workspaces, memberships, roles and workspace invitations run on Better Auth's organization plugin, behind Lumen's own `/v1/workspaces` routes ([ADR-0003](docs/adr/0003-workspaces-on-better-auth-organization-plugin.md)). Isolation is in `src/server/db/workspaceScope.ts`. Database rules on the workspace tables, including the trigger that keeps an owner, are mapped to refusals in `src/server/db/workspaceConstraints.ts`. Real Google sign-in is confirmed in a browser. There are no records yet. The record schema waits on D3 (LIT-19).
+**The app scaffold is built (LIT-9), with the app shell (LIT-17), Google sign-in (LIT-12), workspaces (LIT-15) and the audit log (LIT-13).** It has a Hono server, Postgres with Drizzle migrations, pg-boss jobs, a React UI with a workspace switcher, and a health check. Sign-in is Better Auth with Google only, limited to invited addresses in `AUTH_ALLOWED_DOMAINS`. The code is in `src/server/auth/`. Workspaces, memberships, roles and workspace invitations run on Better Auth's organization plugin, behind Lumen's own `/v1/workspaces` routes ([ADR-0003](docs/adr/0003-workspaces-on-better-auth-organization-plugin.md)). Isolation is in `src/server/db/workspaceScope.ts`. Database rules on the workspace tables, including the trigger that keeps an owner, are mapped to refusals in `src/server/db/workspaceConstraints.ts`. Every security event writes an audit entry in the same transaction as its change, and the database keeps the log append-only ([ADR-0004](docs/adr/0004-append-only-audit-log-in-the-same-transaction.md)). The event registry is `src/server/audit/events.ts`. Platform admins and workspace owners read it at `GET /v1/audit` and `/audit`. The log stream carries ids only, never email addresses. Real Google sign-in is confirmed in a browser. There are no records yet. The record schema waits on D3 (LIT-19).
 
 - What is built, and what to work on next: [`docs/plans/state-tracker.md`](docs/plans/state-tracker.md). Read it first.
 - The full plan, with every decision so far: [`docs/plans/plan.md`](docs/plans/plan.md). Only items in its §12 "Decided" table are decided. Everything else is a proposal.
@@ -43,7 +43,7 @@ Lumen is an internal tool. It is not part of the Literad product, and Literad's 
 | **Proposal** | An agent's change held for a person's approval (later phase) |
 | **Kelpie reference** | A pointer from a Lumen record to a Kelpie record, with a cached snapshot |
 | **Contracting entity** | Literad or Nextrad. They are separate legal entities. There is no parent entity |
-| **Surface** | Where a change came from: UI, API or MCP |
+| **Surface** | Where a change came from: UI, API, MCP, or CLI for `make` commands. A CLI change has the actor **operator**, with no account |
 
 ## Stack
 
@@ -102,7 +102,8 @@ lumen/
 │   │   ├── server.ts      # Web service entry point
 │   │   ├── worker.ts      # Job worker entry point
 │   │   ├── workspaceRole.ts # The one check on a workspace role: owner, editor or viewer
-│   │   ├── auth/          # Better Auth setup, the sign-in policy, invitations, the workspace plugin, `make invite`, `make admin`, `make member`
+│   │   ├── audit/         # The audit event registry and the one function that writes an entry
+│   ├── auth/          # Better Auth setup, the sign-in policy, invitations, the workspace plugin, `make invite`, `make admin`, `make member`
 │   │   ├── services/      # Behaviour. Knows nothing about HTTP. REST, MCP and the UI share it
 │   │   ├── routes/        # Thin HTTP adapters over services/
 │   │   ├── db/            # Connection, schema barrel, migrations, workspace scope and reads, `make seed`

@@ -82,7 +82,7 @@ Assumed, not verified:
 - The plugin's error codes are mapped by hand. A new code in a later version is rethrown, and fails the request as a 500, until it is mapped.
 - `make member` changes an existing role only with `CHANGE=yes` (`--change-role`). That write bypasses the plugin, because the plugin's role change needs an owner's session. The role constraint and the owner trigger still hold. It is the recovery path when no owner can use the API. An explicit flag was chosen over "only when the workspace has no owner", because the trigger means that state cannot arise for a workspace with members, so that path could never be tested.
 - Revocation is a command-line step until the admin screens (LIT-16).
-- Workspace changes, including invitees' addresses, go to the log stream until the audit log exists (LIT-13). Whether logs may hold that personal data is decided then.
+- Workspace changes are recorded in the audit log, in the same transaction (LIT-13, ADR-0004). The audit log holds invitees' addresses. The log stream carries ids only.
 
 ### Risks
 

@@ -15,6 +15,7 @@ Write an ADR for a decision that shapes the architecture and would be costly to 
 | [0001](0001-new-application-not-built-on-kelpie.md) | Lumen is a new application, not built on Kelpie | Accepted | 2026-11-28 |
 | [0002](0002-better-auth-provisional.md) | Better Auth as the auth library (provisional) | Proposed | 2026-11-28 |
 | [0003](0003-workspaces-on-better-auth-organization-plugin.md) | Workspaces on Better Auth's organization plugin, behind Lumen's routes | Accepted | 2026-11-28 |
+| [0004](0004-append-only-audit-log-in-the-same-transaction.md) | An append-only audit log, written in the same transaction as each change | Accepted | 2026-11-28 |
 
 ## Expected next
 
