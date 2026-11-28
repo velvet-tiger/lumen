@@ -122,6 +122,33 @@ describe('the audit log page', () => {
     expect(screen.queryByRole('combobox', { name: 'Workspace' })).not.toBeInTheDocument()
   })
 
+  it('offers a platform admin every workspace as a filter', async () => {
+    const urls: string[] = []
+    vi.stubGlobal(
+      'fetch',
+      vi.fn((input: string | URL | Request) => {
+        const url = input instanceof Request ? input.url : input.toString()
+        urls.push(url)
+
+        if (url === '/v1/admin/workspaces') {
+          return Promise.resolve(
+            Response.json({ workspaces: [{ id: 'ws-9', slug: 'gamma', name: 'Gamma', memberCount: 0, createdAt: '2026-11-01T00:00:00.000Z' }] }),
+          )
+        }
+
+        return Promise.resolve(Response.json({ entries: [], nextCursor: null }))
+      }),
+    )
+    const { user } = renderApp(fakeSessionSource({ session: { ...session, workspaces: [], platformAdmin: true } }), '/audit')
+
+    const filter = await screen.findByRole('combobox', { name: 'Workspace' })
+    expect(within(filter).getAllByRole('option').map((option) => option.textContent)).toEqual(['All entries you can see', 'Gamma'])
+    await user.selectOptions(filter, 'gamma')
+
+    expect(await screen.findByText('No entries yet.')).toBeInTheDocument()
+    expect(urls).toContain(`${AUDIT_API_URL}?workspace=gamma`)
+  })
+
   it('drops an older page that arrives after the filter changed', async () => {
     let answerOlder: (response: Response) => void = () => undefined
     const older = new Promise<Response>((resolve) => {

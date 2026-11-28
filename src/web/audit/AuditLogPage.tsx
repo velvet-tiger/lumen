@@ -1,6 +1,9 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { Link, useLocation } from 'react-router'
 
+import { fetchAdminWorkspaces } from '../api/adminApi.ts'
+import type { ApiResult } from '../api/request.ts'
+import { useApiRead } from '../api/useApiRead.ts'
 import { Button } from '../components/ui/button.tsx'
 import { buttonVariants } from '../components/ui/button-variants.ts'
 import { NotFoundPage } from '../pages/NotFoundPage.tsx'
@@ -49,7 +52,7 @@ function EntryRow({ entry }: { readonly entry: AuditLogEntry }) {
  * A plain, read-only list of the audit log, newest first. Platform admins see
  * every entry; workspace owners see their workspaces' entries. The server
  * decides, and a person it refuses sees "Page not found". Linked from the
- * account menu. The full admin screens come later (LIT-16).
+ * account menu.
  */
 export function AuditLogPage() {
   const { session } = useSignedInSession()
@@ -59,10 +62,18 @@ export function AuditLogPage() {
   // The "Load older entries" request in flight, if any. Changing the filter
   // aborts it, so an older page of the previous filter never lands in the new list.
   const loadMoreRequest = useRef<AbortController | null>(null)
-  // Filtering is offered by workspace owned. A platform admin with no
-  // memberships sees every entry unfiltered; listing all workspaces for
-  // admins comes with the admin screens (LIT-16).
-  const ownedWorkspaces = session.workspaces.filter((candidate) => candidate.role === 'owner')
+  // An owner filters by the workspaces they own. A platform admin may read
+  // every workspace's entries, so they filter by any workspace, listed by the
+  // admin routes. Until that list arrives, the owned ones stand in.
+  const adminWorkspaces = useApiRead(
+    (signal): Promise<ApiResult<readonly { readonly id: string; readonly slug: string; readonly name: string }[]>> =>
+      session.platformAdmin ? fetchAdminWorkspaces(signal) : Promise.resolve({ kind: 'ok', status: 200, value: [] }),
+    session.platformAdmin ? 'admin' : 'owner',
+  )
+  const ownedWorkspaces =
+    session.platformAdmin && adminWorkspaces.state.kind === 'loaded'
+      ? adminWorkspaces.state.value
+      : session.workspaces.filter((candidate) => candidate.role === 'owner')
 
   useEffect(() => {
     const controller = new AbortController()
