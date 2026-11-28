@@ -13,6 +13,7 @@ Write an ADR for a decision that shapes the architecture and would be costly to 
 | ADR | Title | Status | Date |
 |---|---|---|---|
 | [0001](0001-new-application-not-built-on-kelpie.md) | Lumen is a new application, not built on Kelpie | Accepted | 2026-11-28 |
+| [0002](0002-better-auth-provisional.md) | Better Auth as the auth library (provisional) | Proposed | 2026-11-28 |
 
 ## Expected next
 

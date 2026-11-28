@@ -45,7 +45,7 @@ These issues have nothing left blocking them:
 
 - [ ] LIT-5 Decide the hosting region (D4)
 - [x] LIT-6 Decide where the repository lives (D6). Decided as decision 15: `literad/lumen` on GitHub. The Linear issue is still open
-- [ ] LIT-7 Spike: confirm Better Auth covers Lumen's auth needs (D2)
+- [~] LIT-7 Spike: confirm Better Auth covers Lumen's auth needs (D2). The docs review is recorded in ADR-0002, provisional. Missing: a pinned version checked against the npm package, and one combined test of all five needs.
 - [x] LIT-8 Set up the repository and agent docs
 - [x] LIT-9 Scaffold the app: server, UI, database and tests. `make setup` on a fresh copy, then `make test`, `make typecheck` and `make lint`, all pass. No app tables yet: they wait on D3
 - [ ] LIT-10 Run CI on every push
