@@ -23,7 +23,7 @@ import { WORKSPACES_PATH } from './workspaces.ts'
  *   GET   /v1/record-types/:name                           one type, with the JSON Schema of its fields
  *   GET   /v1/owner-candidates                             Persons the caller may choose as an owner
  *   GET   /v1/people/:id                                   a Person, what they own and whether an account matches
- *   GET   /v1/workspaces/:slug/records                     a page of records
+ *   GET   /v1/workspaces/:slug/records                     a page of records; `tag=<id>` keeps those with that tag
  *   POST  /v1/workspaces/:slug/records                     create one
  *   GET   /v1/workspaces/:slug/records/:id                 one record, with its revision as the ETag
  *   PATCH /v1/workspaces/:slug/records/:id                 change it; needs If-Match
@@ -96,6 +96,7 @@ export const RECORD_REFUSAL_STATUSES = {
   too_large: 413,
   invalid_fields: 422,
   invalid_review_by: 400,
+  tag_invalid: 422,
   archived: 409,
   already_archived: 409,
   not_archived: 409,
@@ -122,6 +123,7 @@ const createBodySchema = z
     fields: z.unknown(),
     classification: z.string().nullable().exactOptional(),
     reviewBy: z.string().nullable().exactOptional(),
+    tagIds: z.array(z.string()).exactOptional(),
   })
   .strict()
 
@@ -136,6 +138,7 @@ const changesBodySchema = z
     fields: z.unknown().exactOptional(),
     classification: z.string().nullable().exactOptional(),
     reviewBy: z.string().nullable().exactOptional(),
+    tagIds: z.array(z.string()).exactOptional(),
   })
   .strict()
 
@@ -145,6 +148,7 @@ const listQuerySchema = z
     type: z.string().max(100).optional(),
     status: z.string().max(100).optional(),
     owner: z.string().max(200).optional(),
+    tag: z.string().max(200).optional(),
     sort: z.enum(RECORD_SORTS).optional(),
     cursor: z.string().min(1).max(RECORD_CURSOR_MAX_CHARACTERS).optional(),
     limit: z.string().regex(/^[0-9]{1,3}$/u).transform(Number).optional(),
@@ -187,6 +191,7 @@ export function recordJson(view: RecordView) {
     archivedAt: view.archivedAt === null ? null : view.archivedAt.toISOString(),
     createdAt: view.createdAt.toISOString(),
     updatedAt: view.updatedAt.toISOString(),
+    tags: view.tags.map((tag) => ({ id: tag.id, name: tag.name, archived: tag.archived })),
   }
 }
 
@@ -285,6 +290,7 @@ export function listInputFromQuery(pairs: Iterable<readonly [string, string]>): 
     ...(query.type === undefined ? {} : { type: query.type }),
     ...(query.status === undefined ? {} : { status: query.status }),
     ...(query.owner === undefined ? {} : { ownerId: query.owner }),
+    ...(query.tag === undefined ? {} : { tag: query.tag }),
     ...(query.sort === undefined ? {} : { sort: query.sort }),
     ...(query.cursor === undefined ? {} : { cursor: query.cursor }),
     ...(query.limit === undefined ? {} : { limit: query.limit }),

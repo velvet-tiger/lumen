@@ -102,7 +102,7 @@ Machine principals:
 
 ```
 Workspace
-  ├─ Capability        (taxonomy: HR, IT, Software engineering, Finance, …)
+  ├─ Tag               (per-workspace list: HR, IT, Software engineering, Finance, …)
   ├─ Page              (handbook, nested, markdown)
   ├─ Vendor            ─┐
   ├─ Project            │  structured records
@@ -116,7 +116,7 @@ Workspace
            KelpieRef   (pointer to a Kelpie record)
 ```
 
-Every record, whatever its type, has the same envelope: id, workspace, type, title, slug, status, owner (a Person), capabilities, markdown body, typed fields, classification, review date, revision number, timestamps. Types differ only in their typed fields and their allowed links.
+Every record, whatever its type, has the same envelope: id, workspace, type, title, slug, status, owner (a Person), tags, markdown body, typed fields, classification, review date, revision number, timestamps. Types differ only in their typed fields and their allowed links.
 
 ## 5. Record types
 
@@ -134,9 +134,20 @@ The cost is weaker database-level integrity on typed fields. Mitigations: Zod va
 
 The alternative was a table per type. It is simpler to query and stricter, and it suits a small, fixed set of types. D3 chose the generic table (decision 21, ADR-0006).
 
-### 5.2 Capabilities
+### 5.2 Tags (built: LIT-23, decisions 32 to 41, ADR-0009)
 
-A per-workspace taxonomy used across every type: HR, IT, Software engineering, Finance, Legal, Clinical operations, Sales and marketing, and so on. Flat in v1, with an optional parent for later. A record can have several. The handbook is browsed by capability.
+Tags are the areas of the business a record belongs to: HR, IT, Software engineering, Finance, Legal, Clinical operations, Sales and marketing, and so on. They were called capabilities until LIT-23 (decision 32). They are used across every type. The handbook is browsed by tag.
+
+- **Each workspace has its own list** (decision 33). Any member reads it. Editors and owners add, rename, archive, restore and delete tags, in the workspace's Settings or through `/v1/workspaces/:slug/tags`. Names are unique in a workspace, ignoring case.
+- **A starter list** is seeded by `make seed` in Company, Nextrad and Literad: HR, IT, Software engineering, Finance, Legal, Clinical operations, Sales and marketing (decision 34).
+- **Flat in v1.** A parent can be added later by migration.
+- **A tag in use is archived, not deleted** (decision 35). An archived tag leaves the pickers and stays on the records that have it. Only an unused tag can be deleted.
+- **Tags are part of the record envelope** (decision 38). A record has up to 20 (decision 41), from its own workspace's list. They change through record create and update, so a change of tags makes a revision, needs `If-Match` and is audited as `record.updated`. A tag being added must not be archived; one the record has may stay.
+- **A record list filters by one tag at a time** (decision 36).
+- **A tag rename needs no `If-Match`** (decision 37). The record envelope keeps it.
+- **Audit entries for tags hold ids only**, never names (decision 40).
+- **Names are visible text.** A name is normalised to NFC, every space character becomes a plain space, and runs of spaces become one. It may hold no control or format character, no line or paragraph separator, and no default-ignorable character (such as a zero-width space, a text-direction override, a combining grapheme joiner, the Hangul filler or a variation selector), no private-use character, and no Braille blank. So two names that differ only in hidden characters or spacing are the same tag. Letters that look alike across scripts, such as Cyrillic "Н" for Latin "H", are not caught.
+- **A workspace has at most 500 tags**, archived ones included. A rename to the name a tag already has changes nothing.
 
 ### 5.3 Types in v1
 
@@ -148,7 +159,7 @@ Fields marked * are required. "Person" means a link to a Person record.
 |---|---|
 | title*, body* | Markdown |
 | parent | Another Page. Gives the handbook its tree |
-| capabilities | One or more |
+| tags | Up to 20 |
 | owner | Person accountable for keeping it right |
 | status | draft, published, archived |
 | review by | Date. Drives the review queue (§9.1) |
@@ -161,7 +172,7 @@ Fields marked * are required. "Person" means a link to a Person record.
 | name*, url | |
 | owner* | Person who manages the relationship |
 | contracting entity* | Literad, Nextrad, or both. Each is a separate legal entity |
-| capabilities | Which areas use it |
+| tags | Which areas use it |
 | category | SaaS, infrastructure, professional services, clinical software, … |
 | what we use it for | Short text |
 | status | evaluating, active, ending, ended |
@@ -182,7 +193,7 @@ Examples from this workspace: Adva, Kailo Hub, Render, the payout provider.
 | status | idea, active, paused, retired |
 | summary | One paragraph |
 | documentation | Markdown body plus links (repo docs, design docs, Linear projects) |
-| capabilities | |
+| tags | |
 | links | Systems it uses, Vendors it depends on, People on it |
 
 Examples: Literad, Nextrad operations, Job board, Lumen itself.
@@ -212,7 +223,7 @@ Examples: `ravana-server`, the Literad back office, the Adva connector, Lumen.
 |---|---|
 | name*, email* | Work email. Used to match a platform account and a Kelpie user |
 | title, team | |
-| capabilities | What they can be asked about |
+| tags | What they can be asked about: tags from the Company list, on the envelope (decision 39) |
 | manager | Person |
 | employment | Employee, contractor, advisor |
 | start date, end date | |
@@ -269,7 +280,7 @@ Lumen is itself an in-scope System. Its own record should cover hosting region, 
 
 ## 6. Search
 
-- **v1:** Postgres full-text search over title, body and selected fields, filtered by workspace, type, capability, owner and status. Typeahead in the UI. A `search` MCP tool.
+- **v1:** Postgres full-text search over title, body and selected fields, filtered by workspace, type, tag, owner and status. Typeahead in the UI. A `search` MCP tool.
 - **Later:** semantic search with pgvector (Render Postgres supports it, to confirm on the chosen plan). Needs an embedding provider, so it is a cost and a vendor decision.
 
 ## 7. Surfaces
@@ -282,7 +293,7 @@ All three surfaces call the same service layer. There are no UI-only endpoints. 
 - List views with filters and saved sorts. Vendors default to "renewal soonest".
 - Detail view: fields on the right, markdown body in the middle, links and history below.
 - Markdown editor with preview and paste-to-upload images. No real-time co-editing; optimistic concurrency warns on a conflicting save.
-- Handbook as a tree, browsable by capability.
+- Handbook as a tree, browsable by tag.
 - "Needs attention": records past their review date, renewals in the next 90 days, vendor reviews and certifications due, pending proposals.
 - Activity feed per workspace: who changed what, and through which surface (UI, API, MCP).
 
@@ -401,7 +412,7 @@ Each phase ends with something usable.
 - Done when: a platform admin can create the Company, Nextrad and Literad workspaces and invite people, and each person sees only the workspaces they belong to.
 
 **L1: Records and handbook**
-- Record engine, links (including across workspaces), revisions, capabilities, attachments.
+- Record engine, links (including across workspaces), revisions, tags, attachments.
 - The compliance-readiness fields and views in §5.6.
 - Types: Page, Vendor, Project, System, Person.
 - UI: lists, detail, edit, handbook tree, search, needs-attention view.
@@ -459,13 +470,23 @@ L1 and L2 can overlap: an early read-only MCP server helps seed content.
 | 22 | **Person names are visible to every member** of any workspace, to choose an owner. A full Person record and its owned records are for Company members only (LIT-31, §5.3, ADR-0007) |
 | 23 | A Person **matches a platform account by work email**, compared when read. No link is stored. Work emails are unique among Persons (LIT-31, §5.3) |
 | 24 | A Person's **manager is a Person id in the typed fields**, checked by the service, until links (LIT-22) can hold it (LIT-31, §5.3) |
-| 25 | A Person's **capabilities are short text values** until the capabilities taxonomy (LIT-23) replaces them (LIT-31, §5.2) |
+| 25 | Superseded by decision 39. It was: a Person's **capabilities are short text values** until the capabilities taxonomy (LIT-23) replaces them (LIT-31, §5.2) |
 | 26 | **Every Person record is classified as personal information**. A Person's page lists current owned records only, at most 500 (LIT-31, §5.3, §5.6) |
 | 27 | **Owners stay in `record.owner_id`** and show as derived `owned_by` links. They are not copied into the links table (LIT-22, §5.4, ADR-0008) |
 | 28 | A Person's **manager stays in the typed fields** for now (decision 24). A follow-up will move it to a link (LIT-22, §5.3) |
 | 29 | A **hard delete removes the record's links**, both ways, and the `record.deleted` audit entry counts them (LIT-22, §5.4, ADR-0008) |
 | 30 | A link's far end that the caller cannot reach **shows only its workspace** (LIT-22, §5.4, ADR-0008) |
 | 31 | A restricted far end that is a **current Person shows the Person's name**, with the workspace in brackets, as decision 22 allows. Nothing else about the Person, and no link to their page. An archived Person stays restricted (LIT-22, §5.4, ADR-0008) |
+| 32 | Capabilities are renamed **Tags** throughout: the domain term, the plan, the code and the UI (LIT-23, §5.2, ADR-0009) |
+| 33 | **Each workspace has its own tag list.** Owners and editors manage it; viewers read it (LIT-23, §5.2, ADR-0009) |
+| 34 | `make seed` gives Company, Nextrad and Literad the **starter tags**: HR, IT, Software engineering, Finance, Legal, Clinical operations, Sales and marketing (LIT-23, §5.2) |
+| 35 | A **tag in use is archived, not deleted**. Archived tags are hidden from pickers but stay on records that have them. Delete works only on an unused tag (LIT-23, §5.2, ADR-0009) |
+| 36 | A record list **filters by one tag at a time**, in the UI and the API (LIT-23, §5.2) |
+| 37 | **Tag renames have no `If-Match`.** The record envelope keeps `If-Match` (LIT-23, §5.2) |
+| 38 | **Tags are part of the record envelope** and change through record create and update, so revision, `If-Match` and `record.updated` apply (LIT-23, §5.2, ADR-0009) |
+| 39 | A **Person's free-text `capabilities` field is replaced by envelope tags** from the Company list. Supersedes decision 25 (LIT-23, §5.2, §5.3) |
+| 40 | **Audit entries for tags hold ids only**, no names, as record entries omit titles (LIT-23, §5.2, §5.6) |
+| 41 | A record has **at most 20 tags** (LIT-23, §5.2) |
 
 ### To decide
 

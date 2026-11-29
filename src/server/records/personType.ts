@@ -13,6 +13,9 @@ import { storableDateSchema } from './textRules.ts'
  * one as an owner, and a Person's full record is read by Company members
  * only. The rules that need the database live in `services/records.ts`.
  *
+ * What a Person can be asked about is their tags, from the Company list,
+ * on the record’s envelope (decision 39). It is not a field.
+ *
  * Never add HR data here: no pay, leave, performance, health, home address
  * or emergency contacts. The schema is strict, so such a field is refused.
  */
@@ -21,9 +24,6 @@ import { storableDateSchema } from './textRules.ts'
 export const PERSON_DIRECTORY_SLUG = 'company'
 
 export const EMPLOYMENT_TYPES = ['employee', 'contractor', 'advisor'] as const
-
-/** The most things a Person can be asked about. Replaced by the capabilities taxonomy (LIT-23). */
-export const PERSON_CAPABILITIES_MAX_ITEMS = 20
 
 const TEXT_MAX_CHARACTERS = 200
 const SHORT_TEXT_MAX_CHARACTERS = 100
@@ -67,11 +67,6 @@ const personFieldsSchema = z
     // The record's title is the person's name, so this one is labelled apart from it.
     title: z.string().trim().max(TEXT_MAX_CHARACTERS).optional().meta({ title: 'Job title' }),
     team: z.string().trim().max(SHORT_TEXT_MAX_CHARACTERS).optional().meta({ title: 'Team' }),
-    capabilities: z
-      .array(z.string().trim().min(1).max(SHORT_TEXT_MAX_CHARACTERS))
-      .max(PERSON_CAPABILITIES_MAX_ITEMS)
-      .optional()
-      .meta({ title: 'Capabilities', description: 'What they can be asked about.' }),
     manager: z
       .string()
       .min(1)

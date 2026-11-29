@@ -33,6 +33,7 @@ export const AUDIT_TARGET_TYPES = [
   'workspace_invitation',
   'record',
   'record_link',
+  'tag',
 ] as const
 
 export type AuditTargetType = (typeof AUDIT_TARGET_TYPES)[number]
@@ -126,6 +127,15 @@ export const AUDIT_EVENTS = {
   // workspace, which the link belongs to. The target id names the link.
   'link.created': { target: 'record_link', details: linkDetails },
   'link.deleted': { target: 'record_link', details: linkDetails },
+
+  // A workspace's tags (LIT-23, ADR-0009). Nothing but the target id, which
+  // names the tag: like a record's title, a tag's name is left out of the log.
+  // Putting a tag on a record, or taking it off, is a `record.updated`.
+  'tag.created': { target: 'tag', details: z.object({}).strict() },
+  'tag.renamed': { target: 'tag', details: z.object({}).strict() },
+  'tag.archived': { target: 'tag', details: z.object({}).strict() },
+  'tag.restored': { target: 'tag', details: z.object({}).strict() },
+  'tag.deleted': { target: 'tag', details: z.object({}).strict() },
 } as const satisfies Readonly<
   Record<string, { readonly target: AuditTargetType | null; readonly details: z.ZodObject<Record<string, z.ZodType<AuditDetailValue>>> }>
 >

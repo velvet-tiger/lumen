@@ -25,12 +25,14 @@ import { useSignedInSession } from '../session/sessionContext.ts'
 import { InvitationExpiry } from './InvitationExpiry.tsx'
 import { formatDate, roleLabel } from './labels.ts'
 import { RoleSelect } from './RoleSelect.tsx'
+import { TagsPanel } from './TagsPanel.tsx'
 
 /**
- * A workspace's Settings section. Every member sees who is in it. An owner
- * also invites people, changes roles, removes members, and resends or
- * cancels pending invitations. The server decides each change: an editor who
- * reached a change some other way would get 403.
+ * A workspace's Settings section. Every member sees who is in it and its
+ * tags. An owner also invites people, changes roles, removes members, and
+ * resends or cancels pending invitations. Editors and owners manage the
+ * tags. The server decides each change: someone who reached a change their
+ * role does not allow would get 403.
  */
 export function WorkspaceSettingsPage({ workspace }: { readonly workspace: Workspace }) {
   const isOwner = workspace.role === 'owner'
@@ -105,6 +107,8 @@ export function WorkspaceSettingsPage({ workspace }: { readonly workspace: Works
           </section>
         </>
       ) : null}
+
+      <TagsPanel workspace={workspace} onChanged={(text) => setNotice({ tone: 'success', text })} onFailed={(text) => setNotice({ tone: 'error', text })} />
     </div>
   )
 }

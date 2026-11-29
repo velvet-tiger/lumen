@@ -2,7 +2,7 @@
 title: Domain terms
 description: The terms Lumen uses. Use these names in code, the API, MCP tools and docs. Do not invent others.
 status: active
-updated: 2026-11-28
+updated: 2026-11-29
 type: Context
 related:
   - ../plans/plan.md
@@ -31,7 +31,7 @@ Use these names in code, the API, MCP tools and docs. If a concept is missing, a
 
 | Term | Meaning |
 |---|---|
-| **Record** | Any item of content. Every record has the same envelope: id, workspace, type, title, slug, status, owner, capabilities, markdown body, typed fields, classification, review date, revision number, timestamps |
+| **Record** | Any item of content. Every record has the same envelope: id, workspace, type, title, slug, status, owner, tags, markdown body, typed fields, classification, review date, revision number, timestamps |
 | **Type** | What kind of record it is. Declared in code in the type registry |
 | **Type registry** | The single place each type declares its fields, statuses, review interval and allowed links. Validation, the OpenAPI document and MCP tool descriptions come from it |
 | **Page** | A handbook page. Pages nest into the handbook tree. A page has a kind: policy, procedure, guide or reference |
@@ -39,7 +39,7 @@ Use these names in code, the API, MCP tools and docs. If a concept is missing, a
 | **Project** | Something we run or operate |
 | **System** | Something we build and deploy for a Project |
 | **Person** | One of our internal people. Lives in the Company workspace. Owners are always Persons |
-| **Capability** | An area of the business, such as HR, IT or Software engineering, used to group records |
+| **Tag** | An area of the business, such as HR, IT or Software engineering, used to group records. Each workspace has its own list. A record can have several. Called a capability until LIT-23 (decision 32) |
 | **Classification** | How sensitive a record's data is: none, internal, personal information, health information |
 | **Contracting entity** | The legal entity on a contract or policy: Literad, Nextrad, or both |
 | **APP entity** | An organisation the Australian Privacy Principles apply to. Literad and Nextrad are each one |

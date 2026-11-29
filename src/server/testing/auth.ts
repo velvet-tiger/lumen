@@ -25,6 +25,8 @@ import type { LinkService } from '../services/links.ts'
 import { createRecordService } from '../services/records.ts'
 import type { RecordService } from '../services/records.ts'
 import type { SessionAccessRules } from '../services/session.ts'
+import { createTagService } from '../services/tags.ts'
+import type { TagService } from '../services/tags.ts'
 import { createWorkspaceService } from '../services/workspaces.ts'
 import type { WorkspaceService } from '../services/workspaces.ts'
 
@@ -198,6 +200,7 @@ export function createTestApp(
     records: createRecordService({ db, registry: recordTypes, logger, now: () => new Date() }),
     recordTypes,
     links: createLinkService({ db, registry: recordTypes, logger, now: () => new Date() }),
+    tags: createTagService({ db, logger, now: () => new Date() }),
     publicOrigin: config.url,
     webDirectory: null,
   })
@@ -364,6 +367,16 @@ export const noLinks: LinkService = {
   create: () => Promise.resolve(notFound),
   remove: () => Promise.resolve(notFound),
   listTargets: () => Promise.resolve(notFound),
+}
+
+/** A tag service for tests that never reach a tag: every call is not_found. */
+export const noTags: TagService = {
+  list: () => Promise.resolve(notFound),
+  create: () => Promise.resolve(notFound),
+  rename: () => Promise.resolve(notFound),
+  archive: () => Promise.resolve(notFound),
+  restore: () => Promise.resolve(notFound),
+  remove: () => Promise.resolve(notFound),
 }
 
 /** A registry with no types, for tests that never reach a record. */

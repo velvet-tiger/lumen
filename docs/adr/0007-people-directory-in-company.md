@@ -58,4 +58,4 @@ Plan §5.3 says Person records live in the Company workspace, and every record's
 ## References
 
 - Plan §3, §4, §5.3 and §12 decisions 22 to 26
-- LIT-31 (Person type), LIT-22 (links), LIT-23 (capabilities)
+- LIT-31 (Person type), LIT-22 (links), LIT-23 (tags, which replace a Person's capabilities field: ADR-0009)

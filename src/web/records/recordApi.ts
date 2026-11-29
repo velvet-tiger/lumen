@@ -44,9 +44,12 @@ export const recordSchema = z.object({
   archivedAt: z.iso.datetime().nullable(),
   createdAt: z.iso.datetime(),
   updatedAt: z.iso.datetime(),
+  // By name. An archived tag stays on the records that have it.
+  tags: z.array(z.object({ id: z.string().min(1), name: z.string().min(1), archived: z.boolean() })).readonly(),
 })
 
 export type LumenRecord = Readonly<z.infer<typeof recordSchema>>
+export type RecordTag = LumenRecord['tags'][number]
 
 const oneSchema = z.object({ record: recordSchema })
 const pageSchema = z.object({ records: z.array(recordSchema).readonly(), nextCursor: z.string().nullable() })
@@ -99,6 +102,8 @@ export interface RecordListQuery {
   readonly type: string
   readonly status: string | null
   readonly ownerId: string | null
+  /** Only records with this tag. */
+  readonly tagId: string | null
   /** Typed fields that must equal these values. */
   readonly fields: Readonly<Record<string, string>>
   readonly sort: RecordSort
@@ -131,6 +136,10 @@ export function listQueryString(query: RecordListQuery): string {
 
   if (query.ownerId !== null) {
     params.set('owner', query.ownerId)
+  }
+
+  if (query.tagId !== null) {
+    params.set('tag', query.tagId)
   }
 
   for (const [key, value] of Object.entries(query.fields)) {
@@ -214,6 +223,8 @@ export interface RecordDraft {
   readonly classification?: string | null
   readonly body: string
   readonly fields: Readonly<Record<string, unknown>>
+  /** Replaces the record's tags. Left out to keep them as they are, or for none on create. */
+  readonly tagIds?: readonly string[]
 }
 
 export async function createRecord(workspaceSlug: string, type: string, draft: RecordDraft): Promise<WriteResult> {

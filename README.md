@@ -46,7 +46,7 @@ A workspace's owners then manage it themselves, in its **Settings** section: inv
 
 The admin screens show each workspace's name, members and invitations. They give no access to its content: that needs a membership. Everything they do goes through `/v1/admin`, the same API an agent would use, and anyone who is not a platform admin gets 404 there.
 
-The command line can do the same for a development database: `make seed` creates Company, Nextrad and Literad, and `make member EMAIL=you@your-domain WORKSPACE=company ROLE=owner` gives a role. `make member` leaves an existing different role alone unless you add `CHANGE=yes`. Creating a workspace on the admin screens with the slug and name of one `make seed` wrote, before anyone has joined it, makes you its owner.
+The command line can do the same for a development database: `make seed` creates Company, Nextrad and Literad, with their starter tags, and `make member EMAIL=you@your-domain WORKSPACE=company ROLE=owner` gives a role. `make member` leaves an existing different role alone unless you add `CHANGE=yes`. Creating a workspace on the admin screens with the slug and name of one `make seed` wrote, before anyone has joined it, makes you its owner.
 
 ### Sessions and taking access away
 
