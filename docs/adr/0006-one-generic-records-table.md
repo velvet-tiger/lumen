@@ -18,7 +18,7 @@ Accepted. The owner chose "One generic table" on LIT-19 (D3) on 2026-11-28. Reco
 
 ## Context
 
-Lumen stores several kinds of record: Page, Vendor, Project, System and Person in v1, and compliance types later (plan §5). Every record has the same envelope: workspace, type, title, slug, status, owner, capabilities, markdown body, typed fields, classification, review date, revision number and timestamps (plan §4). Types differ only in their typed fields and their allowed links.
+Lumen stores several kinds of record: Page, Vendor, Project, System and Person in v1, and compliance types later (plan §5). Every record has the same envelope: workspace, type, title, slug, status, owner, tags (then called capabilities, ADR-0009), markdown body, typed fields, classification, review date, revision number and timestamps (plan §4). Types differ only in their typed fields and their allowed links.
 
 Plan §5.1 offered two shapes. One table for every type, with the typed fields in JSON. Or one table per type.
 
