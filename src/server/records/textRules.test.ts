@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest'
 
 import { PROJECT_DOCUMENTATION_LINKS_MAX, PROJECT_SUMMARY_MAX_CHARACTERS } from './projectType.ts'
-import { findTextProblem, hasInvisibleCharacter, INPUT_MAX_DEPTH, INPUT_MAX_VALUES, INVISIBLE_CHARACTER_MESSAGE, storableDateSchema, visibleNameSchema } from './textRules.ts'
+import { findTextProblem, hasInvisibleCharacter, normaliseName, INPUT_MAX_DEPTH, INPUT_MAX_VALUES, INVISIBLE_CHARACTER_MESSAGE, storableDateSchema, visibleNameSchema } from './textRules.ts'
 
 function nestedTo(depth: number): unknown {
   let value: unknown = 'end'
@@ -64,7 +64,7 @@ describe('visible names', () => {
   const name = visibleNameSchema(10)
 
   it('refuses zero-width, text-direction and control characters, which Zod’s trim leaves in', () => {
-    for (const hidden of ['H\u200BR', '\u200BHR', 'HR\u202E', 'H\u2060R', 'H\tR', 'HR\u00AD', '\uFEFFHR\u200D']) {
+    for (const hidden of ['H\u200BR', '\u200BHR', 'HR\u202E', 'H\u2060R', 'H\tR', 'HR\u00AD', '\uFEFFHR\u200D', 'H\u034FR', 'H\u3164R', 'HR\uFE0F', 'H\u2028R']) {
       expect(hasInvisibleCharacter(hidden), JSON.stringify(hidden)).toBe(true)
       expect(name.safeParse(hidden).error?.issues.map((issue) => issue.message), JSON.stringify(hidden)).toContain(INVISIBLE_CHARACTER_MESSAGE)
     }
@@ -73,8 +73,14 @@ describe('visible names', () => {
   it('normalises to NFC and trims, so one look gives one name', () => {
     // "é" written as "e" and a combining accent becomes the single character.
     expect(name.parse('  Caf\u0065\u0301 ')).toBe('Caf\u00E9')
-    expect(name.parse('Sales and')).toBe('Sales and')
     expect(hasInvisibleCharacter('Clinical operations')).toBe(false)
+  })
+
+  it('makes every space a plain space and collapses runs, so spacing cannot make a second name', () => {
+    expect(name.parse('Sales\u00A0and')).toBe('Sales and')
+    expect(name.parse('Sales  and')).toBe('Sales and')
+    expect(name.parse('\u3000Sales \u2003\u00A0 and\u202F')).toBe('Sales and')
+    expect(normaliseName('Sales\u00A0and')).toBe(normaliseName('Sales and'))
   })
 
   it('refuses a blank or overlong name', () => {

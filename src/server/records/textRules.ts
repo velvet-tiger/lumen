@@ -128,8 +128,18 @@ export function findTextProblem(input: unknown): TextProblem | null {
  */
 export const storableDateSchema = z.iso.date().refine((date) => Number(date.slice(0, 4)) >= 1, { message: 'The year must be 0001 or later' })
 
-/** Control (Cc) and format (Cf) characters: zero-width spaces, bidi overrides, tabs and the rest. */
-const INVISIBLE_OR_CONTROL = /[\p{Cc}\p{Cf}]/u
+/**
+ * Characters that cannot be seen or that change how text around them shows:
+ * control (Cc) and format (Cf) characters, such as tabs, zero-width spaces
+ * and bidi overrides, and every default-ignorable code point, such as the
+ * combining grapheme joiner U+034F, the Hangul filler U+3164 and the
+ * variation selector U+FE0F. Line and paragraph separators (Zl, Zp) too:
+ * a name is one line.
+ */
+const INVISIBLE_OR_CONTROL = /[\p{Cc}\p{Cf}\p{Zl}\p{Zp}\p{Default_Ignorable_Code_Point}]/u
+
+/** Any space separator (Zs), such as a no-break space U+00A0, in a run. */
+const SPACE_RUN = /[\p{Zs}]+/gu
 
 export const INVISIBLE_CHARACTER_MESSAGE = 'Use visible characters only: no control, zero-width or text-direction characters'
 
@@ -137,24 +147,33 @@ export const INVISIBLE_CHARACTER_MESSAGE = 'Use visible characters only: no cont
  * True when `text` holds a character that cannot be seen or that changes
  * how text around it shows, so two names that look the same could differ.
  * A shared rule, applied so far to tag names only. Record titles have the
- * same gap (a known limit). Pure.
+ * same gap (a known limit). Letters that look alike across scripts, such as
+ * Cyrillic "Н" for Latin "H", are not caught. Pure.
  */
 export function hasInvisibleCharacter(text: string): boolean {
   return INVISIBLE_OR_CONTROL.test(text)
 }
 
 /**
- * A short visible name: normalised to NFC, so one way of writing "é" is
- * stored, then trimmed and checked for length and invisible characters.
+ * A name as it is stored and compared: NFC, every space separator as a plain
+ * space, runs of spaces as one, and trimmed. So "Sales and" written with a
+ * no-break space, or with two spaces, is the same name as "Sales and". Pure.
+ */
+export function normaliseName(text: string): string {
+  return text.normalize('NFC').replace(SPACE_RUN, ' ').trim()
+}
+
+/**
+ * A short visible name: normalised by `normaliseName`, then checked for
+ * length and invisible characters.
  */
 export function visibleNameSchema(maxCharacters: number) {
   return z
     .string()
-    .transform((text) => text.normalize('NFC'))
+    .transform(normaliseName)
     .pipe(
       z
         .string()
-        .trim()
         .min(1, { message: 'Enter a name' })
         .max(maxCharacters)
         .refine((text) => !hasInvisibleCharacter(text), { message: INVISIBLE_CHARACTER_MESSAGE }),

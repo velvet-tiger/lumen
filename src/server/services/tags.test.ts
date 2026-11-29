@@ -152,7 +152,7 @@ describe('managing a workspace’s tags', () => {
     const t = await createRecordTeam(database.db, 'tags-lookalike')
     await create(t, 'HR')
 
-    for (const lookalike of ['H\u200BR', 'HR\u202E', '\u2060HR', 'H\tR']) {
+    for (const lookalike of ['H\u200BR', 'HR\u202E', '\u2060HR', 'H\tR', 'H\u034FR', 'H\u3164R', 'HR\uFE0F']) {
       expect(await tags().create(t.editor, t.workspace.slug, { name: lookalike }), JSON.stringify(lookalike)).toMatchObject({
         kind: 'refused',
         refusal: 'invalid_input',
@@ -165,6 +165,19 @@ describe('managing a workspace’s tags', () => {
     expect(composed.name).toBe('Caf\u00E9')
     expect(refusalOf(await tags().create(t.editor, t.workspace.slug, { name: 'Cafe\u0301' }))).toBe('tag_name_taken')
     expect(refusalOf(await tags().rename(t.editor, t.workspace.slug, composed.id, { name: 'H\u200BR' }))).toBe('invalid_input')
+  })
+
+  it('stores spaces as single plain spaces, so a no-break space or a double space is the same name', async () => {
+    const t = await createRecordTeam(database.db, 'tags-spaces')
+    const sales = await create(t, 'Sales\u00A0and  marketing')
+
+    expect(sales.name).toBe('Sales and marketing')
+    expect(refusalOf(await tags().create(t.editor, t.workspace.slug, { name: 'Sales and marketing' }))).toBe('tag_name_taken')
+    expect(refusalOf(await tags().create(t.editor, t.workspace.slug, { name: 'sales  and\u2003marketing' }))).toBe('tag_name_taken')
+
+    // A rename that only changes the spacing is no change after normalising: no audit entry.
+    expect(tagValue(await tags().rename(t.editor, t.workspace.slug, sales.id, { name: 'Sales\u00A0and marketing' }))).toMatchObject({ updatedAt: sales.updatedAt })
+    expect((await auditEntriesAbout(database.db, sales.id)).map((entry) => entry.action)).toEqual(['tag.created'])
   })
 
   it(`refuses a tag past ${TAGS_PER_WORKSPACE_MAX} in a workspace, counting archived ones`, async () => {
