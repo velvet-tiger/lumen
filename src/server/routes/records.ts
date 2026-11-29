@@ -9,7 +9,7 @@ import type { RecordIssue } from '../records/recordRules.ts'
 import { describeRecordType, listRecordTypes } from '../records/recordTypes.ts'
 import type { RecordTypeRegistry } from '../records/recordTypes.ts'
 import { RECORD_CURSOR_MAX_CHARACTERS } from '../services/records.ts'
-import type { ListRecordsInput, RecordCaller, RecordRefusal, RecordService, RecordView, RecordWriteOutcome } from '../services/records.ts'
+import type { ListRecordsInput, PersonPage, RecordCaller, RecordRefusal, RecordService, RecordView, RecordWriteOutcome } from '../services/records.ts'
 import { requireSession, surfaceOf } from './requireSession.ts'
 import type { SessionCheckDependencies, SessionVariables } from './requireSession.ts'
 import { idSchema, invalidRequest, noStore, readBody, requireSameOriginForCookies, slugSchema } from './requestRules.ts'
@@ -22,6 +22,7 @@ import { WORKSPACES_PATH } from './workspaces.ts'
  *   GET   /v1/record-types                                 every type, without its fields
  *   GET   /v1/record-types/:name                           one type, with the JSON Schema of its fields
  *   GET   /v1/owner-candidates                             Persons the caller may choose as an owner
+ *   GET   /v1/people/:id                                   a Person, what they own and whether an account matches
  *   GET   /v1/workspaces/:slug/records                     a page of records
  *   POST  /v1/workspaces/:slug/records                     create one
  *   GET   /v1/workspaces/:slug/records/:id                 one record, with its revision as the ETag
@@ -46,6 +47,7 @@ import { WORKSPACES_PATH } from './workspaces.ts'
 
 export const RECORD_TYPES_PATH = '/v1/record-types'
 export const OWNER_CANDIDATES_PATH = '/v1/owner-candidates'
+export const PEOPLE_PATH = '/v1/people'
 const RECORDS_PATH = `${WORKSPACES_PATH}/:slug/records`
 
 export interface RecordRouteDependencies extends SessionCheckDependencies {
@@ -84,6 +86,13 @@ export const RECORD_REFUSAL_STATUSES = {
   invalid_owner: 422,
   // Hard delete only, which has no route here.
   owner_in_use: 409,
+  person_outside_company: 422,
+  email_taken: 409,
+  manager_invalid: 422,
+  manager_cycle: 422,
+  // Hard delete only, which has no route here.
+  manager_in_use: 409,
+  classification_fixed: 422,
   too_large: 413,
   invalid_fields: 422,
   invalid_review_by: 400,
@@ -178,6 +187,23 @@ export function recordJson(view: RecordView) {
     archivedAt: view.archivedAt === null ? null : view.archivedAt.toISOString(),
     createdAt: view.createdAt.toISOString(),
     updatedAt: view.updatedAt.toISOString(),
+  }
+}
+
+/** A Person's page as JSON: the record, what they own in the workspaces the caller reaches, and whether an account matches. */
+function personJson(page: PersonPage) {
+  return {
+    person: recordJson(page.person),
+    owned: page.owned.map((owned) => ({
+      id: owned.id,
+      workspace: owned.workspace,
+      type: owned.type,
+      title: owned.title,
+      status: owned.status,
+      reviewBy: owned.reviewBy,
+    })),
+    ownedTruncated: page.ownedTruncated,
+    hasAccount: page.hasAccount,
   }
 }
 
@@ -284,7 +310,7 @@ export function recordRoutes(dependencies: RecordRouteDependencies): Hono<Env> {
 
   // `/*` also matches the bare path in Hono. Under /v1/workspaces the
   // workspace routes' checks run too; requireSession runs once per request.
-  for (const path of [`${RECORDS_PATH}/*`, `${RECORD_TYPES_PATH}/*`, `${OWNER_CANDIDATES_PATH}/*`]) {
+  for (const path of [`${RECORDS_PATH}/*`, `${RECORD_TYPES_PATH}/*`, `${OWNER_CANDIDATES_PATH}/*`, `${PEOPLE_PATH}/*`]) {
     routes.use(path, noStore, requireSession(dependencies), requireSameOriginForCookies(dependencies.publicOrigin), limitBody)
   }
 
@@ -298,6 +324,18 @@ export function recordRoutes(dependencies: RecordRouteDependencies): Hono<Env> {
   })
 
   routes.get(OWNER_CANDIDATES_PATH, async (c) => c.json({ candidates: await records.listOwnerCandidates(caller(c)) }, 200))
+
+  routes.get(`${PEOPLE_PATH}/:recordId`, async (c) => {
+    const id = idSchema.safeParse(c.req.param('recordId'))
+
+    if (!id.success) {
+      return refusal(c, 'not_found')
+    }
+
+    const outcome = await records.getPerson(caller(c), id.data)
+
+    return outcome.kind === 'refused' ? refusal(c, outcome.refusal, outcome.issues) : c.json(personJson(outcome.value), 200)
+  })
 
   routes.get(RECORDS_PATH, async (c) => {
     const slug = slugSchema.safeParse(c.req.param('slug'))

@@ -1,5 +1,7 @@
 import type { FieldControl, ScalarControl } from './fieldControls.ts'
 import { humanise } from './fieldControls.ts'
+import type { OwnerCandidate } from './recordApi.ts'
+import { ownerName } from './useRecordType.ts'
 import { formatCalendarDate } from './recordLabels.ts'
 
 /**
@@ -22,7 +24,7 @@ function ExternalLink({ href, children }: { readonly href: string; readonly chil
   )
 }
 
-function scalarText(control: ScalarControl, value: unknown): string | null {
+function scalarText(control: ScalarControl, value: unknown, candidates: readonly OwnerCandidate[]): string | null {
   if (control.kind === 'boolean') {
     return value === true ? 'Yes' : value === false ? 'No' : null
   }
@@ -39,11 +41,15 @@ function scalarText(control: ScalarControl, value: unknown): string | null {
     return humanise(value)
   }
 
+  if (control.kind === 'person') {
+    return ownerName(candidates, value)
+  }
+
   return control.kind === 'date' ? formatCalendarDate(value) : value
 }
 
-function ScalarValueView({ control, value }: { readonly control: ScalarControl; readonly value: unknown }) {
-  const text = scalarText(control, value)
+function ScalarValueView({ control, value, candidates }: { readonly control: ScalarControl; readonly value: unknown; readonly candidates: readonly OwnerCandidate[] }) {
+  const text = scalarText(control, value, candidates)
 
   if (text === null) {
     return EMPTY
@@ -60,7 +66,7 @@ function ScalarValueView({ control, value }: { readonly control: ScalarControl; 
  * One row of a list field. A row with one web address shows as a link,
  * named by its other cells. Anything else shows each cell.
  */
-function RowView({ columns, row }: { readonly columns: readonly ScalarControl[]; readonly row: unknown }) {
+function RowView({ columns, row, candidates }: { readonly columns: readonly ScalarControl[]; readonly row: unknown; readonly candidates: readonly OwnerCandidate[] }) {
   const cells = typeof row === 'object' && row !== null && !Array.isArray(row) ? Object.entries(row) : []
   const cell = (key: string): unknown => cells.find(([name]) => name === key)?.[1]
   const addresses = columns.filter((column) => column.kind === 'text' && column.inputType === 'url')
@@ -69,7 +75,7 @@ function RowView({ columns, row }: { readonly columns: readonly ScalarControl[];
   if (typeof address === 'string' && isWebAddress(address)) {
     const name = columns
       .filter((column) => column !== addresses[0])
-      .map((column) => scalarText(column, cell(column.key)))
+      .map((column) => scalarText(column, cell(column.key), candidates))
       .filter((text): text is string => text !== null)
       .join(', ')
 
@@ -81,20 +87,35 @@ function RowView({ columns, row }: { readonly columns: readonly ScalarControl[];
       {columns.map((column, index) => (
         <span key={column.key}>
           {index > 0 ? ', ' : null}
-          {column.label}: <ScalarValueView control={column} value={cell(column.key)} />
+          {column.label}: <ScalarValueView control={column} value={cell(column.key)} candidates={candidates} />
         </span>
       ))}
     </span>
   )
 }
 
-export function FieldValue({ control, value }: { readonly control: FieldControl; readonly value: unknown }) {
+export function FieldValue({
+  control,
+  value,
+  candidates,
+}: {
+  readonly control: FieldControl
+  readonly value: unknown
+  /** To name a Person a field holds. */
+  readonly candidates: readonly OwnerCandidate[]
+}) {
   if (control.kind === 'unsupported') {
     return <span className="text-danger">Lumen cannot show this field: it is {control.reason}.</span>
   }
 
+  if (control.kind === 'list') {
+    const items = Array.isArray(value) ? value.filter((item: unknown): item is string => typeof item === 'string') : []
+
+    return items.length === 0 ? EMPTY : <span>{items.join(', ')}</span>
+  }
+
   if (control.kind !== 'rows') {
-    return <ScalarValueView control={control} value={value} />
+    return <ScalarValueView control={control} value={value} candidates={candidates} />
   }
 
   if (!Array.isArray(value) || value.length === 0) {
@@ -106,7 +127,7 @@ export function FieldValue({ control, value }: { readonly control: FieldControl;
       {value.map((row: unknown, index) => (
         // Rows have no id of their own; their order is their identity here.
         <li key={index}>
-          <RowView columns={control.columns} row={row} />
+          <RowView columns={control.columns} row={row} candidates={candidates} />
         </li>
       ))}
     </ul>

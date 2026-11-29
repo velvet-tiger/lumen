@@ -19,7 +19,8 @@ import { fetchRecord, moveRecord } from './recordApi.ts'
 import type { LumenRecord, OwnerCandidate } from './recordApi.ts'
 import { classificationLabel, formatCalendarDate, formatTime, statusLabel } from './recordLabels.ts'
 import { recordRefusalMessage } from './recordMessages.ts'
-import { editRecordPath } from './recordSections.ts'
+import { PersonOwnedPanel } from './PersonOwnedPanel.tsx'
+import { editRecordPath, PERSON_TYPE_NAME } from './recordSections.ts'
 import type { LoadedType } from './useRecordType.ts'
 import { canWriteIn, ownerName, useOwnerCandidates, useRecordType } from './useRecordType.ts'
 
@@ -168,13 +169,15 @@ function RecordDetail({
             ) : null}
             {type.controls.map((control) => (
               <Item key={control.key} term={control.label}>
-                <FieldValue control={control} value={Object.hasOwn(record.fields, control.key) ? record.fields[control.key] : undefined} />
+                <FieldValue control={control} value={Object.hasOwn(record.fields, control.key) ? record.fields[control.key] : undefined} candidates={candidates} />
               </Item>
             ))}
             <Item term="Updated">{formatTime(record.updatedAt)}</Item>
           </dl>
         </section>
       </div>
+
+      {record.type === PERSON_TYPE_NAME ? <PersonOwnedPanel recordId={record.id} /> : null}
 
       <section aria-labelledby="links-heading" className="flex flex-col gap-2">
         <h2 id="links-heading" className="text-lg font-semibold text-ink">

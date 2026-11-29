@@ -10,7 +10,8 @@ import { defaultSectionSlug, findSection, sectionPath, settingsSectionSlug } fro
 import { RecordDetailPage } from '../records/RecordDetailPage.tsx'
 import { RecordEditPage } from '../records/RecordEditPage.tsx'
 import { RecordListPage } from '../records/RecordListPage.tsx'
-import { recordTypeForSection } from '../records/recordSections.ts'
+import { RecordsElsewherePage } from '../records/RecordsElsewherePage.tsx'
+import { homeWorkspaceForSection, recordTypeForSection } from '../records/recordSections.ts'
 import { WorkspaceSettingsPage } from '../workspace/WorkspaceSettingsPage.tsx'
 import { NotFoundPage } from './NotFoundPage.tsx'
 import { SectionPlaceholderPage } from './SectionPlaceholderPage.tsx'
@@ -66,10 +67,13 @@ export function WorkspaceSectionScreen() {
   }
 
   const recordType = recordTypeForSection(section.slug)
+  const home = homeWorkspaceForSection(section.slug)
 
   return (
     <AppShell workspace={workspace} section={section}>
-      {section.slug === settingsSectionSlug ? (
+      {home !== null && home !== workspace.slug ? (
+        <RecordsElsewherePage workspace={workspace} section={section} homeSlug={home} />
+      ) : section.slug === settingsSectionSlug ? (
         // Keyed by workspace, so switching workspaces starts the page afresh.
         <WorkspaceSettingsPage key={workspace.slug} workspace={workspace} />
       ) : recordType !== null ? (
@@ -94,6 +98,16 @@ export function WorkspaceRecordScreen({ mode }: { readonly mode: 'view' | 'edit'
 
   if (workspace === undefined || section === undefined || recordType === null || (mode !== 'create' && recordId === undefined)) {
     return <NotFoundPage />
+  }
+
+  const home = homeWorkspaceForSection(section.slug)
+
+  if (home !== null && home !== workspace.slug) {
+    return (
+      <AppShell workspace={workspace} section={section}>
+        <RecordsElsewherePage workspace={workspace} section={section} homeSlug={home} />
+      </AppShell>
+    )
   }
 
   // Keyed by workspace and record, so moving between them starts the screen afresh.

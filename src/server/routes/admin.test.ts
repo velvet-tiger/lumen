@@ -1,4 +1,4 @@
-import { asc, eq, inArray } from 'drizzle-orm'
+import { asc, eq, inArray, sql } from 'drizzle-orm'
 import type { Hono } from 'hono'
 import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from 'vitest'
 import { z } from 'zod'
@@ -640,9 +640,13 @@ describe('the L0 set-up, from the API alone', () => {
     await grantPlatformAdmin(database.db, admin.accountId)
 
     // The test database outlives a run, and `make seed` tests write these
-    // slugs too. Start from none of them.
+    // slugs too. Start from none of them. Company holds other tests'
+    // Persons, which a delete would refuse, so old ones are renamed aside.
     const slugs = SEED_WORKSPACES.map((seed) => seed.slug)
-    await database.db.delete(workspace).where(inArray(workspace.slug, slugs))
+    await database.db
+      .update(workspace)
+      .set({ slug: sql`${workspace.slug} || '-old-' || replace(${workspace.id}, '-', '')` })
+      .where(inArray(workspace.slug, slugs))
 
     // 1. The admin creates Company, Nextrad and Literad, and owns each.
     for (const seed of SEED_WORKSPACES) {

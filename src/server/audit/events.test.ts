@@ -231,7 +231,8 @@ describe('the command line', () => {
   it('records a workspace `make seed` creates, and a repeat not at all', async () => {
     // The test database outlives a run, so the seeded workspaces may already
     // exist. Remove one, so this run creates it.
-    const [missing] = SEED_WORKSPACES
+    // Company holds the tests' Persons, so a delete there is refused. Literad holds no records.
+    const missing = SEED_WORKSPACES[2]
     await database.db.delete(workspace).where(eq(workspace.slug, missing.slug))
 
     await seedWorkspaces(database.db)
@@ -706,7 +707,8 @@ describe('a change and its audit entry commit together', () => {
   })
 
   it('undoes `make seed` creating a workspace when its entry cannot be written', async () => {
-    const [missing] = SEED_WORKSPACES
+    // Company holds the tests' Persons, so a delete there is refused. Literad holds no records.
+    const missing = SEED_WORKSPACES[2]
     await database.db.delete(workspace).where(eq(workspace.slug, missing.slug))
     const restore = await failAuditEntries(database.db, { action: 'workspace.created' })
 

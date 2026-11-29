@@ -6,18 +6,23 @@ import { findPostgresError } from './workspaceConstraints.ts'
  * caller. Every other violation is a bug and is thrown.
  */
 
-export type RecordConstraintRefusal = 'slug_taken' | 'invalid_owner' | 'owner_in_use'
+export type RecordConstraintRefusal = 'slug_taken' | 'invalid_owner' | 'owner_in_use' | 'email_taken'
 
 /** A write that inserts or updates a record, or a hard delete. The owner foreign key means different things in each. */
 export type RecordConstraintContext = 'write' | 'delete'
 
 const OWNER_FOREIGN_KEY = 'record_owner_id_record_id_fk'
 
+/** One work email, one Person (`db/schema/records.ts`). */
+const PERSON_EMAIL_UNIQUE = 'record_person_email_unique'
+
 const REFUSAL_BY_CONSTRAINT: Readonly<Record<string, RecordConstraintRefusal>> = {
   // Two writes with the same slug at once: the second waits for the first, then fails here.
   record_workspace_id_type_slug_unique: 'slug_taken',
   // The owner was deleted between the service's check and the write.
   [OWNER_FOREIGN_KEY]: 'invalid_owner',
+  // Two Persons with one address at once: the second waits for the first, then fails here.
+  [PERSON_EMAIL_UNIQUE]: 'email_taken',
 }
 
 /**

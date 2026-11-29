@@ -13,7 +13,7 @@ import type { TestDatabase } from '../testing/database.ts'
 import { createRecordingLogger } from '../testing/logger.ts'
 import { createRecordTeam, okValue, recordCaller, testNote, testRecordService, testRecordTypes, startTransactionOnOwnConnection, waitUntilWaitingOnLock, withStepBeforeTransaction, withTransactionSteps } from '../testing/records.ts'
 import type { BlockedTransaction } from '../testing/records.ts'
-import { addMembership, createTestWorkspace } from '../testing/workspaces.ts'
+import { addMembership, archiveDirectoryPersons, createTestWorkspace } from '../testing/workspaces.ts'
 import { createRecordService, encodeRecordCursor, StoredRecordMismatchError } from './records.ts'
 import type { RecordCaller } from './records.ts'
 
@@ -154,8 +154,17 @@ describe('refusing a create that breaks its type', () => {
 
     okValue(await records.create(t.editor, t.workspace.slug, testNote(t)))
     expect(refusalOf(await records.create(t.editor, t.workspace.slug, testNote(t)))).toBe('slug_taken')
-    // Another type may use the same slug.
-    okValue(await records.create(t.editor, t.workspace.slug, { type: 'person', title: 'Backup policy', status: 'current', body: '', fields: { role: 'x' } }))
+    // Another type may use the same slug in its own workspace.
+    okValue(
+      await records.create(t.directoryOwner, t.directory.slug, {
+        type: 'person',
+        title: 'Backup policy',
+        slug: `backup-policy-${randomUUID()}`,
+        status: 'current',
+        body: '',
+        fields: { role: 'x' },
+      }),
+    )
 
     const racing = await Promise.all([
       records.create(t.editor, t.workspace.slug, testNote(t, { slug: 'race' })),
@@ -285,7 +294,7 @@ describe('listing', () => {
     expect(third.nextCursor).toBeNull()
 
     const everything = okValue(await records.list(t.viewer, t.workspace.slug, {}))
-    expect(everything.records.map((row) => row.id)).toEqual([...ids].reverse().concat(t.person.id))
+    expect(everything.records.map((row) => row.id)).toEqual([...ids].reverse())
   })
 
   it('refuses a bad cursor, a limit over the cap and an unknown type', async () => {
@@ -304,8 +313,16 @@ describe('listing with filters and sorts', () => {
   it('filters by status, owner and a typed field, together with the type', async () => {
     const t = await team('list-filter')
     const records = service()
+    const role = `ops-${randomUUID()}`
     const other = okValue(
-      await records.create(t.editor, t.workspace.slug, { type: 'person', title: 'Sam Other', status: 'current', body: '', fields: { role: 'Ops' } }),
+      await records.create(t.directoryOwner, t.directory.slug, {
+        type: 'person',
+        title: 'Sam Other',
+        slug: `sam-${randomUUID()}`,
+        status: 'current',
+        body: '',
+        fields: { role },
+      }),
     )
     const draft = okValue(await records.create(t.editor, t.workspace.slug, testNote(t, { title: 'Draft one' })))
     const published = okValue(
@@ -319,7 +336,8 @@ describe('listing with filters and sorts', () => {
     expect(await ids({ type: 'test_note', ownerId: other.id })).toEqual([otherOwner.id])
     expect(await ids({ type: 'test_note', fields: { topic: 'privacy' } })).toEqual([published.id])
     expect(await ids({ type: 'test_note', status: 'draft', fields: { topic: 'backups' } })).toEqual([otherOwner.id, draft.id])
-    expect(await ids({ type: 'person', fields: { role: 'Ops' } })).toEqual([other.id])
+    const persons = okValue(await records.list(t.directoryOwner, t.directory.slug, { type: 'person', fields: { role } })).records
+    expect(persons.map((row) => row.id)).toEqual([other.id])
   })
 
   it('refuses a filter the type cannot answer, rather than giving an empty page', async () => {
@@ -384,32 +402,35 @@ describe('listing with filters and sorts', () => {
 })
 
 describe('owner candidates', () => {
-  it('lists current Persons in every workspace the caller reaches, and none from elsewhere', async () => {
+  it('lists current Persons in Company, by name, to a caller in any workspace, and none to a caller in none', async () => {
+    await archiveDirectoryPersons(database.db)
     const mine = await team('owners-mine')
-    const theirs = await team('owners-theirs')
     const records = service()
-    const second = await createTestWorkspace(database.db, 'owners-second')
-    // An owner there, so it may write; still a viewer in the first workspace.
-    await addMembership(database.db, second.id, mine.viewer.account.id, 'owner')
-    const inSecond = okValue(
-      await records.create(mine.viewer, second.slug, { type: 'person', title: 'Bea Second', status: 'current', body: '', fields: { role: 'x' } }),
-    )
-    const elsewhere = okValue(
-      await records.create(theirs.editor, theirs.workspace.slug, { type: 'person', title: 'Aaron Hidden', status: 'current', body: '', fields: { role: 'x' } }),
-    )
-    const left = okValue(
-      await records.create(mine.editor, mine.workspace.slug, { type: 'person', title: 'Archie Left', status: 'former', body: '', fields: { role: 'x' } }),
-    )
-    okValue(await records.archive(mine.editor, mine.workspace.slug, left.id, { expectedRevision: 1 }))
-    okValue(await records.create(mine.editor, mine.workspace.slug, testNote(mine)))
+    const inCompany = (title: string, status: string) =>
+      records.create(mine.directoryOwner, mine.directory.slug, { type: 'person', title, slug: `person-${randomUUID()}`, status, body: '', fields: { role: 'x' } })
+    const current = okValue(await inCompany('Bea Current', 'current'))
+    const left = okValue(await inCompany('Archie Left', 'former'))
+    okValue(await records.archive(mine.directoryOwner, mine.directory.slug, left.id, { expectedRevision: 1 }))
 
+    // A viewer of a workspace that is not Company.
     const candidates = await records.listOwnerCandidates(mine.viewer)
+    const ids = candidates.map((candidate) => candidate.id)
 
-    expect(candidates).toEqual([
-      { id: mine.person.id, title: 'Alex Example', workspace: { id: mine.workspace.id, slug: mine.workspace.slug, name: mine.workspace.name } },
-      { id: inSecond.id, title: 'Bea Second', workspace: { id: second.id, slug: second.slug, name: second.name } },
-    ])
-    expect(candidates.map((candidate) => candidate.id)).not.toContain(elsewhere.id)
+    expect(ids).toEqual(expect.arrayContaining([mine.person.id, current.id]))
+    expect(ids).not.toContain(left.id)
+    expect(candidates.find((candidate) => candidate.id === current.id)).toEqual({
+      id: current.id,
+      title: 'Bea Current',
+      workspace: { id: mine.directory.id, slug: mine.directory.slug, name: mine.directory.name },
+    })
+
+    // A member of another workspace sees the same names.
+    const elsewhere = await createTestWorkspace(database.db, 'owners-elsewhere')
+    const stranger = await recordCaller(database.db, 'owners-stranger')
+    // The workspace's first member, so an owner.
+    await addMembership(database.db, elsewhere.id, stranger.account.id, 'owner')
+    expect((await records.listOwnerCandidates(stranger)).map((candidate) => candidate.id)).toEqual(expect.arrayContaining([mine.person.id, current.id]))
+
     expect(await records.listOwnerCandidates(await recordCaller(database.db, 'owners-nobody'))).toEqual([])
   })
 })
@@ -543,7 +564,7 @@ describe('hard-deleting a Person who owns records', () => {
     const records = service()
     const admin = await platformAdmin('owner-in-use-admin')
     const owned = okValue(await records.create(elsewhere.editor, elsewhere.workspace.slug, testNote(elsewhere, { ownerId: company.person.id })))
-    okValue(await records.archive(company.editor, company.workspace.slug, company.person.id, { expectedRevision: 1 }))
+    okValue(await records.archive(company.directoryOwner, company.directory.slug, company.person.id, { expectedRevision: 1 }))
 
     const outcome = await records.hardDelete(admin, company.person.id, { expectedRevision: 2 })
 
@@ -560,7 +581,7 @@ describe('hard-deleting a Person who owns records', () => {
     // The service cannot make this, because a new record's id is not known
     // to its caller. A hand-made row or a later type could.
     await database.db.update(record).set({ ownerId: t.person.id }).where(eq(record.id, t.person.id))
-    okValue(await records.archive(t.editor, t.workspace.slug, t.person.id, { expectedRevision: 1 }))
+    okValue(await records.archive(t.directoryOwner, t.directory.slug, t.person.id, { expectedRevision: 1 }))
 
     expect(await records.hardDelete(admin, t.person.id, { expectedRevision: 2 })).toEqual({ kind: 'ok', value: null })
     expect(await storedRow(t.person.id)).toBeUndefined()
@@ -570,7 +591,7 @@ describe('hard-deleting a Person who owns records', () => {
     const t = await team('owner-free')
     const records = service()
     const admin = await platformAdmin('owner-free-admin')
-    okValue(await records.archive(t.editor, t.workspace.slug, t.person.id, { expectedRevision: 1 }))
+    okValue(await records.archive(t.directoryOwner, t.directory.slug, t.person.id, { expectedRevision: 1 }))
 
     expect(await records.hardDelete(admin, t.person.id, { expectedRevision: 2 })).toEqual({ kind: 'ok', value: null })
     expect(await storedRow(t.person.id)).toBeUndefined()
@@ -610,12 +631,10 @@ describe('an owner removed between the check and the write', () => {
     expect(created).toMatchObject({ kind: 'refused', refusal: 'invalid_owner' })
     expect(okValue(await service().list(t.viewer, t.workspace.slug, { type: 'test_note' })).records).toEqual([])
 
-    const second = okValue(
-      await service().create(t.editor, t.workspace.slug, { type: 'person', title: 'Sam Example', status: 'current', body: '', fields: { role: 'Ops' } }),
-    )
-    const third = okValue(
-      await service().create(t.editor, t.workspace.slug, { type: 'person', title: 'Kim Example', status: 'current', body: '', fields: { role: 'Ops' } }),
-    )
+    const inCompany = (title: string) =>
+      service().create(t.directoryOwner, t.directory.slug, { type: 'person', title, slug: `person-${randomUUID()}`, status: 'current', body: '', fields: { role: 'Ops' } })
+    const second = okValue(await inCompany('Sam Example'))
+    const third = okValue(await inCompany('Kim Example'))
     const owned = okValue(await service().create(t.editor, t.workspace.slug, testNote(t, { ownerId: second.id })))
 
     const updated = await testRecordService(withStepBeforeTransaction(database.db, removeOwner(third.id))).update(
@@ -635,9 +654,16 @@ describe('an archived Person as owner', () => {
     const records = service()
     const owned = okValue(await records.create(t.editor, t.workspace.slug, testNote(t)))
     const former = okValue(
-      await records.create(t.editor, t.workspace.slug, { type: 'person', title: 'Former Example', status: 'former', body: '', fields: { role: 'x' } }),
+      await records.create(t.directoryOwner, t.directory.slug, {
+        type: 'person',
+        title: 'Former Example',
+        slug: `former-${randomUUID()}`,
+        status: 'former',
+        body: '',
+        fields: { role: 'x' },
+      }),
     )
-    okValue(await records.archive(t.editor, t.workspace.slug, former.id, { expectedRevision: 1 }))
+    okValue(await records.archive(t.directoryOwner, t.directory.slug, former.id, { expectedRevision: 1 }))
 
     expect(refusalOf(await records.create(t.editor, t.workspace.slug, testNote(t, { slug: 'new', ownerId: former.id })))).toBe('invalid_owner')
     expect(refusalOf(await records.update(t.editor, t.workspace.slug, owned.id, { expectedRevision: 1, changes: { ownerId: former.id } }))).toBe(

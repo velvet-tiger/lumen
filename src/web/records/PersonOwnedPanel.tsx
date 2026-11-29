@@ -1,0 +1,69 @@
+import { Link } from 'react-router'
+
+import { useApiRead } from '../api/useApiRead.ts'
+import { ReadStatus } from '../components/ReadStatus.tsx'
+import { fetchPersonPage } from './recordApi.ts'
+import type { PersonPage } from './recordApi.ts'
+import { formatCalendarDate, statusLabel } from './recordLabels.ts'
+import { recordPath, sectionForRecordType } from './recordSections.ts'
+import { humanise } from './fieldControls.ts'
+
+/**
+ * A Person's page (plan §5.3): whether a platform account signs in with
+ * their work email, and every current record they own in the workspaces the
+ * reader can reach. A record in a workspace the reader cannot reach is never
+ * listed.
+ */
+export function PersonOwnedPanel({ recordId }: { readonly recordId: string }) {
+  const page = useApiRead((signal) => fetchPersonPage(recordId, signal), `person:${recordId}`)
+
+  return (
+    <section aria-labelledby="owns-heading" className="flex flex-col gap-2">
+      <h2 id="owns-heading" className="text-lg font-semibold text-ink">
+        Owns
+      </h2>
+      {page.state.kind === 'loaded' ? <OwnedList page={page.state.value} /> : <ReadStatus state={page.state} what="what this person owns" />}
+    </section>
+  )
+}
+
+function OwnedList({ page }: { readonly page: PersonPage }) {
+  return (
+    <>
+      <p className="text-sm text-ink-muted">
+        {page.hasAccount ? 'A Lumen account uses this work email.' : 'No Lumen account uses this work email yet.'}
+      </p>
+      {page.owned.length === 0 ? (
+        <p className="rounded-lg border border-border p-4 text-ink-muted">Owns no current records in the workspaces you can see.</p>
+      ) : (
+        <ul className="flex flex-col divide-y divide-border rounded-lg border border-border">
+          {page.owned.map((owned) => {
+            const section = sectionForRecordType(owned.type)
+
+            return (
+              <li key={owned.id} className="flex flex-wrap items-baseline justify-between gap-2 p-3 text-sm">
+                <span className="flex flex-col">
+                  {section === null ? (
+                    <span className="font-medium text-ink">{owned.title}</span>
+                  ) : (
+                    <Link className="font-medium text-accent hover:underline" to={recordPath(owned.workspace.slug, section, owned.id)}>
+                      {owned.title}
+                    </Link>
+                  )}
+                  <span className="text-ink-muted">
+                    {humanise(owned.type)} in {owned.workspace.name}
+                  </span>
+                </span>
+                <span className="text-ink-muted">
+                  {statusLabel(owned.status)}
+                  {owned.reviewBy === null ? null : `, review by ${formatCalendarDate(owned.reviewBy)}`}
+                </span>
+              </li>
+            )
+          })}
+        </ul>
+      )}
+      {page.ownedTruncated ? <p className="text-sm text-ink-muted">Showing the first {page.owned.length}. This person owns more.</p> : null}
+    </>
+  )
+}

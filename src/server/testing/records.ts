@@ -13,7 +13,7 @@ import type { CreateRecordInput, RecordCaller, RecordOutcome, RecordService, Rec
 import type { WorkspaceRole } from '../workspaceRole.ts'
 import { uniqueEmail } from './auth.ts'
 import { silentLogger } from './logger.ts'
-import { addMembership, createTestWorkspace } from './workspaces.ts'
+import { addMembership, createTestWorkspace, ensureDirectoryWorkspace } from './workspaces.ts'
 import type { TestWorkspace } from './workspaces.ts'
 
 /**
@@ -78,7 +78,12 @@ export interface RecordTeam {
   readonly owner: RecordCaller
   readonly editor: RecordCaller
   readonly viewer: RecordCaller
+  /** In Company, the directory workspace, not in `workspace` (plan §3). */
   readonly person: RecordView
+  /** Company. */
+  readonly directory: TestWorkspace
+  /** An owner of Company only, to write the team's Persons. */
+  readonly directoryOwner: RecordCaller
 }
 
 async function member(db: Database, workspaceId: string, label: string, role: WorkspaceRole): Promise<RecordCaller> {
@@ -93,17 +98,22 @@ export async function createRecordTeam(db: Database, label: string): Promise<Rec
   const owner = await member(db, workspace.id, `${label}-owner`, 'owner')
   const editor = await member(db, workspace.id, `${label}-editor`, 'editor')
   const viewer = await member(db, workspace.id, `${label}-viewer`, 'viewer')
+  // Persons live in Company (plan §3), so the team's Person is written there by a Company owner.
+  const directory = await ensureDirectoryWorkspace(db)
+  const directoryOwner = await member(db, directory.id, `${label}-directory-owner`, 'owner')
   const person = okValue(
-    await testRecordService(db).create(editor, workspace.slug, {
+    await testRecordService(db).create(directoryOwner, directory.slug, {
       type: PERSON_RECORD_TYPE,
       title: 'Alex Example',
+      // Company holds every team's Person, so each one needs its own slug.
+      slug: `person-${randomUUID()}`,
       status: 'current',
       body: '',
       fields: { role: 'Engineer' },
     }),
   )
 
-  return { workspace, owner, editor, viewer, person }
+  return { workspace, owner, editor, viewer, person, directory, directoryOwner }
 }
 
 /** A valid note owned by the team's Person, with `overrides` applied. */

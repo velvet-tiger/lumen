@@ -1,5 +1,7 @@
 import { z } from 'zod'
 
+import type { Classification } from './classification.ts'
+
 /**
  * Record types (plan §5.1, ADR-0006). A type is declared in code: its typed
  * fields as a Zod schema, its statuses, its review interval, whether it has
@@ -43,6 +45,12 @@ export interface RecordTypeDefinition {
   readonly reviewIntervalMonths: number
   /** True: every record of this type has a classification, given on create. False: it never has one. */
   readonly hasClassification: boolean
+  /**
+   * With `hasClassification`: the one classification every record of this
+   * type carries. Set when the kind of data fixes it, such as a Person's
+   * personal information. Undefined: the caller chooses.
+   */
+  readonly fixedClassification?: Classification
   /** True: every record of this type has an owner, given on create and never removed. */
   readonly ownerRequired: boolean
   readonly links: readonly RecordLinkDefinition[]
@@ -54,6 +62,8 @@ export interface RecordTypeSummary {
   readonly statuses: readonly string[]
   readonly reviewIntervalMonths: number
   readonly hasClassification: boolean
+  /** The classification every record carries, or null when the caller chooses (or the type has none). */
+  readonly fixedClassification: Classification | null
   readonly ownerRequired: boolean
   readonly links: readonly RecordLinkDefinition[]
 }
@@ -102,6 +112,10 @@ function checkDefinition(definition: RecordTypeDefinition): void {
     throw problem('the review interval must be a whole number of months, at least 1')
   }
 
+  if (definition.fixedClassification !== undefined && !definition.hasClassification) {
+    throw problem('a fixed classification needs a type that has a classification')
+  }
+
   if (!definition.links.every((link) => TYPE_NAME.test(link.kind) && TYPE_NAME.test(link.targetType))) {
     throw problem('each link kind and target type must be lower-case letters and underscores')
   }
@@ -146,6 +160,7 @@ function summarise(definition: RecordTypeDefinition): RecordTypeSummary {
     statuses: [...definition.statuses],
     reviewIntervalMonths: definition.reviewIntervalMonths,
     hasClassification: definition.hasClassification,
+    fixedClassification: definition.fixedClassification ?? null,
     ownerRequired: definition.ownerRequired,
     links: definition.links.map((link) => ({ ...link })),
   }

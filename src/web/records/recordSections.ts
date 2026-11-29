@@ -8,13 +8,32 @@
  */
 const RECORD_TYPE_BY_SECTION: ReadonlyMap<string, string> = new Map([
   ['projects', 'project'],
-  // The placeholder Person type, with name and email only, until LIT-31.
   ['people', 'person'],
 ])
+
+/** The type of a Person record, which has a page of its own (plan §5.3). */
+export const PERSON_TYPE_NAME = 'person'
+
+/**
+ * The one workspace that holds a section's records, for a type that lives in
+ * one place. People live in Company (plan §3), so the People section of any
+ * other workspace points there.
+ */
+const HOME_WORKSPACE_BY_SECTION: ReadonlyMap<string, string> = new Map([['people', 'company']])
 
 /** The record type a section lists, or null for a section that is not a list of records. */
 export function recordTypeForSection(sectionSlug: string): string | null {
   return RECORD_TYPE_BY_SECTION.get(sectionSlug) ?? null
+}
+
+/** The section that lists a record type, or null for a type no section lists. */
+export function sectionForRecordType(typeName: string): string | null {
+  return [...RECORD_TYPE_BY_SECTION].find(([, type]) => type === typeName)?.[0] ?? null
+}
+
+/** The workspace that holds every record of a section, or null when each workspace has its own. */
+export function homeWorkspaceForSection(sectionSlug: string): string | null {
+  return HOME_WORKSPACE_BY_SECTION.get(sectionSlug) ?? null
 }
 
 /** The path of one record's detail screen. */

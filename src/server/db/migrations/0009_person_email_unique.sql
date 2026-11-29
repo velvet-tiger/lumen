@@ -1,0 +1,1 @@
+CREATE UNIQUE INDEX "record_person_email_unique" ON "record" USING btree (lower("fields" ->> 'email')) WHERE "record"."type" = 'person';

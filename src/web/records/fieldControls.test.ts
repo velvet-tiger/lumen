@@ -22,6 +22,39 @@ const schema = {
   additionalProperties: false,
 }
 
+describe('a list of text values and a Person picker', () => {
+  const personSchema = {
+    type: 'object',
+    properties: {
+      capabilities: { type: 'array', maxItems: 3, items: { type: 'string', maxLength: 100 }, title: 'Capabilities' },
+      manager: { type: 'string', title: 'Manager', 'x-lumen-person': true },
+    },
+  }
+
+  it('gives a list of plain text a list control, and a Person field a picker', () => {
+    expect(fieldControls(personSchema)).toEqual([
+      { key: 'capabilities', label: 'Capabilities', description: null, required: false, kind: 'list', maxItems: 3, itemMaxLength: 100 },
+      { key: 'manager', label: 'Manager', description: null, required: false, kind: 'person' },
+    ])
+  })
+
+  it('round-trips the values, trimming text and leaving out empty ones', () => {
+    const controls = fieldControls(personSchema)
+    const values = valuesFromFields(controls, { capabilities: ['Postgres', 'On-call'], manager: 'person-2' })
+
+    expect(values).toEqual({ capabilities: ['Postgres', 'On-call'], manager: 'person-2' })
+    expect(fieldsFromValues(controls, { capabilities: ['', ' Postgres ', ''], manager: '' })).toEqual({ capabilities: ['Postgres'] })
+    expect(fieldsFromValues(controls, { capabilities: [], manager: 'person-2' })).toEqual({ manager: 'person-2' })
+  })
+
+  it('maps the server’s value numbers back past empty values that were not sent', () => {
+    const controls = fieldControls(personSchema)
+    const indexes = sentRowIndexes(controls, { capabilities: ['', 'Postgres', 'x'], manager: '' })
+
+    expect(formFieldPath('capabilities.1', indexes)).toBe('capabilities.2')
+  })
+})
+
 describe('controls from a type’s JSON Schema', () => {
   it('gives each kind of field its control, in the order declared, with labels from titles or names', () => {
     const controls = fieldControls(schema)
@@ -48,7 +81,8 @@ describe('controls from a type’s JSON Schema', () => {
       type: 'object',
       properties: {
         nested: { type: 'object' },
-        tags: { type: 'array', items: { type: 'string' } },
+        // A list of choices: a text box cannot show the choices.
+        tags: { type: 'array', items: { type: 'string', enum: ['a', 'b'] } },
         grid: { type: 'array', items: { type: 'object', properties: { cells: { type: 'array' } } } },
         either: { anyOf: [{ type: 'string' }, { type: 'number' }] },
       },

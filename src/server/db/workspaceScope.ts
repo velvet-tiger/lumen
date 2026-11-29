@@ -87,6 +87,21 @@ export function withinScope(scope: WorkspaceScope, table: WorkspaceOwnedTable, w
 }
 
 /**
+ * The Persons in the directory workspace, for a caller in any workspace: the
+ * one other exception to membership scope. A member of any workspace sees
+ * their names, to choose an owner (plan §3, §5.3). The rest of a Person's
+ * record still needs membership of the directory workspace, through
+ * `withinScope`. A caller with no membership sees no name.
+ */
+export function withinDirectoryNames(scope: WorkspaceScope, directorySlug: string): SQL {
+  if (scope.workspaces.length === 0) {
+    return sql`false`
+  }
+
+  return sql`${record.workspaceId} in (select ${workspace.id} from ${workspace} where ${workspace.slug} = ${directorySlug})`
+}
+
+/**
  * The one exception to membership scope: a person may see an invitation
  * addressed to them before they are a member, so they can accept it. The
  * address must be normalised. Nobody else's invitations match.

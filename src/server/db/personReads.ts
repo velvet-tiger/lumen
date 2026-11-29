@@ -1,0 +1,137 @@
+import { and, asc, eq, isNull, ne, sql } from 'drizzle-orm'
+
+import type { DatabaseExecutor } from './connection.ts'
+import { record, user, workspace } from './schema/index.ts'
+import { withinDirectoryNames, withinScope } from './workspaceScope.ts'
+import type { WorkspaceScope } from './workspaceScope.ts'
+import { PERSON_DIRECTORY_SLUG } from '../records/personType.ts'
+import { PERSON_RECORD_TYPE } from '../records/recordTypes.ts'
+
+/**
+ * Reads for the Person rules (plan §3, §5.3). Each one says in its name what
+ * it reads beyond the caller's own scope. Changes nothing.
+ */
+
+/** A Person in the directory: what the rules need to check a manager. `manager` is a Person's id, or null. */
+export interface DirectoryPersonLink {
+  readonly id: string
+  readonly archived: boolean
+  readonly manager: string | null
+}
+
+/** Every Person in the directory workspace, archived ones too. Reads the directory itself, not a caller's scope. */
+export async function listDirectoryPersonLinks(db: DatabaseExecutor): Promise<readonly DirectoryPersonLink[]> {
+  const rows = await db
+    .select({ id: record.id, archivedAt: record.archivedAt, manager: sql<string | null>`${record.fields} ->> 'manager'` })
+    .from(record)
+    .innerJoin(workspace, eq(workspace.id, record.workspaceId))
+    .where(and(eq(workspace.slug, PERSON_DIRECTORY_SLUG), eq(record.type, PERSON_RECORD_TYPE)))
+
+  return rows.map((row) => ({ id: row.id, archived: row.archivedAt !== null, manager: row.manager }))
+}
+
+/**
+ * The id of the Person, other than `exceptId`, whose work email is this one,
+ * or null. Compared in lower case, as the unique index on Person emails does.
+ */
+export async function findPersonIdByEmail(db: DatabaseExecutor, email: string, exceptId: string | null): Promise<string | null> {
+  const [row] = await db
+    .select({ id: record.id })
+    .from(record)
+    .where(
+      and(
+        eq(record.type, PERSON_RECORD_TYPE),
+        sql`lower(${record.fields} ->> 'email') = lower(${email})`,
+        exceptId === null ? undefined : ne(record.id, exceptId),
+      ),
+    )
+    .limit(1)
+
+  return row?.id ?? null
+}
+
+/**
+ * True when another Person, in any workspace, names this one as manager. For a
+ * hard delete, which the manager reference would otherwise leave pointing at
+ * nothing. A Person naming themselves does not count: deleting them removes both.
+ */
+export async function namesPersonAsManager(db: DatabaseExecutor, personId: string): Promise<boolean> {
+  const rows = await db
+    .select({ id: record.id })
+    .from(record)
+    .where(and(eq(record.type, PERSON_RECORD_TYPE), sql`${record.fields} ->> 'manager' = ${personId}`, ne(record.id, personId)))
+    .limit(1)
+
+  return rows.length > 0
+}
+
+/** A current record that names a Person as owner, with the workspace it is in. */
+export interface OwnedRecordRow {
+  readonly id: string
+  readonly type: string
+  readonly title: string
+  readonly status: string
+  readonly reviewBy: string | null
+  readonly workspaceId: string
+  readonly workspaceSlug: string
+  readonly workspaceName: string
+}
+
+/**
+ * Current records that name `ownerId` as owner, in every workspace the scope
+ * reaches. Ordered by workspace name, then title. At most `limit` rows.
+ */
+export async function listOwnedRecords(db: DatabaseExecutor, scope: WorkspaceScope, ownerId: string, limit: number): Promise<readonly OwnedRecordRow[]> {
+  return db
+    .select({
+      id: record.id,
+      type: record.type,
+      title: record.title,
+      status: record.status,
+      reviewBy: record.reviewBy,
+      workspaceId: workspace.id,
+      workspaceSlug: workspace.slug,
+      workspaceName: workspace.name,
+    })
+    .from(record)
+    .innerJoin(workspace, eq(workspace.id, record.workspaceId))
+    .where(and(withinScope(scope, record), eq(record.ownerId, ownerId), isNull(record.archivedAt)))
+    .orderBy(asc(workspace.name), asc(record.title), asc(record.id))
+    .limit(limit)
+}
+
+/** A Person in the directory that any workspace member may name as an owner. Names only, from the directory workspace. */
+export interface DirectoryPersonName {
+  readonly id: string
+  readonly title: string
+  readonly workspaceId: string
+  readonly workspaceSlug: string
+  readonly workspaceName: string
+}
+
+/**
+ * The current (unarchived) Persons in the directory workspace, by name, for a
+ * caller in any workspace. Empty for a caller who reaches no workspace.
+ */
+export async function listDirectoryPersonNames(db: DatabaseExecutor, scope: WorkspaceScope, limit: number): Promise<readonly DirectoryPersonName[]> {
+  return db
+    .select({
+      id: record.id,
+      title: record.title,
+      workspaceId: workspace.id,
+      workspaceSlug: workspace.slug,
+      workspaceName: workspace.name,
+    })
+    .from(record)
+    .innerJoin(workspace, eq(workspace.id, record.workspaceId))
+    .where(and(withinDirectoryNames(scope, PERSON_DIRECTORY_SLUG), eq(record.type, PERSON_RECORD_TYPE), isNull(record.archivedAt)))
+    .orderBy(asc(record.title), asc(record.id))
+    .limit(limit)
+}
+
+/** Whether a platform account signs in with this address. The address is in lower case, as Better Auth stores it. */
+export async function hasAccountWithEmail(db: DatabaseExecutor, email: string): Promise<boolean> {
+  const rows = await db.select({ id: user.id }).from(user).where(eq(user.email, email)).limit(1)
+
+  return rows.length > 0
+}

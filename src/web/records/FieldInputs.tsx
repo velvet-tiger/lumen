@@ -2,13 +2,16 @@ import { Button } from '../components/ui/button.tsx'
 import { Input } from '../components/ui/input.tsx'
 import { Label } from '../components/ui/label.tsx'
 import { Select } from '../components/ui/select.tsx'
-import { emptyRow, humanise } from './fieldControls.ts'
-import type { ControlValue, FieldControl, ScalarControl, ScalarValue } from './fieldControls.ts'
+import { emptyRow, humanise, itemsOf, rowsOf } from './fieldControls.ts'
+import type { ControlValue, FieldControl, RowValue, ScalarControl, ScalarValue } from './fieldControls.ts'
+import type { OwnerCandidate } from './recordApi.ts'
+import { ownerName } from './useRecordType.ts'
 
 /**
  * Inputs for a type's fields, generated from its controls. Each control's
- * kind decides the input: a text box, a text area, a picker, a date, a
- * number, a tick box, or rows with add and remove. Nothing here knows a type.
+ * kind decides the input: a text box, a text area, a picker, a Person
+ * picker, a date, a number, a tick box, or rows or text values with add and
+ * remove. Nothing here knows a type.
  */
 
 const TEXTAREA_CLASS =
@@ -40,6 +43,8 @@ interface ScalarInputProps {
   readonly value: ScalarValue
   readonly problems: readonly string[] | undefined
   readonly problemId: string
+  /** The Persons a Person picker offers. */
+  readonly candidates: readonly OwnerCandidate[]
   readonly onChange: (value: ScalarValue) => void
 }
 
@@ -53,7 +58,7 @@ function ScalarInput(props: ScalarInputProps) {
   )
 }
 
-function ScalarControlInput({ control, name, value, problems, problemId, onChange }: ScalarInputProps) {
+function ScalarControlInput({ control, name, value, problems, problemId, candidates, onChange }: ScalarInputProps) {
   const text = typeof value === 'string' ? value : ''
   const invalid = problems !== undefined && problems.length > 0
   const described = invalid ? { 'aria-invalid': true, 'aria-describedby': problemId } : {}
@@ -76,6 +81,22 @@ function ScalarControlInput({ control, name, value, problems, problemId, onChang
             {control.options.map((option) => (
               <option key={option} value={option}>
                 {humanise(option)}
+              </option>
+            ))}
+          </Select>
+        </Label>
+      )
+    case 'person':
+      return (
+        <Label>
+          {label}
+          <Select value={text} onChange={(event) => onChange(event.target.value)} {...described}>
+            <option value="">{control.required ? 'Choose…' : 'None'}</option>
+            {/* A Person the person cannot see still shows, so saving does not change it by accident. */}
+            {text !== '' && !candidates.some((candidate) => candidate.id === text) ? <option value={text}>{ownerName(candidates, text)}</option> : null}
+            {candidates.map((candidate) => (
+              <option key={candidate.id} value={candidate.id}>
+                {candidate.title}
               </option>
             ))}
           </Select>
@@ -112,17 +133,20 @@ function ScalarControlInput({ control, name, value, problems, problemId, onChang
 }
 
 type RowsControl = Extract<FieldControl, { kind: 'rows' }>
-type Rows = readonly Readonly<Record<string, ScalarValue>>[]
+type ListControl = Extract<FieldControl, { kind: 'list' }>
+type Rows = readonly RowValue[]
 
 function RowsInput({
   control,
   rows,
   problems,
+  candidates,
   onChange,
 }: {
   readonly control: RowsControl
   readonly rows: Rows
   readonly problems: FieldProblems
+  readonly candidates: readonly OwnerCandidate[]
   readonly onChange: (rows: Rows) => void
 }) {
   const setCell = (index: number, column: string, value: ScalarValue): void =>
@@ -148,6 +172,7 @@ function RowsInput({
                   value={row[column.key] ?? ''}
                   problems={problems[path]}
                   problemId={`problem-${path}`}
+                  candidates={candidates}
                   onChange={(value) => setCell(index, column.key, value)}
                 />
               </div>
@@ -173,16 +198,81 @@ function RowsInput({
   )
 }
 
+/** Text values with add and remove, such as what a person can be asked about. */
+function ListInput({
+  control,
+  items,
+  problems,
+  onChange,
+}: {
+  readonly control: ListControl
+  readonly items: readonly string[]
+  readonly problems: FieldProblems
+  readonly onChange: (items: readonly string[]) => void
+}) {
+  const full = control.maxItems !== null && items.length >= control.maxItems
+
+  return (
+    <fieldset className="flex flex-col gap-3 rounded-md border border-border p-3">
+      <legend className="px-1 text-sm font-medium text-ink">{labelText(control)}</legend>
+      {control.description === null ? null : <p className="text-sm text-ink-muted">{control.description}</p>}
+      <Problems id={`problem-${control.key}`} messages={problems[control.key]} />
+      {items.length === 0 ? <p className="text-sm text-ink-muted">None yet.</p> : null}
+      {items.map((item, index) => {
+        const path = `${control.key}.${index}`
+        const messages = problems[path]
+        const invalid = messages !== undefined && messages.length > 0
+
+        return (
+          // Values have no id of their own; their position is their identity while the form is open.
+          <div key={index} className="flex flex-col gap-1">
+            <div className="flex items-end gap-2">
+              <div className="flex-1">
+                <Input
+                  aria-label={`${control.label} ${index + 1}`}
+                  value={item}
+                  {...(control.itemMaxLength === null ? {} : { maxLength: control.itemMaxLength })}
+                  onChange={(event) => onChange(items.map((current, at) => (at === index ? event.target.value : current)))}
+                  {...(invalid ? { 'aria-invalid': true, 'aria-describedby': `problem-${path}` } : {})}
+                />
+              </div>
+              <Button
+                type="button"
+                variant="ghost"
+                size="sm"
+                aria-label={`Remove ${control.label.toLowerCase()} ${index + 1}`}
+                onClick={() => onChange(items.filter((_, at) => at !== index))}
+              >
+                Remove
+              </Button>
+            </div>
+            <Problems id={`problem-${path}`} messages={messages} />
+          </div>
+        )
+      })}
+      <div>
+        <Button type="button" variant="secondary" size="sm" disabled={full} onClick={() => onChange([...items, ''])}>
+          Add to {control.label.toLowerCase()}
+        </Button>
+        {full ? <span className="ml-2 text-sm text-ink-muted">At most {control.maxItems}.</span> : null}
+      </div>
+    </fieldset>
+  )
+}
+
 export function FieldInput({
   control,
   value,
   problems,
+  candidates,
   onChange,
 }: {
   readonly control: FieldControl
   readonly value: ControlValue | undefined
   /** Keyed by the path under `fields`, such as `documentationLinks.0.url`. */
   readonly problems: FieldProblems
+  /** The Persons a Person picker offers: the owner candidates. */
+  readonly candidates: readonly OwnerCandidate[]
   readonly onChange: (value: ControlValue) => void
 }) {
   if (control.kind === 'unsupported') {
@@ -194,7 +284,11 @@ export function FieldInput({
   }
 
   if (control.kind === 'rows') {
-    return <RowsInput control={control} rows={Array.isArray(value) ? value : []} problems={problems} onChange={onChange} />
+    return <RowsInput control={control} rows={rowsOf(value)} problems={problems} candidates={candidates} onChange={onChange} />
+  }
+
+  if (control.kind === 'list') {
+    return <ListInput control={control} items={itemsOf(value)} problems={problems} onChange={onChange} />
   }
 
   return (
@@ -204,6 +298,7 @@ export function FieldInput({
         value={typeof value === 'string' || typeof value === 'boolean' ? value : ''}
         problems={problems[control.key]}
         problemId={`problem-${control.key}`}
+        candidates={candidates}
         onChange={onChange}
       />
       {control.description === null ? null : <span className="text-sm text-ink-muted">{control.description}</span>}

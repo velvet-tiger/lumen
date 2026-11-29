@@ -14,6 +14,8 @@ const recordTypeSchema = z.object({
   statuses: z.array(z.string().min(1)).min(1).readonly(),
   reviewIntervalMonths: z.number().int().positive(),
   hasClassification: z.boolean(),
+  // Every record of the type carries this one, such as a Person's personal information.
+  fixedClassification: z.string().min(1).nullable(),
   ownerRequired: z.boolean(),
   links: z.array(z.object({ kind: z.string(), targetType: z.string() })).readonly(),
   // Read into controls by fieldControls.ts, which refuses what it cannot show.
@@ -59,6 +61,26 @@ const candidateSchema = z.object({
 const candidatesSchema = z.object({ candidates: z.array(candidateSchema).readonly() })
 
 export type OwnerCandidate = Readonly<z.infer<typeof candidateSchema>>
+
+const ownedRecordSchema = z.object({
+  id: z.string().min(1),
+  workspace: z.object({ id: z.string().min(1), slug: z.string().min(1), name: z.string().min(1) }),
+  type: z.string().min(1),
+  title: z.string(),
+  status: z.string(),
+  reviewBy: z.string().nullable(),
+})
+
+const personPageSchema = z.object({
+  person: recordSchema,
+  owned: z.array(ownedRecordSchema).readonly(),
+  ownedTruncated: z.boolean(),
+  hasAccount: z.boolean(),
+})
+
+export type OwnedRecord = Readonly<z.infer<typeof ownedRecordSchema>>
+/** A Person, what they own in the workspaces the person reaches, and whether an account signs in with their address. */
+export type PersonPage = Readonly<z.infer<typeof personPageSchema>>
 
 /** One problem the server found with a field, such as `fields.summary`. */
 const issueSchema = z.object({ path: z.string(), message: z.string() })
@@ -140,6 +162,11 @@ export async function fetchRecord(workspaceSlug: string, recordId: string, signa
   const result = await callApiFor({ method: 'GET', url: recordPath(workspaceSlug, recordId), signal }, oneSchema)
 
   return result.kind === 'ok' ? { ...result, value: result.value.record } : result
+}
+
+/** A Person's page. Company members only: anyone else gets 404. */
+export async function fetchPersonPage(recordId: string, signal: AbortSignal): Promise<ApiResult<PersonPage>> {
+  return callApiFor({ method: 'GET', url: `/v1/people/${encodeURIComponent(recordId)}`, signal }, personPageSchema)
 }
 
 export async function fetchOwnerCandidates(signal: AbortSignal): Promise<ApiResult<readonly OwnerCandidate[]>> {

@@ -16,6 +16,8 @@ export type EnvelopeRefusal =
   | 'classification_required'
   /** The type has no classification, and one was given. */
   | 'classification_not_allowed'
+  /** The type fixes its classification, and the record carries another. */
+  | 'classification_fixed'
   /** The type needs an owner, and none was given. */
   | 'owner_required'
 
@@ -38,6 +40,10 @@ export function envelopeRefusal(definition: RecordTypeDefinition, envelope: Rule
 
   if (!definition.hasClassification && envelope.classification !== null) {
     return 'classification_not_allowed'
+  }
+
+  if (definition.fixedClassification !== undefined && envelope.classification !== definition.fixedClassification) {
+    return 'classification_fixed'
   }
 
   if (definition.ownerRequired && envelope.ownerId === null) {

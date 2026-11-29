@@ -18,6 +18,7 @@ Write an ADR for a decision that shapes the architecture and would be costly to 
 | [0004](0004-append-only-audit-log-in-the-same-transaction.md) | An append-only audit log, written in the same transaction as each change | Accepted | 2026-11-28 |
 | [0005](0005-platform-admin-writes-outside-the-plugin-permission-model.md) | Platform admin administration, with direct writes outside the plugin's permission model | Accepted | 2026-11-28 |
 | [0006](0006-one-generic-records-table.md) | One generic records table, with typed fields checked in code | Accepted | 2026-11-29 |
+| [0007](0007-people-directory-in-company.md) | The people directory lives in Company, with names visible to every member | Accepted | 2026-11-29 |
 
 ## Expected next
 
