@@ -30,18 +30,23 @@ const SHORT_TEXT_MAX_CHARACTERS = 100
 const ADDRESS_MAX_CHARACTERS = 320
 
 /**
- * True for a time zone name as Intl gives it back, such as `Australia/Sydney`.
- * Intl also accepts offsets and other letter cases, which would be stored as
- * typed, so the name must start with a letter, which rules out offsets such
- * as `+10:00`, and match the one Intl resolves to.
+ * IANA time zone names: parts that each start with a capital letter, such as
+ * `Australia/Sydney`, `UTC` or `Etc/GMT+10`. Intl also accepts offsets such as
+ * `+10:00` and names in any letter case, which would be stored as typed.
+ * Matching the name Intl gives back is no test either: some Node versions give
+ * back old names, such as `Asia/Calcutta` for `Asia/Kolkata`.
  */
+const TIME_ZONE_NAME = /^[A-Z][A-Za-z0-9_+-]*(?:\/[A-Z][A-Za-z0-9_+-]*)*$/u
+
+/** True for a time zone name in IANA form that the server knows, such as `Australia/Sydney`. */
 export function isTimeZoneName(value: string): boolean {
-  if (!/^[A-Za-z]/u.test(value)) {
+  if (!TIME_ZONE_NAME.test(value)) {
     return false
   }
 
   try {
-    return new Intl.DateTimeFormat('en-AU', { timeZone: value }).resolvedOptions().timeZone === value
+    new Intl.DateTimeFormat('en-AU', { timeZone: value })
+    return true
   } catch (error: unknown) {
     if (error instanceof RangeError) {
       return false

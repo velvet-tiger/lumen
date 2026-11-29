@@ -104,6 +104,11 @@ describe('where Persons live', () => {
 
     expect(refusalOf(await records.create(d.editor, d.company.slug, project))).toBe('invalid_owner')
     expect((await records.listOwnerCandidates(d.editor)).map((candidate) => candidate.id)).not.toContain(stray)
+
+    // It can still be archived where it is, so a platform admin can remove it.
+    const strayOwner = await recordCaller(database.db, 'people-stray-owner')
+    await addMembership(database.db, elsewhere.id, strayOwner.account.id, 'owner')
+    expect(okValue(await records.archive(strayOwner, elsewhere.slug, stray, { expectedRevision: 1 })).archivedAt).not.toBeNull()
   })
 
   it('needs the fixed classification named on create: it is not filled in', async () => {

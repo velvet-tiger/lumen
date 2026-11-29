@@ -63,6 +63,10 @@ describe('the Person type', () => {
   it('knows time zone names', () => {
     expect(isTimeZoneName('Australia/Sydney')).toBe(true)
     expect(isTimeZoneName('UTC')).toBe(true)
+    // Current names that some Node versions give back in their old form.
+    for (const name of ['Asia/Kolkata', 'Europe/Kyiv', 'Asia/Ho_Chi_Minh', 'Etc/UTC', 'Etc/GMT+10', 'America/Argentina/Buenos_Aires']) {
+      expect(isTimeZoneName(name), name).toBe(true)
+    }
     expect(isTimeZoneName('Nowhere/Special')).toBe(false)
     // Intl accepts these, but they are not the names it gives back.
     expect(isTimeZoneName('australia/sydney')).toBe(false)

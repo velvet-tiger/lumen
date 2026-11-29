@@ -535,13 +535,13 @@ function personWriteFor(target: ChangeTarget, fields: RecordFields): PersonWrite
  * are checked only when they change, so editing other fields never fails on
  * an old value.
  */
-async function personWriteRefusal(tx: DatabaseExecutor, write: PersonWrite | null): Promise<RecordRefusal | null> {
+async function personWriteRefusal(tx: DatabaseExecutor, write: PersonWrite | 'lock' | null): Promise<RecordRefusal | null> {
   if (write === null) {
     return null
   }
 
   await lockPersonDirectory(tx)
-  return personRefusal(tx, write)
+  return write === 'lock' ? null : personRefusal(tx, write)
 }
 
 async function personRefusal(db: DatabaseExecutor, write: PersonWrite): Promise<RecordRefusal | null> {
@@ -1054,8 +1054,8 @@ async function applyChange(
     readonly state: RecordState
     readonly action: RecordAction
     readonly changes: RecordChanges
-    /** The Person rules for this change, or null for a record of another type. */
-    readonly person: PersonWrite | null
+    /** The Person rules for this change; `lock` to take the directory lock only; null for a record of another type. */
+    readonly person: PersonWrite | 'lock' | null
   },
 ): Promise<RecordWriteOutcome<RecordView>> {
   const { db, registry, logger } = dependencies
@@ -1225,8 +1225,9 @@ async function moveRecord(
     state: archiving ? 'active' : 'archived',
     action: archiving ? 'record.archived' : 'record.restored',
     changes: { archivedAt: archiving ? now : null, updatedAt: now },
-    // Takes the directory lock, so an archive cannot slip between a write's manager check and its commit.
-    person: personWriteFor(target.value, target.value.view.fields),
+    // Lock only: an archive must not slip between a write's manager check and its commit. No Company
+    // check, so a Person left outside Company can still be archived, and then deleted.
+    person: target.value.view.type === PERSON_RECORD_TYPE ? 'lock' : null,
   })
 }
 
