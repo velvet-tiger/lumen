@@ -680,8 +680,8 @@ async function managerRefusal(db: DatabaseExecutor, manager: string, personId: s
 /** What a write transaction gives back: what it wrote, or why it wrote nothing. */
 type Committed<Value> = { readonly kind: 'written'; readonly value: Value } | { readonly kind: 'refused'; readonly refusal: RecordRefusal }
 
-/** A record write's tag key violation: a tag went between the check and the insert. */
-function tagRefusalOf(error: unknown): 'tag_invalid' | null {
+/** A record write's tag key violation: a tag went between the check and the insert. Null for anything else, which the write rethrows. Exported for its test. */
+export function tagRefusalOf(error: unknown): 'tag_invalid' | null {
   return classifyTagConstraint(error, 'record') === 'tag_invalid' ? 'tag_invalid' : null
 }
 
