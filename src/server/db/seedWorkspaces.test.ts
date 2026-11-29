@@ -59,7 +59,7 @@ describe('seedWorkspaces', () => {
     expect(await seeded()).toEqual(first)
   })
 
-  it('runs as `npm run seed` and changes nothing the second time', async () => {
+  it('runs as `npm run seed`, with the starter tags, and changes nothing the second time', async () => {
     await runSeed()
     const before = await seeded()
 
@@ -67,6 +67,8 @@ describe('seedWorkspaces', () => {
 
     expect(result).toMatchObject({ code: 0, stderr: '' })
     expect(result.stdout).toContain('Workspace company already exists. Nothing changed.')
+    // The starter tags come after the workspaces (decision 34), and a second run has them all.
+    expect(result.stdout).toContain('Workspace company has every starter tag. Nothing changed.')
     expect(await seeded()).toEqual(before)
   })
 })

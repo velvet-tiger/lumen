@@ -11,7 +11,7 @@ import { makePlatformAdmin } from '../auth/makeAdmin.ts'
 import { grantPlatformAdmin } from '../auth/platformAdmins.ts'
 import { reinstateAccess, revokeAccess } from '../auth/revocation.ts'
 import { findWorkspaceBySlug } from '../db/workspaceReads.ts'
-import { invitation, platformAdmin, record, session, user, workspace, workspaceInvitation, workspaceMember } from '../db/schema/index.ts'
+import { invitation, platformAdmin, record, session, tag, user, workspace, workspaceInvitation, workspaceMember } from '../db/schema/index.ts'
 import { SEED_WORKSPACES, seedWorkspaces } from '../db/seedWorkspaces.ts'
 import { createWorkspaceService } from '../services/workspaces.ts'
 import {
@@ -91,6 +91,21 @@ async function plainAccount(label: string): Promise<{ readonly id: string; reado
   const created = { id: randomUUID(), email: uniqueEmail(label) }
   await database.db.insert(user).values({ ...created, name: label })
   return created
+}
+
+/**
+ * Deletes a seeded workspace that holds no records, so `make seed` creates it
+ * again. Its starter tags go first: `make seed` makes them too (decision 34),
+ * and a workspace with tags cannot be deleted.
+ */
+async function deleteSeededWorkspace(slug: string): Promise<void> {
+  const existing = await findWorkspaceBySlug(database.db, slug)
+
+  if (existing !== null) {
+    await database.db.delete(tag).where(eq(tag.workspaceId, existing.id))
+  }
+
+  await database.db.delete(workspace).where(eq(workspace.slug, slug))
 }
 
 async function roleOf(workspaceId: string, accountId: string): Promise<string | undefined> {
@@ -233,7 +248,7 @@ describe('the command line', () => {
     // exist. Remove one, so this run creates it.
     // Company holds the tests' Persons, so a delete there is refused. Literad holds no records.
     const missing = SEED_WORKSPACES[2]
-    await database.db.delete(workspace).where(eq(workspace.slug, missing.slug))
+    await deleteSeededWorkspace(missing.slug)
 
     await seedWorkspaces(database.db)
     const created = await findWorkspaceBySlug(database.db, missing.slug)
@@ -709,7 +724,7 @@ describe('a change and its audit entry commit together', () => {
   it('undoes `make seed` creating a workspace when its entry cannot be written', async () => {
     // Company holds the tests' Persons, so a delete there is refused. Literad holds no records.
     const missing = SEED_WORKSPACES[2]
-    await database.db.delete(workspace).where(eq(workspace.slug, missing.slug))
+    await deleteSeededWorkspace(missing.slug)
     const restore = await failAuditEntries(database.db, { action: 'workspace.created' })
 
     try {
