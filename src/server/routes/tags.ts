@@ -48,6 +48,7 @@ export const TAG_REFUSAL_STATUSES = {
   forbidden: 403,
   invalid_input: 400,
   tag_name_taken: 409,
+  tag_limit_reached: 409,
   tag_in_use: 409,
   already_archived: 409,
   not_archived: 409,

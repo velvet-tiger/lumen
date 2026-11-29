@@ -1,4 +1,4 @@
-import { and, eq, inArray, isNotNull, isNull, notInArray } from 'drizzle-orm'
+import { and, eq, inArray, isNotNull, isNull, notInArray, sql } from 'drizzle-orm'
 
 import type { DatabaseExecutor } from './connection.ts'
 import { recordTag, tag } from './schema/index.ts'
@@ -12,6 +12,16 @@ import type { WorkspaceScope } from './workspaceScope.ts'
  */
 
 export type NewTagRow = typeof tag.$inferInsert
+
+/**
+ * Holds a transaction-level advisory lock on creating tags in one workspace,
+ * until the transaction ends. Two creates in a workspace then count its tags
+ * one after the other, so neither can pass the cap on a stale count. A lock
+ * of its own, so it never waits on writes to the workspace row.
+ */
+export async function lockTagCreation(tx: DatabaseExecutor, workspaceId: string): Promise<void> {
+  await tx.execute(sql`select pg_advisory_xact_lock(hashtextextended(${`lumen:tag-create:${workspaceId}`}, 0))`)
+}
 
 /** Inserts a tag and gives back the row stored. A name clash throws (`db/tagConstraints.ts`). */
 export async function insertTag(tx: DatabaseExecutor, values: NewTagRow): Promise<TagRow> {

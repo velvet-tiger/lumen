@@ -50,6 +50,13 @@ export async function findTag(db: DatabaseExecutor, scope: WorkspaceScope, works
   return row ?? null
 }
 
+/** How many tags the workspace has, archived ones included. */
+export async function countWorkspaceTags(db: DatabaseExecutor, scope: WorkspaceScope, workspaceId: string): Promise<number> {
+  const [row] = await db.select({ tags: count() }).from(tag).where(withinScope(scope, tag, workspaceId))
+
+  return row?.tags ?? 0
+}
+
 /** How many records carry the tag, in its workspace. */
 export async function countTagUses(db: DatabaseExecutor, scope: WorkspaceScope, workspaceId: string, tagId: string): Promise<number> {
   const [row] = await db

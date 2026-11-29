@@ -127,3 +127,36 @@ export function findTextProblem(input: unknown): TextProblem | null {
  * which Postgres refuses: there is no year 0.
  */
 export const storableDateSchema = z.iso.date().refine((date) => Number(date.slice(0, 4)) >= 1, { message: 'The year must be 0001 or later' })
+
+/** Control (Cc) and format (Cf) characters: zero-width spaces, bidi overrides, tabs and the rest. */
+const INVISIBLE_OR_CONTROL = /[\p{Cc}\p{Cf}]/u
+
+export const INVISIBLE_CHARACTER_MESSAGE = 'Use visible characters only: no control, zero-width or text-direction characters'
+
+/**
+ * True when `text` holds a character that cannot be seen or that changes
+ * how text around it shows, so two names that look the same could differ.
+ * A shared rule, applied so far to tag names only. Record titles have the
+ * same gap (a known limit). Pure.
+ */
+export function hasInvisibleCharacter(text: string): boolean {
+  return INVISIBLE_OR_CONTROL.test(text)
+}
+
+/**
+ * A short visible name: normalised to NFC, so one way of writing "é" is
+ * stored, then trimmed and checked for length and invisible characters.
+ */
+export function visibleNameSchema(maxCharacters: number) {
+  return z
+    .string()
+    .transform((text) => text.normalize('NFC'))
+    .pipe(
+      z
+        .string()
+        .trim()
+        .min(1, { message: 'Enter a name' })
+        .max(maxCharacters)
+        .refine((text) => !hasInvisibleCharacter(text), { message: INVISIBLE_CHARACTER_MESSAGE }),
+    )
+}

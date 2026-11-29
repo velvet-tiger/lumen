@@ -90,10 +90,11 @@ export function linkRefusalMessage(code: string): string {
 const TAG_MESSAGE_TABLE: Readonly<Record<string, string>> = {
   not_found: 'Lumen could not find that tag. It may have been deleted, or you may no longer have access.',
   forbidden: 'Only an editor or owner of this workspace can change its tags.',
-  invalid_input: 'Enter a tag name of 1 to 80 characters.',
+  invalid_input: 'Enter a tag name of 1 to 80 visible characters, with no control, zero-width or text-direction characters.',
   invalid_request: 'Lumen could not read that request. Check the name and try again.',
   too_large: 'That name is too long. Keep it to 80 characters.',
   tag_name_taken: 'This workspace already has a tag with that name. Names count as the same whatever their capitals.',
+  tag_limit_reached: 'This workspace has 500 tags, counting archived ones, which is the most it can have. Delete an unused tag first.',
   tag_in_use: 'Records still carry this tag, so it cannot be deleted. Archive it instead: it leaves the pickers and stays on those records.',
   already_archived: 'This tag is already archived.',
   not_archived: 'This tag is not archived.',

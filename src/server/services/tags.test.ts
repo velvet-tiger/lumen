@@ -10,7 +10,7 @@ import { createRecordTeam, okValue, recordCaller, testNote, testRecordService, w
 import type { RecordTeam } from '../testing/records.ts'
 import { createTestWorkspace } from '../testing/workspaces.ts'
 import type { RecordCaller } from './records.ts'
-import { createTagService } from './tags.ts'
+import { createTagService, TAGS_PER_WORKSPACE_MAX } from './tags.ts'
 import type { TagOutcome, TagService, TagView } from './tags.ts'
 
 let database: TestDatabase
@@ -146,6 +146,65 @@ describe('managing a workspace’s tags', () => {
     const withParent = { name: 'IT', parent: 'x' }
     expect(refusalOf(await tags().create(t.editor, t.workspace.slug, withParent))).toBe('invalid_input')
     expect(refusalOf(await tags().rename(t.editor, t.workspace.slug, 'no-such-tag', { name: 'IT' }))).toBe('not_found')
+  })
+
+  it('refuses a name with an invisible character, so a look-alike of another name cannot exist', async () => {
+    const t = await createRecordTeam(database.db, 'tags-lookalike')
+    await create(t, 'HR')
+
+    for (const lookalike of ['H\u200BR', 'HR\u202E', '\u2060HR', 'H\tR']) {
+      expect(await tags().create(t.editor, t.workspace.slug, { name: lookalike }), JSON.stringify(lookalike)).toMatchObject({
+        kind: 'refused',
+        refusal: 'invalid_input',
+        issues: [{ path: 'name', message: expect.stringContaining('visible characters only') }],
+      })
+    }
+
+    // Normalised to NFC, so the two ways of writing "é" are one name.
+    const composed = await create(t, 'Caf\u00E9')
+    expect(composed.name).toBe('Caf\u00E9')
+    expect(refusalOf(await tags().create(t.editor, t.workspace.slug, { name: 'Cafe\u0301' }))).toBe('tag_name_taken')
+    expect(refusalOf(await tags().rename(t.editor, t.workspace.slug, composed.id, { name: 'H\u200BR' }))).toBe('invalid_input')
+  })
+
+  it(`refuses a tag past ${TAGS_PER_WORKSPACE_MAX} in a workspace, counting archived ones`, async () => {
+    const t = await createRecordTeam(database.db, 'tags-cap')
+    // Written straight to the table: the service's way would take 499 round trips.
+    await database.db.insert(tag).values(
+      Array.from({ length: TAGS_PER_WORKSPACE_MAX - 1 }, (_, index) => ({ id: `${t.workspace.id}-${index}`, workspaceId: t.workspace.id, name: `Area ${index}`, archivedAt: index === 0 ? new Date() : null })),
+    )
+
+    const last = await create(t, 'The last one')
+    expect(refusalOf(await tags().create(t.editor, t.workspace.slug, { name: 'One too many' }))).toBe('tag_limit_reached')
+
+    // Deleting an unused tag makes room again.
+    tagValue(await tags().remove(t.editor, t.workspace.slug, last.id))
+    expect(await create(t, 'One too many')).toMatchObject({ name: 'One too many' })
+  })
+
+  it('counts the tags inside the create’s transaction, so one made since the first check counts', async () => {
+    const t = await createRecordTeam(database.db, 'tags-cap-race')
+    await database.db.insert(tag).values(
+      Array.from({ length: TAGS_PER_WORKSPACE_MAX - 1 }, (_, index) => ({ id: `${t.workspace.id}-${index}`, workspaceId: t.workspace.id, name: `Area ${index}` })),
+    )
+    const takeTheLast = async () => {
+      await create(t, 'Taken first')
+    }
+    const service = createTagService({ db: withStepBeforeTransaction(database.db, takeTheLast), logger: silentLogger, now: () => new Date() })
+
+    expect(refusalOf(await service.create(t.editor, t.workspace.slug, { name: 'Second' }))).toBe('tag_limit_reached')
+  })
+
+  it('treats a rename to the same name as no change, with no audit entry, and a change of letter case as a rename', async () => {
+    const t = await createRecordTeam(database.db, 'tags-same-name')
+    const hr = await create(t, 'hr')
+
+    const same = tagValue(await tags().rename(t.editor, t.workspace.slug, hr.id, { name: '  hr ' }))
+    expect(same).toMatchObject({ name: 'hr', updatedAt: hr.updatedAt })
+    expect((await auditEntriesAbout(database.db, hr.id)).map((entry) => entry.action)).toEqual(['tag.created'])
+
+    expect(tagValue(await tags().rename(t.editor, t.workspace.slug, hr.id, { name: 'HR' }))).toMatchObject({ name: 'HR' })
+    expect((await auditEntriesAbout(database.db, hr.id)).map((entry) => entry.action)).toEqual(['tag.created', 'tag.renamed'])
   })
 
   it('refuses archiving an archived tag and restoring a current one', async () => {

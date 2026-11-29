@@ -8,9 +8,9 @@ import { drizzleAuditWriter } from '../db/auditWrites.ts'
 import type { Database, DatabaseExecutor } from '../db/connection.ts'
 import { TAG_NAME_MAX_CHARACTERS } from '../db/schema/index.ts'
 import { classifyTagConstraint } from '../db/tagConstraints.ts'
-import { countTagUses, findTag, listTags } from '../db/tagReads.ts'
+import { countTagUses, countWorkspaceTags, findTag, listTags } from '../db/tagReads.ts'
 import type { TagRow } from '../db/tagReads.ts'
-import { deleteTag, insertTag, lockTagForUpdate, renameTag, setTagArchived } from '../db/tagWrites.ts'
+import { deleteTag, insertTag, lockTagCreation, lockTagForUpdate, renameTag, setTagArchived } from '../db/tagWrites.ts'
 import type { TagTarget } from '../db/tagWrites.ts'
 import { lockMembershipForShare } from '../db/workspaceWrites.ts'
 import { findReachableWorkspace, loadWorkspaceScope } from '../db/workspaceScope.ts'
@@ -18,7 +18,7 @@ import type { ScopedWorkspace, WorkspaceScope } from '../db/workspaceScope.ts'
 import type { Logger } from '../logger.ts'
 import { toRecordIssues } from '../records/recordRules.ts'
 import type { RecordIssue } from '../records/recordRules.ts'
-import { findTextProblem } from '../records/textRules.ts'
+import { findTextProblem, visibleNameSchema } from '../records/textRules.ts'
 import type { WorkspaceRole } from '../workspaceRole.ts'
 import type { RecordCaller } from './records.ts'
 
@@ -32,11 +32,15 @@ import type { RecordCaller } from './records.ts'
  * cannot reach, and a tag in one, is `not_found`, exactly like one that
  * does not exist.
  *
- * Names are unique in a workspace, ignoring case. A tag in use is archived,
+ * Names are normalised to NFC and may hold no control, zero-width or
+ * text-direction character, so two names that look the same are the same.
+ * They are unique in a workspace, ignoring case. A workspace has at most
+ * TAGS_PER_WORKSPACE_MAX tags, archived ones included. A tag in use is archived,
  * not deleted: archiving hides it from pickers and leaves it on the records
  * that have it. Delete works only on a tag no record carries, archived
  * records included. A rename needs no expected revision: a tag is one name,
- * and the last rename wins.
+ * and the last rename wins. A rename to the name it has already changes
+ * nothing and records nothing; a change of letter case is a rename.
  *
  * Putting tags on a record is a record change (`services/records.ts`).
  *
@@ -53,6 +57,8 @@ export type TagRefusal =
   | 'invalid_input'
   /** Another tag in the workspace has this name, ignoring case. */
   | 'tag_name_taken'
+  /** Create only: the workspace has TAGS_PER_WORKSPACE_MAX tags, archived ones included. */
+  | 'tag_limit_reached'
   /** Delete only: a record carries the tag. Archive it instead. */
   | 'tag_in_use'
   | 'already_archived'
@@ -102,7 +108,10 @@ export interface TagService {
   readonly remove: (caller: RecordCaller, workspaceSlug: string, tagId: string) => Promise<TagOutcome<null>>
 }
 
-const nameInputSchema = z.object({ name: z.string().trim().min(1, { message: 'Enter a name' }).max(TAG_NAME_MAX_CHARACTERS) }).strict()
+/** The most tags one workspace may have, archived ones included. Far past any real list; it stops a runaway script. */
+export const TAGS_PER_WORKSPACE_MAX = 500
+
+const nameInputSchema = z.object({ name: visibleNameSchema(TAG_NAME_MAX_CHARACTERS) }).strict()
 const listInputSchema = z.object({ includeArchived: z.boolean().optional() }).strict()
 const idSchema = z.string().min(1).max(200)
 
@@ -261,6 +270,12 @@ async function createTag(dependencies: TagServiceDependencies, caller: RecordCal
         return { kind: 'refused', refusal: denied }
       }
 
+      await lockTagCreation(tx, workspaceId)
+
+      if ((await countWorkspaceTags(tx, reached.value.scope, workspaceId)) >= TAGS_PER_WORKSPACE_MAX) {
+        return { kind: 'refused', refusal: 'tag_limit_reached' }
+      }
+
       const now = dependencies.now()
       const row = await insertTag(tx, { id: randomUUID(), workspaceId, name: parsed.value.name, createdAt: now, updatedAt: now })
 
@@ -296,20 +311,26 @@ async function reachTag(db: Database, caller: RecordCaller, workspaceSlug: strin
   return found === null ? refused('not_found') : ok({ ...reached.value, target: { workspaceId: found.workspaceId, tagId: found.id } })
 }
 
+/** A change that found nothing to do: the tag as it is, with no audit entry. */
+interface Unchanged {
+  readonly unchanged: TagRow
+}
+
 /**
  * Runs one change to an existing tag in a transaction with its audit entry,
- * and gives back the tag as it is after. `change` gives back the new row, or
- * a refusal, and is run with write access checked again inside the
- * transaction.
+ * and gives back the tag as it is after. `change` gives back the new row, a
+ * refusal, or `unchanged` when there was nothing to do, and is run with
+ * write access checked again inside the transaction.
  */
 async function changeTag(
   dependencies: TagServiceDependencies,
   caller: RecordCaller,
   reached: Reached & { readonly target: TagTarget },
   action: TagAction,
-  change: (tx: DatabaseExecutor) => Promise<TagRow | TagRefusal>,
+  change: (tx: DatabaseExecutor) => Promise<TagRow | TagRefusal | Unchanged>,
 ): Promise<TagOutcome<TagView>> {
   const { db, logger } = dependencies
+  let changed = true
   const written = await refusingOnConstraint(() =>
     db.transaction(async (tx): Promise<Committed<TagView>> => {
       const denied = await writeAccessRefusal(tx, caller, reached.target.workspaceId)
@@ -324,6 +345,11 @@ async function changeTag(
         return { kind: 'refused', refusal: row }
       }
 
+      if ('unchanged' in row) {
+        changed = false
+        return { kind: 'written', value: toView(row.unchanged, await countTagUses(tx, reached.scope, row.unchanged.workspaceId, row.unchanged.id)) }
+      }
+
       await recordAuditEntry(drizzleAuditWriter(tx), auditEntryFor(caller, action, row))
       return { kind: 'written', value: toView(row, await countTagUses(tx, reached.scope, row.workspaceId, row.id)) }
     }),
@@ -331,6 +357,10 @@ async function changeTag(
 
   if (written.kind === 'refused') {
     return refused(written.refusal)
+  }
+
+  if (!changed) {
+    return ok(written.value)
   }
 
   logger.info(`tags: ${action.slice('tag.'.length)}`, { workspaceId: written.value.workspaceId, tagId: written.value.id, by: caller.account.id })
@@ -357,6 +387,17 @@ async function renameWorkspaceTag(
   }
 
   return changeTag(dependencies, caller, reached.value, 'tag.renamed', async (tx) => {
+    const current = await lockTagForUpdate(tx, reached.value.scope, reached.value.target)
+
+    if (current === null) {
+      return 'not_found'
+    }
+
+    // An exact match only: "hr" to "HR" is a real rename.
+    if (current.name === parsed.value.name) {
+      return { unchanged: current }
+    }
+
     const row = await renameTag(tx, reached.value.scope, reached.value.target, parsed.value.name, dependencies.now())
 
     return row ?? 'not_found'
