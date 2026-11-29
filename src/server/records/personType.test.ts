@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 
-import { isTimeZoneName, PERSON_CAPABILITIES_MAX_ITEMS, PERSON_TYPE } from './personType.ts'
+import { isTimeZoneName, PERSON_TYPE } from './personType.ts'
 import { managerChainReaches } from './personRules.ts'
 import { checkFields, envelopeRefusal } from './recordRules.ts'
 import { describeRecordType, PERSON_RECORD_TYPE } from './recordTypes.ts'
@@ -29,7 +29,6 @@ describe('the Person type', () => {
       email: 'alex@example.com',
       title: 'Engineer',
       team: 'Platform',
-      capabilities: ['Postgres', 'On-call'],
       manager: 'a-person-id',
       employment: 'contractor',
       startDate: '2025-02-01',
@@ -41,7 +40,7 @@ describe('the Person type', () => {
     expect(checkFields(PERSON_TYPE, full)).toEqual({ kind: 'valid', fields: full })
   })
 
-  it('refuses HR data, an unknown employment, a bad time zone, too many capabilities and an end before the start', () => {
+  it('refuses HR data, an unknown employment, a bad time zone, a capabilities field and an end before the start', () => {
     const base = { email: 'alex@example.com' }
     const path = (fields: Record<string, unknown>) => {
       const checked = checkFields(PERSON_TYPE, { ...base, ...fields })
@@ -54,8 +53,8 @@ describe('the Person type', () => {
 
     expect(path({ employment: 'intern' })).toEqual(['fields.employment'])
     expect(path({ timezone: 'Mars/Olympus' })).toEqual(['fields.timezone'])
-    expect(path({ capabilities: Array.from({ length: PERSON_CAPABILITIES_MAX_ITEMS + 1 }, (_, index) => `c${index}`) })).toEqual(['fields.capabilities'])
-    expect(path({ capabilities: [' '] })).toEqual(['fields.capabilities.0'])
+    // What a Person can be asked about is their tags now, on the envelope (decision 39), so the old field is refused.
+    expect(checkFields(PERSON_TYPE, { ...base, capabilities: ['Postgres'] })).toMatchObject({ kind: 'invalid' })
     expect(path({ startDate: '2026-02-01', endDate: '2026-01-31' })).toEqual(['fields.endDate'])
     expect(path({ startDate: '2026-02-01', endDate: '2026-02-01' })).toBe('valid')
   })
@@ -83,10 +82,10 @@ describe('the Person type', () => {
         manager: { type: 'string', 'x-lumen-person': true },
         startDate: { type: 'string', format: 'date' },
         employment: { enum: ['employee', 'contractor', 'advisor'] },
-        capabilities: { type: 'array', items: { type: 'string' } },
       },
       required: ['email'],
     })
+    expect(described?.fieldsSchema).not.toHaveProperty('properties.capabilities')
   })
 })
 
