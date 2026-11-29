@@ -34,3 +34,13 @@ export const HIDDEN_OWNER_LABEL = 'A person you cannot see'
 export function restrictedRecordLabel(workspaceName: string): string {
   return `Restricted record in ${workspaceName}`
 }
+
+/** How a Person the person cannot open reads at the end of a link: their name, with their workspace in brackets. */
+export function restrictedPersonLabel(personName: string, workspaceName: string): string {
+  return `${personName} (${workspaceName})`
+}
+
+/** The label for a restricted link end: a Person by name, anything else by its workspace only. */
+export function restrictedEndLabel(far: { readonly personName: string | null; readonly workspace: { readonly name: string } }): string {
+  return far.personName === null ? restrictedRecordLabel(far.workspace.name) : restrictedPersonLabel(far.personName, far.workspace.name)
+}

@@ -16,7 +16,7 @@ import { Label } from '../components/ui/label.tsx'
 import { Select } from '../components/ui/select.tsx'
 import { createLink, fetchLinkTargets, fetchRecordTypeNames, removeLink } from './recordApi.ts'
 import type { LinkEnd, LumenRecord, RecordLink, RecordLinkDeclaration, RecordLinks } from './recordApi.ts'
-import { restrictedRecordLabel } from './recordLabels.ts'
+import { restrictedEndLabel } from './recordLabels.ts'
 import { linkRefusalMessage } from './recordMessages.ts'
 import { recordPath, sectionForRecordType } from './recordSections.ts'
 
@@ -27,7 +27,9 @@ const LINK_NOTE_MAX_CHARACTERS = 500
  * A record's links, both ways (plan §5.4): grouped by the label each end
  * reads, so "Works on" and "People on it" sit apart. A far end the person
  * can see links to its page, marked when it is archived. One they cannot see
- * reads as a restricted record in its workspace, with nothing else about it.
+ * reads as a restricted record in its workspace, with nothing else about it,
+ * except a current Person, who reads as their name with their workspace in
+ * brackets (decision 22). Neither links to a page.
  * Owner links come from the record's owner: shown, never removable here.
  *
  * Editors and owners of the record's workspace add and remove the links this
@@ -94,9 +96,9 @@ export function LinksPanel({
   )
 }
 
-/** The name a far end reads as: its title, or the restricted label. */
+/** The name a far end reads as: its title, or its restricted label. */
 function endName(far: LinkEnd): string {
-  return far.restricted ? restrictedRecordLabel(far.workspace.name) : far.title
+  return far.restricted ? restrictedEndLabel(far) : far.title
 }
 
 interface LinkGroup {
@@ -171,7 +173,7 @@ function LinkItem({ link, canRemove, onRemove }: { readonly link: RecordLink; re
 /** A far end: a link to its page when the person can see it and a screen shows its type, its name otherwise. */
 export function FarEnd({ far }: { readonly far: LinkEnd }) {
   if (far.restricted) {
-    return <span className="text-ink-muted">{restrictedRecordLabel(far.workspace.name)}</span>
+    return <span className="text-ink-muted">{restrictedEndLabel(far)}</span>
   }
 
   const section = sectionForRecordType(far.type)
