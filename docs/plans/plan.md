@@ -2,7 +2,7 @@
 title: Lumen plan
 description: What Lumen is, its information model, surfaces, phases, and every decision so far.
 status: draft
-updated: 2026-11-29
+updated: 2026-11-30
 type: Plan
 ---
 
@@ -165,7 +165,7 @@ Fields marked * are required. "Person" means a link to a Person record.
 | review by | Date. Drives the review queue (§9.1) |
 | kind | Optional: policy, procedure, guide, reference. Policies may need approval for agent edits (§9.1) |
 
-**Vendor**: a system or service provider we buy from or outsource to.
+**Vendor**: a system or service provider we buy from or outsource to. Built (LIT-28, decisions 42 to 45). Vendors can be in any workspace. The contracting entity is a field, apart from the workspace.
 
 | Field | Notes |
 |---|---|
@@ -176,12 +176,14 @@ Fields marked * are required. "Person" means a link to a Person record.
 | category | SaaS, infrastructure, professional services, clinical software, … |
 | what we use it for | Short text |
 | status | evaluating, active, ending, ended |
-| contract | Start date, end date, term, auto-renews (yes/no), notice period, renewal date*, value, currency, billing frequency, payment method (text, never card details) |
-| data handled | None, internal, personal information, health information. Feeds compliance (§5.6) |
+| contract | Start date, end date, term in whole months, auto-renews (yes/no), notice period in whole days, renewal date*, value, currency (a three-letter code), billing frequency (monthly, quarterly, annually, one-off, usage-based), payment method (text, never card details). The renewal date is required on every vendor, an evaluated one included (decision 42) |
+| data handled | None, internal, personal information, health information. Feeds compliance (§5.6). It is the record's classification, so it is not a separate field |
 | data location | Countries or regions where the vendor stores or accesses our data. Needed for APP 8 |
-| due diligence | Status (not started, in review, approved, approved with conditions, rejected), risk rating, last reviewed, next review, reviewer (Person). Certifications held (ISO 27001, SOC 2, other) with expiry dates. DPA signed (yes/no, date). Breach notification terms. Sub-processors (text or links) |
-| documents | Attachments: contract, DPA, SOC 2 report, quotes |
+| due diligence | Status (not started, in review, approved, approved with conditions, rejected), risk rating (low, medium, high), last reviewed, next review, reviewer (Person). The next review is the record's review date (decision 43), every 12 months by default. Certifications held (ISO 27001, SOC 2, other) with expiry dates. DPA signed (yes/no, date). Breach notification terms. Sub-processors (text or links) |
+| documents | Attachments: contract, DPA, SOC 2 report, quotes. Not built: waits on attachments (LIT-24) |
 | Kelpie company | KelpieRef to the vendor's Company in Kelpie. Contacts come from Kelpie Positions (§8) |
+
+Category is one of SaaS, infrastructure, professional services, clinical software or other. The vendor list opens soonest renewal first and shows the contracting entity and renewal date (decision 44). The renewal date and the earliest certification expiry are indexed for the needs-attention view (LIT-33).
 
 Examples from this workspace: Adva, Kailo Hub, Render, the payout provider.
 
@@ -487,6 +489,10 @@ L1 and L2 can overlap: an early read-only MCP server helps seed content.
 | 39 | A **Person's free-text `capabilities` field is replaced by envelope tags** from the Company list. Supersedes decision 25 (LIT-23, §5.2, §5.3) |
 | 40 | **Audit entries for tags hold ids only**, no names, as record entries omit titles (LIT-23, §5.2, §5.6) |
 | 41 | A record has **at most 20 tags** (LIT-23, §5.2) |
+| 42 | A Vendor's **renewal date is required** on every vendor, an evaluated one included: it is then the date a decision is due. The term is in whole months and the notice period in whole days (LIT-28, §5.3) |
+| 43 | A Vendor's **next due-diligence review is the record's review date**, with a 12-month interval to confirm. There is no separate field (LIT-28, §5.3, §5.6) |
+| 44 | **Record types declare their list sorts and columns**: date fields a list may sort on, a default sort, and fields shown as columns. The vendor list opens soonest renewal first (LIT-28, §5.1, ADR-0010) |
+| 45 | **Vendors can be in any workspace.** The contracting entity, Literad, Nextrad or both, is a required field (LIT-28, §3, §5.3) |
 
 ### To decide
 
