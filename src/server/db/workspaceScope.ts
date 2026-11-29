@@ -4,7 +4,7 @@ import type { SQL } from 'drizzle-orm'
 import type { WorkspaceRole } from '../workspaceRole.ts'
 import { workspaceRoleSchema } from '../workspaceRole.ts'
 import type { DatabaseExecutor } from './connection.ts'
-import { auditEntry, record, recordLink, workspace, workspaceInvitation, workspaceMember } from './schema/index.ts'
+import { auditEntry, record, recordLink, recordTag, tag, workspace, workspaceInvitation, workspaceMember } from './schema/index.ts'
 
 /**
  * Workspace isolation, in one place (plan §3).
@@ -30,7 +30,7 @@ import { auditEntry, record, recordLink, workspace, workspaceInvitation, workspa
  * equals, so those entries are outside every scope. Only a platform admin
  * reads them (services/audit.ts).
  */
-export const WORKSPACE_OWNED_TABLES = [workspaceMember, workspaceInvitation, auditEntry, record, recordLink] as const
+export const WORKSPACE_OWNED_TABLES = [workspaceMember, workspaceInvitation, auditEntry, record, recordLink, tag, recordTag] as const
 
 export type WorkspaceOwnedTable = (typeof WORKSPACE_OWNED_TABLES)[number]
 

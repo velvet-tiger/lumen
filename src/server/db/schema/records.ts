@@ -11,7 +11,7 @@ import { WORKSPACE_SLUG_PATTERN, workspace } from './workspaces.ts'
  * (`src/server/records/`), so `type` and `status` have no CHECK here: adding
  * a type or a status is a code change, not a migration.
  *
- * Capabilities (LIT-23), revisions (LIT-21) and links (`links.ts`, LIT-22)
+ * Tags (`tags.ts`, LIT-23), revisions (LIT-21) and links (`links.ts`, LIT-22)
  * get their own tables. `revision` is the optimistic-concurrency counter only.
  */
 
