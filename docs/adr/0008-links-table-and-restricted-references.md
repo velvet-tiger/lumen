@@ -48,6 +48,7 @@ Plan §5.4 asks for named links between records, shown on both ends, across work
 - A restricted reference still shows that a record exists in workspace X, and the link's kind and label hint at its type. The plan accepts this (§5.4).
 - A link's audit entry names the target's id even when the target's workspace is one the source workspace's owners cannot read. It is an id, not content.
 - A caller outside Company sees a current Person's name at the end of a link, which tells them that end is a Person. Decision 22 already shows these names to every member.
+- An archived Person shows as a plain restricted reference, while a current one shows by name. The link's kind and label already say the end is a Person, so a caller outside Company can tell that Person is archived. Owner candidates already leave archived Persons out, so this was mostly inferable before.
 - A Person's manager stays in the typed fields (decision 24) until a follow-up moves it to a link.
 - Link changes are audited only in the source record's workspace. An owner of the target's workspace does not see `link.created` or `link.deleted` for links to their records in their own audit view. A hard delete removes its incoming links by cascade with no `link.deleted` entry: only the count in `record.deleted`, in the deleted record's workspace.
 - A link to an archived record in a workspace the caller cannot reach can be removed, so "an archived record loses no link" holds only for those who can see it.
