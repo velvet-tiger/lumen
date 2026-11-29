@@ -11,6 +11,7 @@ import { linkRoutes } from './routes/links.ts'
 import { recordRoutes } from './routes/records.ts'
 import { guardAuthEndpoints } from './routes/requireSession.ts'
 import { sessionRoutes } from './routes/session.ts'
+import { tagRoutes } from './routes/tags.ts'
 import { workspaceRoutes } from './routes/workspaces.ts'
 import { safeErrorMessage } from './safeErrorMessage.ts'
 import type { AuditService } from './services/audit.ts'
@@ -19,6 +20,7 @@ import type { LinkService } from './services/links.ts'
 import type { PlatformAdminService } from './services/platformAdmin.ts'
 import type { RecordService } from './services/records.ts'
 import type { SessionAccessRules } from './services/session.ts'
+import type { TagService } from './services/tags.ts'
 import type { WorkspaceService } from './services/workspaces.ts'
 import { serveWebBundle } from './webBundle.ts'
 
@@ -44,6 +46,8 @@ export interface AppDependencies {
   readonly recordTypes: RecordTypeRegistry
   /** Links between records, checked against `recordTypes`. */
   readonly links: LinkService
+  /** Each workspace's tags. A record's tags change through `records`. */
+  readonly tags: TagService
   /** The public origin (BETTER_AUTH_URL). Changes with a session cookie must come from it. */
   readonly publicOrigin: string
   /** Directory of the built UI to serve, or null to serve the API only (development, tests). */
@@ -79,6 +83,7 @@ export function createApp(dependencies: AppDependencies): Hono {
     recordRoutes({ ...sessionChecks, records: dependencies.records, registry: dependencies.recordTypes, publicOrigin: dependencies.publicOrigin }),
   )
   app.route('/', linkRoutes({ ...sessionChecks, links: dependencies.links, publicOrigin: dependencies.publicOrigin }))
+  app.route('/', tagRoutes({ ...sessionChecks, tags: dependencies.tags, publicOrigin: dependencies.publicOrigin }))
   // Better Auth routes its own paths: sign-in, the Google callback, sign-out,
   // and its session endpoints. The guard first ends any session whose access
   // was withdrawn, which Better Auth itself would still accept.

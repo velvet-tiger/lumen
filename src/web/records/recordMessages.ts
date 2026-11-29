@@ -34,6 +34,7 @@ const RECORD_MESSAGE_TABLE: Readonly<Record<string, string>> = {
   too_large: 'That is too long to save. Shorten the body or the fields.',
   invalid_fields: 'Some fields need fixing. Each one says what is wrong.',
   invalid_review_by: 'Enter the review date as a date.',
+  tag_invalid: 'One of the tags is not in this workspace’s list, or is archived. An archived tag can stay on a record that has it, but cannot be added.',
   archived: 'This record is archived. Restore it before changing it.',
   already_archived: 'This record is already archived.',
   not_archived: 'This record is not archived.',
@@ -79,4 +80,31 @@ export const KNOWN_LINK_REFUSAL_CODES: readonly string[] = [...LINK_MESSAGES.key
 /** A readable message for a refusal from a link route. */
 export function linkRefusalMessage(code: string): string {
   return LINK_MESSAGES.get(code) ?? recordRefusalMessage(code)
+}
+
+/**
+ * What to tell a person when a tag route refuses: each key is an `error`
+ * code from `src/server/routes/tags.ts`. Every code has its own wording,
+ * because a tag's `not_found` or `forbidden` is not a record's.
+ */
+const TAG_MESSAGE_TABLE: Readonly<Record<string, string>> = {
+  not_found: 'Lumen could not find that tag. It may have been deleted, or you may no longer have access.',
+  forbidden: 'Only an editor or owner of this workspace can change its tags.',
+  invalid_input: 'Enter a tag name of 1 to 80 characters.',
+  invalid_request: 'Lumen could not read that request. Check the name and try again.',
+  too_large: 'That name is too long. Keep it to 80 characters.',
+  tag_name_taken: 'This workspace already has a tag with that name. Names count as the same whatever their capitals.',
+  tag_in_use: 'Records still carry this tag, so it cannot be deleted. Archive it instead: it leaves the pickers and stays on those records.',
+  already_archived: 'This tag is already archived.',
+  not_archived: 'This tag is not archived.',
+}
+
+const TAG_MESSAGES: ReadonlyMap<string, string> = new Map(Object.entries(TAG_MESSAGE_TABLE))
+
+/** Every tag code with its own message. */
+export const KNOWN_TAG_REFUSAL_CODES: readonly string[] = [...TAG_MESSAGES.keys()]
+
+/** A readable message for a refusal from a tag route. */
+export function tagRefusalMessage(code: string): string {
+  return TAG_MESSAGES.get(code) ?? refusalMessage(code)
 }

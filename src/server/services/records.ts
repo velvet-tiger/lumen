@@ -24,6 +24,9 @@ import { deleteArchivedRecordAtRevision, insertRecord, lockRecordForUpdateForPla
 import type { NewRecordRow, RecordChanges, RecordState } from '../db/recordWrites.ts'
 import { findPersonIdByEmail, hasAccountWithEmail, listDirectoryPersonLinks, listDirectoryPersonNames, listOwnedRecords, namesPersonAsManager } from '../db/personReads.ts'
 import { lockPersonDirectory } from '../db/personWrites.ts'
+import { classifyTagConstraint } from '../db/tagConstraints.ts'
+import { listTagsOnRecords } from '../db/tagReads.ts'
+import { lockTagsForShare, replaceRecordTags } from '../db/tagWrites.ts'
 import { lockMembershipForShare } from '../db/workspaceWrites.ts'
 import { findReachableWorkspace, loadWorkspaceScope } from '../db/workspaceScope.ts'
 import type { ScopedWorkspace, WorkspaceScope } from '../db/workspaceScope.ts'
@@ -61,13 +64,22 @@ import type { SignedInAccount } from './session.ts'
  * Every write commits with its audit entry. The log stream carries ids only,
  * never an email address or a title.
  *
- * Lists filter by type, status, owner and typed text or yes/no fields, and
- * sort by last update, title or review date, each with its own cursor.
+ * Lists filter by type, status, owner, one tag and typed text or yes/no
+ * fields, and sort by last update, title or review date, each with its own
+ * cursor.
+ *
+ * Tags are part of the envelope (ADR-0009): they change through create and
+ * update, so a change of tags makes a revision, needs the expected revision,
+ * and records `record.updated`. A record carries tags from its own
+ * workspace only. A tag being added must not be archived; one the record
+ * already has stays when it is archived. The workspace's tag list is its own
+ * service (`services/tags.ts`).
  *
  * Links are their own service (`services/links.ts`). A hard delete removes
- * every link touching the record and counts them in its audit entry.
+ * every link touching the record and counts them in its audit entry. It
+ * takes the record's tags off too.
  *
- * Not built here: capabilities (LIT-23), revision history (LIT-21).
+ * Not built here: revision history (LIT-21).
  */
 
 /** Someone signed in, acting on their own behalf. `WorkspaceCaller` fits this shape. */
@@ -115,6 +127,8 @@ export type RecordRefusal =
   | 'invalid_fields'
   /** Not a `YYYY-MM-DD` date. */
   | 'invalid_review_by'
+  /** A tag is not one of the workspace's, or one being added is archived. */
+  | 'tag_invalid'
   /** An archived record cannot be changed. Restore it first. */
   | 'archived'
   | 'already_archived'
@@ -140,7 +154,19 @@ export interface RecordView {
   readonly archivedAt: Date | null
   readonly createdAt: Date
   readonly updatedAt: Date
+  /** By name, ignoring case. */
+  readonly tags: readonly RecordTagView[]
 }
+
+/** A tag on a record. An archived tag stays on the records that have it. */
+export interface RecordTagView {
+  readonly id: string
+  readonly name: string
+  readonly archived: boolean
+}
+
+/** The most tags one record may carry. */
+export const RECORD_TAGS_MAX = 20
 
 type Refused = { readonly kind: 'refused'; readonly refusal: RecordRefusal; readonly issues: readonly RecordIssue[] }
 
@@ -175,9 +201,11 @@ export interface CreateRecordInput {
   readonly classification?: Classification | string | null
   /** Today plus the type's review interval when left out. Null for no review date. */
   readonly reviewBy?: string | null
+  /** Current tags of the record's workspace, at most RECORD_TAGS_MAX, each once. None when left out. */
+  readonly tagIds?: readonly string[]
 }
 
-/** Only what is given changes. `fields` replaces the fields as a whole. */
+/** Only what is given changes. `fields` and `tagIds` each replace the whole. */
 export interface RecordChangeInput {
   readonly title?: string
   readonly slug?: string
@@ -188,6 +216,8 @@ export interface RecordChangeInput {
   /** Checked against the scale: anything else is refused as `invalid_classification`. */
   readonly classification?: Classification | string | null
   readonly reviewBy?: string | null
+  /** Tags of the record's workspace. A tag being added must not be archived; one the record has may stay. */
+  readonly tagIds?: readonly string[]
 }
 
 export interface UpdateRecordInput {
@@ -204,6 +234,8 @@ export interface ListRecordsInput {
   readonly status?: string
   /** Only records this Person owns. */
   readonly ownerId?: string
+  /** Only records with this tag, by id. A tag the workspace does not have matches nothing, like an unknown owner. */
+  readonly tag?: string
   /**
    * Typed fields that must equal these values, compared as text. Needs
    * `type`, and each key must be a top-level string or boolean field of it.
@@ -315,6 +347,10 @@ const idSchema = z.string().min(1).max(ID_MAX_CHARACTERS)
 const reviewBySchema = storableDateSchema.nullable()
 const revisionSchema = z.number().int().min(1)
 const bodySchema = z.string().max(RECORD_BODY_MAX_CHARACTERS)
+const tagIdsSchema = z
+  .array(idSchema)
+  .max(RECORD_TAGS_MAX, { message: `A record can have at most ${RECORD_TAGS_MAX} tags` })
+  .refine((ids) => new Set(ids).size === ids.length, { message: 'Name each tag once' })
 
 const createInputSchema = z
   .object({
@@ -327,6 +363,7 @@ const createInputSchema = z
     fields: z.unknown(),
     classification: classificationSchema.nullable().optional(),
     reviewBy: reviewBySchema.optional(),
+    tagIds: tagIdsSchema.optional(),
   })
   .strict()
 
@@ -340,6 +377,7 @@ const changesSchema = z
     fields: z.unknown().optional(),
     classification: classificationSchema.nullable().optional(),
     reviewBy: reviewBySchema.optional(),
+    tagIds: tagIdsSchema.optional(),
   })
   .strict()
   .refine((changes) => Object.values(changes).some((value) => value !== undefined), { message: 'Name at least one change' })
@@ -366,6 +404,7 @@ const listInputSchema = z
     type: typeNameSchema.optional(),
     status: z.string().min(1).max(100).optional(),
     ownerId: idSchema.optional(),
+    tag: idSchema.optional(),
     fields: z
       .record(fieldKeySchema, z.string().max(500))
       .refine((fields) => Object.keys(fields).length <= FIELD_FILTERS_MAX, { message: `Filter on at most ${FIELD_FILTERS_MAX} fields` })
@@ -456,7 +495,7 @@ async function reach(db: Database, caller: RecordCaller, workspaceSlug: string, 
  * `StoredRecordMismatchError` for a row that breaks its type: that is a bug,
  * not something the caller can fix.
  */
-function toView(registry: RecordTypeRegistry, row: RecordRow): RecordView {
+function toView(registry: RecordTypeRegistry, row: RecordRow, tags: readonly RecordTagView[]): RecordView {
   const mismatch = (problem: string) => new StoredRecordMismatchError(`Stored record ${row.id} (type "${row.type}") ${problem}`)
   const definition = registry.find(row.type)
 
@@ -477,7 +516,59 @@ function toView(registry: RecordTypeRegistry, row: RecordRow): RecordView {
   // The database allows only the scale, so a parse failure is a broken constraint.
   const classification = classificationSchema.nullable().parse(row.classification)
 
-  return { ...row, fields: fields.data, classification }
+  return { ...row, fields: fields.data, classification, tags }
+}
+
+/** The tags on each of these records, through the caller's scope. A record with none is missing from the map. */
+async function tagsOnRecords(db: DatabaseExecutor, scope: WorkspaceScope, recordIds: readonly string[]): Promise<ReadonlyMap<string, readonly RecordTagView[]>> {
+  const byRecord = new Map<string, RecordTagView[]>()
+
+  for (const row of await listTagsOnRecords(db, scope, recordIds)) {
+    byRecord.set(row.recordId, [...(byRecord.get(row.recordId) ?? []), { id: row.id, name: row.name, archived: row.archivedAt !== null }])
+  }
+
+  return byRecord
+}
+
+/** Stored rows as callers see them, with their tags read through the caller's scope. */
+async function toViews(db: DatabaseExecutor, registry: RecordTypeRegistry, scope: WorkspaceScope, rows: readonly RecordRow[]): Promise<readonly RecordView[]> {
+  const tags = await tagsOnRecords(db, scope, rows.map((row) => row.id))
+
+  return rows.map((row) => toView(registry, row, tags.get(row.id) ?? []))
+}
+
+/** One stored row as the caller sees it. */
+async function toViewOf(db: DatabaseExecutor, registry: RecordTypeRegistry, scope: WorkspaceScope, row: RecordRow): Promise<RecordView> {
+  const [view] = await toViews(db, registry, scope, [row])
+
+  if (view === undefined) {
+    throw new Error(`Record ${row.id} gave no view`)
+  }
+
+  return view
+}
+
+/**
+ * Checks, inside a record write's transaction, the tags it will set. Each
+ * must be a tag of the record's workspace; one being added must not be
+ * archived, while one in `kept` (the record has it now) may be. Each is
+ * locked for share until commit, so an archive or delete of one waits for
+ * the write, and one that committed first stops it. Null when they may be set.
+ */
+async function tagsRefusal(
+  tx: DatabaseExecutor,
+  scope: WorkspaceScope,
+  workspaceId: string,
+  tagIds: readonly string[],
+  kept: ReadonlySet<string>,
+): Promise<RecordRefusal | null> {
+  const locked = await lockTagsForShare(tx, scope, workspaceId, tagIds)
+
+  if (locked.length !== tagIds.length) {
+    return 'tag_invalid'
+  }
+
+  return locked.some((tag) => tag.archivedAt !== null && !kept.has(tag.id)) ? 'tag_invalid' : null
 }
 
 /** Why the owner may not own a record, or null when it may. Only a current Person in Company can own (plan §3, §4). */
@@ -589,12 +680,17 @@ async function managerRefusal(db: DatabaseExecutor, manager: string, personId: s
 /** What a write transaction gives back: what it wrote, or why it wrote nothing. */
 type Committed<Value> = { readonly kind: 'written'; readonly value: Value } | { readonly kind: 'refused'; readonly refusal: RecordRefusal }
 
-/** Runs a write, turning a known record constraint violation into its refusal. Anything else is thrown. */
+/** A record write's tag key violation: a tag went between the check and the insert. */
+function tagRefusalOf(error: unknown): 'tag_invalid' | null {
+  return classifyTagConstraint(error, 'record') === 'tag_invalid' ? 'tag_invalid' : null
+}
+
+/** Runs a write, turning a known record or record-tag constraint violation into its refusal. Anything else is thrown. */
 async function refusingOnConstraint<Value>(context: RecordConstraintContext, write: () => Promise<Committed<Value>>): Promise<Committed<Value>> {
   try {
     return await write()
   } catch (error: unknown) {
-    const refusal = classifyRecordConstraint(error, context)
+    const refusal = classifyRecordConstraint(error, context) ?? (context === 'write' ? tagRefusalOf(error) : null)
 
     if (refusal === null) {
       throw error
@@ -725,8 +821,10 @@ async function createRecord(
     return prepared
   }
 
+  const { scope } = reached.value
+  const tagIds = parsed.value.tagIds ?? []
   const written = await refusingOnConstraint('write', () =>
-    db.transaction(async (tx): Promise<Committed<RecordRow>> => {
+    db.transaction(async (tx): Promise<Committed<RecordView>> => {
       const denied = await writeAccessRefusal(tx, caller, prepared.value.row.workspaceId)
 
       if (denied !== null) {
@@ -739,10 +837,17 @@ async function createRecord(
         return { kind: 'refused', refusal: personProblem }
       }
 
+      const tagProblem = await tagsRefusal(tx, scope, prepared.value.row.workspaceId, tagIds, new Set())
+
+      if (tagProblem !== null) {
+        return { kind: 'refused', refusal: tagProblem }
+      }
+
       const row = await insertRecord(tx, prepared.value.row)
 
+      await replaceRecordTags(tx, scope, { workspaceId: row.workspaceId, recordId: row.id }, tagIds)
       await recordAuditEntry(drizzleAuditWriter(tx), auditEntryFor(caller, 'record.created', row))
-      return { kind: 'written', value: row }
+      return { kind: 'written', value: await toViewOf(tx, registry, scope, row) }
     }),
   )
 
@@ -751,7 +856,7 @@ async function createRecord(
   }
 
   logger.info('records: created', logFields(caller, written.value))
-  return ok(toView(registry, written.value))
+  return ok(written.value)
 }
 
 /** The record writes that share one shape of details. A hard delete also counts its links (`deleteAuditEntryFor`). */
@@ -787,7 +892,7 @@ function deleteAuditEntryFor(caller: RecordCaller, row: RecordRow, links: number
 }
 
 /** What the log stream gets about a write: ids, the type and the revision. */
-function logFields(caller: RecordCaller, row: RecordRow): Readonly<Record<string, string | number>> {
+function logFields(caller: RecordCaller, row: Pick<RecordRow, 'workspaceId' | 'id' | 'type' | 'revision'>): Readonly<Record<string, string | number>> {
   return { workspaceId: row.workspaceId, recordId: row.id, type: row.type, revision: row.revision, by: caller.account.id }
 }
 
@@ -805,7 +910,7 @@ async function getRecord(
 
   const row = await findRecord(dependencies.db, reached.value.scope, reached.value.workspace.id, recordId)
 
-  return row === null ? refused('not_found') : ok(toView(dependencies.registry, row))
+  return row === null ? refused('not_found') : ok(await toViewOf(dependencies.db, dependencies.registry, reached.value.scope, row))
 }
 
 const cursorSchema = z.discriminatedUnion('s', [
@@ -960,6 +1065,7 @@ async function listRecordPage(
     type: type ?? null,
     status: parsed.value.status ?? null,
     ownerId: parsed.value.ownerId ?? null,
+    tagId: parsed.value.tag ?? null,
     fieldEquals: filters.value.fieldEquals,
     includeArchived: includeArchived ?? false,
     sort,
@@ -970,7 +1076,7 @@ async function listRecordPage(
   const last = page.at(-1)
 
   return ok({
-    records: page.map(({ row }) => toView(registry, row)),
+    records: await toViews(db, registry, reached.value.scope, page.map(({ row }) => row)),
     nextCursor: rows.length > limit && last !== undefined ? encodeRecordCursor(last.position) : null,
   })
 }
@@ -1001,7 +1107,7 @@ async function getPerson(dependencies: RecordServiceDependencies, caller: Record
     return refused('not_found')
   }
 
-  const person = toView(registry, row)
+  const person = await toViewOf(db, registry, reached.value.scope, row)
   const owned = await listOwnedRecords(db, reached.value.scope, person.id, OWNED_RECORDS_MAX + 1)
   const email = stringValue(person.fields.email)
   const hasAccount = email !== null && (await hasAccountWithEmail(db, email))
@@ -1052,7 +1158,7 @@ async function reachForChange(
     return refused('not_found')
   }
 
-  const view = toView(dependencies.registry, row)
+  const view = await toViewOf(dependencies.db, dependencies.registry, reached.value.scope, row)
 
   return row.revision === expectedRevision ? ok({ reached: reached.value, row, view }) : { kind: 'stale', current: view }
 }
@@ -1072,14 +1178,20 @@ async function applyChange(
     readonly changes: RecordChanges
     /** The Person rules for this change; `lock` to take the directory lock only; null for a record of another type. */
     readonly person: PersonWrite | 'lock' | null
+    /** The tags the record will carry, replacing those it has; null to leave them. */
+    readonly tagIds: readonly string[] | null
   },
 ): Promise<RecordWriteOutcome<RecordView>> {
   const { db, registry, logger } = dependencies
-  const { reached, row } = change.target
+  const { reached, row, view } = change.target
   const revisionTarget = { workspaceId: reached.workspace.id, recordId: row.id, revision: row.revision, state: change.state }
+  const recordTags = { workspaceId: reached.workspace.id, recordId: row.id }
+  // The tags at the revision the change is based on. If the record is still at it when the update runs, they are its tags now:
+  // every change of tags makes a revision.
+  const kept = new Set(view.tags.map((tag) => tag.id))
 
   const written = await refusingOnConstraint('write', () =>
-    db.transaction(async (tx): Promise<Committed<RecordRow | null>> => {
+    db.transaction(async (tx): Promise<Committed<RecordView | null>> => {
       const denied = await writeAccessRefusal(tx, caller, reached.workspace.id)
 
       if (denied !== null) {
@@ -1092,13 +1204,24 @@ async function applyChange(
         return { kind: 'refused', refusal: personProblem }
       }
 
-      const updated = await updateRecordAtRevision(tx, reached.scope, revisionTarget, change.changes)
+      const tagProblem = change.tagIds === null ? null : await tagsRefusal(tx, reached.scope, reached.workspace.id, change.tagIds, kept)
 
-      if (updated !== null) {
-        await recordAuditEntry(drizzleAuditWriter(tx), auditEntryFor(caller, change.action, updated))
+      if (tagProblem !== null) {
+        return { kind: 'refused', refusal: tagProblem }
       }
 
-      return { kind: 'written', value: updated }
+      const updated = await updateRecordAtRevision(tx, reached.scope, revisionTarget, change.changes)
+
+      if (updated === null) {
+        return { kind: 'written', value: null }
+      }
+
+      if (change.tagIds !== null) {
+        await replaceRecordTags(tx, reached.scope, recordTags, change.tagIds)
+      }
+
+      await recordAuditEntry(drizzleAuditWriter(tx), auditEntryFor(caller, change.action, updated))
+      return { kind: 'written', value: await toViewOf(tx, registry, reached.scope, updated) }
     }),
   )
 
@@ -1109,11 +1232,11 @@ async function applyChange(
   if (written.value === null) {
     const current = await findRecord(db, reached.scope, reached.workspace.id, row.id)
 
-    return current === null ? refused('not_found') : { kind: 'stale', current: toView(registry, current) }
+    return current === null ? refused('not_found') : { kind: 'stale', current: await toViewOf(db, registry, reached.scope, current) }
   }
 
   logger.info(`records: ${change.action.slice('record.'.length)}`, logFields(caller, written.value))
-  return ok(toView(registry, written.value))
+  return ok(written.value)
 }
 
 type ParsedChanges = z.infer<typeof changesSchema>
@@ -1132,7 +1255,7 @@ async function prepareChanges(
   dependencies: RecordServiceDependencies,
   view: RecordView,
   changes: ParsedChanges,
-): Promise<RecordOutcome<{ readonly changes: RecordChanges; readonly fields: RecordFields }>> {
+): Promise<RecordOutcome<{ readonly changes: RecordChanges; readonly fields: RecordFields; readonly tagIds: readonly string[] | null }>> {
   const definition = dependencies.registry.find(view.type)
 
   // toView has already read this record through its type.
@@ -1164,11 +1287,16 @@ async function prepareChanges(
     }
   }
 
-  const { fields: _replaced, ...envelopeChanges } = changes
+  // Tags live in their own table, so they are not a column change.
+  const { fields: _replaced, tagIds, ...envelopeChanges } = changes
 
   const nextFields = fields === null ? view.fields : fields.fields
 
-  return ok({ changes: { ...envelopeChanges, ...(fields === null ? {} : { fields: fields.fields }), updatedAt: dependencies.now() }, fields: nextFields })
+  return ok({
+    changes: { ...envelopeChanges, ...(fields === null ? {} : { fields: fields.fields }), updatedAt: dependencies.now() },
+    fields: nextFields,
+    tagIds: tagIds ?? null,
+  })
 }
 
 async function updateRecord(
@@ -1206,6 +1334,7 @@ async function updateRecord(
     action: 'record.updated',
     changes: changes.value.changes,
     person: personWriteFor(target.value, changes.value.fields),
+    tagIds: changes.value.tagIds,
   })
 }
 
@@ -1244,6 +1373,7 @@ async function moveRecord(
     // Lock only: an archive must not slip between a write's manager check and its commit. No Company
     // check, so a Person left outside Company can still be archived, and then deleted.
     person: target.value.view.type === PERSON_RECORD_TYPE ? 'lock' : null,
+    tagIds: null,
   })
 }
 

@@ -3,7 +3,7 @@ import type { SQL } from 'drizzle-orm'
 import { z } from 'zod'
 
 import type { Database, DatabaseExecutor } from './connection.ts'
-import { record, workspace } from './schema/index.ts'
+import { record, recordTag, workspace } from './schema/index.ts'
 import { withinScope } from './workspaceScope.ts'
 import type { WorkspaceScope } from './workspaceScope.ts'
 
@@ -63,6 +63,8 @@ export interface RecordPageQuery {
   readonly type: string | null
   readonly status: string | null
   readonly ownerId: string | null
+  /** Only records carrying this tag. */
+  readonly tagId: string | null
   readonly fieldEquals: readonly RecordFieldEquals[]
   readonly includeArchived: boolean
   readonly sort: RecordSort
@@ -182,6 +184,13 @@ function pageConditions(scope: WorkspaceScope, workspaceId: string, query: Recor
 
   if (query.ownerId !== null) {
     parts.push(eq(record.ownerId, query.ownerId))
+  }
+
+  if (query.tagId !== null) {
+    // A record's tags are in its own workspace, so the record's scope covers them.
+    parts.push(
+      sql`exists (select 1 from ${recordTag} where ${recordTag.recordId} = ${record.id} and ${recordTag.workspaceId} = ${record.workspaceId} and ${recordTag.tagId} = ${query.tagId})`,
+    )
   }
 
   for (const field of query.fieldEquals) {
