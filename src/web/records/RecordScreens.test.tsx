@@ -644,7 +644,7 @@ describe('the people directory', () => {
     const owns = within(await screen.findByRole('region', { name: 'Owns' }))
     expect(await owns.findByRole('link', { name: 'First project' })).toHaveAttribute('href', '/w/alpha/projects/w-1')
     expect(owns.getByText('Project in Alpha')).toBeInTheDocument()
-    expect(owns.getByText('Signs in to Lumen with this work email.')).toBeInTheDocument()
+    expect(owns.getByText('A Lumen account uses this work email.')).toBeInTheDocument()
   })
 
   it('creates a Person with the fixed classification, a list of capabilities and a manager', async () => {

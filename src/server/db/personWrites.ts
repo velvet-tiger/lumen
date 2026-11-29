@@ -9,7 +9,9 @@ import { PERSON_DIRECTORY_SLUG } from '../records/personType.ts'
  * Person write and every hard delete takes it first, so two of them cannot both
  * pass the manager and email checks, and a delete cannot remove a manager that
  * a write is naming (plan §5.3). A second caller waits for the first to commit.
+ * `no key update` leaves foreign-key inserts into Company free, so other writes
+ * there do not wait.
  */
 export async function lockPersonDirectory(tx: DatabaseExecutor): Promise<void> {
-  await tx.select({ id: workspace.id }).from(workspace).where(eq(workspace.slug, PERSON_DIRECTORY_SLUG)).for('update')
+  await tx.select({ id: workspace.id }).from(workspace).where(eq(workspace.slug, PERSON_DIRECTORY_SLUG)).for('no key update')
 }

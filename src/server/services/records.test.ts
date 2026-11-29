@@ -13,7 +13,7 @@ import type { TestDatabase } from '../testing/database.ts'
 import { createRecordingLogger } from '../testing/logger.ts'
 import { createRecordTeam, okValue, recordCaller, testNote, testRecordService, testRecordTypes, startTransactionOnOwnConnection, waitUntilWaitingOnLock, withStepBeforeTransaction, withTransactionSteps } from '../testing/records.ts'
 import type { BlockedTransaction } from '../testing/records.ts'
-import { addMembership, createTestWorkspace } from '../testing/workspaces.ts'
+import { addMembership, archiveDirectoryPersons, createTestWorkspace } from '../testing/workspaces.ts'
 import { createRecordService, encodeRecordCursor, StoredRecordMismatchError } from './records.ts'
 import type { RecordCaller } from './records.ts'
 
@@ -403,6 +403,7 @@ describe('listing with filters and sorts', () => {
 
 describe('owner candidates', () => {
   it('lists current Persons in Company, by name, to a caller in any workspace, and none to a caller in none', async () => {
+    await archiveDirectoryPersons(database.db)
     const mine = await team('owners-mine')
     const records = service()
     const inCompany = (title: string, status: string) =>

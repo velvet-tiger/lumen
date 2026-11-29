@@ -31,7 +31,7 @@ function OwnedList({ page }: { readonly page: PersonPage }) {
   return (
     <>
       <p className="text-sm text-ink-muted">
-        {page.hasAccount ? 'Signs in to Lumen with this work email.' : 'No Lumen account signs in with this work email yet.'}
+        {page.hasAccount ? 'A Lumen account uses this work email.' : 'No Lumen account uses this work email yet.'}
       </p>
       {page.owned.length === 0 ? (
         <p className="rounded-lg border border-border p-4 text-ink-muted">Owns no current records in the workspaces you can see.</p>

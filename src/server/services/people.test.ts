@@ -12,6 +12,7 @@ import { connectTestDatabase } from '../testing/database.ts'
 import type { TestDatabase } from '../testing/database.ts'
 import { silentLogger } from '../testing/logger.ts'
 import { okValue, recordCaller } from '../testing/records.ts'
+import { OWNED_RECORDS_MAX } from './records.ts'
 import { addMembership, createTestWorkspace, ensureDirectoryWorkspace } from '../testing/workspaces.ts'
 import type { TestWorkspace } from '../testing/workspaces.ts'
 import { createRecordService } from './records.ts'
@@ -102,6 +103,14 @@ describe('where Persons live', () => {
     const project = { type: 'project', title: 'Owned', status: 'active', body: '', fields: {}, ownerId: stray } as const
 
     expect(refusalOf(await records.create(d.editor, d.company.slug, project))).toBe('invalid_owner')
+    expect((await records.listOwnerCandidates(d.editor)).map((candidate) => candidate.id)).not.toContain(stray)
+  })
+
+  it('needs the fixed classification named on create: it is not filled in', async () => {
+    const d = await directory('people-unclassified')
+    const { classification: _left, ...unclassified } = personInput('unclassified')
+
+    expect(refusalOf(await service().create(d.editor, d.company.slug, unclassified))).toBe('classification_required')
   })
 })
 
@@ -182,6 +191,16 @@ describe('manager', () => {
     expect(changed.fields).toMatchObject({ manager: lead.id, team: 'Ops' })
   })
 
+  it('may be archived, and the Persons they manage keep naming them', async () => {
+    const records = service()
+    const d = await directory('people-archive-manager')
+    const lead = okValue(await records.create(d.editor, d.company.slug, personInput('archive-lead')))
+    const dev = okValue(await records.create(d.editor, d.company.slug, personInput('archive-dev', { manager: lead.id })))
+
+    okValue(await records.archive(d.editor, d.company.slug, lead.id, { expectedRevision: 1 }))
+    expect(okValue(await records.get(d.editor, d.company.slug, dev.id)).fields.manager).toBe(lead.id)
+  })
+
   it('stops a hard delete while another Person names them', async () => {
     const records = service()
     const d = await directory('people-manager-delete')
@@ -224,6 +243,31 @@ describe('a Person page', () => {
     expect(page.ownedTruncated).toBe(false)
     expect(page.hasAccount).toBe(true)
     expect(okValue(await records.getPerson(d.editor, nobody.id)).hasAccount).toBe(false)
+  })
+
+  it('lists at most the cap, and says the list is cut short', async () => {
+    const records = service()
+    const d = await directory('people-cap')
+    const person = okValue(await records.create(d.editor, d.company.slug, personInput('cap')))
+    // Written straight to the table: the cap is what is under test, not the create path.
+    await database.db.insert(record).values(
+      Array.from({ length: OWNED_RECORDS_MAX + 1 }, (_, index) => ({
+        id: randomUUID(),
+        workspaceId: d.company.id,
+        type: 'project',
+        title: `Owned ${index}`,
+        slug: `owned-${randomUUID()}`,
+        status: 'active',
+        ownerId: person.id,
+        body: '',
+        fields: {},
+        revision: 1,
+      })),
+    )
+
+    const page = okValue(await records.getPerson(d.editor, person.id))
+    expect(page.owned).toHaveLength(OWNED_RECORDS_MAX)
+    expect(page.ownedTruncated).toBe(true)
   })
 
   it('is not_found for anyone outside Company, and for a record that is not a Person', async () => {

@@ -12,7 +12,7 @@ import { connectTestDatabase } from '../testing/database.ts'
 import type { TestDatabase } from '../testing/database.ts'
 import { silentLogger } from '../testing/logger.ts'
 import { testRecordTypes } from '../testing/records.ts'
-import { addMembership, as, createTestWorkspace, ensureDirectoryWorkspace, signInPerson } from '../testing/workspaces.ts'
+import { addMembership, archiveDirectoryPersons, as, createTestWorkspace, ensureDirectoryWorkspace, signInPerson } from '../testing/workspaces.ts'
 import type { SignedInPerson, TestWorkspace } from '../testing/workspaces.ts'
 import { encodeRecordCursor } from '../services/records.ts'
 import { listInputFromQuery } from './records.ts'
@@ -403,6 +403,7 @@ describe('roles and workspace isolation', () => {
   })
 
   it('offers as owners the Persons in Company, by name, to a member of any workspace', async () => {
+    await archiveDirectoryPersons(database.db)
     const w = await world('rec-owners')
     const candidatesSchema = z.object({ candidates: z.array(z.object({ id: z.string(), title: z.string(), workspace: z.object({ slug: z.string() }) })) })
     const candidatesFor = async (person: SignedInPerson) => candidatesSchema.parse(await (await w.app.request('/v1/owner-candidates', as(person))).json()).candidates
@@ -736,5 +737,43 @@ describe('a Person page', () => {
     }
 
     expect((await app.request(`/v1/people/${person.id}`)).status).toBe(401)
+  })
+})
+
+describe('Person refusals through the routes', () => {
+  it('answers outside Company with 422, a taken email with 409, and a bad manager with 422', async () => {
+    const app = createTestApp(database.db, silentLogger)
+    const editor = await signInPerson(database.db, app, 'rec-person-refusals')
+    const directory = await ensureDirectoryWorkspace(database.db)
+    const elsewhere = await createTestWorkspace(database.db, 'rec-person-refusals')
+    await addMembership(database.db, directory.id, editor.accountId, 'owner')
+    await addMembership(database.db, elsewhere.id, editor.accountId, 'owner')
+    const email = uniqueEmail('rec-person-refusals')
+    const body = (fields: Record<string, unknown>) => ({
+      type: 'person',
+      title: 'Refused Person',
+      slug: `refused-${randomUUID()}`,
+      status: 'active',
+      body: '',
+      classification: 'personal_information',
+      fields,
+    })
+    const post = async (slug: string, fields: Record<string, unknown>) => {
+      const response = await app.request(recordsPath(slug), as(editor, { method: 'POST', body: body(fields) }))
+      return { status: response.status, json: await response.json() }
+    }
+
+    const first = await created(await app.request(recordsPath(directory.slug), as(editor, { method: 'POST', body: body({ email }) })))
+
+    expect(await post(elsewhere.slug, { email: uniqueEmail('rec-elsewhere') })).toEqual({ status: 422, json: { error: 'person_outside_company' } })
+    expect(await post(directory.slug, { email })).toEqual({ status: 409, json: { error: 'email_taken' } })
+    expect(await post(directory.slug, { email: uniqueEmail('rec-no-manager'), manager: randomUUID() })).toEqual({ status: 422, json: { error: 'manager_invalid' } })
+
+    const loop = await app.request(
+      recordsPath(directory.slug, `/${first.id}`),
+      as(editor, { method: 'PATCH', body: { fields: { email, manager: first.id } }, headers: { 'if-match': '"1"' } }),
+    )
+    expect(loop.status).toBe(422)
+    expect(await loop.json()).toEqual({ error: 'manager_cycle' })
   })
 })

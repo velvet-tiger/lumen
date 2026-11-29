@@ -1225,7 +1225,8 @@ async function moveRecord(
     state: archiving ? 'active' : 'archived',
     action: archiving ? 'record.archived' : 'record.restored',
     changes: { archivedAt: archiving ? now : null, updatedAt: now },
-    person: null,
+    // Takes the directory lock, so an archive cannot slip between a write's manager check and its commit.
+    person: personWriteFor(target.value, target.value.view.fields),
   })
 }
 

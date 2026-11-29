@@ -64,6 +64,9 @@ describe('the Person type', () => {
     expect(isTimeZoneName('Australia/Sydney')).toBe(true)
     expect(isTimeZoneName('UTC')).toBe(true)
     expect(isTimeZoneName('Nowhere/Special')).toBe(false)
+    // Intl accepts these, but they are not the names it gives back.
+    expect(isTimeZoneName('australia/sydney')).toBe(false)
+    expect(isTimeZoneName('+10:00')).toBe(false)
   })
 
   it('is in the production registry, with a Person picker for the manager', () => {

@@ -414,7 +414,8 @@ function RecordForm({ workspace, section, type, candidates, base: initialBase }:
           control={control}
           value={form.values[control.key]}
           problems={problems}
-          candidates={candidates}
+          // A Person cannot be their own manager, so the record being edited is not offered.
+          candidates={base === null ? candidates : candidates.filter((candidate) => candidate.id !== base.id)}
           onChange={(value) => set({ values: { ...form.values, [control.key]: value } })}
         />
       ))}

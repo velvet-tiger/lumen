@@ -29,11 +29,19 @@ const TEXT_MAX_CHARACTERS = 200
 const SHORT_TEXT_MAX_CHARACTERS = 100
 const ADDRESS_MAX_CHARACTERS = 320
 
-/** True for a name the browser and the server both know as a time zone, such as `Australia/Sydney`. */
+/**
+ * True for a time zone name as Intl gives it back, such as `Australia/Sydney`.
+ * Intl also accepts offsets and other letter cases, which would be stored as
+ * typed, so the name must start with a letter, which rules out offsets such
+ * as `+10:00`, and match the one Intl resolves to.
+ */
 export function isTimeZoneName(value: string): boolean {
+  if (!/^[A-Za-z]/u.test(value)) {
+    return false
+  }
+
   try {
-    new Intl.DateTimeFormat('en-AU', { timeZone: value })
-    return true
+    return new Intl.DateTimeFormat('en-AU', { timeZone: value }).resolvedOptions().timeZone === value
   } catch (error: unknown) {
     if (error instanceof RangeError) {
       return false
@@ -51,7 +59,8 @@ const personFieldsSchema = z
       .max(ADDRESS_MAX_CHARACTERS)
       .toLowerCase()
       .meta({ title: 'Work email' }),
-    title: z.string().trim().max(TEXT_MAX_CHARACTERS).optional().meta({ title: 'Title' }),
+    // The record's title is the person's name, so this one is labelled apart from it.
+    title: z.string().trim().max(TEXT_MAX_CHARACTERS).optional().meta({ title: 'Job title' }),
     team: z.string().trim().max(SHORT_TEXT_MAX_CHARACTERS).optional().meta({ title: 'Team' }),
     capabilities: z
       .array(z.string().trim().min(1).max(SHORT_TEXT_MAX_CHARACTERS))
@@ -67,7 +76,12 @@ const personFieldsSchema = z
     employment: z.enum(EMPLOYMENT_TYPES).optional().meta({ title: 'Employment' }),
     startDate: storableDateSchema.optional().meta({ title: 'Start date' }),
     endDate: storableDateSchema.optional().meta({ title: 'End date' }),
-    location: z.string().trim().max(TEXT_MAX_CHARACTERS).optional().meta({ title: 'Location' }),
+    location: z
+      .string()
+      .trim()
+      .max(TEXT_MAX_CHARACTERS)
+      .optional()
+      .meta({ title: 'Location', description: 'The office or city they work from. Never a home address.' }),
     timezone: z
       .string()
       .max(SHORT_TEXT_MAX_CHARACTERS)

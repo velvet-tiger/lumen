@@ -1,12 +1,12 @@
 import { randomUUID } from 'node:crypto'
 
-import { eq } from 'drizzle-orm'
+import { and, eq, isNull } from 'drizzle-orm'
 import type { Hono } from 'hono'
 import { expect } from 'vitest'
 
 import { createInvitation } from '../auth/invitations.ts'
 import type { Database } from '../db/connection.ts'
-import { workspace, workspaceMember } from '../db/schema/index.ts'
+import { record, workspace, workspaceMember } from '../db/schema/index.ts'
 import { PERSON_DIRECTORY_SLUG } from '../records/personType.ts'
 import type { WorkspaceRole } from '../workspaceRole.ts'
 import { signInWithGoogle, testAuthConfig, uniqueEmail, workspaceClaims } from './auth.ts'
@@ -69,6 +69,21 @@ export async function ensureDirectoryWorkspace(db: Database): Promise<TestWorksp
   }
 
   return row
+}
+
+/**
+ * Archives every current Person in Company, written straight to the table.
+ * The test database outlives a run, and every test team adds a Person there,
+ * so a test of the capped owner-candidate list starts from none. Archived
+ * Persons still own their records. Only for tests that need the list short.
+ */
+export async function archiveDirectoryPersons(db: Database): Promise<void> {
+  const directory = await ensureDirectoryWorkspace(db)
+
+  await db
+    .update(record)
+    .set({ archivedAt: new Date() })
+    .where(and(eq(record.workspaceId, directory.id), eq(record.type, 'person'), isNull(record.archivedAt)))
 }
 
 export async function addMembership(db: Database, workspaceId: string, accountId: string, role: WorkspaceRole): Promise<void> {
