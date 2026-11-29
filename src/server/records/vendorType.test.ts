@@ -5,7 +5,7 @@ import { PERSON_PICKER_KEYWORD } from './fieldWidgets.ts'
 import { checkFields, envelopeRefusal } from './recordRules.ts'
 import { describeRecordType } from './recordTypes.ts'
 import { RECORD_TYPES } from './registry.ts'
-import { VENDOR_TYPE } from './vendorType.ts'
+import { holdsCardNumber, VENDOR_TYPE } from './vendorType.ts'
 
 /** The smallest vendor the type accepts. */
 const minimal = { contractingEntity: 'literad', renewalDate: '2027-07-01' } as const
@@ -15,6 +15,21 @@ function issuesOf(fields: unknown): readonly string[] | 'valid' | 'too_large' {
 
   return checked.kind === 'invalid' ? checked.issues.map((issue) => issue.path) : checked.kind
 }
+
+describe('a payment method', () => {
+  it('refuses a card number, written with spaces, dashes or neither, and keeps text that only mentions a card', () => {
+    for (const text of ['4111111111111111', '4111 1111 1111 1111', '4111-1111-1111-1111', 'Amex 3782 822463 10005', 'Visa 4222222222222 expires soon']) {
+      expect(holdsCardNumber(text), text).toBe(true)
+    }
+
+    for (const text of ['Company card', 'Invoice, 30 days', 'Card ending 1234', 'Direct debit from account ending 987654', 'PO 2026-11-30', '123 456 789 012']) {
+      expect(holdsCardNumber(text), text).toBe(false)
+    }
+
+    const checked = checkFields(VENDOR_TYPE, { ...minimal, paymentMethod: '5555-5555-5555-4444' })
+    expect(checked).toMatchObject({ kind: 'invalid', issues: [{ path: 'fields.paymentMethod', message: 'Name how we pay, not the card number' }] })
+  })
+})
 
 describe('the Vendor type', () => {
   it('needs an owner and a classification, and has the plan’s statuses', () => {
@@ -75,6 +90,7 @@ describe('the Vendor type', () => {
     expect(issuesOf({ ...minimal, certifications: [{ kind: 'pci', expiresOn: '2027-01-01' }] })).toEqual(['fields.certifications.0.kind'])
     expect(issuesOf({ ...minimal, subProcessors: [{ name: ' ' }] })).toEqual(['fields.subProcessors.0.name'])
     // There is no field for card details, and the schema is strict.
+    expect(issuesOf({ ...minimal, paymentMethod: 'Card 4111 1111 1111 1111' })).toEqual(['fields.paymentMethod'])
     expect(issuesOf({ ...minimal, cardNumber: '4111 1111 1111 1111' })).toEqual(['fields'])
   })
 

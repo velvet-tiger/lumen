@@ -46,6 +46,18 @@ const SUB_PROCESSORS_MAX = 100
 const MONTHS_MAX = 120
 const DAYS_MAX = 3_650
 
+/**
+ * A run of 13 to 19 digits, with single spaces or dashes allowed between
+ * them: the length of a payment card number, written as people write one.
+ * Lumen never holds card details (AGENTS.md), so such text is refused.
+ */
+const CARD_NUMBER_LIKE = /\d(?:[ -]?\d){12,18}/u
+
+/** True when the text holds what looks like a card number. Pure. */
+export function holdsCardNumber(text: string): boolean {
+  return CARD_NUMBER_LIKE.test(text)
+}
+
 const webAddressSchema = z
   .url({ protocol: /^https?$/u, error: 'Use a web address that starts with https:// or http://' })
   .max(ADDRESS_MAX_CHARACTERS)
@@ -93,6 +105,7 @@ const vendorFieldsSchema = z
       .string()
       .trim()
       .max(TEXT_MAX_CHARACTERS)
+      .refine((text) => !holdsCardNumber(text), { message: 'Name how we pay, not the card number' })
       .optional()
       .meta({ title: 'Contract: payment method', description: 'How we pay, such as "Company card" or "Invoice". Never card details.' }),
     dataLocations: z

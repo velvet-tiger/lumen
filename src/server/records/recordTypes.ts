@@ -1,6 +1,7 @@
 import { z } from 'zod'
 
 import type { Classification } from './classification.ts'
+import { PERSON_PICKER_KEYWORD } from './fieldWidgets.ts'
 import { fieldSortKey, isBuiltInRecordSort } from './recordSorts.ts'
 import type { RecordSort } from './recordSorts.ts'
 
@@ -172,6 +173,41 @@ function topLevelFields(schema: z.core.JSONSchema.BaseSchema): ReadonlyMap<strin
   return fields
 }
 
+/**
+ * The paths in a JSON Schema that carry the Person picker hint, such as
+ * `properties.reviewer` or `properties.rows.items.properties.who`. Pure.
+ */
+function personPickerPaths(node: unknown, path: string): readonly string[] {
+  if (Array.isArray(node)) {
+    return node.flatMap((child, index) => personPickerPaths(child, `${path}.${index}`))
+  }
+
+  if (typeof node !== 'object' || node === null) {
+    return []
+  }
+
+  return Object.entries(node).flatMap(([key, child]) =>
+    key === PERSON_PICKER_KEYWORD ? [path] : personPickerPaths(child, path === '' ? key : `${path}.${key}`),
+  )
+}
+
+/**
+ * Refuses the Person picker hint anywhere but on a top-level text field.
+ * The service checks a Person field, and a hard delete looks for one, only at
+ * the top level, so a hint deeper down would name a Person nothing checks.
+ */
+function checkPersonPickers(schema: z.core.JSONSchema.BaseSchema, problem: (message: string) => InvalidRecordTypeError): void {
+  const fields = topLevelFields(schema)
+
+  for (const path of personPickerPaths(schema, '')) {
+    const key = path.startsWith('properties.') ? path.slice('properties.'.length) : null
+
+    if (key === null || key.includes('.') || fields.get(key)?.type !== 'string') {
+      throw problem(`the Person picker at "${path}" must be on a top-level text field`)
+    }
+  }
+}
+
 /** Checks the sorts and list columns against the type's own fields. */
 function checkListShape(
   definition: RecordTypeDefinition,
@@ -253,6 +289,7 @@ function checkDefinition(definition: RecordTypeDefinition): void {
   }
 
   checkListShape(definition, schema, problem)
+  checkPersonPickers(schema, problem)
 }
 
 /**

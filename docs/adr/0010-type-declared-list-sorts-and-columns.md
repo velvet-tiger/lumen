@@ -26,7 +26,7 @@ Other types will need the same. A System may sort on its last restore test, and 
 ## Decision
 
 - **A type names the date fields a list may sort on** (`sortableDateFields`). Each becomes a sort called `field:<key>`, beside the built-in `updated`, `title` and `review_by`. A field sort orders by the field's text with the "C" collation, soonest first, records with no value last, and ties broken on the id. Dates are stored as `YYYY-MM-DD`, so this orders them as dates.
-- **A type names its default sort** (`defaultSort`). It is used when a person has saved no default. Left out, it is `updated`.
+- **A type names its default sort** (`defaultSort`). Left out, it is `updated`. The API uses it for a list with a type filter and no `sort`, so an agent and the UI see the same order. With no type filter the default is `updated`. The UI sends it when a person has saved no default. A cursor is checked against the resolved sort, so a cursor from the default order cannot start a page in another one.
 - **A type names fields shown as list columns** (`listColumns`). Each must be a top-level field with one value. The UI shows them after the owner, through the same display code as the record page.
 - **The registry checks all three when it is built.** A sortable field must be a top-level date field. A default field sort must name one of them. A column must be a top-level single-value field. A mistake fails at start-up.
 - **The list route and service accept a field sort only with a type filter**, and only for a field that type declares. Anything else is refused with `invalid_input` on `sort`. The key is passed to SQL as a parameter, never spliced in.
@@ -45,6 +45,10 @@ Other types will need the same. A System may sort on its last restore test, and 
 
 - The list query passes the field name as a parameter, so Postgres cannot match it to an expression index. The list sort scans the workspace's records of the type. At Lumen's size this costs nothing. The indexes serve queries that name the field in the SQL, such as the needs-attention view (LIT-33).
 - Only top-level date fields can be sorted on. A date inside a list of rows, such as a certification's expiry, needs its own index and query.
+
+- A field marked as a Person picker on any type but Person must name a current Person in Company. The registry refuses the hint anywhere but on a top-level text field. A Person's hard delete is refused (`person_field_in_use`) while any record's Person field names them. That check runs outside the transaction of the write that sets the field, the same gap the owner check has: a field set while the Person was current, just before the archive and the delete, could still point at a deleted Person.
+- A field cursor holds the sort and the field, not the type, as the built-in cursors hold no type. A cursor from one type's list starts a page of another type that sorts on a field of the same name. The page is still correct for its own order; it only starts at that date.
+- Reading a page's last position throws when a stored record holds a non-text value in a sortable date field. The type's schema refuses that on every write, so it means a record written outside the service, which the reads already treat as an error.
 
 ### Risks
 

@@ -32,21 +32,37 @@ function refusalOf(outcome: { readonly kind: string; readonly refusal?: string }
   return outcome.refusal
 }
 
-/** Every record id of a list, read two at a time, following each page's cursor. */
-async function allIds(t: RecordTeam, input: ListRecordsInput): Promise<readonly string[]> {
+/** Every record id of a list, read `limit` at a time, following each page's cursor, with the cursors it followed. */
+async function readAll(t: RecordTeam, input: ListRecordsInput, limit = 2): Promise<{ readonly ids: readonly string[]; readonly cursors: readonly string[] }> {
   const records = testRecordService(database.db)
-  const seen: string[] = []
+  const ids: string[] = []
+  const cursors: string[] = []
   let cursor: string | null = null
 
   do {
     const page: { records: readonly { id: string }[]; nextCursor: string | null } = okValue(
-      await records.list(t.viewer, t.workspace.slug, { ...input, limit: 2, ...(cursor === null ? {} : { cursor }) }),
+      await records.list(t.viewer, t.workspace.slug, { ...input, limit, ...(cursor === null ? {} : { cursor }) }),
     )
-    seen.push(...page.records.map((row) => row.id))
+    ids.push(...page.records.map((row) => row.id))
     cursor = page.nextCursor
+
+    if (cursor !== null) {
+      cursors.push(cursor)
+    }
   } while (cursor !== null)
 
-  return seen
+  return { ids, cursors }
+}
+
+async function allIds(t: RecordTeam, input: ListRecordsInput): Promise<readonly string[]> {
+  return (await readAll(t, input)).ids
+}
+
+/** True when a cursor starts its page after a record with no date in the sorted field. */
+function afterNoDate(cursor: string): boolean {
+  const position = decodeRecordCursor(cursor)
+
+  return position !== null && 'value' in position && position.value === null
 }
 
 describe('sorting on a date field', () => {
@@ -61,14 +77,52 @@ describe('sorting on a date field', () => {
     const december = await make('December', { startsOn: '2026-12-31' })
     const undatedTwo = await make('Undated two', { endsOn: '2027-05-01' })
 
-    const sorted = await allIds(t, { type: 'test_event', sort: 'field:startsOn' })
+    const created = [march, undatedOne, januaryOne, januaryTwo, december, undatedTwo].toSorted()
+    const byStart = await readAll(t, { type: 'test_event', sort: 'field:startsOn' })
+    const sorted = byStart.ids
 
     expect(sorted[0]).toBe(december)
     // Ties on the date, and the undated, keep id order, so no record repeats or goes missing.
     expect(sorted.slice(1, 3).toSorted()).toEqual([januaryOne, januaryTwo].toSorted())
     expect(sorted[3]).toBe(march)
     expect(sorted.slice(4).toSorted()).toEqual([undatedOne, undatedTwo].toSorted())
-    expect(await allIds(t, { type: 'test_event', sort: 'field:endsOn' })).toHaveLength(6)
+
+    // Five of the six have no end date, so pages after the first start after a record with none.
+    const byEnd = await readAll(t, { type: 'test_event', sort: 'field:endsOn' })
+    expect(byEnd.ids[0]).toBe(undatedTwo)
+    expect(byEnd.cursors.slice(1).every(afterNoDate)).toBe(true)
+
+    // One a page, so the last page starts after the first undated record.
+    const oneAtATime = await readAll(t, { type: 'test_event', sort: 'field:startsOn' }, 1)
+    expect(oneAtATime.ids).toEqual(sorted)
+    expect(oneAtATime.cursors.filter(afterNoDate)).toHaveLength(1)
+
+    for (const run of [byStart, byEnd, oneAtATime]) {
+      expect(new Set(run.ids).size).toBe(run.ids.length)
+      expect(run.ids.toSorted()).toEqual(created)
+    }
+  })
+
+  it('opens a list of one type in that type’s default order when no sort is named, and refuses a cursor from another order', async () => {
+    const t = await team('field-sort-default')
+    const records = testRecordService(database.db)
+    const make = async (title: string, fields: Readonly<Record<string, string>>) => okValue(await records.create(t.editor, t.workspace.slug, event(title, fields))).id
+    const later = await make('Later', { startsOn: '2027-06-01' })
+    const sooner = await make('Sooner', { startsOn: '2027-02-01' })
+
+    // test_event opens on its start date; with no type, the built-in order is newest first.
+    expect(await allIds(t, { type: 'test_event' })).toEqual([sooner, later])
+    expect(await allIds(t, {})).toEqual([sooner, later])
+
+    const firstOfDefault = okValue(await records.list(t.viewer, t.workspace.slug, { type: 'test_event', limit: 1 }))
+    const second = okValue(await records.list(t.viewer, t.workspace.slug, { type: 'test_event', limit: 1, cursor: firstOfDefault.nextCursor ?? '' }))
+    expect(second.records.map((row) => row.id)).toEqual([later])
+    expect(
+      refusalOf(await records.list(t.viewer, t.workspace.slug, { type: 'test_event', sort: 'updated', cursor: firstOfDefault.nextCursor ?? '' })),
+    ).toBe('invalid_cursor')
+
+    const firstUpdated = okValue(await records.list(t.viewer, t.workspace.slug, { type: 'test_event', sort: 'updated', limit: 1 }))
+    expect(refusalOf(await records.list(t.viewer, t.workspace.slug, { type: 'test_event', cursor: firstUpdated.nextCursor ?? '' }))).toBe('invalid_cursor')
   })
 
   it('refuses a field the type does not sort on, a field sort with no type, and a cursor from another field', async () => {

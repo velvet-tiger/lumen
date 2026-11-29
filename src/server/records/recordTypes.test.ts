@@ -3,6 +3,7 @@ import { z } from 'zod'
 
 import { TEST_NOTE_TYPE, TEST_PERSON_TYPE, testRecordTypes } from '../testing/records.ts'
 import { addMonths, calendarDate } from './reviewDate.ts'
+import { PERSON_PICKER } from './fieldWidgets.ts'
 import { RECORD_TYPES } from './registry.ts'
 import { createRecordTypeRegistry, describeRecordType, InvalidRecordTypeError, listRecordTypes } from './recordTypes.ts'
 import type { RecordTypeDefinition } from './recordTypes.ts'
@@ -105,6 +106,16 @@ describe('the record type registry', () => {
     expect(withLinks([{ ...link, kind: 'owned_by' }])).toThrow(InvalidRecordTypeError)
     // The same kind to another type is a different link.
     expect(withLinks([link, { ...link, targetType: 'test_note' }])).not.toThrow()
+  })
+
+  it('refuses the Person picker anywhere but on a top-level text field', () => {
+    const build = (fields: RecordTypeDefinition['fields']) => () => createRecordTypeRegistry([{ ...TEST_PERSON_TYPE, name: 'test_meeting', fields }])
+
+    expect(build(z.object({ chair: z.string().optional().meta(PERSON_PICKER) }).strict())).not.toThrow()
+    expect(build(z.object({ chair: z.number().optional().meta(PERSON_PICKER) }).strict())).toThrow(InvalidRecordTypeError)
+    expect(build(z.object({ chairs: z.array(z.string().meta(PERSON_PICKER)).optional() }).strict())).toThrow(InvalidRecordTypeError)
+    expect(build(z.object({ rows: z.array(z.object({ who: z.string().meta(PERSON_PICKER) })).optional() }).strict())).toThrow(InvalidRecordTypeError)
+    expect(build(z.object({ chair: z.string() }).strict().meta(PERSON_PICKER))).toThrow(InvalidRecordTypeError)
   })
 
   it('refuses a fields schema JSON Schema cannot describe', () => {

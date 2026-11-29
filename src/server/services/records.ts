@@ -20,9 +20,10 @@ import {
   RECORD_POSITION_TIME_PATTERN,
 } from '../db/recordReads.ts'
 import type { RecordFieldEquals, RecordPosition, RecordRow, RecordSort } from '../db/recordReads.ts'
+import type { PersonFieldReference } from '../db/personReads.ts'
 import { deleteArchivedRecordAtRevision, insertRecord, lockRecordForUpdateForPlatformAdmin, updateRecordAtRevision } from '../db/recordWrites.ts'
 import type { NewRecordRow, RecordChanges, RecordState } from '../db/recordWrites.ts'
-import { findPersonIdByEmail, hasAccountWithEmail, listDirectoryPersonLinks, listDirectoryPersonNames, listOwnedRecords, namesPersonAsManager } from '../db/personReads.ts'
+import { findPersonIdByEmail, hasAccountWithEmail, listDirectoryPersonLinks, listDirectoryPersonNames, listOwnedRecords, namesPersonAsManager, namesPersonInFields } from '../db/personReads.ts'
 import { lockPersonDirectory } from '../db/personWrites.ts'
 import { classifyTagConstraint } from '../db/tagConstraints.ts'
 import { listTagsOnRecords } from '../db/tagReads.ts'
@@ -39,10 +40,10 @@ import { managerChainReaches } from '../records/personRules.ts'
 import { PERSON_DIRECTORY_SLUG } from '../records/personType.ts'
 import { checkFields, envelopeRefusal, RECORD_BODY_MAX_CHARACTERS, toRecordIssues } from '../records/recordRules.ts'
 import type { EnvelopeRefusal, RecordIssue } from '../records/recordRules.ts'
+import { fieldSort, fieldSortKey, isRecordSort } from '../records/recordSorts.ts'
 import { PERSON_RECORD_TYPE } from '../records/recordTypes.ts'
 import type { RecordFields, RecordTypeDefinition, RecordTypeRegistry } from '../records/recordTypes.ts'
 import { addMonths } from '../records/reviewDate.ts'
-import { fieldSort, fieldSortKey, isRecordSort } from '../records/recordSorts.ts'
 import { recordSlugSchema, slugFromTitle } from '../records/slug.ts'
 import { findTextProblem, storableDateSchema } from '../records/textRules.ts'
 import { isRealTime } from './audit.ts'
@@ -127,6 +128,8 @@ export type RecordRefusal =
   | 'manager_cycle'
   /** Hard delete: another Person still names this one as manager. */
   | 'manager_in_use'
+  /** Hard delete: a record of another type names this Person in a Person field, such as a Vendor's reviewer. */
+  | 'person_field_in_use'
   /** The body or the fields are over their size limit. `issues` says which. */
   | 'too_large'
   /** The fields break the type's schema. `issues` says where. */
@@ -248,8 +251,10 @@ export interface ListRecordsInput {
    */
   readonly fields?: Readonly<Record<string, string>>
   /**
-   * `updated` when left out. A field sort, `field:<key>`, needs `type`, and
-   * the key must be one of the type's sortable date fields.
+   * Left out: the type's default sort when `type` is given, else `updated`.
+   * A field sort, `field:<key>`, needs `type`, and the key must be one of the
+   * type's sortable date fields. A cursor must come from a page in the same
+   * order, the default included.
    */
   readonly sort?: RecordSort
   readonly includeArchived?: boolean
@@ -310,7 +315,7 @@ export interface RecordServiceDependencies {
 export interface RecordService {
   readonly create: (caller: RecordCaller, workspaceSlug: string, input: CreateRecordInput) => Promise<RecordOutcome<RecordView>>
   readonly get: (caller: RecordCaller, workspaceSlug: string, recordId: string) => Promise<RecordOutcome<RecordView>>
-  /** Most recently updated first, unless `sort` says otherwise. Archived records only with `includeArchived`. */
+  /** In the type's default order, or most recently updated first with no type, unless `sort` says otherwise. Archived records only with `includeArchived`. */
   readonly list: (caller: RecordCaller, workspaceSlug: string, input: ListRecordsInput) => Promise<RecordOutcome<RecordPage>>
   /**
    * Every current Person in Company, by name, for a caller who reaches any
@@ -603,15 +608,32 @@ const personPickerSchema = z.object({ type: z.literal('string'), [PERSON_PICKER_
  * stricter rule, checked under the directory's lock (`managerRefusal`).
  */
 function personFieldKeys(definition: RecordTypeDefinition): readonly string[] {
-  if (definition.name === PERSON_RECORD_TYPE) {
-    return []
+  const cached = personFieldKeysByType.get(definition)
+
+  if (cached !== undefined) {
+    return cached
   }
 
+  const keys = definition.name === PERSON_RECORD_TYPE ? [] : readPersonFieldKeys(definition)
+
+  personFieldKeysByType.set(definition, keys)
+  return keys
+}
+
+/** Definitions are fixed once declared, so their Person fields are worked out once each. */
+const personFieldKeysByType = new WeakMap<RecordTypeDefinition, readonly string[]>()
+
+function readPersonFieldKeys(definition: RecordTypeDefinition): readonly string[] {
   const schema = fieldsObjectSchema.parse(z.toJSONSchema(definition.fields, { io: 'input', unrepresentable: 'throw' }))
 
   return Object.entries(schema.properties)
     .filter(([, property]) => personPickerSchema.safeParse(property).success)
     .map(([key]) => key)
+}
+
+/** Every type's Person fields, for a Person's hard delete. */
+function personFieldReferences(registry: RecordTypeRegistry): readonly PersonFieldReference[] {
+  return registry.types.flatMap((definition) => personFieldKeys(definition).map((key) => ({ type: definition.name, key })))
 }
 
 /**
@@ -1127,7 +1149,9 @@ async function listRecordPage(
   }
 
   const { type, includeArchived, cursor } = parsed.value
-  const sort = parsed.value.sort ?? 'updated'
+  // With no sort named, a list of one type opens in that type's own order, as the UI does (ADR-0010).
+  // An unknown type is refused below; until then it has the built-in default.
+  const sort = parsed.value.sort ?? (type === undefined ? null : registry.find(type))?.defaultSort ?? 'updated'
   const limit = parsed.value.limit ?? RECORD_PAGE_LIMIT_DEFAULT
   const after = cursor === undefined ? null : decodeRecordCursor(cursor)
 
@@ -1142,7 +1166,7 @@ async function listRecordPage(
     return reached
   }
 
-  const filters = listFilters(registry, parsed.value)
+  const filters = listFilters(registry, { ...parsed.value, sort })
 
   if (filters.kind === 'refused') {
     return filters
@@ -1483,7 +1507,7 @@ async function hardDeleteRecord(
   recordId: string,
   input: RevisionInput,
 ): Promise<RecordDeleteOutcome> {
-  const { db, logger } = dependencies
+  const { db, registry, logger } = dependencies
 
   if (!(await isPlatformAdmin(db, caller.account.id))) {
     return refused('not_found')
@@ -1522,6 +1546,13 @@ async function hardDeleteRecord(
 
       if (await namesPersonAsManager(tx, recordId)) {
         return { kind: 'refused', refusal: 'manager_in_use' }
+      }
+
+      // Not under a lock those writes take: a record could name this Person between this check and the delete.
+      // Only an archived Person can be deleted, and a new Person field refuses an archived Person, so that needs
+      // the field set while the Person was current, in the moment before both the archive and the delete.
+      if (await namesPersonInFields(tx, personFieldReferences(registry), recordId)) {
+        return { kind: 'refused', refusal: 'person_field_in_use' }
       }
 
       // Counted before the delete, whose cascade removes them. The record is locked first, so

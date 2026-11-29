@@ -65,6 +65,34 @@ export async function namesPersonAsManager(db: DatabaseExecutor, personId: strin
   return rows.length > 0
 }
 
+/** A top-level field of a type that holds a Person's id, such as a Vendor's `reviewer`. */
+export interface PersonFieldReference {
+  readonly type: string
+  readonly key: string
+}
+
+/**
+ * True when a record of any type, in any workspace, names this Person in one
+ * of `references`. For a hard delete, which would otherwise leave the field
+ * pointing at nothing. Reads across workspaces, as `namesPersonAsManager` does,
+ * and answers only yes or no. Changes nothing.
+ */
+export async function namesPersonInFields(db: DatabaseExecutor, references: readonly PersonFieldReference[], personId: string): Promise<boolean> {
+  if (references.length === 0) {
+    return false
+  }
+
+  // The type and key are parameters, never spliced into the SQL.
+  const matches = references.map((reference) => sql`(${record.type} = ${reference.type} and ${record.fields} ->> ${reference.key} = ${personId})`)
+  const rows = await db
+    .select({ id: record.id })
+    .from(record)
+    .where(sql.join(matches, sql` or `))
+    .limit(1)
+
+  return rows.length > 0
+}
+
 /** A current record that names a Person as owner, with the workspace it is in. */
 export interface OwnedRecordRow {
   readonly id: string

@@ -93,6 +93,8 @@ export const RECORD_REFUSAL_STATUSES = {
   manager_cycle: 422,
   // Hard delete only, which has no route here.
   manager_in_use: 409,
+  // Hard delete only, which has no route here.
+  person_field_in_use: 409,
   classification_fixed: 422,
   too_large: 413,
   invalid_fields: 422,
