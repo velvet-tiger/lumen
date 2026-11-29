@@ -1,3 +1,5 @@
+import { fetchTags } from '../api/tagApi.ts'
+import type { Tag } from '../api/tagApi.ts'
 import { useApiRead } from '../api/useApiRead.ts'
 import type { ReadState } from '../api/useApiRead.ts'
 import type { Workspace } from '../session/session.ts'
@@ -27,6 +29,11 @@ export function useRecordType(typeName: string): ReadState<LoadedType> {
 /** The Persons the person may choose as an owner, read once per screen. */
 export function useOwnerCandidates(): ReadState<readonly OwnerCandidate[]> {
   return useApiRead(fetchOwnerCandidates, 'owner-candidates').state
+}
+
+/** The workspace's tags, archived ones included, read once per workspace. Pickers offer only the current ones. */
+export function useWorkspaceTags(workspaceSlug: string): ReadState<readonly Tag[]> {
+  return useApiRead((signal) => fetchTags(workspaceSlug, true, signal), `tags:${workspaceSlug}`).state
 }
 
 /** The name to show for an owner id. A Person the person cannot read has no name here. */

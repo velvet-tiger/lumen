@@ -1,6 +1,7 @@
 import { useState } from 'react'
 import { Link } from 'react-router'
 
+import type { Tag } from '../api/tagApi.ts'
 import { useApiRead } from '../api/useApiRead.ts'
 import { Notice } from '../components/Notice.tsx'
 import type { NoticeValue } from '../components/Notice.tsx'
@@ -25,7 +26,7 @@ import { formatCalendarDate, formatTime, statusLabel } from './recordLabels.ts'
 import { recordRefusalMessage } from './recordMessages.ts'
 import { newRecordPath, recordPath } from './recordSections.ts'
 import type { LoadedType } from './useRecordType.ts'
-import { canWriteIn, ownerName, useOwnerCandidates, useRecordType } from './useRecordType.ts'
+import { canWriteIn, ownerName, useOwnerCandidates, useRecordType, useWorkspaceTags } from './useRecordType.ts'
 
 /** How each sort reads in the picker. */
 const SORT_LABELS: Readonly<Record<RecordSort, string>> = {
@@ -39,12 +40,13 @@ const ANY = ''
 /**
  * A section's list of records, for any type. Filters, sort and the archived
  * toggle come from the type: its statuses, and its text, choice and yes/no
- * fields. A person can save their choice as this browser's default for the
- * type.
+ * fields, with the owner and one of the workspace's tags. A person can save
+ * their choice as this browser's default for the type.
  */
 export function RecordListPage({ workspace, section, typeName }: { readonly workspace: Workspace; readonly section: Section; readonly typeName: string }) {
   const type = useRecordType(typeName)
   const candidates = useOwnerCandidates()
+  const tags = useWorkspaceTags(workspace.slug)
 
   return (
     <div className="mx-auto flex max-w-5xl flex-col gap-6">
@@ -63,6 +65,8 @@ export function RecordListPage({ workspace, section, typeName }: { readonly work
         <ReadStatus state={type} what="this kind of record" />
       ) : candidates.kind !== 'loaded' ? (
         <ReadStatus state={candidates} what="the people who can own records" />
+      ) : tags.kind !== 'loaded' ? (
+        <ReadStatus state={tags} what="the tags" />
       ) : (
         <RecordList
           key={`${workspace.slug}:${typeName}`}
@@ -70,6 +74,7 @@ export function RecordListPage({ workspace, section, typeName }: { readonly work
           section={section}
           type={type.value}
           candidates={candidates.value}
+          tags={tags.value}
         />
       )}
     </div>
@@ -81,6 +86,8 @@ interface ListProps {
   readonly section: Section
   readonly type: LoadedType
   readonly candidates: readonly OwnerCandidate[]
+  /** Archived ones included: records keep them, so the list can still filter on them. */
+  readonly tags: readonly Tag[]
 }
 
 /** Pages loaded after the first, for the query they were loaded for. */
@@ -90,12 +97,13 @@ interface MorePages {
   readonly nextCursor: string | null
 }
 
-function RecordList({ workspace, section, type, candidates }: ListProps) {
+function RecordList({ workspace, section, type, candidates, tags }: ListProps) {
   const typeName = type.described.type.name
   const [preferences, setPreferences] = useState<ListPreferences>(() =>
     supportedPreferences(loadListPreferences(typeName), {
       statuses: type.described.type.statuses,
       ownerIds: candidates.map((candidate) => candidate.id),
+      tagIds: tags.map((tag) => tag.id),
       filterable: filterableControls(type.controls),
     }),
   )
@@ -135,6 +143,7 @@ function RecordList({ workspace, section, type, candidates }: ListProps) {
       <ListControls
         type={type}
         candidates={candidates}
+        tags={tags}
         preferences={preferences}
         onChange={(next) => {
           setNotice(null)
@@ -196,6 +205,7 @@ function RecordTable({
           <TableHead>Title</TableHead>
           <TableHead>Status</TableHead>
           <TableHead>Owner</TableHead>
+          <TableHead>Tags</TableHead>
           <TableHead>Review by</TableHead>
           <TableHead>Updated</TableHead>
         </TableRow>
@@ -213,6 +223,7 @@ function RecordTable({
               <Badge>{statusLabel(record.status)}</Badge>
             </TableCell>
             <TableCell className="text-ink-muted">{ownerName(candidates, record.ownerId) ?? 'None'}</TableCell>
+            <TableCell className="text-ink-muted">{record.tags.length === 0 ? 'None' : record.tags.map((tag) => tag.name).join(', ')}</TableCell>
             <TableCell className="text-ink-muted">{record.reviewBy === null ? 'None' : formatCalendarDate(record.reviewBy)}</TableCell>
             <TableCell className="text-ink-muted">{formatTime(record.updatedAt)}</TableCell>
           </TableRow>
@@ -225,6 +236,7 @@ function RecordTable({
 interface ControlsProps {
   readonly type: LoadedType
   readonly candidates: readonly OwnerCandidate[]
+  readonly tags: readonly Tag[]
   readonly preferences: ListPreferences
   readonly onChange: (next: ListPreferences) => void
   readonly onSave: () => void
@@ -234,7 +246,7 @@ interface ControlsProps {
 }
 
 /** The filters, sort and archived toggle. Each change reads the list again. */
-function ListControls({ type, candidates, preferences, onChange, onSave, onReset, resets }: ControlsProps) {
+function ListControls({ type, candidates, tags, preferences, onChange, onSave, onReset, resets }: ControlsProps) {
   const { statuses } = type.described.type
 
   return (
@@ -268,6 +280,17 @@ function ListControls({ type, candidates, preferences, onChange, onSave, onReset
             {candidates.map((candidate) => (
               <option key={candidate.id} value={candidate.id}>
                 {candidate.title}
+              </option>
+            ))}
+          </Select>
+        </Label>
+        <Label>
+          Tag
+          <Select value={preferences.tagId ?? ANY} onChange={(event) => onChange({ ...preferences, tagId: event.target.value === ANY ? null : event.target.value })}>
+            <option value={ANY}>Any tag</option>
+            {tags.map((tag) => (
+              <option key={tag.id} value={tag.id}>
+                {tag.archived ? `${tag.name} (archived)` : tag.name}
               </option>
             ))}
           </Select>

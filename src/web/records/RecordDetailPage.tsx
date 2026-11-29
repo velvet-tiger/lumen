@@ -18,7 +18,7 @@ import { FieldValue } from './FieldValue.tsx'
 import { Markdown } from './Markdown.tsx'
 import { FarEnd, LinksPanel } from './LinksPanel.tsx'
 import { fetchRecord, fetchRecordLinks, moveRecord } from './recordApi.ts'
-import type { LumenRecord, OwnerCandidate, RecordLinks } from './recordApi.ts'
+import type { LumenRecord, OwnerCandidate, RecordLinks, RecordTag } from './recordApi.ts'
 import { classificationLabel, formatCalendarDate, formatTime, HIDDEN_OWNER_LABEL, statusLabel } from './recordLabels.ts'
 import { recordRefusalMessage } from './recordMessages.ts'
 import { PersonOwnedPanel } from './PersonOwnedPanel.tsx'
@@ -171,6 +171,9 @@ function RecordDetail({
             <Item term="Owner">
               <Owner candidates={candidates} ownerId={record.ownerId} links={links.state} />
             </Item>
+            <Item term="Tags">
+              <TagChips tags={record.tags} />
+            </Item>
             <Item term="Review by">{record.reviewBy === null ? 'None' : formatCalendarDate(record.reviewBy)}</Item>
             {type.described.type.hasClassification ? (
               <Item term="Classification">{record.classification === null ? 'None' : classificationLabel(record.classification)}</Item>
@@ -234,6 +237,23 @@ function Owner({
   const owner = links.kind === 'loaded' ? links.value.outgoing.find((link) => link.derived) : undefined
 
   return owner === undefined ? <>{HIDDEN_OWNER_LABEL}</> : <FarEnd far={owner.far} />
+}
+
+/** A record's tags, each a chip. An archived tag says so: it stays on the record, but is no longer offered. */
+function TagChips({ tags }: { readonly tags: readonly RecordTag[] }) {
+  if (tags.length === 0) {
+    return <>None</>
+  }
+
+  return (
+    <ul aria-label="Tags" className="flex flex-wrap gap-1">
+      {tags.map((tag) => (
+        <li key={tag.id}>
+          <Badge tone={tag.archived ? 'warning' : 'accent'}>{tag.archived ? `${tag.name} (archived)` : tag.name}</Badge>
+        </li>
+      ))}
+    </ul>
+  )
 }
 
 function Item({ term, children }: { readonly term: string; readonly children: ReactNode }) {

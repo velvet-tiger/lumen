@@ -28,10 +28,17 @@ const invitations = [
   { id: 'inv-old', email: 'old@example.invalid', role: 'editor', expiresAt: past },
 ]
 
+function tag(id: string, name: string, overrides: Record<string, unknown> = {}) {
+  return { id, workspaceId: 'ws-1', name, archived: false, records: 0, createdAt: '2026-11-01T00:00:00.000Z', updatedAt: '2026-11-01T00:00:00.000Z', ...overrides }
+}
+
+const tags = [tag('tag-hr', 'HR', { records: 3 }), tag('tag-it', 'IT'), tag('tag-old', 'Old area', { archived: true, records: 1 })]
+
 function ownerApi() {
   return stubApi({
     'GET /v1/workspaces/alpha/members': () => Response.json({ members }),
     'GET /v1/workspaces/alpha/invitations': () => Response.json({ invitations }),
+    'GET /v1/workspaces/alpha/tags': () => Response.json({ tags }),
   })
 }
 
@@ -229,7 +236,10 @@ describe('workspace settings, while one member change is pending', () => {
 
 describe('workspace settings, for a viewer', () => {
   it('shows the members read-only, and never asks for invitations', async () => {
-    const api = stubApi({ 'GET /v1/workspaces/beta/members': () => Response.json({ members }) })
+    const api = stubApi({
+      'GET /v1/workspaces/beta/members': () => Response.json({ members }),
+      'GET /v1/workspaces/beta/tags': () => Response.json({ tags }),
+    })
     renderApp(fakeSessionSource({ session }), '/w/beta/settings')
 
     expect(await screen.findByText('Editor Person')).toBeInTheDocument()
@@ -238,5 +248,93 @@ describe('workspace settings, for a viewer', () => {
     expect(screen.queryByRole('button', { name: /Remove/u })).not.toBeInTheDocument()
     expect(screen.queryByRole('heading', { name: 'Invite someone' })).not.toBeInTheDocument()
     expect(api.sent('GET', '/v1/workspaces/beta/invitations')).toHaveLength(0)
+  })
+
+  it('shows the tags read-only, with no way to change them', async () => {
+    stubApi({
+      'GET /v1/workspaces/beta/members': () => Response.json({ members }),
+      'GET /v1/workspaces/beta/tags': () => Response.json({ tags }),
+    })
+    renderApp(fakeSessionSource({ session }), '/w/beta/settings')
+
+    const panel = within(await screen.findByRole('region', { name: 'Tags' }))
+    expect(await panel.findByText('HR')).toBeInTheDocument()
+    expect(panel.getByText(/Only an editor or owner of this workspace can change this list\./u)).toBeInTheDocument()
+    expect(panel.queryByRole('textbox')).toBeNull()
+    expect(panel.queryByRole('button')).toBeNull()
+  })
+})
+
+describe('workspace tags, for an editor', () => {
+  const editorSession: Session = { ...session, workspaces: [{ ...session.workspaces[0]!, role: 'editor' }, session.workspaces[1]!] }
+
+  function editorApi() {
+    return stubApi({
+      'GET /v1/workspaces/alpha/members': () => Response.json({ members }),
+      'GET /v1/workspaces/alpha/tags': () => Response.json({ tags }),
+    })
+  }
+
+  it('lists the tags with how many records carry each, marks archived ones, and offers delete only for unused ones', async () => {
+    editorApi()
+    renderApp(fakeSessionSource({ session: editorSession }), '/w/alpha/settings')
+
+    const panel = within(await screen.findByRole('region', { name: 'Tags' }))
+    const hrRow = (await panel.findByText('HR')).closest('tr') as HTMLElement
+    expect(within(hrRow).getByText('3')).toBeInTheDocument()
+    expect(within(hrRow).queryByRole('button', { name: 'Delete HR' })).toBeNull()
+    expect(within(panel.getByText('IT').closest('tr') as HTMLElement).getByRole('button', { name: 'Delete IT' })).toBeInTheDocument()
+    const oldRow = panel.getByText('Old area').closest('tr') as HTMLElement
+    expect(within(oldRow).getByText('Archived')).toBeInTheDocument()
+    expect(within(oldRow).getByRole('button', { name: 'Restore Old area' })).toBeInTheDocument()
+    // Owners only: an editor manages tags, not members.
+    expect(screen.queryByRole('heading', { name: 'Invite someone' })).toBeNull()
+  })
+
+  it('adds, renames, archives and deletes a tag, reading the list again after each', async () => {
+    const api = editorApi()
+    api.on('POST', '/v1/workspaces/alpha/tags', () => Response.json({ tag: tag('tag-new', 'Legal') }, { status: 201 }))
+    api.on('PATCH', '/v1/workspaces/alpha/tags/tag-it', () => Response.json({ tag: tag('tag-it', 'Technology') }))
+    api.on('POST', '/v1/workspaces/alpha/tags/tag-hr/archive', () => Response.json({ tag: tag('tag-hr', 'HR', { archived: true, records: 3 }) }))
+    api.on('DELETE', '/v1/workspaces/alpha/tags/tag-it', () => noContent())
+    const { user } = renderApp(fakeSessionSource({ session: editorSession }), '/w/alpha/settings')
+    const panel = within(await screen.findByRole('region', { name: 'Tags' }))
+
+    await user.type(await panel.findByRole('textbox', { name: 'New tag' }), 'Legal')
+    await user.click(panel.getByRole('button', { name: 'Add tag' }))
+    expect(await screen.findByRole('status')).toHaveTextContent('Added the tag Legal.')
+    expect(api.sent('POST', '/v1/workspaces/alpha/tags').map((request) => request.body)).toEqual([{ name: 'Legal' }])
+    expect(panel.getByRole('textbox', { name: 'New tag' })).toHaveValue('')
+
+    await user.click(panel.getByRole('button', { name: 'Rename IT' }))
+    const name = panel.getByRole('textbox', { name: 'New name for IT' })
+    await user.clear(name)
+    await user.type(name, 'Technology')
+    await user.click(panel.getByRole('button', { name: 'Save' }))
+    expect(await screen.findByText('Renamed IT to Technology.')).toBeInTheDocument()
+    expect(api.sent('PATCH', '/v1/workspaces/alpha/tags/tag-it').map((request) => request.body)).toEqual([{ name: 'Technology' }])
+
+    await user.click(panel.getByRole('button', { name: 'Archive HR' }))
+    expect(await screen.findByText('Archived the tag HR.')).toBeInTheDocument()
+
+    await user.click(panel.getByRole('button', { name: 'Delete IT' }))
+    const dialog = await screen.findByRole('dialog', { name: 'Delete the tag IT?' })
+    expect(api.sent('DELETE', '/v1/workspaces/alpha/tags/tag-it')).toHaveLength(0)
+    await user.click(within(dialog).getByRole('button', { name: 'Delete' }))
+    expect(await screen.findByText('Deleted the tag IT.')).toBeInTheDocument()
+
+    // Read once on opening, then once after each of the four changes.
+    await waitFor(() => expect(api.sent('GET', '/v1/workspaces/alpha/tags').length).toBeGreaterThanOrEqual(5))
+  })
+
+  it('shows a refusal in the tag’s own words', async () => {
+    const api = editorApi()
+    api.on('POST', '/v1/workspaces/alpha/tags', () => refusal(409, 'tag_name_taken'))
+    const { user } = renderApp(fakeSessionSource({ session: editorSession }), '/w/alpha/settings')
+
+    await user.type(await screen.findByRole('textbox', { name: 'New tag' }), 'hr')
+    await user.click(screen.getByRole('button', { name: 'Add tag' }))
+
+    expect(await screen.findByRole('alert')).toHaveTextContent('This workspace already has a tag with that name.')
   })
 })

@@ -3,6 +3,7 @@ import type { FormEvent } from 'react'
 import { useNavigate } from 'react-router'
 
 import { messageOf } from '../api/request.ts'
+import type { Tag } from '../api/tagApi.ts'
 import { useApiRead } from '../api/useApiRead.ts'
 import { Notice } from '../components/Notice.tsx'
 import type { NoticeValue } from '../components/Notice.tsx'
@@ -26,7 +27,7 @@ import { classificationLabel, formatTime, statusLabel } from './recordLabels.ts'
 import { recordRefusalMessage } from './recordMessages.ts'
 import { recordPath } from './recordSections.ts'
 import type { LoadedType } from './useRecordType.ts'
-import { canWriteIn, ownerName, useOwnerCandidates, useRecordType } from './useRecordType.ts'
+import { canWriteIn, ownerName, useOwnerCandidates, useRecordType, useWorkspaceTags } from './useRecordType.ts'
 
 interface EditProps {
   readonly workspace: Workspace
@@ -51,6 +52,7 @@ const TEXTAREA_CLASS =
 export function RecordEditPage({ workspace, section, typeName, recordId }: EditProps) {
   const type = useRecordType(typeName)
   const candidates = useOwnerCandidates()
+  const tags = useWorkspaceTags(workspace.slug)
   const record = useApiRead(
     (signal) => (recordId === null ? Promise.resolve({ kind: 'ok', status: 200, value: null } as const) : fetchRecord(workspace.slug, recordId, signal)),
     `${workspace.slug}:${recordId ?? 'new'}`,
@@ -70,6 +72,10 @@ export function RecordEditPage({ workspace, section, typeName, recordId }: EditP
       return <ReadStatus state={candidates} what="the people who can own records" />
     }
 
+    if (tags.kind !== 'loaded') {
+      return <ReadStatus state={tags} what="the tags" />
+    }
+
     if (record.state.kind !== 'loaded') {
       return <ReadStatus state={record.state} what="the record" />
     }
@@ -84,7 +90,7 @@ export function RecordEditPage({ workspace, section, typeName, recordId }: EditP
       return <p className="text-ink-muted">This record is archived. Restore it before changing it.</p>
     }
 
-    return <RecordForm workspace={workspace} section={section} type={type.value} candidates={candidates.value} base={existing} />
+    return <RecordForm workspace={workspace} section={section} type={type.value} candidates={candidates.value} tags={tags.value} base={existing} />
   })()
 
   return (
@@ -107,6 +113,7 @@ interface FormState {
   readonly classification: string
   readonly body: string
   readonly values: FieldValues
+  readonly tagIds: readonly string[]
 }
 
 function formFrom(type: LoadedType, record: LumenRecord | null): FormState {
@@ -118,12 +125,24 @@ function formFrom(type: LoadedType, record: LumenRecord | null): FormState {
     classification: record?.classification ?? type.described.type.fixedClassification ?? '',
     body: record?.body ?? '',
     values: valuesFromFields(type.controls, record?.fields ?? {}),
+    tagIds: record?.tags.map((tag) => tag.id) ?? [],
   }
 }
 
-/** What a save sends. On create, an empty review date is left out, so the type's interval sets it. */
-function draftFrom(type: LoadedType, form: FormState, creating: boolean): RecordDraft {
+/** True when both hold the same ids, in any order. */
+function sameIds(first: readonly string[], second: readonly string[]): boolean {
+  return first.length === second.length && first.every((id) => second.includes(id))
+}
+
+/**
+ * What a save sends. On create, an empty review date is left out, so the
+ * type's interval sets it. Tags go only when they differ from `base`'s, so a
+ * save that leaves them alone never touches them.
+ */
+function draftFrom(type: LoadedType, form: FormState, base: LumenRecord | null): RecordDraft {
+  const creating = base === null
   const reviewBy = form.reviewBy === '' ? null : form.reviewBy
+  const tagsChanged = !sameIds(form.tagIds, base?.tags.map((tag) => tag.id) ?? [])
 
   return {
     title: form.title,
@@ -133,6 +152,7 @@ function draftFrom(type: LoadedType, form: FormState, creating: boolean): Record
     ...(type.described.type.hasClassification ? { classification: form.classification === '' ? null : form.classification } : {}),
     body: form.body,
     fields: fieldsFromValues(type.controls, form.values),
+    ...(tagsChanged ? { tagIds: form.tagIds } : {}),
   }
 }
 
@@ -237,12 +257,19 @@ function controlValueText(control: FieldControl, value: ControlValue | undefined
  * Every value in `form` that differs from `started`, the version the person
  * began editing, except the body, which is kept whole. Pure.
  */
-function unsavedChanges(type: LoadedType, candidates: readonly OwnerCandidate[], started: FormState, form: FormState): readonly UnsavedChange[] {
+function unsavedChanges(
+  type: LoadedType,
+  candidates: readonly OwnerCandidate[],
+  tagNames: (ids: readonly string[]) => string,
+  started: FormState,
+  form: FormState,
+): readonly UnsavedChange[] {
   const owner = (id: string): string => (id === '' ? 'None' : (ownerName(candidates, id) ?? 'None'))
   const envelope: readonly (readonly [string, string, string])[] = [
     ['Title', started.title, form.title],
     ['Status', statusLabel(started.status), statusLabel(form.status)],
     ['Owner', owner(started.ownerId), owner(form.ownerId)],
+    ['Tags', tagNames(started.tagIds), tagNames(form.tagIds)],
     ['Review by', started.reviewBy, form.reviewBy],
     ['Classification', started.classification, form.classification],
   ]
@@ -264,10 +291,26 @@ interface FormProps {
   readonly section: Section
   readonly type: LoadedType
   readonly candidates: readonly OwnerCandidate[]
+  /** The workspace's tags, archived ones included. */
+  readonly tags: readonly Tag[]
   readonly base: LumenRecord | null
 }
 
-function RecordForm({ workspace, section, type, candidates, base: initialBase }: FormProps) {
+/**
+ * The tags a form may show: the workspace's current ones, and any the record
+ * has, archived ones included. An archived tag stays on the record until the
+ * person takes it off, and cannot be put back while archived.
+ */
+function tagOptions(tags: readonly Tag[], base: LumenRecord | null): readonly { readonly id: string; readonly name: string; readonly archived: boolean }[] {
+  const onRecord = base?.tags ?? []
+  const listed = tags.filter((tag) => !tag.archived || onRecord.some((kept) => kept.id === tag.id))
+  // A tag the record has that the list does not hold: shown from the record, so a save cannot drop it by accident.
+  const missing = onRecord.filter((kept) => !tags.some((tag) => tag.id === kept.id))
+
+  return [...listed.map((tag) => ({ id: tag.id, name: tag.name, archived: tag.archived })), ...missing]
+}
+
+function RecordForm({ workspace, section, type, candidates, tags, base: initialBase }: FormProps) {
   const navigate = useNavigate()
   const [base, setBase] = useState(initialBase)
   const [form, setForm] = useState(() => formFrom(type, initialBase))
@@ -281,6 +324,8 @@ function RecordForm({ workspace, section, type, candidates, base: initialBase }:
   const blocked = type.controls.some((control) => control.kind === 'unsupported')
   const creating = base === null
   const set = (changes: Partial<FormState>): void => setForm((previous) => ({ ...previous, ...changes }))
+  const tagNames = (ids: readonly string[]): string =>
+    ids.length === 0 ? 'None' : ids.map((id) => tags.find((tag) => tag.id === id)?.name ?? base?.tags.find((tag) => tag.id === id)?.name ?? id).join(', ')
 
   const finish = (result: WriteResult, rowIndexes: Readonly<Record<string, readonly number[]>>, sentValues: FieldValues): void => {
     switch (result.kind) {
@@ -315,7 +360,7 @@ function RecordForm({ workspace, section, type, candidates, base: initialBase }:
     setIssues([])
 
     try {
-      const draft = draftFrom(type, form, creating)
+      const draft = draftFrom(type, form, base)
       const rowIndexes = sentRowIndexes(type.controls, form.values)
       const result = base === null ? await createRecord(workspace.slug, type.described.type.name, draft) : await updateRecord(workspace.slug, base.id, base.revision, draft)
 
@@ -329,7 +374,7 @@ function RecordForm({ workspace, section, type, candidates, base: initialBase }:
 
   const loadNewer = (newer: LumenRecord): void => {
     // Everything they typed stays on screen to copy back in; the form now edits the newer version.
-    setKept({ body: form.body === newer.body ? null : form.body, changes: unsavedChanges(type, candidates, formFrom(type, base), form) })
+    setKept({ body: form.body === newer.body ? null : form.body, changes: unsavedChanges(type, candidates, tagNames, formFrom(type, base), form) })
     setBase(newer)
     setForm(formFrom(type, newer))
     setConflict(null)
@@ -337,6 +382,7 @@ function RecordForm({ workspace, section, type, candidates, base: initialBase }:
   }
 
   const problems = fieldProblems(issues)
+  const options = tagOptions(tags, base)
 
   return (
     <form className="flex flex-col gap-5" onSubmit={(event) => void save(event)} noValidate>
@@ -408,6 +454,8 @@ function RecordForm({ workspace, section, type, candidates, base: initialBase }:
         ) : null}
       </div>
 
+      <TagPicker options={options} selected={form.tagIds} onChange={(tagIds) => set({ tagIds })} />
+
       {type.controls.map((control) => (
         <FieldInput
           key={control.key}
@@ -441,6 +489,40 @@ function RecordForm({ workspace, section, type, candidates, base: initialBase }:
 
       <ConflictDialog type={type} candidates={candidates} newer={conflict} onLoad={loadNewer} onClose={() => setConflict(null)} />
     </form>
+  )
+}
+
+/** Ticks for the record's tags. Each workspace has its own list, managed in Settings. */
+function TagPicker({
+  options,
+  selected,
+  onChange,
+}: {
+  readonly options: readonly { readonly id: string; readonly name: string; readonly archived: boolean }[]
+  readonly selected: readonly string[]
+  readonly onChange: (tagIds: readonly string[]) => void
+}) {
+  return (
+    <fieldset className="flex flex-col gap-2">
+      <legend className="text-sm font-medium text-ink">Tags (optional)</legend>
+      {options.length === 0 ? (
+        <p className="text-sm text-ink-muted">This workspace has no tags yet. Editors and owners add them in Settings.</p>
+      ) : (
+        <div className="flex flex-wrap gap-x-4 gap-y-2">
+          {options.map((option) => (
+            <label key={option.id} className="flex items-center gap-2 text-sm text-ink">
+              <input
+                type="checkbox"
+                className="size-4 accent-accent"
+                checked={selected.includes(option.id)}
+                onChange={(event) => onChange(event.target.checked ? [...selected, option.id] : selected.filter((id) => id !== option.id))}
+              />
+              {option.archived ? `${option.name} (archived)` : option.name}
+            </label>
+          ))}
+        </div>
+      )}
+    </fieldset>
   )
 }
 
@@ -574,6 +656,10 @@ function ConflictDialog({
               <div>
                 <dt className="font-medium text-ink-muted">Owner</dt>
                 <dd>{ownerName(candidates, newer.ownerId) ?? 'None'}</dd>
+              </div>
+              <div>
+                <dt className="font-medium text-ink-muted">Tags</dt>
+                <dd>{newer.tags.length === 0 ? 'None' : newer.tags.map((tag) => tag.name).join(', ')}</dd>
               </div>
               {type.controls.map((control) => (
                 <div key={control.key}>

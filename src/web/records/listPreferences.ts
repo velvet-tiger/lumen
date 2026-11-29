@@ -12,6 +12,8 @@ import { RECORD_SORTS } from './recordApi.ts'
 const preferencesSchema = z.object({
   status: z.string().max(100).nullable(),
   ownerId: z.string().max(200).nullable(),
+  // Defaults saved before tags existed have none.
+  tagId: z.string().max(200).nullable().default(null),
   fields: z.record(z.string().max(100), z.string().max(500)),
   sort: z.enum(RECORD_SORTS),
   includeArchived: z.boolean(),
@@ -19,7 +21,7 @@ const preferencesSchema = z.object({
 
 export type ListPreferences = Readonly<z.infer<typeof preferencesSchema>>
 
-export const DEFAULT_LIST_PREFERENCES: ListPreferences = { status: null, ownerId: null, fields: {}, sort: 'updated', includeArchived: false }
+export const DEFAULT_LIST_PREFERENCES: ListPreferences = { status: null, ownerId: null, tagId: null, fields: {}, sort: 'updated', includeArchived: false }
 
 function storageKey(type: string): string {
   return `lumen:record-list:${type}`
@@ -98,6 +100,8 @@ export function clearListPreferences(type: string): void {
 export interface ListOptions {
   readonly statuses: readonly string[]
   readonly ownerIds: readonly string[]
+  /** The workspace's tags, archived ones included. Defaults are per type, so a saved tag may be another workspace's. */
+  readonly tagIds: readonly string[]
   readonly filterable: readonly ScalarControl[]
 }
 
@@ -113,7 +117,8 @@ function fitsFilter(control: ScalarControl, value: string): boolean {
 /**
  * Saved defaults with anything the type or the person's access no longer
  * supports dropped: a status the type has lost, an owner no longer offered,
- * or a field filter on a field that is gone or a choice it no longer has.
+ * a tag this workspace does not have (deleted, or another workspace's), or
+ * a field filter on a field that is gone or a choice it no longer has.
  * Without this, one stale default would make the list refuse until Reset.
  * Pure.
  */
@@ -130,6 +135,7 @@ export function supportedPreferences(preferences: ListPreferences, options: List
     ...preferences,
     status: preferences.status !== null && options.statuses.includes(preferences.status) ? preferences.status : null,
     ownerId: preferences.ownerId !== null && options.ownerIds.includes(preferences.ownerId) ? preferences.ownerId : null,
+    tagId: preferences.tagId !== null && options.tagIds.includes(preferences.tagId) ? preferences.tagId : null,
     fields,
   }
 }

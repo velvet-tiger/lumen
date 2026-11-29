@@ -50,6 +50,7 @@ const widgetType = {
         notes: { type: 'string', maxLength: 500, title: 'Notes', 'x-lumen-multiline': true },
         due: { type: 'string', format: 'date', title: 'Due' },
         urgent: { type: 'boolean', title: 'Urgent' },
+        aliases: { type: 'array', maxItems: 5, items: { type: 'string', maxLength: 100 }, title: 'Aliases' },
         links: {
           type: 'array',
           title: 'Links',
@@ -90,9 +91,17 @@ function widget(overrides: Record<string, unknown> = {}) {
     archivedAt: null,
     createdAt: '2026-11-01T00:00:00.000Z',
     updatedAt: '2026-11-20T00:00:00.000Z',
+    tags: [],
     ...overrides,
   }
 }
+
+/** A workspace's tags, as the tag route lists them: current first, then archived. */
+function workspaceTag(id: string, name: string, overrides: Record<string, unknown> = {}) {
+  return { id, workspaceId: 'ws-1', name, archived: false, records: 0, createdAt: '2026-11-01T00:00:00.000Z', updatedAt: '2026-11-01T00:00:00.000Z', ...overrides }
+}
+
+const alphaTags = [workspaceTag('tag-hr', 'HR', { records: 2 }), workspaceTag('tag-it', 'IT'), workspaceTag('tag-old', 'Old area', { archived: true, records: 1 })]
 
 function page(records: readonly unknown[], nextCursor: string | null = null) {
   return Response.json({ records, nextCursor })
@@ -109,6 +118,7 @@ function widgetApi(slug = 'alpha'): FakeApi {
     [`GET /v1/workspaces/${slug}/records/w-1`]: () => Response.json({ record: widget() }),
     [`GET /v1/workspaces/${slug}/records/w-1/links`]: () => Response.json(noLinks),
     'GET /v1/link-targets': () => Response.json({ targets: [], truncated: false }),
+    [`GET /v1/workspaces/${slug}/tags`]: () => Response.json({ tags: alphaTags }),
   })
 }
 
@@ -215,13 +225,36 @@ describe('the record list', () => {
   })
 })
 
+describe('tags in the record list', () => {
+  it('filters by one tag, archived ones included, and shows each record’s tags', async () => {
+    const api = widgetApi()
+    api.on('GET', '/v1/workspaces/alpha/records', () => page([widget({ tags: [{ id: 'tag-hr', name: 'HR', archived: false }, { id: 'tag-old', name: 'Old area', archived: true }] })]))
+    const { user } = renderApp(fakeSessionSource({ session }), '/w/alpha/projects')
+
+    const row = (await screen.findByRole('link', { name: 'First widget' })).closest('tr') as HTMLElement
+    expect(within(row).getByText('HR, Old area')).toBeInTheDocument()
+
+    const filters = within(screen.getByRole('form', { name: 'Filter and sort' }))
+    const tagFilter = filters.getByRole('combobox', { name: 'Tag' })
+    expect(within(tagFilter).getByRole('option', { name: 'Old area (archived)' })).toBeInTheDocument()
+    await user.selectOptions(tagFilter, 'tag-old')
+
+    await waitFor(() => expect(lastListQuery(api).get('tag')).toBe('tag-old'))
+
+    await user.click(filters.getByRole('button', { name: 'Save as my default' }))
+    expect(JSON.parse(window.localStorage.getItem('lumen:record-list:test_widget') ?? '{}')).toMatchObject({ tagId: 'tag-old' })
+  })
+})
+
 describe('saved defaults the list can no longer use', () => {
-  it('drops a status, owner or field filter the type or the person’s access no longer supports', async () => {
+  it('drops a status, owner, tag or field filter the type, the workspace or the person’s access no longer supports', async () => {
     window.localStorage.setItem(
       'lumen:record-list:test_widget',
       JSON.stringify({
         status: 'gone',
         ownerId: 'person-gone',
+        // Deleted since, or another workspace's: defaults are per type, not per workspace.
+        tagId: 'tag-gone',
         fields: { colour: 'blue', removed: 'x', code: 'AB-1', urgent: 'maybe' },
         sort: 'title',
         includeArchived: false,
@@ -279,8 +312,21 @@ describe('the record detail', () => {
     expect(fields.getByText('Yes')).toBeInTheDocument()
     expect(fields.getByRole('link', { name: 'Docs' })).toHaveAttribute('href', 'https://example.com/docs')
 
+    expect(fields.getByText('Tags').nextElementSibling).toHaveTextContent('None')
+
     expect(await within(screen.getByRole('region', { name: 'Links' })).findByText('No links yet.')).toBeInTheDocument()
     expect(within(screen.getByRole('region', { name: 'History' })).getByText(/not built yet/u)).toBeInTheDocument()
+  })
+
+  it('shows the record’s tags, marking an archived one', async () => {
+    const api = widgetApi()
+    api.on('GET', '/v1/workspaces/alpha/records/w-1', () =>
+      Response.json({ record: widget({ tags: [{ id: 'tag-hr', name: 'HR', archived: false }, { id: 'tag-old', name: 'Old area', archived: true }] }) }),
+    )
+    renderApp(fakeSessionSource({ session }), '/w/alpha/projects/w-1')
+
+    const chips = within(await screen.findByRole('list', { name: 'Tags' }))
+    expect(chips.getAllByRole('listitem').map((item) => item.textContent)).toEqual(['HR', 'Old area (archived)'])
   })
 
   it('archives after confirming, then restores, each naming the revision it saw', async () => {
@@ -331,6 +377,12 @@ describe('creating and editing', () => {
     await user.selectOptions(screen.getByRole('combobox', { name: 'Colour' }), 'red')
     await user.type(screen.getByRole('textbox', { name: 'Notes (optional)' }), 'Line one')
     await user.click(screen.getByRole('checkbox', { name: 'Urgent (optional)' }))
+    // Only current tags are offered on a new record.
+    const tagPicker = within(screen.getByRole('group', { name: 'Tags (optional)' }))
+    expect(tagPicker.queryByRole('checkbox', { name: /Old area/u })).toBeNull()
+    await user.click(tagPicker.getByRole('checkbox', { name: 'HR' }))
+    await user.click(screen.getByRole('button', { name: 'Add to aliases' }))
+    await user.type(screen.getByRole('textbox', { name: 'Aliases 1' }), 'Gadget')
     await user.click(screen.getByRole('button', { name: 'Add to links' }))
     await user.type(screen.getByRole('textbox', { name: 'Label 1' }), 'Repo')
     await user.type(screen.getByRole('textbox', { name: 'Address 1' }), 'https://example.com/repo')
@@ -350,7 +402,8 @@ describe('creating and editing', () => {
         classification: 'personal_information',
         body: '## Plan',
         // Empty optional fields are left out; the review date too, so the type's interval sets it.
-        fields: { colour: 'red', notes: 'Line one', urgent: true, links: [{ label: 'Repo', url: 'https://example.com/repo' }] },
+        fields: { colour: 'red', notes: 'Line one', urgent: true, aliases: ['Gadget'], links: [{ label: 'Repo', url: 'https://example.com/repo' }] },
+        tagIds: ['tag-hr'],
       },
     ])
   })
@@ -472,6 +525,46 @@ describe('creating and editing', () => {
     })
   })
 
+  it('keeps an archived tag the record has until it is unticked, and sends tags only when they change', async () => {
+    const api = widgetApi()
+    const tagged = widget({ tags: [{ id: 'tag-old', name: 'Old area', archived: true }] })
+    api.on('GET', '/v1/workspaces/alpha/records/w-1', () => Response.json({ record: tagged }))
+    api.on('PATCH', '/v1/workspaces/alpha/records/w-1', () => Response.json({ record: widget({ revision: 4 }) }))
+    const { user, unmount } = renderApp(fakeSessionSource({ session }), '/w/alpha/projects/w-1/edit')
+
+    const picker = within(await screen.findByRole('group', { name: 'Tags (optional)' }))
+    expect(picker.getByRole('checkbox', { name: 'Old area (archived)' })).toBeChecked()
+    expect(picker.getByRole('checkbox', { name: 'HR' })).not.toBeChecked()
+
+    // A save that leaves the tags alone does not send them.
+    await user.type(screen.getByRole('textbox', { name: 'Title' }), ' again')
+    await user.click(screen.getByRole('button', { name: 'Save' }))
+    await waitFor(() => expect(api.sent('PATCH', '/v1/workspaces/alpha/records/w-1')).toHaveLength(1))
+    expect(api.sent('PATCH', '/v1/workspaces/alpha/records/w-1')[0]?.body).not.toHaveProperty('tagIds')
+    unmount()
+
+    const second = renderApp(fakeSessionSource({ session }), '/w/alpha/projects/w-1/edit')
+    const again = within(await screen.findByRole('group', { name: 'Tags (optional)' }))
+    await second.user.click(again.getByRole('checkbox', { name: 'Old area (archived)' }))
+    await second.user.click(again.getByRole('checkbox', { name: 'IT' }))
+    await second.user.click(screen.getByRole('button', { name: 'Save' }))
+
+    await waitFor(() => expect(api.sent('PATCH', '/v1/workspaces/alpha/records/w-1')).toHaveLength(2))
+    expect(api.sent('PATCH', '/v1/workspaces/alpha/records/w-1')[1]?.body).toMatchObject({ tagIds: ['tag-it'] })
+  })
+
+  it('shows a refused tag as a readable message', async () => {
+    const api = widgetApi()
+    api.on('POST', '/v1/workspaces/alpha/records', () => refusal(422, 'tag_invalid'))
+    const { user } = renderApp(fakeSessionSource({ session }), '/w/alpha/projects/new')
+
+    await user.type(await screen.findByRole('textbox', { name: 'Title' }), 'Tagged')
+    await user.click(within(screen.getByRole('group', { name: 'Tags (optional)' })).getByRole('checkbox', { name: 'IT' }))
+    await user.click(screen.getByRole('button', { name: 'Save' }))
+
+    expect(await screen.findByRole('alert')).toHaveTextContent('One of the tags is not in this workspace’s list, or is archived.')
+  })
+
   it('never overwrites a newer save: it shows the newer version, and loads it on request keeping everything the person typed', async () => {
     const api = widgetApi()
     const newer = widget({ title: 'Changed elsewhere', body: 'Their **new** body', revision: 4, updatedAt: '2026-11-22T03:00:00.000Z' })
@@ -584,7 +677,6 @@ describe('the people directory', () => {
         type: 'object',
         properties: {
           email: { type: 'string', format: 'email', title: 'Work email' },
-          capabilities: { type: 'array', maxItems: 20, items: { type: 'string', maxLength: 100 }, title: 'Capabilities' },
           manager: { type: 'string', title: 'Manager', 'x-lumen-person': true },
         },
         required: ['email'],
@@ -608,8 +700,10 @@ describe('the people directory', () => {
       status: 'active',
       ownerId: null,
       body: '',
-      fields: { email: 'alex@example.com', capabilities: ['Postgres', 'On-call'], manager: 'person-2' },
+      fields: { email: 'alex@example.com', manager: 'person-2' },
       classification: 'personal_information',
+      // What a Person can be asked about is their tags, from the Company list (decision 39).
+      tags: [{ id: 'tag-pg', name: 'Postgres', archived: false }],
       ...overrides,
     })
   }
@@ -621,6 +715,8 @@ describe('the people directory', () => {
       'GET /v1/workspaces/company/records/person-1': () => Response.json({ record: alex() }),
       'GET /v1/workspaces/company/records/person-1/links': () => Response.json(noLinks),
       'GET /v1/record-types': () => Response.json({ types: [{ name: 'person' }] }),
+      'GET /v1/workspaces/company/tags': () =>
+        Response.json({ tags: [workspaceTag('tag-oncall', 'On-call', { workspaceId: 'ws-c' }), workspaceTag('tag-pg', 'Postgres', { workspaceId: 'ws-c', records: 1 })] }),
       'GET /v1/people/person-1': () =>
         Response.json({
           person: alex(),
@@ -642,13 +738,13 @@ describe('the people directory', () => {
     expect(await screen.findAllByText(/You are not a member of that workspace/u)).not.toHaveLength(0)
   })
 
-  it('shows a Person with their capabilities, manager, account and what they own', async () => {
+  it('shows a Person with their tags, manager, account and what they own', async () => {
     peopleApi()
     renderApp(fakeSessionSource({ session: companySession }), '/w/company/people/person-1')
 
     expect(await screen.findByRole('heading', { level: 1, name: 'Alex Example' })).toBeInTheDocument()
     const fields = within(screen.getByRole('region', { name: 'Fields' }))
-    expect(fields.getByText('Postgres, On-call')).toBeInTheDocument()
+    expect(within(fields.getByRole('list', { name: 'Tags' })).getByText('Postgres')).toBeInTheDocument()
     expect(fields.getByText('Bea Manager')).toBeInTheDocument()
     expect(fields.getByText('Personal information')).toBeInTheDocument()
 
@@ -658,7 +754,7 @@ describe('the people directory', () => {
     expect(owns.getByText('A Lumen account uses this work email.')).toBeInTheDocument()
   })
 
-  it('creates a Person with the fixed classification, a list of capabilities and a manager', async () => {
+  it('creates a Person with the fixed classification, tags from the Company list and a manager', async () => {
     const api = peopleApi()
     api.on('POST', '/v1/workspaces/company/records', () => Response.json({ record: alex() }, { status: 201 }))
     const { user } = renderApp(fakeSessionSource({ session: companySession }), '/w/company/people/new')
@@ -667,8 +763,9 @@ describe('the people directory', () => {
     expect(screen.queryByRole('combobox', { name: 'Classification' })).toBeNull()
     expect(screen.getByText('Every record of this kind has this classification.')).toBeInTheDocument()
     await user.type(screen.getByRole('textbox', { name: 'Work email' }), 'alex@example.com')
-    await user.click(screen.getByRole('button', { name: 'Add to capabilities' }))
-    await user.type(screen.getByRole('textbox', { name: 'Capabilities 1' }), 'Postgres')
+    // The old free-text field is gone: tags replace it.
+    expect(screen.queryByRole('button', { name: 'Add to capabilities' })).toBeNull()
+    await user.click(within(screen.getByRole('group', { name: 'Tags (optional)' })).getByRole('checkbox', { name: 'On-call' }))
     await user.selectOptions(screen.getByRole('combobox', { name: 'Manager (optional)' }), 'person-2')
     await user.click(screen.getByRole('button', { name: 'Save' }))
 
@@ -677,7 +774,8 @@ describe('the people directory', () => {
       type: 'person',
       title: 'Alex Example',
       classification: 'personal_information',
-      fields: { email: 'alex@example.com', capabilities: ['Postgres'], manager: 'person-2' },
+      fields: { email: 'alex@example.com', manager: 'person-2' },
+      tagIds: ['tag-oncall'],
     })
   })
 })

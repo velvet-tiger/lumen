@@ -129,14 +129,19 @@ describe('controls from a type’s JSON Schema', () => {
 })
 
 describe('saved list defaults', () => {
-  it('keeps only filters the type and the offered owners still support', () => {
+  it('keeps only filters the type, the offered owners and the workspace’s tags still support', () => {
     const filterable = filterableControls(fieldControls(schema))
+    const saved = { status: 'gone', ownerId: 'person-1', tagId: 'tag-1', fields: { kind: 'worker', live: 'maybe', removed: 'x' }, sort: 'title', includeArchived: true } as const
 
-    expect(
-      supportedPreferences(
-        { status: 'gone', ownerId: 'person-1', fields: { kind: 'worker', live: 'maybe', removed: 'x' }, sort: 'title', includeArchived: true },
-        { statuses: ['open'], ownerIds: ['person-1'], filterable },
-      ),
-    ).toEqual({ status: null, ownerId: 'person-1', fields: { kind: 'worker' }, sort: 'title', includeArchived: true })
+    expect(supportedPreferences(saved, { statuses: ['open'], ownerIds: ['person-1'], tagIds: ['tag-1'], filterable })).toEqual({
+      status: null,
+      ownerId: 'person-1',
+      tagId: 'tag-1',
+      fields: { kind: 'worker' },
+      sort: 'title',
+      includeArchived: true,
+    })
+    // A tag deleted since, or another workspace's: the defaults are per type, not per workspace.
+    expect(supportedPreferences(saved, { statuses: ['open'], ownerIds: ['person-1'], tagIds: ['tag-2'], filterable }).tagId).toBeNull()
   })
 })
