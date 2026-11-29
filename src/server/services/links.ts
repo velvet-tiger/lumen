@@ -9,7 +9,7 @@ import type { Database, DatabaseExecutor } from '../db/connection.ts'
 import { classifyLinkConstraint } from '../db/linkConstraints.ts'
 import { findOwnerEnd, listLinkEnds, listOwnedEnds } from '../db/linkReads.ts'
 import type { LinkDirection, LinkEndRow, LinkFarEnd, LinkRow } from '../db/linkReads.ts'
-import { deleteLinkFromSource, insertLink, lockLinkEndForShare } from '../db/linkWrites.ts'
+import { deleteLinkFromSource, insertLink, lockLinkEndForShare, lockLinkTargetForShare } from '../db/linkWrites.ts'
 import { findRecord, findRecordInScope, listLinkTargets, listRecordSummaries } from '../db/recordReads.ts'
 import type { RecordRow, RecordSummaryRow } from '../db/recordReads.ts'
 import { RECORD_LINK_NOTE_MAX_CHARACTERS } from '../db/schema/index.ts'
@@ -49,7 +49,9 @@ import type { RecordCaller } from './records.ts'
  * history (LIT-21) will decide whether links appear in it. Archiving a
  * record keeps its links, which then show the far end as archived to anyone
  * who can see it. An archived record can gain no link, and loses none, until
- * it is restored.
+ * it is restored. The one exception: removing a link whose target is in a
+ * workspace the caller cannot reach goes ahead, since refusing would tell
+ * them the target is archived.
  *
  * Every write commits with its audit entry. The log stream carries ids and
  * the kind only.
@@ -68,7 +70,7 @@ export type LinkRefusal =
   | 'link_exists'
   /** A record cannot link to itself. */
   | 'self_link'
-  /** One end is archived. Restore it first. */
+  /** One end is archived. Restore it first. On a removal, only a target the caller can see is checked. */
   | 'archived'
   /** Link targets: the registry has no such type. */
   | 'unknown_type'
@@ -98,7 +100,7 @@ export type LinkEndView =
   | { readonly restricted: true; readonly workspace: LinkWorkspace }
 
 export interface LinkView {
-  /** Null for a derived owner link, which is not stored as a link. */
+  /** Null for a derived owner link, which is not stored as a link, and for a link whose source the caller cannot see. */
   readonly id: string | null
   /** True for an owner link, derived from `record.owner_id`. It cannot be removed through links. */
   readonly derived: boolean
@@ -219,7 +221,7 @@ interface Reached {
 }
 
 /** The record, if the caller can reach it, or why not. Writes need editor or owner in its workspace. */
-async function reachRecord(db: Database, caller: RecordCaller, workspaceSlug: string, recordId: string, access: 'read' | 'write'): Promise<LinkOutcome<Reached>> {
+async function reachRecord(db: DatabaseExecutor, caller: RecordCaller, workspaceSlug: string, recordId: string, access: 'read' | 'write'): Promise<LinkOutcome<Reached>> {
   const scope = await loadWorkspaceScope(db, caller.account.id)
   const workspace = findReachableWorkspace(scope, workspaceSlug)
 
@@ -293,7 +295,9 @@ function toRecordLinks(
 ): RecordLinks {
   const inScope = (workspaceId: string) => scope.workspaces.some((candidate) => candidate.id === workspaceId)
   const stored = (direction: LinkDirection) => (row: LinkEndRow): LinkView => ({
-    id: row.link.id,
+    // The id is for acting on the link, which only an editor of its source can do. A source out of
+    // scope gives the caller nothing to act on, and the id would name a link in a workspace they cannot read.
+    id: inScope(row.link.workspaceId) ? row.link.id : null,
     derived: false,
     kind: row.link.kind,
     label: labelFor(registry, seen, row, direction),
@@ -325,26 +329,32 @@ function toRecordLinks(
 
 async function listForRecord(dependencies: LinkServiceDependencies, caller: RecordCaller, workspaceSlug: string, recordId: string): Promise<LinkOutcome<RecordLinks>> {
   const { db, registry } = dependencies
-  const reached = await reachRecord(db, caller, workspaceSlug, recordId, 'read')
 
-  if (reached.kind === 'refused') {
-    return reached
-  }
+  // One snapshot for every read, so a link, its far end and the caller's scope all agree.
+  // The reads run one after another: a transaction is one connection.
+  return db.transaction(
+    async (tx): Promise<LinkOutcome<RecordLinks>> => {
+      const reached = await reachRecord(tx, caller, workspaceSlug, recordId, 'read')
 
-  const { scope, record } = reached.value
-  // One more than shown says whether a list was cut short.
-  const [outgoing, incoming, owner, owned] = await Promise.all([
-    listLinkEnds(db, scope, record, 'outgoing', LINKS_LIST_MAX + 1),
-    listLinkEnds(db, scope, record, 'incoming', LINKS_LIST_MAX + 1),
-    findOwnerEnd(db, scope, record),
-    record.type === PERSON_RECORD_TYPE ? listOwnedEnds(db, scope, record, LINKS_LIST_MAX + 1) : Promise.resolve([]),
-  ])
-  const ends: LinkEnds = { outgoing, incoming, owner, owned }
-  const farIds = [...outgoing.map((row) => row.far.id), ...incoming.map((row) => row.far.id), ...(owner === null ? [] : [owner.id]), ...owned.map((far) => far.id)]
-  // A scoped read: a far end outside the scope never comes back, so it stays restricted.
-  const summaries = await listRecordSummaries(db, scope, [...new Set(farIds)])
+      if (reached.kind === 'refused') {
+        return reached
+      }
 
-  return ok(toRecordLinks(registry, scope, record, ends, new Map(summaries.map((summary) => [summary.id, summary]))))
+      const { scope, record } = reached.value
+      // One more than shown says whether a list was cut short.
+      const outgoing = await listLinkEnds(tx, scope, record, 'outgoing', LINKS_LIST_MAX + 1)
+      const incoming = await listLinkEnds(tx, scope, record, 'incoming', LINKS_LIST_MAX + 1)
+      const owner = await findOwnerEnd(tx, scope, record)
+      const owned = record.type === PERSON_RECORD_TYPE ? await listOwnedEnds(tx, scope, record, LINKS_LIST_MAX + 1) : []
+      const ends: LinkEnds = { outgoing, incoming, owner, owned }
+      const farIds = [...outgoing.map((row) => row.far.id), ...incoming.map((row) => row.far.id), ...(owner === null ? [] : [owner.id]), ...owned.map((far) => far.id)]
+      // A scoped read: a far end outside the scope never comes back, so it stays restricted.
+      const summaries = await listRecordSummaries(tx, scope, [...new Set(farIds)])
+
+      return ok(toRecordLinks(registry, scope, record, ends, new Map(summaries.map((summary) => [summary.id, summary]))))
+    },
+    { isolationLevel: 'repeatable read', accessMode: 'read only' },
+  )
 }
 
 /** What a create would write, or why it may not. Reads only. */
@@ -587,6 +597,20 @@ async function removeLink(dependencies: LinkServiceDependencies, caller: RecordC
     }
 
     if (source.archivedAt !== null) {
+      return { kind: 'refused', refusal: 'archived' }
+    }
+
+    const target = await lockLinkTargetForShare(tx, scope, record, id.data)
+
+    if (target === null) {
+      return { kind: 'refused', refusal: 'not_found' }
+    }
+
+    // An archived target keeps its links too. Only a target the caller can see is checked:
+    // refusing for a restricted one would tell them it is archived (ADR-0008).
+    const targetVisible = scope.workspaces.some((candidate) => candidate.id === target.targetWorkspaceId)
+
+    if (targetVisible && target.targetArchivedAt !== null) {
       return { kind: 'refused', refusal: 'archived' }
     }
 

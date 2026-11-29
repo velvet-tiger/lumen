@@ -3,7 +3,7 @@ import type { SQL } from 'drizzle-orm'
 
 import type { WorkspaceRole } from '../workspaceRole.ts'
 import { workspaceRoleSchema } from '../workspaceRole.ts'
-import type { Database } from './connection.ts'
+import type { DatabaseExecutor } from './connection.ts'
 import { auditEntry, record, recordLink, workspace, workspaceInvitation, workspaceMember } from './schema/index.ts'
 
 /**
@@ -48,7 +48,7 @@ export interface WorkspaceScope {
 }
 
 /** Reads the caller's memberships. Changes nothing. */
-export async function loadWorkspaceScope(db: Database, accountId: string): Promise<WorkspaceScope> {
+export async function loadWorkspaceScope(db: DatabaseExecutor, accountId: string): Promise<WorkspaceScope> {
   const rows = await db
     .select({ id: workspace.id, slug: workspace.slug, name: workspace.name, role: workspaceMember.role })
     .from(workspaceMember)

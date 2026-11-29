@@ -230,9 +230,9 @@ A `record_link` table (built, LIT-22, ADR-0008): from record, to record, link ki
 **Cross-workspace links are allowed** (decided). For example, a Nextrad Project can use a Literad System, and any record's owner is a Person in the Company workspace. Rules (decided, decision 30):
 
 - Creating a link needs edit rights on the source record's workspace and at least view rights on the target's. A target the caller cannot reach answers "not found", like one that does not exist.
-- A user who cannot see the far end of a link sees it as "restricted record in workspace X": the workspace only. Its id, type, title, status, archive state and fields stay hidden. A link's note belongs to its source, so it is hidden when the source is restricted.
+- A user who cannot see the far end of a link sees it as "restricted record in workspace X": the workspace only. Its id, title, status, archive state and fields stay hidden. Its type is not sent, but the link's kind and label can hint at it (ADR-0008). A link's note and id belong to its source, so both are hidden when the source is restricted.
 - Search and MCP results never include records from a workspace the credential cannot reach. They return the link as a bare restricted reference. (Search and MCP are not built yet.)
-- Archiving a record keeps its links, both ways, and marks them as pointing at an archived record to anyone who can see it. An archived record gains and loses no links until it is restored.
+- Archiving a record keeps its links, both ways, and marks them as pointing at an archived record to anyone who can see it. An archived record gains and loses no links until it is restored. The one exception: an editor of the source may remove a link whose target is in a workspace they cannot reach, since refusing would tell them the target is archived.
 - A hard delete removes every link that touches the record, and its audit entry counts them (decision 29).
 - Adding or removing a link does not change either record's revision.
 

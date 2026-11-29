@@ -23,7 +23,7 @@ import { WORKSPACES_PATH } from './workspaces.ts'
  * the session cookie must come from Lumen's origin. A workspace, record or
  * link the caller cannot reach answers 404, the same as one that does not
  * exist. A far end the caller cannot see is a restricted record in its
- * workspace, with nothing else about it.
+ * workspace, with nothing else about it. A link from such a record has no id.
  */
 
 export const LINK_TARGETS_PATH = '/v1/link-targets'

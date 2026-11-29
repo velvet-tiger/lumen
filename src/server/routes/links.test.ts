@@ -249,6 +249,8 @@ describe('a far end the caller cannot see, through the API', () => {
       as(w.otherOwner, { method: 'POST', body: { targetId: w.noteA, kind: 'relates_to', note: 'Secret incoming note' } }),
     )
     expect(incoming.status).toBe(201)
+    const incomingId = createdLinkSchema.parse(await incoming.json()).link.id ?? ''
+    expect(incomingId).not.toBe('')
     const archived = await w.app.request(recordsPath(w.other.slug, `/${w.noteB}/archive`), as(w.otherOwner, { method: 'POST', headers: { 'if-match': '"1"' } }))
     expect(archived.status).toBe(200)
 
@@ -256,7 +258,7 @@ describe('a far end the caller cannot see, through the API', () => {
     expect(response.status).toBe(200)
     const text = await response.text()
 
-    for (const secret of [w.noteB, SECRET_TITLE, SECRET_TOPIC, 'published', 'Secret incoming note', w.personId, 'Owner link-leak', '"archived"']) {
+    for (const secret of [w.noteB, incomingId, SECRET_TITLE, SECRET_TOPIC, 'published', 'Secret incoming note', w.personId, 'Owner link-leak', '"archived"']) {
       expect(text, secret).not.toContain(secret)
     }
 
@@ -269,6 +271,9 @@ describe('a far end the caller cannot see, through the API', () => {
       { restricted: true, workspace: { id: w.other.id, slug: w.other.slug, name: w.other.name } },
     ])
     expect(parsed.outgoing.find((link) => !link.derived)?.note).toBe('Visible note')
+    // A link from a source the caller cannot see has no id; one from a source they can see keeps it.
+    expect(parsed.incoming.map((link) => link.id)).toEqual([null])
+    expect(parsed.outgoing.find((link) => !link.derived)?.id).toEqual(expect.any(String))
   })
 })
 

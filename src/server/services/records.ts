@@ -20,7 +20,7 @@ import {
   RECORD_SORTS,
 } from '../db/recordReads.ts'
 import type { RecordFieldEquals, RecordPosition, RecordRow, RecordSort } from '../db/recordReads.ts'
-import { deleteArchivedRecordAtRevision, insertRecord, updateRecordAtRevision } from '../db/recordWrites.ts'
+import { deleteArchivedRecordAtRevision, insertRecord, lockRecordForUpdateForPlatformAdmin, updateRecordAtRevision } from '../db/recordWrites.ts'
 import type { NewRecordRow, RecordChanges, RecordState } from '../db/recordWrites.ts'
 import { findPersonIdByEmail, hasAccountWithEmail, listDirectoryPersonLinks, listDirectoryPersonNames, listOwnedRecords, namesPersonAsManager } from '../db/personReads.ts'
 import { lockPersonDirectory } from '../db/personWrites.ts'
@@ -1300,8 +1300,9 @@ async function hardDeleteRecord(
         return { kind: 'refused', refusal: 'manager_in_use' }
       }
 
-      // Counted before the delete, whose cascade removes them. An archived record can gain no
-      // link (services/links.ts), and the delete only takes an archived one, so the count holds.
+      // Counted before the delete, whose cascade removes them. The record is locked first, so
+      // no link to or from it can be made or removed between the count and the delete.
+      await lockRecordForUpdateForPlatformAdmin(tx, recordId)
       const links = await countLinksForPlatformAdmin(tx, recordId)
       const row = await deleteArchivedRecordAtRevision(tx, recordId, expectedRevision)
 

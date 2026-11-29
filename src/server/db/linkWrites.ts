@@ -3,8 +3,8 @@ import { and, eq } from 'drizzle-orm'
 import type { DatabaseExecutor } from './connection.ts'
 import type { LinkRow } from './linkReads.ts'
 import { record, recordLink } from './schema/index.ts'
-import { withinScope } from './workspaceScope.ts'
-import type { WorkspaceScope } from './workspaceScope.ts'
+import { linksTouching, withinScope } from './workspaceScope.ts'
+import type { VisibleRecord, WorkspaceScope } from './workspaceScope.ts'
 
 /**
  * Writes to the `record_link` table. Pass the transaction that also writes
@@ -37,6 +37,31 @@ export async function deleteLinkFromSource(tx: DatabaseExecutor, scope: Workspac
     .delete(recordLink)
     .where(and(withinScope(scope, recordLink, target.workspaceId), eq(recordLink.sourceId, target.sourceId), eq(recordLink.id, target.linkId)))
     .returning()
+
+  return row ?? null
+}
+
+/** The target of a link a removal is about, held locked. */
+export interface LockedLinkTarget {
+  readonly targetId: string
+  readonly targetWorkspaceId: string
+  readonly targetArchivedAt: Date | null
+}
+
+/**
+ * Locks the target of the link `linkId` from `source` for share until the
+ * transaction ends, and reads its workspace and whether it is archived. Reads
+ * under the scope module's link-end exception, so a target outside the scope
+ * is locked too. The caller decides what of it to show. Null when `source`
+ * makes no such link.
+ */
+export async function lockLinkTargetForShare(tx: DatabaseExecutor, scope: WorkspaceScope, source: VisibleRecord, linkId: string): Promise<LockedLinkTarget | null> {
+  const [row] = await tx
+    .select({ targetId: record.id, targetWorkspaceId: record.workspaceId, targetArchivedAt: record.archivedAt })
+    .from(recordLink)
+    .innerJoin(record, eq(record.id, recordLink.targetId))
+    .where(and(linksTouching(scope, source), eq(recordLink.sourceId, source.id), eq(recordLink.id, linkId)))
+    .for('share', { of: record })
 
   return row ?? null
 }

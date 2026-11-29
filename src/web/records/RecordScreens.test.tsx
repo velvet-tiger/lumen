@@ -720,7 +720,8 @@ describe('the links panel', () => {
     ],
     incoming: [
       {
-        id: 'link-3',
+        // A link from a record the person cannot see carries no id.
+        id: null,
         derived: false,
         kind: 'relates_to',
         label: 'Related from',

@@ -262,7 +262,7 @@ const linkEndSchema = z.discriminatedUnion('restricted', [
 ])
 
 const linkSchema = z.object({
-  // Null for an owner link, which comes from the record's owner and cannot be removed here.
+  // Null for an owner link, which comes from the record's owner, and for a link from a record the person cannot see. Neither can be removed here.
   id: z.string().min(1).nullable(),
   derived: z.boolean(),
   kind: z.string().min(1),

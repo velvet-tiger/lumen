@@ -207,6 +207,22 @@ describe('links across workspaces', () => {
     expect(refusalOf(unreachable)).toBe('not_found')
     expect(await linkRows(w.noteB.id)).toEqual([])
   })
+
+  it('answers not_found for an unreachable target of a type the kind does not allow', async () => {
+    const w = await linkWorld('links-unreachable-kind')
+
+    // `about` goes to a Person, so for a reachable note this would be unknown_link_kind.
+    expect(refusalOf(await links().create(w.t.editor, w.t.workspace.slug, w.noteA.id, { targetId: w.noteB.id, kind: 'about' }))).toBe('not_found')
+  })
+
+  it('answers not_found for an unreachable target that is archived', async () => {
+    const w = await linkWorld('links-unreachable-archived')
+    okValue(await records().archive(w.otherOwner, w.other.slug, w.noteB.id, { expectedRevision: 1 }))
+
+    // For a reachable target this would be archived.
+    expect(refusalOf(await links().create(w.t.editor, w.t.workspace.slug, w.noteA.id, { targetId: w.noteB.id, kind: 'relates_to' }))).toBe('not_found')
+    expect(await linkRows(w.noteB.id)).toEqual([])
+  })
 })
 
 describe('refusing a link', () => {
@@ -284,8 +300,42 @@ describe('refusing a link', () => {
     expect(refusalOf(await links().create(w.crossEditor, w.t.workspace.slug, w.noteA.id, { targetId: w.noteB.id, kind: 'relates_to' }))).toBe('archived')
 
     const kept = stored(okValue(await links().listForRecord(w.crossEditor, w.t.workspace.slug, w.noteA.id)).outgoing)
+    expect(kept[0]?.far).toMatchObject({ id: w.noteB.id })
     expect(kept).toHaveLength(1)
     expect(refusalOf(await links().remove(w.crossEditor, w.t.workspace.slug, w.noteA.id, kept[0]?.id ?? ''))).toBe('archived')
+  })
+})
+
+describe('removing a link to an archived target', () => {
+  it('answers archived, and keeps the link, when the caller can see the target', async () => {
+    const w = await linkWorld('links-remove-archived-target')
+    const created = okValue(await links().create(w.crossEditor, w.t.workspace.slug, w.noteA.id, { targetId: w.noteB.id, kind: 'relates_to' }))
+    okValue(await records().archive(w.otherOwner, w.other.slug, w.noteB.id, { expectedRevision: 1 }))
+
+    expect(refusalOf(await links().remove(w.crossEditor, w.t.workspace.slug, w.noteA.id, created.id ?? ''))).toBe('archived')
+    expect(await linkRows(w.noteA.id)).toHaveLength(1)
+  })
+
+  it('goes ahead when the caller cannot see the target, so the refusal never tells them it is archived', async () => {
+    const w = await linkWorld('links-remove-restricted-archived')
+    const created = okValue(await links().create(w.crossEditor, w.t.workspace.slug, w.noteA.id, { targetId: w.noteB.id, kind: 'relates_to' }))
+    okValue(await records().archive(w.otherOwner, w.other.slug, w.noteB.id, { expectedRevision: 1 }))
+
+    // The team's editor edits A and cannot reach B.
+    expect(await links().remove(w.t.editor, w.t.workspace.slug, w.noteA.id, created.id ?? '')).toEqual({ kind: 'ok', value: null })
+    expect(await linkRows(w.noteA.id)).toEqual([])
+  })
+
+  it('answers archived for a target archived in the gap before the removal, and keeps the link', async () => {
+    const w = await linkWorld('links-remove-archived-gap')
+    const created = okValue(await links().create(w.crossEditor, w.t.workspace.slug, w.noteA.id, { targetId: w.noteB.id, kind: 'relates_to' }))
+    const archive = async () => {
+      okValue(await records().archive(w.otherOwner, w.other.slug, w.noteB.id, { expectedRevision: 1 }))
+    }
+
+    const outcome = await testLinkService(withStepBeforeTransaction(database.db, archive)).remove(w.crossEditor, w.t.workspace.slug, w.noteA.id, created.id ?? '')
+    expect(refusalOf(outcome)).toBe('archived')
+    expect(await linkRows(w.noteA.id)).toHaveLength(1)
   })
 })
 
@@ -396,6 +446,34 @@ describe('archiving and deleting a linked record', () => {
     expect(deleted?.details).toEqual({ type: 'test_note', revision: 2, links: 2 })
   })
 
+  it('makes a link insert that starts during a hard delete wait, then fail on the deleted target', async () => {
+    const w = await linkWorld('links-hard-delete-lock')
+    const admin = await recordCaller(database.db, 'links-hard-delete-lock-admin')
+    await grantPlatformAdmin(database.db, admin.account.id)
+    okValue(await links().create(w.t.editor, w.t.workspace.slug, w.noteA.id, { targetId: w.secondA.id, kind: 'relates_to' }))
+    okValue(await records().archive(w.t.editor, w.t.workspace.slug, w.secondA.id, { expectedRevision: 1 }))
+    const inserts: BlockedTransaction[] = []
+
+    // Runs inside the delete's transaction, after it has locked and counted, before it commits.
+    const insertWhileOpen = async () => {
+      const insert = await startTransactionOnOwnConnection(database.db, (tx) =>
+        tx.insert(recordLink).values({ id: randomUUID(), workspaceId: w.t.workspace.id, sourceId: w.noteA.id, targetId: w.secondA.id, kind: 'about' }),
+      )
+      inserts.push(insert)
+      await waitUntilWaitingOnLock(database.db, insert.pid)
+      expect(insert.finished()).toBe(false)
+    }
+
+    const outcome = await testRecordService(withTransactionSteps(database.db, { beforeCommit: insertWhileOpen })).hardDelete(admin, w.secondA.id, { expectedRevision: 2 })
+
+    expect(outcome).toEqual({ kind: 'ok', value: null })
+    // The insert waited for the delete, then found its target gone.
+    await expect(inserts[0]?.done).rejects.toThrow()
+    const deleted = (await auditEntriesAbout(database.db, w.secondA.id)).find((entry) => entry.action === 'record.deleted')
+    expect(deleted?.details).toMatchObject({ links: 1 })
+    expect(await linkRows(w.secondA.id)).toEqual([])
+  })
+
   it('counts no links for a record with none', async () => {
     const w = await linkWorld('links-hard-delete-none')
     const admin = await recordCaller(database.db, 'links-hard-delete-none-admin')
@@ -463,7 +541,7 @@ describe('a far end the caller cannot see', () => {
     return { json: JSON.stringify(value), value }
   }
 
-  async function withLinksBothWays(label: string): Promise<LinkWorld> {
+  async function withLinksBothWays(label: string): Promise<LinkWorld & { readonly incomingId: string }> {
     const w = await linkWorld(label)
     // B to A, written by someone who edits B and can see A.
     const otherEditor = await recordCaller(database.db, `${label}-other-editor`)
@@ -471,8 +549,8 @@ describe('a far end the caller cannot see', () => {
     await addMembership(database.db, w.t.workspace.id, otherEditor.account.id, 'viewer')
 
     okValue(await links().create(w.crossEditor, w.t.workspace.slug, w.noteA.id, { targetId: w.noteB.id, kind: 'relates_to', note: 'Visible note on A' }))
-    okValue(await links().create(otherEditor, w.other.slug, w.noteB.id, { targetId: w.noteA.id, kind: 'relates_to', note: 'Secret note on B' }))
-    return w
+    const incoming = okValue(await links().create(otherEditor, w.other.slug, w.noteB.id, { targetId: w.noteA.id, kind: 'relates_to', note: 'Secret note on B' }))
+    return { ...w, incomingId: incoming.id ?? '' }
   }
 
   it('never leaks its id, type, title, status, fields, archive state or the note of a restricted source', async () => {
@@ -480,7 +558,7 @@ describe('a far end the caller cannot see', () => {
     okValue(await records().archive(w.otherOwner, w.other.slug, w.noteB.id, { expectedRevision: 1 }))
     const { json, value } = await serialisedLinks(w, w.noteA.id)
 
-    for (const secret of [w.noteB.id, SECRET_TITLE, SECRET_TOPIC, 'published', 'Secret note on B', w.t.person.id, 'Alex Example']) {
+    for (const secret of [w.noteB.id, w.incomingId, SECRET_TITLE, SECRET_TOPIC, 'published', 'Secret note on B', w.t.person.id, 'Alex Example']) {
       expect(json).not.toContain(secret)
     }
 
@@ -492,9 +570,10 @@ describe('a far end the caller cannot see', () => {
       expect(Object.keys(far).sort()).toEqual(['restricted', 'workspace'])
     }
 
-    expect(stored(value.incoming)).toMatchObject([{ note: null, far: { restricted: true, workspace: { id: w.other.id } } }])
-    // The source's own note is the source's to show.
-    expect(stored(value.outgoing)).toMatchObject([{ note: 'Visible note on A' }])
+    // A link from a restricted source has no id: the caller cannot act on it.
+    expect(stored(value.incoming)).toMatchObject([{ id: null, note: null, far: { restricted: true, workspace: { id: w.other.id } } }])
+    // The source's own note and id are the source's to show.
+    expect(stored(value.outgoing)).toMatchObject([{ id: expect.any(String), note: 'Visible note on A' }])
   })
 
   it('shows the same links in full to someone who can see the far end', async () => {
@@ -502,7 +581,7 @@ describe('a far end the caller cannot see', () => {
     const value = okValue(await links().listForRecord(w.crossEditor, w.t.workspace.slug, w.noteA.id))
 
     expect(JSON.stringify(value)).toContain(SECRET_TITLE)
-    expect(stored(value.incoming)).toMatchObject([{ note: 'Secret note on B', far: { restricted: false, title: SECRET_TITLE, status: 'published' } }])
+    expect(stored(value.incoming)).toMatchObject([{ id: w.incomingId, note: 'Secret note on B', far: { restricted: false, title: SECRET_TITLE, status: 'published' } }])
   })
 })
 
