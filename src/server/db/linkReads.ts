@@ -1,0 +1,105 @@
+import { and, asc, count, eq, or } from 'drizzle-orm'
+import type { SQL } from 'drizzle-orm'
+
+import type { DatabaseExecutor } from './connection.ts'
+import { record, recordLink, workspace } from './schema/index.ts'
+import { linksTouching, ownedBy, ownerOf } from './workspaceScope.ts'
+import type { VisibleRecord, WorkspaceScope } from './workspaceScope.ts'
+
+/**
+ * Reads of links and of the records at their far ends (plan §5.4, ADR-0008).
+ * They read under the scope module's link-end exception: the far end's id,
+ * type and workspace only, in any workspace. The far end's title, status and
+ * fields are read with `withinScope` (`db/recordReads.ts`), never here.
+ * Changes nothing.
+ */
+
+export type LinkRow = typeof recordLink.$inferSelect
+
+/** Which way a link points, seen from the record being read. */
+export type LinkDirection = 'outgoing' | 'incoming'
+
+/** The record at the far end of a link: never its title, status or fields. */
+export interface LinkFarEnd {
+  readonly id: string
+  /** For the link's label. A caller who cannot see the record is never shown it. */
+  readonly type: string
+  readonly workspaceId: string
+  readonly workspaceSlug: string
+  readonly workspaceName: string
+}
+
+export interface LinkEndRow {
+  readonly link: LinkRow
+  readonly far: LinkFarEnd
+}
+
+const farEndColumns = {
+  id: record.id,
+  type: record.type,
+  workspaceId: workspace.id,
+  workspaceSlug: workspace.slug,
+  workspaceName: workspace.name,
+}
+
+/**
+ * The links from `seen` (outgoing) or to it (incoming), oldest first, with
+ * the record at the other end. At most `limit` rows.
+ */
+export async function listLinkEnds(
+  db: DatabaseExecutor,
+  scope: WorkspaceScope,
+  seen: VisibleRecord,
+  direction: LinkDirection,
+  limit: number,
+): Promise<readonly LinkEndRow[]> {
+  const nearColumn = direction === 'outgoing' ? recordLink.sourceId : recordLink.targetId
+  const farColumn = direction === 'outgoing' ? recordLink.targetId : recordLink.sourceId
+
+  return db
+    .select({ link: recordLink, far: farEndColumns })
+    .from(recordLink)
+    .innerJoin(record, eq(record.id, farColumn))
+    .innerJoin(workspace, eq(workspace.id, record.workspaceId))
+    .where(and(linksTouching(scope, seen), eq(nearColumn, seen.id)))
+    .orderBy(asc(recordLink.createdAt), asc(recordLink.id))
+    .limit(limit)
+}
+
+/** `seen`'s owner as a far end, or null when it has none. */
+export async function findOwnerEnd(db: DatabaseExecutor, scope: WorkspaceScope, seen: VisibleRecord): Promise<LinkFarEnd | null> {
+  const [row] = await db
+    .select(farEndColumns)
+    .from(record)
+    .innerJoin(workspace, eq(workspace.id, record.workspaceId))
+    .where(ownerOf(scope, seen))
+    .limit(1)
+
+  return row ?? null
+}
+
+/** The records that name `seen` as owner, archived ones too, oldest first. At most `limit` rows. */
+export async function listOwnedEnds(db: DatabaseExecutor, scope: WorkspaceScope, seen: VisibleRecord, limit: number): Promise<readonly LinkFarEnd[]> {
+  return db
+    .select(farEndColumns)
+    .from(record)
+    .innerJoin(workspace, eq(workspace.id, record.workspaceId))
+    .where(ownedBy(scope, seen))
+    .orderBy(asc(record.createdAt), asc(record.id))
+    .limit(limit)
+}
+
+function touching(recordId: string): SQL | undefined {
+  return or(eq(recordLink.sourceId, recordId), eq(recordLink.targetId, recordId))
+}
+
+/**
+ * How many links touch the record, either way, in any workspace. For a
+ * platform admin's hard delete only, which removes them all and records the
+ * number (ADR-0005, ADR-0008). Gives back no content.
+ */
+export async function countLinksForPlatformAdmin(db: DatabaseExecutor, recordId: string): Promise<number> {
+  const [row] = await db.select({ links: count() }).from(recordLink).where(touching(recordId))
+
+  return row?.links ?? 0
+}

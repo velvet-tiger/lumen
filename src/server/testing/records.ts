@@ -8,6 +8,8 @@ import type { Database, DatabaseExecutor, DatabaseTransaction } from '../db/conn
 import { user } from '../db/schema/index.ts'
 import { createRecordTypeRegistry, PERSON_RECORD_TYPE } from '../records/recordTypes.ts'
 import type { RecordTypeDefinition } from '../records/recordTypes.ts'
+import { createLinkService } from '../services/links.ts'
+import type { LinkOutcome, LinkService } from '../services/links.ts'
 import { createRecordService } from '../services/records.ts'
 import type { CreateRecordInput, RecordCaller, RecordOutcome, RecordService, RecordView, RecordWriteOutcome } from '../services/records.ts'
 import type { WorkspaceRole } from '../workspaceRole.ts'
@@ -17,11 +19,11 @@ import { addMembership, createTestWorkspace, ensureDirectoryWorkspace } from './
 import type { TestWorkspace } from './workspaces.ts'
 
 /**
- * Record types and callers for tests. The production registry is empty
- * until LIT-27 to LIT-31, so tests run the engine with these instead.
+ * Record types and callers for tests. Tests run the record and link
+ * services with these types, so no test depends on a production type.
  */
 
-/** A type with a classification and a required owner, and fields with one required and one optional value. */
+/** A type with a classification and a required owner, fields with one required and one optional value, and links to Persons and to other notes. */
 export const TEST_NOTE_TYPE: RecordTypeDefinition = {
   name: 'test_note',
   fields: z
@@ -34,7 +36,10 @@ export const TEST_NOTE_TYPE: RecordTypeDefinition = {
   reviewIntervalMonths: 6,
   hasClassification: true,
   ownerRequired: true,
-  links: [{ kind: 'about', targetType: PERSON_RECORD_TYPE }],
+  links: [
+    { kind: 'about', targetType: PERSON_RECORD_TYPE, label: 'About', inverseLabel: 'Notes about them' },
+    { kind: 'relates_to', targetType: 'test_note', label: 'Relates to', inverseLabel: 'Related from' },
+  ],
 }
 
 /** A stand-in Person, the type every owner must have. No classification, no owner. */
@@ -63,8 +68,13 @@ export function testRecordService(db: Database, now: () => Date = () => new Date
   return createRecordService({ db, registry: testRecordTypes, logger: silentLogger, now })
 }
 
+/** The link service over the test types. */
+export function testLinkService(db: Database): LinkService {
+  return createLinkService({ db, registry: testRecordTypes, logger: silentLogger, now: () => new Date() })
+}
+
 /** The value of an `ok` outcome. Throws, failing the test, on anything else. */
-export function okValue<Value>(outcome: RecordOutcome<Value> | RecordWriteOutcome<Value>): Value {
+export function okValue<Value>(outcome: RecordOutcome<Value> | RecordWriteOutcome<Value> | LinkOutcome<Value>): Value {
   if (outcome.kind !== 'ok') {
     throw new Error(`Expected ok, got ${JSON.stringify(outcome)}`)
   }

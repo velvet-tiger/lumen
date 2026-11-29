@@ -20,6 +20,8 @@ import { createAuditService } from '../services/audit.ts'
 import type { AuditService } from '../services/audit.ts'
 import { createPlatformAdminService } from '../services/platformAdmin.ts'
 import type { PlatformAdminService } from '../services/platformAdmin.ts'
+import { createLinkService } from '../services/links.ts'
+import type { LinkService } from '../services/links.ts'
 import { createRecordService } from '../services/records.ts'
 import type { RecordService } from '../services/records.ts'
 import type { SessionAccessRules } from '../services/session.ts'
@@ -195,6 +197,7 @@ export function createTestApp(
     admin: createPlatformAdminService({ db, changes: auth.workspaces, logger, allowedDomains: config.allowedDomains, now: () => new Date() }),
     records: createRecordService({ db, registry: recordTypes, logger, now: () => new Date() }),
     recordTypes,
+    links: createLinkService({ db, registry: recordTypes, logger, now: () => new Date() }),
     publicOrigin: config.url,
     webDirectory: null,
   })
@@ -353,6 +356,14 @@ export const noRecords: RecordService = {
   archive: () => Promise.resolve(notFound),
   restore: () => Promise.resolve(notFound),
   hardDelete: () => Promise.resolve(notFound),
+}
+
+/** A link service for tests that never reach a record: every call is not_found. */
+export const noLinks: LinkService = {
+  listForRecord: () => Promise.resolve(notFound),
+  create: () => Promise.resolve(notFound),
+  remove: () => Promise.resolve(notFound),
+  listTargets: () => Promise.resolve(notFound),
 }
 
 /** A registry with no types, for tests that never reach a record. */

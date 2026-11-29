@@ -1,4 +1,4 @@
-import { and, asc, desc, eq, isNull, ne, sql } from 'drizzle-orm'
+import { and, asc, desc, eq, inArray, isNull, ne, sql } from 'drizzle-orm'
 import type { SQL } from 'drizzle-orm'
 import { z } from 'zod'
 
@@ -10,7 +10,7 @@ import type { WorkspaceScope } from './workspaceScope.ts'
 /**
  * Reads of the `record` table. Every read a caller's request makes takes its
  * workspace condition from the scope module, so none can return a record
- * outside the caller's reach. The two exceptions say so in their names:
+ * outside the caller's reach. The exceptions say so in their names:
  * `findRecordForPlatformAdmin`, `findOwnerCandidate` and `ownsOtherRecords`.
  *
  * Rows come back as stored. The service checks `type`, `status` and `fields`
@@ -85,6 +85,62 @@ export async function findRecord(
     .limit(1)
 
   return row ?? null
+}
+
+/** The record with this id in any workspace the caller's scope reaches, or null. For a link's target, which may be in another workspace. Changes nothing. */
+export async function findRecordInScope(db: DatabaseExecutor, scope: WorkspaceScope, recordId: string): Promise<RecordRow | null> {
+  const [row] = await db
+    .select()
+    .from(record)
+    .where(and(withinScope(scope, record), eq(record.id, recordId)))
+    .limit(1)
+
+  return row ?? null
+}
+
+/** What a link shows of a record the caller can see. */
+export interface RecordSummaryRow {
+  readonly id: string
+  readonly type: string
+  readonly title: string
+  readonly status: string
+  readonly archivedAt: Date | null
+  readonly workspaceId: string
+}
+
+/** The records with these ids that the caller's scope reaches. Any other id is left out. Changes nothing. */
+export async function listRecordSummaries(db: DatabaseExecutor, scope: WorkspaceScope, recordIds: readonly string[]): Promise<readonly RecordSummaryRow[]> {
+  if (recordIds.length === 0) {
+    return []
+  }
+
+  return db
+    .select({ id: record.id, type: record.type, title: record.title, status: record.status, archivedAt: record.archivedAt, workspaceId: record.workspaceId })
+    .from(record)
+    .where(and(withinScope(scope, record), inArray(record.id, [...recordIds])))
+}
+
+/** A record a caller may choose as a link's target. */
+export interface LinkTargetRow {
+  readonly id: string
+  readonly title: string
+  readonly workspaceId: string
+  readonly workspaceSlug: string
+  readonly workspaceName: string
+}
+
+/**
+ * Current records of one type in every workspace the scope reaches, by
+ * workspace name, then title. At most `limit` rows. Changes nothing.
+ */
+export async function listLinkTargets(db: DatabaseExecutor, scope: WorkspaceScope, type: string, limit: number): Promise<readonly LinkTargetRow[]> {
+  return db
+    .select({ id: record.id, title: record.title, workspaceId: workspace.id, workspaceSlug: workspace.slug, workspaceName: workspace.name })
+    .from(record)
+    .innerJoin(workspace, eq(workspace.id, record.workspaceId))
+    .where(and(withinScope(scope, record), eq(record.type, type), isNull(record.archivedAt)))
+    .orderBy(asc(workspace.name), asc(record.title), asc(record.id))
+    .limit(limit)
 }
 
 /** The condition for "after this position", in the order of the position's sort. */
@@ -206,9 +262,10 @@ export interface OwnerCandidate {
  * current Person in the directory workspace: that workspace may be one the
  * caller is not a member of. Gives back no content. Changes nothing.
  *
- * TODO(LIT-22): owners become links, and links check "may this caller see
- * that a record exists in workspace X" in the scope module. Move this check
- * there then.
+ * Owners stay stored here and show as derived links (ADR-0008). Reading
+ * them as links goes through the scope module's link-end exception
+ * (`db/linkReads.ts`); this check needs the would-be owner's type and
+ * workspace before any link exists, so it stays its own named exception.
  */
 export async function findOwnerCandidate(db: DatabaseExecutor, ownerId: string): Promise<OwnerCandidate | null> {
   const [row] = await db

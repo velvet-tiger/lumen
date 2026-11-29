@@ -1,10 +1,10 @@
-import { and, eq, inArray, sql } from 'drizzle-orm'
+import { and, eq, inArray, or, sql } from 'drizzle-orm'
 import type { SQL } from 'drizzle-orm'
 
 import type { WorkspaceRole } from '../workspaceRole.ts'
 import { workspaceRoleSchema } from '../workspaceRole.ts'
 import type { Database } from './connection.ts'
-import { auditEntry, record, workspace, workspaceInvitation, workspaceMember } from './schema/index.ts'
+import { auditEntry, record, recordLink, workspace, workspaceInvitation, workspaceMember } from './schema/index.ts'
 
 /**
  * Workspace isolation, in one place (plan §3).
@@ -15,9 +15,9 @@ import { auditEntry, record, workspace, workspaceInvitation, workspaceMember } f
  * read. Callers answer "not found" for such a workspace, the same as for one
  * that does not exist.
  *
- * Cross-workspace links (plan §5.4, LIT-22) will need a second, narrower
- * check: "may this caller see that a record exists in workspace X". That
- * belongs here too, next to `withinScope`, when links are built.
+ * Each exception to that rule is here too, named for what it lets through:
+ * Person names for choosing an owner, the ends of a visible record's links,
+ * and invitations addressed to the caller.
  */
 
 /**
@@ -30,7 +30,7 @@ import { auditEntry, record, workspace, workspaceInvitation, workspaceMember } f
  * equals, so those entries are outside every scope. Only a platform admin
  * reads them (services/audit.ts).
  */
-export const WORKSPACE_OWNED_TABLES = [workspaceMember, workspaceInvitation, auditEntry, record] as const
+export const WORKSPACE_OWNED_TABLES = [workspaceMember, workspaceInvitation, auditEntry, record, recordLink] as const
 
 export type WorkspaceOwnedTable = (typeof WORKSPACE_OWNED_TABLES)[number]
 
@@ -87,8 +87,8 @@ export function withinScope(scope: WorkspaceScope, table: WorkspaceOwnedTable, w
 }
 
 /**
- * The Persons in the directory workspace, for a caller in any workspace: the
- * one other exception to membership scope. A member of any workspace sees
+ * The Persons in the directory workspace, for a caller in any workspace: an
+ * exception to membership scope. A member of any workspace sees
  * their names, to choose an owner (plan §3, §5.3). The rest of a Person's
  * record still needs membership of the directory workspace, through
  * `withinScope`. A caller with no membership sees no name.
@@ -101,8 +101,47 @@ export function withinDirectoryNames(scope: WorkspaceScope, directorySlug: strin
   return sql`${record.workspaceId} in (select ${workspace.id} from ${workspace} where ${workspace.slug} = ${directorySlug})`
 }
 
+/** A record a scoped read gave back to this caller: its id, its workspace and its owner. */
+export interface VisibleRecord {
+  readonly id: string
+  readonly workspaceId: string
+  readonly ownerId: string | null
+}
+
+function isInScope(scope: WorkspaceScope, workspaceId: string): boolean {
+  return scope.workspaces.some((candidate) => candidate.id === workspaceId)
+}
+
 /**
- * The one exception to membership scope: a person may see an invitation
+ * The ends of a visible record's links (plan §5.4, ADR-0008): a caller who
+ * can see a record may learn, for each link touching it, which workspace
+ * the record at the far end is in, even one outside their scope. A query
+ * under this condition may read a far end's id, type and workspace, and the
+ * link row itself. Nothing else about a far end: its title, status and
+ * fields are read with `withinScope`, so a far end outside the scope is
+ * shown as a restricted record in its workspace.
+ *
+ * Matches nothing unless `seen` is in the caller's scope, so the caller
+ * must have read it through `withinScope` first.
+ *
+ * - `linksTouching`: links from or to `seen`, on `record_link`.
+ * - `ownerOf`: `seen`'s owner, on `record`.
+ * - `ownedBy`: the records that name `seen` as their owner, on `record`.
+ */
+export function linksTouching(scope: WorkspaceScope, seen: VisibleRecord): SQL {
+  return isInScope(scope, seen.workspaceId) ? (or(eq(recordLink.sourceId, seen.id), eq(recordLink.targetId, seen.id)) ?? sql`false`) : sql`false`
+}
+
+export function ownerOf(scope: WorkspaceScope, seen: VisibleRecord): SQL {
+  return isInScope(scope, seen.workspaceId) && seen.ownerId !== null ? eq(record.id, seen.ownerId) : sql`false`
+}
+
+export function ownedBy(scope: WorkspaceScope, seen: VisibleRecord): SQL {
+  return isInScope(scope, seen.workspaceId) ? eq(record.ownerId, seen.id) : sql`false`
+}
+
+/**
+ * The last exception to membership scope: a person may see an invitation
  * addressed to them before they are a member, so they can accept it. The
  * address must be normalised. Nobody else's invitations match.
  */

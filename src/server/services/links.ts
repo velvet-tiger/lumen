@@ -1,0 +1,627 @@
+import { randomUUID } from 'node:crypto'
+
+import { z } from 'zod'
+
+import type { AuditActor } from '../audit/events.ts'
+import { recordAuditEntry } from '../audit/record.ts'
+import { drizzleAuditWriter } from '../db/auditWrites.ts'
+import type { Database, DatabaseExecutor } from '../db/connection.ts'
+import { classifyLinkConstraint } from '../db/linkConstraints.ts'
+import { findOwnerEnd, listLinkEnds, listOwnedEnds } from '../db/linkReads.ts'
+import type { LinkDirection, LinkEndRow, LinkFarEnd, LinkRow } from '../db/linkReads.ts'
+import { deleteLinkFromSource, insertLink, lockLinkEndForShare } from '../db/linkWrites.ts'
+import { findRecord, findRecordInScope, listLinkTargets, listRecordSummaries } from '../db/recordReads.ts'
+import type { RecordRow, RecordSummaryRow } from '../db/recordReads.ts'
+import { RECORD_LINK_NOTE_MAX_CHARACTERS } from '../db/schema/index.ts'
+import { lockMembershipForShare } from '../db/workspaceWrites.ts'
+import { findReachableWorkspace, loadWorkspaceScope } from '../db/workspaceScope.ts'
+import type { ScopedWorkspace, WorkspaceScope } from '../db/workspaceScope.ts'
+import type { Logger } from '../logger.ts'
+import { toRecordIssues } from '../records/recordRules.ts'
+import type { RecordIssue } from '../records/recordRules.ts'
+import { OWNED_BY_LINK_KIND, PERSON_RECORD_TYPE } from '../records/recordTypes.ts'
+import type { RecordLinkDefinition, RecordTypeRegistry } from '../records/recordTypes.ts'
+import { findTextProblem } from '../records/textRules.ts'
+import type { WorkspaceRole } from '../workspaceRole.ts'
+import type { RecordCaller } from './records.ts'
+
+/**
+ * Links between records (LIT-22, plan §5.4, ADR-0008). Knows nothing about
+ * HTTP: the REST routes and, later, the MCP tools call it.
+ *
+ * A link goes from a source record to a target record, with a kind the
+ * source's type declares for the target's type. Both ends show it, each with
+ * its own label. Links may cross workspaces: making one needs edit rights on
+ * the source's workspace and view rights on the target's. A target the caller
+ * cannot reach is `not_found`, exactly like one that does not exist.
+ *
+ * Reading the links of a record the caller can see shows every link that
+ * touches it. A far end in a workspace the caller cannot reach is a
+ * restricted record in that workspace: no id, type, title, status, archive
+ * state or fields. A link's note belongs to its source, so it is hidden when
+ * the source is restricted.
+ *
+ * Owners stay in `record.owner_id` and show as derived `owned_by` links: on
+ * the record, its owner, and on a Person, what they own. A derived link has no
+ * id and cannot be removed here. The owner changes with the record.
+ *
+ * Adding or removing a link changes neither record's revision. Revision
+ * history (LIT-21) will decide whether links appear in it. Archiving a
+ * record keeps its links, which then show the far end as archived to anyone
+ * who can see it. An archived record can gain no link, and loses none, until
+ * it is restored.
+ *
+ * Every write commits with its audit entry. The log stream carries ids and
+ * the kind only.
+ */
+
+export type LinkRefusal =
+  /** No such workspace, record or link, or one the caller cannot reach. */
+  | 'not_found'
+  /** The caller is a viewer in the source record's workspace. */
+  | 'forbidden'
+  /** The input has the wrong shape. `issues` says where. */
+  | 'invalid_input'
+  /** The source's type declares no link of this kind to the target's type. */
+  | 'unknown_link_kind'
+  /** The same link, with the same kind, already joins the two records. */
+  | 'link_exists'
+  /** A record cannot link to itself. */
+  | 'self_link'
+  /** One end is archived. Restore it first. */
+  | 'archived'
+  /** Link targets: the registry has no such type. */
+  | 'unknown_type'
+
+type Refused = { readonly kind: 'refused'; readonly refusal: LinkRefusal; readonly issues: readonly RecordIssue[] }
+
+export type LinkOutcome<Value> = { readonly kind: 'ok'; readonly value: Value } | Refused
+
+export interface LinkWorkspace {
+  readonly id: string
+  readonly slug: string
+  readonly name: string
+}
+
+/** The record at the other end of a link, as much of it as the caller may see. */
+export type LinkEndView =
+  | {
+      readonly restricted: false
+      readonly id: string
+      readonly workspace: LinkWorkspace
+      readonly type: string
+      readonly title: string
+      readonly status: string
+      readonly archived: boolean
+    }
+  /** A record in a workspace the caller cannot reach: only which workspace it is in. */
+  | { readonly restricted: true; readonly workspace: LinkWorkspace }
+
+export interface LinkView {
+  /** Null for a derived owner link, which is not stored as a link. */
+  readonly id: string | null
+  /** True for an owner link, derived from `record.owner_id`. It cannot be removed through links. */
+  readonly derived: boolean
+  readonly kind: string
+  /** The label for this end: the source's label on an outgoing link, the target's on an incoming one. */
+  readonly label: string
+  readonly direction: LinkDirection
+  /** Null when there is none, or when the source is a record the caller cannot see. */
+  readonly note: string | null
+  readonly far: LinkEndView
+}
+
+export interface RecordLinks {
+  /** From this record: its owner first, then its links, oldest first. */
+  readonly outgoing: readonly LinkView[]
+  /** To this record: for a Person, what they own first, then links, oldest first. */
+  readonly incoming: readonly LinkView[]
+  /** True when a list was cut short at LINKS_LIST_MAX. */
+  readonly truncated: boolean
+}
+
+export interface CreateLinkInput {
+  readonly targetId: string
+  readonly kind: string
+  /** Up to RECORD_LINK_NOTE_MAX_CHARACTERS after trimming. Blank or null for none. */
+  readonly note?: string | null
+}
+
+/** A record a caller may choose as a link's target. */
+export interface LinkTargetView {
+  readonly id: string
+  readonly title: string
+  readonly workspace: LinkWorkspace
+}
+
+export interface LinkTargets {
+  readonly targets: readonly LinkTargetView[]
+  /** True when more records match than `targets` holds. */
+  readonly truncated: boolean
+}
+
+/** The most links, or owned records, one list holds. Past this, the answer says it is cut short. */
+export const LINKS_LIST_MAX = 500
+
+/** The most link targets one answer holds, as for owner candidates. Past this, the picker needs search (LIT-32). */
+export const LINK_TARGETS_MAX = 1_000
+
+/** How an owner link reads at each end. Owners are not declared in the registry (`OWNED_BY_LINK_KIND`). */
+export const OWNED_BY_LABEL = 'Owner'
+export const OWNS_LABEL = 'Owns'
+
+export interface LinkServiceDependencies {
+  readonly db: Database
+  readonly registry: RecordTypeRegistry
+  readonly logger: Logger
+  readonly now: () => Date
+}
+
+export interface LinkService {
+  /** Every link touching a record the caller can see, both ways, with owner links. */
+  readonly listForRecord: (caller: RecordCaller, workspaceSlug: string, recordId: string) => Promise<LinkOutcome<RecordLinks>>
+  /** Links the source record to a target in any workspace the caller reaches. */
+  readonly create: (caller: RecordCaller, workspaceSlug: string, sourceId: string, input: CreateLinkInput) => Promise<LinkOutcome<LinkView>>
+  /** Removes a link the source record makes. */
+  readonly remove: (caller: RecordCaller, workspaceSlug: string, sourceId: string, linkId: string) => Promise<LinkOutcome<null>>
+  /** Current records of a type in every workspace the caller reaches, by workspace name, then title. */
+  readonly listTargets: (caller: RecordCaller, type: string) => Promise<LinkOutcome<LinkTargets>>
+}
+
+/** Thrown when a stored link no longer matches the registry: its kind is not declared for its ends' types. A bug or a missing data migration. */
+export class StoredLinkMismatchError extends Error {
+  override readonly name = 'StoredLinkMismatchError'
+}
+
+const idSchema = z.string().min(1).max(200)
+
+const createInputSchema = z
+  .object({
+    targetId: idSchema,
+    kind: z.string().min(1).max(100),
+    note: z.string().trim().max(RECORD_LINK_NOTE_MAX_CHARACTERS).nullable().optional(),
+  })
+  .strict()
+
+function refused(refusal: LinkRefusal, issues: readonly RecordIssue[] = []): Refused {
+  return { kind: 'refused', refusal, issues }
+}
+
+function ok<Value>(value: Value): { readonly kind: 'ok'; readonly value: Value } {
+  return { kind: 'ok', value }
+}
+
+/** Parses an input at the service boundary, refusing text Postgres would refuse first. */
+function parseInput<Output>(schema: z.ZodType<Output>, input: unknown): LinkOutcome<Output> {
+  const problem = findTextProblem(input)
+
+  if (problem !== null) {
+    return refused('invalid_input', [problem])
+  }
+
+  const parsed = schema.safeParse(input)
+
+  return parsed.success ? ok(parsed.data) : refused('invalid_input', toRecordIssues(parsed.error, null))
+}
+
+function canWrite(role: WorkspaceRole): boolean {
+  return role === 'owner' || role === 'editor'
+}
+
+function actorOf(caller: RecordCaller): AuditActor {
+  return { kind: 'account', accountId: caller.account.id, email: caller.account.email }
+}
+
+interface Reached {
+  readonly scope: WorkspaceScope
+  readonly workspace: ScopedWorkspace
+  readonly record: RecordRow
+}
+
+/** The record, if the caller can reach it, or why not. Writes need editor or owner in its workspace. */
+async function reachRecord(db: Database, caller: RecordCaller, workspaceSlug: string, recordId: string, access: 'read' | 'write'): Promise<LinkOutcome<Reached>> {
+  const scope = await loadWorkspaceScope(db, caller.account.id)
+  const workspace = findReachableWorkspace(scope, workspaceSlug)
+
+  if (workspace === null) {
+    return refused('not_found')
+  }
+
+  if (access === 'write' && !canWrite(workspace.role)) {
+    return refused('forbidden')
+  }
+
+  const record = await findRecord(db, scope, workspace.id, recordId)
+
+  return record === null ? refused('not_found') : ok({ scope, workspace, record })
+}
+
+/** Builds the service. Everything it touches arrives in `dependencies`. */
+export function createLinkService(dependencies: LinkServiceDependencies): LinkService {
+  return {
+    listForRecord: (caller, workspaceSlug, recordId) => listForRecord(dependencies, caller, workspaceSlug, recordId),
+    create: (caller, workspaceSlug, sourceId, input) => createLink(dependencies, caller, workspaceSlug, sourceId, input),
+    remove: (caller, workspaceSlug, sourceId, linkId) => removeLink(dependencies, caller, workspaceSlug, sourceId, linkId),
+    listTargets: (caller, type) => listTargets(dependencies, caller, type),
+  }
+}
+
+/** The declared link of `kind` from `sourceType` to `targetType`, or null. */
+function declaredLink(registry: RecordTypeRegistry, sourceType: string, kind: string, targetType: string): RecordLinkDefinition | null {
+  return registry.find(sourceType)?.links.find((link) => link.kind === kind && link.targetType === targetType) ?? null
+}
+
+/** A far end's view: visible when a scoped read gave back its summary, restricted otherwise. Pure. */
+function farEndView(far: LinkFarEnd, visible: ReadonlyMap<string, RecordSummaryRow>): LinkEndView {
+  const workspace = { id: far.workspaceId, slug: far.workspaceSlug, name: far.workspaceName }
+  const summary = visible.get(far.id)
+
+  if (summary === undefined) {
+    return { restricted: true, workspace }
+  }
+
+  return { restricted: false, id: summary.id, workspace, type: summary.type, title: summary.title, status: summary.status, archived: summary.archivedAt !== null }
+}
+
+/** What reading a record's links found, before it is shown. */
+interface LinkEnds {
+  readonly outgoing: readonly LinkEndRow[]
+  readonly incoming: readonly LinkEndRow[]
+  readonly owner: LinkFarEnd | null
+  readonly owned: readonly LinkFarEnd[]
+}
+
+/** The label for one end of a stored link. Throws for a link the registry no longer declares. */
+function labelFor(registry: RecordTypeRegistry, seen: RecordRow, row: LinkEndRow, direction: LinkDirection): string {
+  const [sourceType, targetType] = direction === 'outgoing' ? [seen.type, row.far.type] : [row.far.type, seen.type]
+  const declared = declaredLink(registry, sourceType, row.link.kind, targetType)
+
+  if (declared === null) {
+    throw new StoredLinkMismatchError(`Stored link ${row.link.id} has kind "${row.link.kind}", which ${sourceType} does not declare for ${targetType}`)
+  }
+
+  return direction === 'outgoing' ? declared.label : declared.inverseLabel
+}
+
+/** The links as the caller may see them. Pure. */
+function toRecordLinks(
+  registry: RecordTypeRegistry,
+  scope: WorkspaceScope,
+  seen: RecordRow,
+  ends: LinkEnds,
+  visible: ReadonlyMap<string, RecordSummaryRow>,
+): RecordLinks {
+  const inScope = (workspaceId: string) => scope.workspaces.some((candidate) => candidate.id === workspaceId)
+  const stored = (direction: LinkDirection) => (row: LinkEndRow): LinkView => ({
+    id: row.link.id,
+    derived: false,
+    kind: row.link.kind,
+    label: labelFor(registry, seen, row, direction),
+    direction,
+    // The note is the source's: an incoming link from a restricted record shows none.
+    note: inScope(row.link.workspaceId) ? row.link.note : null,
+    far: farEndView(row.far, visible),
+  })
+  const derived = (far: LinkFarEnd, direction: LinkDirection): LinkView => ({
+    id: null,
+    derived: true,
+    kind: OWNED_BY_LINK_KIND,
+    label: direction === 'outgoing' ? OWNED_BY_LABEL : OWNS_LABEL,
+    direction,
+    note: null,
+    far: farEndView(far, visible),
+  })
+
+  const outgoing = ends.outgoing.slice(0, LINKS_LIST_MAX)
+  const incoming = ends.incoming.slice(0, LINKS_LIST_MAX)
+  const owned = ends.owned.slice(0, LINKS_LIST_MAX)
+
+  return {
+    outgoing: [...(ends.owner === null ? [] : [derived(ends.owner, 'outgoing')]), ...outgoing.map(stored('outgoing'))],
+    incoming: [...owned.map((far) => derived(far, 'incoming')), ...incoming.map(stored('incoming'))],
+    truncated: ends.outgoing.length > LINKS_LIST_MAX || ends.incoming.length > LINKS_LIST_MAX || ends.owned.length > LINKS_LIST_MAX,
+  }
+}
+
+async function listForRecord(dependencies: LinkServiceDependencies, caller: RecordCaller, workspaceSlug: string, recordId: string): Promise<LinkOutcome<RecordLinks>> {
+  const { db, registry } = dependencies
+  const reached = await reachRecord(db, caller, workspaceSlug, recordId, 'read')
+
+  if (reached.kind === 'refused') {
+    return reached
+  }
+
+  const { scope, record } = reached.value
+  // One more than shown says whether a list was cut short.
+  const [outgoing, incoming, owner, owned] = await Promise.all([
+    listLinkEnds(db, scope, record, 'outgoing', LINKS_LIST_MAX + 1),
+    listLinkEnds(db, scope, record, 'incoming', LINKS_LIST_MAX + 1),
+    findOwnerEnd(db, scope, record),
+    record.type === PERSON_RECORD_TYPE ? listOwnedEnds(db, scope, record, LINKS_LIST_MAX + 1) : Promise.resolve([]),
+  ])
+  const ends: LinkEnds = { outgoing, incoming, owner, owned }
+  const farIds = [...outgoing.map((row) => row.far.id), ...incoming.map((row) => row.far.id), ...(owner === null ? [] : [owner.id]), ...owned.map((far) => far.id)]
+  // A scoped read: a far end outside the scope never comes back, so it stays restricted.
+  const summaries = await listRecordSummaries(db, scope, [...new Set(farIds)])
+
+  return ok(toRecordLinks(registry, scope, record, ends, new Map(summaries.map((summary) => [summary.id, summary]))))
+}
+
+/** What a create would write, or why it may not. Reads only. */
+interface PreparedLink {
+  readonly reached: Reached
+  readonly target: RecordRow
+  readonly declared: RecordLinkDefinition
+  readonly note: string | null
+}
+
+async function prepareCreate(
+  dependencies: LinkServiceDependencies,
+  caller: RecordCaller,
+  workspaceSlug: string,
+  sourceId: string,
+  input: CreateLinkInput,
+): Promise<LinkOutcome<PreparedLink>> {
+  const parsed = parseInput(createInputSchema, input)
+
+  if (parsed.kind === 'refused') {
+    return parsed
+  }
+
+  const reached = await reachRecord(dependencies.db, caller, workspaceSlug, sourceId, 'write')
+
+  if (reached.kind === 'refused') {
+    return reached
+  }
+
+  if (parsed.value.targetId === sourceId) {
+    return refused('self_link')
+  }
+
+  // Scoped to every workspace the caller reaches: an unreachable target is not_found, like a missing one.
+  const target = await findRecordInScope(dependencies.db, reached.value.scope, parsed.value.targetId)
+
+  if (target === null) {
+    return refused('not_found')
+  }
+
+  const declared = declaredLink(dependencies.registry, reached.value.record.type, parsed.value.kind, target.type)
+
+  if (declared === null) {
+    return refused('unknown_link_kind')
+  }
+
+  if (reached.value.record.archivedAt !== null || target.archivedAt !== null) {
+    return refused('archived')
+  }
+
+  const note = parsed.value.note ?? null
+
+  return ok({ reached: reached.value, target, declared, note: note === '' ? null : note })
+}
+
+/** What a write transaction gives back: what it wrote, or why it wrote nothing. */
+type Committed<Value> = { readonly kind: 'written'; readonly value: Value } | { readonly kind: 'refused'; readonly refusal: LinkRefusal }
+
+/** Runs a write, turning a known link constraint violation into its refusal. Anything else is thrown. */
+async function refusingOnConstraint<Value>(write: () => Promise<Committed<Value>>): Promise<Committed<Value>> {
+  try {
+    return await write()
+  } catch (error: unknown) {
+    const refusal = classifyLinkConstraint(error)
+
+    if (refusal === null) {
+      throw error
+    }
+
+    return { kind: 'refused', refusal }
+  }
+}
+
+/**
+ * Checks, inside the write's transaction, that the caller may still write in
+ * the source's workspace. The membership row is locked for share until
+ * commit, so a removal or demotion waits for the write, and one that
+ * committed first stops it. Null when the write may go ahead.
+ */
+async function writeAccessRefusal(tx: DatabaseExecutor, caller: RecordCaller, workspaceId: string): Promise<LinkRefusal | null> {
+  const role = await lockMembershipForShare(tx, workspaceId, caller.account.id)
+
+  if (role === null) {
+    return 'not_found'
+  }
+
+  return canWrite(role) ? null : 'forbidden'
+}
+
+/**
+ * Checks, inside a create's transaction, that both ends are still there and
+ * not archived, and that the caller can still see the target. Each is locked
+ * for share until commit, so losing access to the target's workspace, or an
+ * archive of either end, waits for the link, and one that committed first
+ * stops it. Null when the link may be made.
+ */
+async function endsRefusal(tx: DatabaseExecutor, caller: RecordCaller, prepared: PreparedLink): Promise<LinkRefusal | null> {
+  const { scope, record } = prepared.reached
+
+  // Any role in the target's workspace is enough to link to it.
+  if ((await lockMembershipForShare(tx, prepared.target.workspaceId, caller.account.id)) === null) {
+    return 'not_found'
+  }
+
+  for (const id of [record.id, prepared.target.id]) {
+    const end = await lockLinkEndForShare(tx, scope, id)
+
+    if (end === null) {
+      return 'not_found'
+    }
+
+    if (end.archivedAt !== null) {
+      return 'archived'
+    }
+  }
+
+  return null
+}
+
+/** The audit entry for a link: the kind and both ends' ids. Never a title or the note. */
+function auditEntryFor(caller: RecordCaller, action: 'link.created' | 'link.deleted', link: LinkRow) {
+  return {
+    action,
+    actor: actorOf(caller),
+    surface: caller.surface,
+    workspaceId: link.workspaceId,
+    targetId: link.id,
+    details: { kind: link.kind, sourceId: link.sourceId, targetId: link.targetId },
+  }
+}
+
+/** What the log stream gets about a link write: ids and the kind. */
+function logFields(caller: RecordCaller, link: LinkRow): Readonly<Record<string, string>> {
+  return { workspaceId: link.workspaceId, linkId: link.id, sourceId: link.sourceId, targetId: link.targetId, kind: link.kind, by: caller.account.id }
+}
+
+async function createLink(
+  dependencies: LinkServiceDependencies,
+  caller: RecordCaller,
+  workspaceSlug: string,
+  sourceId: string,
+  input: CreateLinkInput,
+): Promise<LinkOutcome<LinkView>> {
+  const { db, logger } = dependencies
+  const prepared = await prepareCreate(dependencies, caller, workspaceSlug, sourceId, input)
+
+  if (prepared.kind === 'refused') {
+    return prepared
+  }
+
+  const { reached, target, declared, note } = prepared.value
+  const written = await refusingOnConstraint(() =>
+    db.transaction(async (tx): Promise<Committed<LinkRow>> => {
+      const denied = (await writeAccessRefusal(tx, caller, reached.record.workspaceId)) ?? (await endsRefusal(tx, caller, prepared.value))
+
+      if (denied !== null) {
+        return { kind: 'refused', refusal: denied }
+      }
+
+      const link = await insertLink(tx, {
+        id: randomUUID(),
+        workspaceId: reached.record.workspaceId,
+        sourceId: reached.record.id,
+        targetId: target.id,
+        kind: declared.kind,
+        note,
+        createdAt: dependencies.now(),
+        createdBy: caller.account.id,
+      })
+
+      await recordAuditEntry(drizzleAuditWriter(tx), auditEntryFor(caller, 'link.created', link))
+      return { kind: 'written', value: link }
+    }),
+  )
+
+  if (written.kind === 'refused') {
+    return refused(written.refusal)
+  }
+
+  logger.info('links: created', logFields(caller, written.value))
+
+  const targetWorkspace = reached.scope.workspaces.find((candidate) => candidate.id === target.workspaceId)
+
+  // The target was read through the caller's scope, so its workspace is in it.
+  if (targetWorkspace === undefined) {
+    throw new Error(`Link ${written.value.id}: target ${target.id} is outside the scope it was read through`)
+  }
+
+  return ok({
+    id: written.value.id,
+    derived: false,
+    kind: declared.kind,
+    label: declared.label,
+    direction: 'outgoing',
+    note: written.value.note,
+    far: {
+      restricted: false,
+      id: target.id,
+      workspace: { id: targetWorkspace.id, slug: targetWorkspace.slug, name: targetWorkspace.name },
+      type: target.type,
+      title: target.title,
+      status: target.status,
+      archived: false,
+    },
+  })
+}
+
+async function removeLink(dependencies: LinkServiceDependencies, caller: RecordCaller, workspaceSlug: string, sourceId: string, linkId: string): Promise<LinkOutcome<null>> {
+  const { db, logger } = dependencies
+  const id = idSchema.safeParse(linkId)
+
+  if (!id.success || findTextProblem(linkId) !== null) {
+    return refused('not_found')
+  }
+
+  const reached = await reachRecord(db, caller, workspaceSlug, sourceId, 'write')
+
+  if (reached.kind === 'refused') {
+    return reached
+  }
+
+  const { scope, record } = reached.value
+
+  // An archived record cannot be changed, its links included. Restore it first.
+  if (record.archivedAt !== null) {
+    return refused('archived')
+  }
+
+  const deleted = await db.transaction(async (tx): Promise<Committed<LinkRow>> => {
+    const denied = await writeAccessRefusal(tx, caller, record.workspaceId)
+
+    if (denied !== null) {
+      return { kind: 'refused', refusal: denied }
+    }
+
+    const source = await lockLinkEndForShare(tx, scope, record.id)
+
+    if (source === null) {
+      return { kind: 'refused', refusal: 'not_found' }
+    }
+
+    if (source.archivedAt !== null) {
+      return { kind: 'refused', refusal: 'archived' }
+    }
+
+    const link = await deleteLinkFromSource(tx, scope, { workspaceId: record.workspaceId, sourceId: record.id, linkId: id.data })
+
+    if (link === null) {
+      return { kind: 'refused', refusal: 'not_found' }
+    }
+
+    await recordAuditEntry(drizzleAuditWriter(tx), auditEntryFor(caller, 'link.deleted', link))
+    return { kind: 'written', value: link }
+  })
+
+  if (deleted.kind === 'refused') {
+    return refused(deleted.refusal)
+  }
+
+  logger.info('links: deleted', logFields(caller, deleted.value))
+  return ok(null)
+}
+
+const typeNameSchema = z.string().regex(/^[a-z][a-z_]*$/u).max(100)
+
+async function listTargets(dependencies: LinkServiceDependencies, caller: RecordCaller, type: string): Promise<LinkOutcome<LinkTargets>> {
+  const name = typeNameSchema.safeParse(type)
+
+  if (!name.success || dependencies.registry.find(name.data) === null) {
+    return refused('unknown_type')
+  }
+
+  const scope = await loadWorkspaceScope(dependencies.db, caller.account.id)
+  const rows = await listLinkTargets(dependencies.db, scope, name.data, LINK_TARGETS_MAX + 1)
+
+  return ok({
+    targets: rows.slice(0, LINK_TARGETS_MAX).map((row) => ({ id: row.id, title: row.title, workspace: { id: row.workspaceId, slug: row.workspaceSlug, name: row.workspaceName } })),
+    truncated: rows.length > LINK_TARGETS_MAX,
+  })
+}

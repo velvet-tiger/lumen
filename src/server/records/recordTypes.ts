@@ -9,7 +9,8 @@ import type { Classification } from './classification.ts'
  * Adding a type is adding a definition to the registry. It needs no
  * migration, routes or MCP tools.
  *
- * The registry is the one source for validation, the OpenAPI document
+ * The registry is the one source for validation, the links each type may
+ * make, the OpenAPI document
  * (LIT-25) and the MCP tools `types_list` and `type_describe` (L2).
  */
 
@@ -26,13 +27,30 @@ export type RecordFields = { readonly [key: string]: JsonValue | undefined }
 /** The type every record's owner must have (plan §4: owners are always Persons). */
 export const PERSON_RECORD_TYPE = 'person'
 
-/** A link a type allows (plan §5.4). Declared only: links are built in LIT-22. */
+/**
+ * A link a type allows (plan §5.4, ADR-0008): from a record of this type to
+ * a record of `targetType`. The source type declares it, so the target type
+ * needs no matching entry. Both ends show the link, each with its own label.
+ */
 export interface RecordLinkDefinition {
   /** Such as `belongs_to` or `hosted_on`. */
   readonly kind: string
   /** The type at the other end. */
   readonly targetType: string
+  /** What the source record shows, such as "Works on". */
+  readonly label: string
+  /** What the target record shows, such as "People on it". */
+  readonly inverseLabel: string
 }
+
+/**
+ * The kind of the owner link. Owners are stored in `record.owner_id` and
+ * shown as links derived from it (ADR-0008), so no type may declare it.
+ */
+export const OWNED_BY_LINK_KIND = 'owned_by'
+
+/** The longest label a link may show. */
+const LINK_LABEL_MAX_CHARACTERS = 100
 
 export interface RecordTypeDefinition {
   /** Lower-case letters and underscores, such as `vendor`. Stored in `record.type`. */
@@ -93,6 +111,30 @@ function fieldsJsonSchema(definition: RecordTypeDefinition): z.core.JSONSchema.B
   return z.toJSONSchema(definition.fields, { io: 'input', unrepresentable: 'throw' })
 }
 
+/** A label a person reads: not blank, no space at either end, and short enough to show beside a record. */
+function isLinkLabel(label: string): boolean {
+  return label.trim() === label && label.length > 0 && label.length <= LINK_LABEL_MAX_CHARACTERS
+}
+
+function checkLinks(links: readonly RecordLinkDefinition[], problem: (message: string) => InvalidRecordTypeError): void {
+  if (!links.every((link) => TYPE_NAME.test(link.kind) && TYPE_NAME.test(link.targetType))) {
+    throw problem('each link kind and target type must be lower-case letters and underscores')
+  }
+
+  if (links.some((link) => link.kind === OWNED_BY_LINK_KIND)) {
+    throw problem(`the link kind "${OWNED_BY_LINK_KIND}" comes from the owner, so no type may declare it`)
+  }
+
+  if (!links.every((link) => isLinkLabel(link.label) && isLinkLabel(link.inverseLabel))) {
+    throw problem(`each link needs a label and an inverse label of 1 to ${LINK_LABEL_MAX_CHARACTERS} characters, with no space at either end`)
+  }
+
+  // One kind to one target type means one label each way, so a link reads one way only.
+  if (new Set(links.map((link) => `${link.kind} ${link.targetType}`)).size !== links.length) {
+    throw problem('each link kind may be declared once for each target type')
+  }
+}
+
 function checkDefinition(definition: RecordTypeDefinition): void {
   const problem = (message: string) => new InvalidRecordTypeError(`Record type "${definition.name}": ${message}`)
 
@@ -116,9 +158,7 @@ function checkDefinition(definition: RecordTypeDefinition): void {
     throw problem('a fixed classification needs a type that has a classification')
   }
 
-  if (!definition.links.every((link) => TYPE_NAME.test(link.kind) && TYPE_NAME.test(link.targetType))) {
-    throw problem('each link kind and target type must be lower-case letters and underscores')
-  }
+  checkLinks(definition.links, problem)
 
   try {
     fieldsJsonSchema(definition)

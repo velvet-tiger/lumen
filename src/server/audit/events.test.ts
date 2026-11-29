@@ -793,7 +793,9 @@ describe('record writes through the service (LIT-20)', () => {
     for (const entry of entries) {
       expect(entry).toMatchObject({ targetType: 'record', workspaceId: t.workspace.id, surface: 'api', actorKind: 'account' })
       // No title and no slug, which is made from the title (services/records.ts, auditEntryFor).
-      expect(entry.details).toEqual({ type: 'test_note', revision: expect.any(Number) })
+      // A hard delete also counts the links it removed: this record had none (ADR-0008).
+      const links = entry.action === 'record.deleted' ? { links: 0 } : {}
+      expect(entry.details).toEqual({ type: 'test_note', revision: expect.any(Number), ...links })
     }
 
     expect(entries.at(-1)?.actorAccountId).toBe(admin.account.id)

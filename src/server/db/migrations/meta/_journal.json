@@ -71,6 +71,13 @@
       "when": 1795911016269,
       "tag": "0009_person_email_unique",
       "breakpoints": true
+    },
+    {
+      "idx": 10,
+      "version": "7",
+      "when": 1795915491516,
+      "tag": "0010_record_link",
+      "breakpoints": true
     }
   ]
 }

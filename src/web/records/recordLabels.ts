@@ -29,3 +29,8 @@ export function formatTime(iso: string): string {
 
 /** What the owner column shows for an owner the person cannot read. */
 export const HIDDEN_OWNER_LABEL = 'A person you cannot see'
+
+/** How a record the person cannot see reads at the end of a link: its workspace, and nothing else. */
+export function restrictedRecordLabel(workspaceName: string): string {
+  return `Restricted record in ${workspaceName}`
+}

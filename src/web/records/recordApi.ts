@@ -1,6 +1,6 @@
 import { z } from 'zod'
 
-import { callApiFor } from '../api/request.ts'
+import { callApi, callApiFor } from '../api/request.ts'
 import type { ApiResult } from '../api/request.ts'
 
 /**
@@ -17,7 +17,7 @@ const recordTypeSchema = z.object({
   // Every record of the type carries this one, such as a Person's personal information.
   fixedClassification: z.string().min(1).nullable(),
   ownerRequired: z.boolean(),
-  links: z.array(z.object({ kind: z.string(), targetType: z.string() })).readonly(),
+  links: z.array(z.object({ kind: z.string(), targetType: z.string(), label: z.string().min(1), inverseLabel: z.string().min(1) })).readonly(),
   // Read into controls by fieldControls.ts, which refuses what it cannot show.
   fieldsSchema: z.record(z.string(), z.unknown()),
 })
@@ -25,6 +25,7 @@ const recordTypeSchema = z.object({
 const describedSchema = z.object({ type: recordTypeSchema, classifications: z.array(z.string().min(1)).readonly() })
 
 export type RecordType = Readonly<z.infer<typeof recordTypeSchema>>
+export type RecordLinkDeclaration = RecordType['links'][number]
 export type DescribedType = Readonly<z.infer<typeof describedSchema>>
 
 export const recordSchema = z.object({
@@ -233,4 +234,85 @@ export async function moveRecord(workspaceSlug: string, recordId: string, revisi
   return writeResult(
     await callApiFor({ method: 'POST', url: `${recordPath(workspaceSlug, recordId)}/${to}`, headers: { 'if-match': `"${revision}"` } }, oneSchema),
   )
+}
+
+const typeNamesSchema = z.object({ types: z.array(z.object({ name: z.string().min(1) })).readonly() })
+
+/** The names of every type the registry holds. A declared link to a type not in it has nothing to point at yet. */
+export async function fetchRecordTypeNames(signal: AbortSignal): Promise<ApiResult<readonly string[]>> {
+  const result = await callApiFor({ method: 'GET', url: '/v1/record-types', signal }, typeNamesSchema)
+
+  return result.kind === 'ok' ? { ...result, value: result.value.types.map((type) => type.name) } : result
+}
+
+const linkWorkspaceSchema = z.object({ id: z.string().min(1), slug: z.string().min(1), name: z.string().min(1) })
+
+/** The record at the other end of a link. A restricted one carries its workspace and nothing else (`src/server/routes/links.ts`). */
+const linkEndSchema = z.discriminatedUnion('restricted', [
+  z.object({ restricted: z.literal(true), workspace: linkWorkspaceSchema }),
+  z.object({
+    restricted: z.literal(false),
+    id: z.string().min(1),
+    workspace: linkWorkspaceSchema,
+    type: z.string().min(1),
+    title: z.string(),
+    status: z.string(),
+    archived: z.boolean(),
+  }),
+])
+
+const linkSchema = z.object({
+  // Null for an owner link, which comes from the record's owner and cannot be removed here.
+  id: z.string().min(1).nullable(),
+  derived: z.boolean(),
+  kind: z.string().min(1),
+  label: z.string().min(1),
+  direction: z.enum(['outgoing', 'incoming']),
+  note: z.string().nullable(),
+  far: linkEndSchema,
+})
+
+const recordLinksSchema = z.object({ outgoing: z.array(linkSchema).readonly(), incoming: z.array(linkSchema).readonly(), truncated: z.boolean() })
+const createdLinkSchema = z.object({ link: linkSchema })
+
+export type LinkEnd = Readonly<z.infer<typeof linkEndSchema>>
+export type RecordLink = Readonly<z.infer<typeof linkSchema>>
+export type RecordLinks = Readonly<z.infer<typeof recordLinksSchema>>
+
+const linkTargetsSchema = z.object({
+  targets: z.array(z.object({ id: z.string().min(1), title: z.string(), workspace: linkWorkspaceSchema })).readonly(),
+  truncated: z.boolean(),
+})
+
+export type LinkTargets = Readonly<z.infer<typeof linkTargetsSchema>>
+
+function linksPath(workspaceSlug: string, recordId: string): string {
+  return `${recordPath(workspaceSlug, recordId)}/links`
+}
+
+/** Every link touching a record, both ways, with its owner. */
+export async function fetchRecordLinks(workspaceSlug: string, recordId: string, signal: AbortSignal): Promise<ApiResult<RecordLinks>> {
+  return callApiFor({ method: 'GET', url: linksPath(workspaceSlug, recordId), signal }, recordLinksSchema)
+}
+
+/** Current records of a type that a link could point at, in every workspace the person reaches. */
+export async function fetchLinkTargets(type: string, signal: AbortSignal): Promise<ApiResult<LinkTargets>> {
+  return callApiFor({ method: 'GET', url: `/v1/link-targets?${new URLSearchParams({ type }).toString()}`, signal }, linkTargetsSchema)
+}
+
+export interface LinkDraft {
+  readonly targetId: string
+  readonly kind: string
+  /** Null for none. */
+  readonly note: string | null
+}
+
+export async function createLink(workspaceSlug: string, recordId: string, draft: LinkDraft): Promise<ApiResult<RecordLink>> {
+  const result = await callApiFor({ method: 'POST', url: linksPath(workspaceSlug, recordId), body: draft }, createdLinkSchema)
+
+  return result.kind === 'ok' ? { ...result, value: result.value.link } : result
+}
+
+export async function removeLink(workspaceSlug: string, recordId: string, linkId: string): Promise<ApiResult<null>> {
+  return callApi({ method: 'DELETE', url: `${linksPath(workspaceSlug, recordId)}/${encodeURIComponent(linkId)}` }, null)
 }

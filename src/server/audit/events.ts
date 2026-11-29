@@ -32,6 +32,7 @@ export const AUDIT_TARGET_TYPES = [
   'workspace',
   'workspace_invitation',
   'record',
+  'record_link',
 ] as const
 
 export type AuditTargetType = (typeof AUDIT_TARGET_TYPES)[number]
@@ -42,6 +43,8 @@ const email = z.string().min(1)
 export const SESSIONS_ENDED_REASONS = ['domain_not_allowed', 'not_invited', 'access_revoked'] as const
 
 const recordDetails = z.object({ type: z.string().min(1), revision: z.number().int().positive() }).strict()
+
+const linkDetails = z.object({ kind: z.string().min(1), sourceId: z.string().min(1), targetId: z.string().min(1) }).strict()
 
 export const AUDIT_EVENTS = {
   // Written by the database (migration 0005), in the same statement as the
@@ -115,7 +118,14 @@ export const AUDIT_EVENTS = {
   'record.updated': { target: 'record', details: recordDetails },
   'record.archived': { target: 'record', details: recordDetails },
   'record.restored': { target: 'record', details: recordDetails },
-  'record.deleted': { target: 'record', details: recordDetails },
+  // `links`: how many links touching the record the delete removed (ADR-0008).
+  'record.deleted': { target: 'record', details: recordDetails.extend({ links: z.number().int().nonnegative() }).strict() },
+
+  // Links between records (LIT-22, ADR-0008). The kind and both ends' ids,
+  // never a title or the note. The entry is in the source record's
+  // workspace, which the link belongs to. The target id names the link.
+  'link.created': { target: 'record_link', details: linkDetails },
+  'link.deleted': { target: 'record_link', details: linkDetails },
 } as const satisfies Readonly<
   Record<string, { readonly target: AuditTargetType | null; readonly details: z.ZodObject<Record<string, z.ZodType<AuditDetailValue>>> }>
 >

@@ -23,7 +23,10 @@ describe('the record type registry', () => {
       reviewIntervalMonths: 6,
       hasClassification: true,
       ownerRequired: true,
-      links: [{ kind: 'about', targetType: 'person' }],
+      links: [
+        { kind: 'about', targetType: 'person', label: 'About', inverseLabel: 'Notes about them' },
+        { kind: 'relates_to', targetType: 'test_note', label: 'Relates to', inverseLabel: 'Related from' },
+      ],
     })
     expect(described?.fieldsSchema).toMatchObject({
       type: 'object',
@@ -49,9 +52,26 @@ describe('the record type registry', () => {
     expect(() => createRecordTypeRegistry([{ ...TEST_PERSON_TYPE, name: 'Person' }])).toThrow(InvalidRecordTypeError)
     expect(() => createRecordTypeRegistry([{ ...TEST_PERSON_TYPE, statuses: ['current', 'current'] }])).toThrow(InvalidRecordTypeError)
     expect(() => createRecordTypeRegistry([{ ...TEST_PERSON_TYPE, reviewIntervalMonths: 0 }])).toThrow(InvalidRecordTypeError)
-    expect(() => createRecordTypeRegistry([{ ...TEST_PERSON_TYPE, links: [{ kind: 'Owns', targetType: 'person' }] }])).toThrow(
-      InvalidRecordTypeError,
-    )
+    const link = { kind: 'knows', targetType: 'person', label: 'Knows', inverseLabel: 'Known by' }
+    expect(() => createRecordTypeRegistry([{ ...TEST_PERSON_TYPE, links: [{ ...link, kind: 'Owns' }] }])).toThrow(InvalidRecordTypeError)
+    expect(createRecordTypeRegistry([{ ...TEST_PERSON_TYPE, links: [link] }]).find('person')?.links).toEqual([link])
+  })
+
+  it('refuses a link with no label, a repeated kind and target type, and the owner link', () => {
+    const link = { kind: 'knows', targetType: 'person', label: 'Knows', inverseLabel: 'Known by' }
+    const withLinks = (links: readonly (typeof link)[]) => () => createRecordTypeRegistry([{ ...TEST_PERSON_TYPE, links }])
+
+    expect(withLinks([{ ...link, label: '' }])).toThrow(InvalidRecordTypeError)
+    expect(withLinks([{ ...link, inverseLabel: '   ' }])).toThrow(InvalidRecordTypeError)
+    expect(withLinks([{ ...link, label: ' Knows' }])).toThrow(InvalidRecordTypeError)
+    expect(withLinks([{ ...link, label: 'k'.repeat(101) }])).toThrow(InvalidRecordTypeError)
+    expect(withLinks([link, { ...link, label: 'Also knows' }])).toThrow(InvalidRecordTypeError)
+    expect(withLinks([{ ...link, kind: 'owned_by' }])).toThrow(InvalidRecordTypeError)
+    // The same kind to another type is a different link.
+    expect(withLinks([link, { ...link, targetType: 'test_note' }])).not.toThrow()
+  })
+
+  it('refuses a fields schema JSON Schema cannot describe', () => {
     // A custom check cannot be described as JSON Schema, so an agent could not discover the fields.
     const undescribable = z.object({ role: z.custom<string>((role) => typeof role === 'string') })
     expect(() => createRecordTypeRegistry([{ ...TEST_PERSON_TYPE, fields: undescribable }])).toThrow(InvalidRecordTypeError)

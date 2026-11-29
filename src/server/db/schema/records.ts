@@ -11,8 +11,8 @@ import { WORKSPACE_SLUG_PATTERN, workspace } from './workspaces.ts'
  * (`src/server/records/`), so `type` and `status` have no CHECK here: adding
  * a type or a status is a code change, not a migration.
  *
- * Capabilities (LIT-23), revisions (LIT-21) and links (LIT-22) get their own
- * tables. `revision` is the optimistic-concurrency counter only.
+ * Capabilities (LIT-23), revisions (LIT-21) and links (`links.ts`, LIT-22)
+ * get their own tables. `revision` is the optimistic-concurrency counter only.
  */
 
 /**
@@ -43,8 +43,8 @@ export const record = pgTable(
     title: text().notNull(),
     slug: text().notNull(),
     status: text().notNull(),
-    // A record of type `person`. The service checks the type. Owners become
-    // links in LIT-22. Restrict: deleting a Person must not silently clear
+    // A record of type `person`. The service checks the type. Links show it
+    // as a derived `owned_by` link (ADR-0008); it stays stored here. Restrict: deleting a Person must not silently clear
     // the owner of records in any workspace, with no audit entry or revision.
     ownerId: text().references((): AnyPgColumn => record.id, { onDelete: 'restrict' }),
     // Markdown. May be empty.
@@ -61,6 +61,8 @@ export const record = pgTable(
   (table) => [
     // The service maps a clash on this to `slug_taken` (db/recordConstraints.ts).
     unique('record_workspace_id_type_slug_unique').on(table.workspaceId, table.type, table.slug),
+    // The id is unique alone. This pair is what a link's source key names, so a link's workspace is always its source's.
+    unique('record_id_workspace_id_unique').on(table.id, table.workspaceId),
     index('record_workspace_id_type_idx').on(table.workspaceId, table.type),
     index('record_owner_id_idx').on(table.ownerId),
     index('record_review_by_idx').on(table.reviewBy),

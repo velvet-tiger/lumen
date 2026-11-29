@@ -7,6 +7,7 @@ import type { RecordTypeRegistry } from './records/recordTypes.ts'
 import { adminRoutes } from './routes/admin.ts'
 import { auditRoutes } from './routes/audit.ts'
 import { healthRoutes } from './routes/health.ts'
+import { linkRoutes } from './routes/links.ts'
 import { recordRoutes } from './routes/records.ts'
 import { guardAuthEndpoints } from './routes/requireSession.ts'
 import { sessionRoutes } from './routes/session.ts'
@@ -14,6 +15,7 @@ import { workspaceRoutes } from './routes/workspaces.ts'
 import { safeErrorMessage } from './safeErrorMessage.ts'
 import type { AuditService } from './services/audit.ts'
 import type { DatabaseProbe } from './services/health.ts'
+import type { LinkService } from './services/links.ts'
 import type { PlatformAdminService } from './services/platformAdmin.ts'
 import type { RecordService } from './services/records.ts'
 import type { SessionAccessRules } from './services/session.ts'
@@ -40,6 +42,8 @@ export interface AppDependencies {
   readonly records: RecordService
   /** The types the record routes describe. The same registry the record service checks writes against. */
   readonly recordTypes: RecordTypeRegistry
+  /** Links between records, checked against `recordTypes`. */
+  readonly links: LinkService
   /** The public origin (BETTER_AUTH_URL). Changes with a session cookie must come from it. */
   readonly publicOrigin: string
   /** Directory of the built UI to serve, or null to serve the API only (development, tests). */
@@ -74,6 +78,7 @@ export function createApp(dependencies: AppDependencies): Hono {
     '/',
     recordRoutes({ ...sessionChecks, records: dependencies.records, registry: dependencies.recordTypes, publicOrigin: dependencies.publicOrigin }),
   )
+  app.route('/', linkRoutes({ ...sessionChecks, links: dependencies.links, publicOrigin: dependencies.publicOrigin }))
   // Better Auth routes its own paths: sign-in, the Google callback, sign-out,
   // and its session endpoints. The guard first ends any session whose access
   // was withdrawn, which Better Auth itself would still accept.
