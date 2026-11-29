@@ -1,7 +1,8 @@
 import { randomUUID } from 'node:crypto'
 
-import { and, eq, or } from 'drizzle-orm'
+import { and, eq, or, sql } from 'drizzle-orm'
 import { afterAll, beforeAll, describe, expect, it } from 'vitest'
+import { z } from 'zod'
 
 import { grantPlatformAdmin } from '../auth/platformAdmins.ts'
 import { record, recordLink, workspaceMember } from '../db/schema/index.ts'
@@ -472,6 +473,60 @@ describe('archiving and deleting a linked record', () => {
     const deleted = (await auditEntriesAbout(database.db, w.secondA.id)).find((entry) => entry.action === 'record.deleted')
     expect(deleted?.details).toMatchObject({ links: 1 })
     expect(await linkRows(w.secondA.id)).toEqual([])
+  })
+
+  it('counts a link removed while the delete waits for its lock, so the count matches what the delete removed', async () => {
+    const w = await linkWorld('links-hard-delete-count-race')
+    const admin = await recordCaller(database.db, 'links-hard-delete-count-race-admin')
+    await grantPlatformAdmin(database.db, admin.account.id)
+    const link = okValue(await links().create(w.t.editor, w.t.workspace.slug, w.noteA.id, { targetId: w.secondA.id, kind: 'relates_to' }))
+    okValue(await records().archive(w.t.editor, w.t.workspace.slug, w.secondA.id, { expectedRevision: 1 }))
+
+    // A removal of the incoming link, as removeLink makes it: share-lock the target, delete the link, hold the commit.
+    let release: () => void = () => undefined
+    const released = new Promise<void>((resolve) => {
+      release = resolve
+    })
+    let announceLocked: () => void = () => undefined
+    const locked = new Promise<void>((resolve) => {
+      announceLocked = resolve
+    })
+    const removal = await startTransactionOnOwnConnection(database.db, async (tx) => {
+      await tx.select({ id: record.id }).from(record).where(eq(record.id, w.secondA.id)).for('share')
+      await tx.delete(recordLink).where(eq(recordLink.id, link.id ?? ''))
+      announceLocked()
+      await released
+    })
+    await locked
+
+    const deletion = records().hardDelete(admin, w.secondA.id, { expectedRevision: 2 })
+
+    try {
+      // The delete must be blocked by the removal before the removal commits. Polls, with a bound.
+      const deadline = Date.now() + 5_000
+      let blocked = false
+
+      while (!blocked && Date.now() < deadline) {
+        const rows = await database.db.execute(
+          sql`select count(*)::int as waiting from pg_stat_activity where wait_event_type = 'Lock' and ${removal.pid} = any(pg_blocking_pids(pid))`,
+        )
+        blocked = z.object({ waiting: z.number() }).parse(rows[0]).waiting > 0
+
+        if (!blocked) {
+          await new Promise((resolve) => setTimeout(resolve, 10))
+        }
+      }
+
+      expect(blocked).toBe(true)
+    } finally {
+      release()
+      await removal.done
+    }
+
+    expect(await deletion).toEqual({ kind: 'ok', value: null })
+    // With the lock, the delete counts after the removal commits. Without it, it would count the removed link.
+    const deleted = (await auditEntriesAbout(database.db, w.secondA.id)).find((entry) => entry.action === 'record.deleted')
+    expect(deleted?.details).toMatchObject({ links: 0 })
   })
 
   it('counts no links for a record with none', async () => {

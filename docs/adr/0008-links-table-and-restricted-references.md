@@ -50,6 +50,7 @@ Plan §5.4 asks for named links between records, shown on both ends, across work
 - A Person's manager stays in the typed fields (decision 24) until a follow-up moves it to a link.
 - Link changes are audited only in the source record's workspace. An owner of the target's workspace does not see `link.created` or `link.deleted` for links to their records in their own audit view. A hard delete removes its incoming links by cascade with no `link.deleted` entry: only the count in `record.deleted`, in the deleted record's workspace.
 - A link to an archived record in a workspace the caller cannot reach can be removed, so "an archived record loses no link" holds only for those who can see it.
+- A removal decides whether the target is visible from the scope it read before its transaction. A caller removed from the target's workspace in that gap can still learn one bit: whether the target is archived.
 
 ### Risks
 
