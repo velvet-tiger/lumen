@@ -134,9 +134,11 @@ export const storableDateSchema = z.iso.date().refine((date) => Number(date.slic
  * and bidi overrides, and every default-ignorable code point, such as the
  * combining grapheme joiner U+034F, the Hangul filler U+3164 and the
  * variation selector U+FE0F. Line and paragraph separators (Zl, Zp) too:
- * a name is one line.
+ * a name is one line. Also the Braille blank U+2800, which most fonts draw
+ * as a space, and private-use characters (Co), which many fonts draw as
+ * nothing.
  */
-const INVISIBLE_OR_CONTROL = /[\p{Cc}\p{Cf}\p{Zl}\p{Zp}\p{Default_Ignorable_Code_Point}]/u
+const INVISIBLE_OR_CONTROL = /[\p{Cc}\p{Cf}\p{Co}\p{Zl}\p{Zp}\p{Default_Ignorable_Code_Point}⠀]/u
 
 /** Any space separator (Zs), such as a no-break space U+00A0, in a run. */
 const SPACE_RUN = /[\p{Zs}]+/gu

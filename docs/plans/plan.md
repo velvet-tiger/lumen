@@ -146,7 +146,7 @@ Tags are the areas of the business a record belongs to: HR, IT, Software enginee
 - **A record list filters by one tag at a time** (decision 36).
 - **A tag rename needs no `If-Match`** (decision 37). The record envelope keeps it.
 - **Audit entries for tags hold ids only**, never names (decision 40).
-- **Names are visible text.** A name is normalised to NFC, every space character becomes a plain space, and runs of spaces become one. It may hold no control or format character, no line or paragraph separator, and no default-ignorable character (such as a zero-width space, a text-direction override, a combining grapheme joiner, the Hangul filler or a variation selector). So two names that differ only in hidden characters or spacing are the same tag. Letters that look alike across scripts, such as Cyrillic "Н" for Latin "H", are not caught.
+- **Names are visible text.** A name is normalised to NFC, every space character becomes a plain space, and runs of spaces become one. It may hold no control or format character, no line or paragraph separator, and no default-ignorable character (such as a zero-width space, a text-direction override, a combining grapheme joiner, the Hangul filler or a variation selector), no private-use character, and no Braille blank. So two names that differ only in hidden characters or spacing are the same tag. Letters that look alike across scripts, such as Cyrillic "Н" for Latin "H", are not caught.
 - **A workspace has at most 500 tags**, archived ones included. A rename to the name a tag already has changes nothing.
 
 ### 5.3 Types in v1

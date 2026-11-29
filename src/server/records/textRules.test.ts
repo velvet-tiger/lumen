@@ -64,7 +64,7 @@ describe('visible names', () => {
   const name = visibleNameSchema(10)
 
   it('refuses zero-width, text-direction and control characters, which Zod’s trim leaves in', () => {
-    for (const hidden of ['H\u200BR', '\u200BHR', 'HR\u202E', 'H\u2060R', 'H\tR', 'HR\u00AD', '\uFEFFHR\u200D', 'H\u034FR', 'H\u3164R', 'HR\uFE0F', 'H\u2028R']) {
+    for (const hidden of ['H\u200BR', '\u200BHR', 'HR\u202E', 'H\u2060R', 'H\tR', 'HR\u00AD', '\uFEFFHR\u200D', 'H\u034FR', 'H\u3164R', 'HR\uFE0F', 'H\u2028R', 'Sales\u2800and', 'HR\uE000']) {
       expect(hasInvisibleCharacter(hidden), JSON.stringify(hidden)).toBe(true)
       expect(name.safeParse(hidden).error?.issues.map((issue) => issue.message), JSON.stringify(hidden)).toContain(INVISIBLE_CHARACTER_MESSAGE)
     }
