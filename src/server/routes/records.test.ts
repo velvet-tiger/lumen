@@ -171,6 +171,7 @@ describe('record types', () => {
     expect(z.object({ types: z.array(z.object({ name: z.string() })) }).parse(await listed.json()).types.map((type) => type.name)).toEqual([
       'test_note',
       'person',
+      'test_event',
     ])
 
     const described = await w.app.request('/v1/record-types/test_note', as(w.viewer))
@@ -184,6 +185,11 @@ describe('record types', () => {
         fieldsSchema: { type: 'object', required: ['topic'] },
       },
       classifications: ['none', 'internal', 'personal_information', 'health_information'],
+    })
+
+    const dated = await w.app.request('/v1/record-types/test_event', as(w.viewer))
+    expect(await dated.json()).toMatchObject({
+      type: { sortableDateFields: ['startsOn', 'endsOn'], defaultSort: 'field:startsOn', listColumns: ['startsOn', 'host'] },
     })
 
     for (const name of ['no_such_type', 'Bad-Name']) {
@@ -461,6 +467,29 @@ describe('listing with filters, sorts and pages', () => {
     expect(await answer('?type=test_note&status=final')).toEqual({ status: 422, body: { error: 'invalid_status' } })
     expect(await answer('?type=test_note&field.pages=2')).toMatchObject({ status: 400, body: { error: 'invalid_input', issues: [{ path: 'fields.pages' }] } })
     expect(await answer('?type=no_such_type')).toEqual({ status: 422, body: { error: 'unknown_type' } })
+    expect(await answer('?sort=field:')).toEqual({ status: 400, body: { error: 'invalid_request' } })
+    expect(await answer('?sort=field:__proto__%20x')).toEqual({ status: 400, body: { error: 'invalid_request' } })
+    expect(await answer('?sort=field:topic')).toMatchObject({ status: 400, body: { error: 'invalid_input', issues: [{ path: 'sort' }] } })
+    expect(await answer('?type=test_note&sort=field:topic')).toMatchObject({ status: 400, body: { error: 'invalid_input', issues: [{ path: 'sort' }] } })
+  })
+
+  it('sorts on a type’s date field, soonest first, with records that have none last', async () => {
+    const w = await world('rec-list-field-sort')
+    const post = async (title: string, fields: Record<string, string>) => {
+      const response = await w.app.request(
+        recordsPath(w.workspace.slug),
+        as(w.editor, { method: 'POST', body: { type: 'test_event', title, status: 'planned', body: '', fields } }),
+      )
+      expect(response.status, title).toBe(201)
+    }
+
+    await post('Later', { startsOn: '2027-06-01' })
+    await post('Undated', {})
+    await post('Sooner', { startsOn: '2027-02-01' })
+
+    const response = await w.app.request(`${recordsPath(w.workspace.slug)}?type=test_event&sort=field:startsOn`, as(w.viewer))
+    expect(response.status).toBe(200)
+    expect(pageSchema.parse(await response.json()).records.map((row) => row.title)).toEqual(['Sooner', 'Later', 'Undated'])
   })
 })
 
@@ -473,6 +502,7 @@ describe('the list query', () => {
       limit: 20,
     })
     expect(listInputFromQuery(new URLSearchParams('field.kind=a&field.kind=b'))).toBeNull()
+    expect(listInputFromQuery(new URLSearchParams('type=vendor&sort=field:renewalDate'))).toEqual({ type: 'vendor', sort: 'field:renewalDate' })
   })
 
   it('refuses a parameter named __proto__, bare or as a field, rather than dropping it', () => {

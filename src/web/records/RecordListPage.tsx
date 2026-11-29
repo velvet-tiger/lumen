@@ -17,10 +17,11 @@ import { messageOf } from '../api/request.ts'
 import type { Workspace } from '../session/session.ts'
 import type { Section } from '../shell/sections.ts'
 import { filterableControls, humanise } from './fieldControls.ts'
-import type { ScalarControl } from './fieldControls.ts'
-import { clearListPreferences, DEFAULT_LIST_PREFERENCES, loadListPreferences, saveListPreferences, supportedPreferences } from './listPreferences.ts'
+import type { FieldControl, ScalarControl } from './fieldControls.ts'
+import { FieldValue } from './FieldValue.tsx'
+import { clearListPreferences, defaultListPreferences, loadListPreferences, saveListPreferences, supportedPreferences } from './listPreferences.ts'
 import type { ListPreferences } from './listPreferences.ts'
-import { listRecords, RECORD_SORTS } from './recordApi.ts'
+import { fieldSortKey, listRecords, sortsFor } from './recordApi.ts'
 import type { LumenRecord, OwnerCandidate, RecordListQuery, RecordSort } from './recordApi.ts'
 import { formatCalendarDate, formatTime, statusLabel } from './recordLabels.ts'
 import { recordRefusalMessage } from './recordMessages.ts'
@@ -28,11 +29,29 @@ import { newRecordPath, recordPath } from './recordSections.ts'
 import type { LoadedType } from './useRecordType.ts'
 import { canWriteIn, ownerName, useOwnerCandidates, useRecordType, useWorkspaceTags } from './useRecordType.ts'
 
-/** How each sort reads in the picker. */
-const SORT_LABELS: Readonly<Record<RecordSort, string>> = {
+/** How each built-in sort reads in the picker. */
+const BUILT_IN_SORT_LABELS: Readonly<Record<string, string>> = {
   updated: 'Recently updated',
   title: 'Title, A to Z',
   review_by: 'Review date, soonest first',
+}
+
+/** How a sort reads in the picker. A field sort is named by the field's label. */
+function sortLabel(sort: RecordSort, controls: readonly FieldControl[]): string {
+  const key = fieldSortKey(sort)
+
+  if (key === null) {
+    return BUILT_IN_SORT_LABELS[sort] ?? humanise(sort)
+  }
+
+  const label = controls.find((control) => control.key === key)?.label ?? humanise(key)
+
+  return `${label}, soonest first`
+}
+
+/** The controls of the type's list columns, in the type's order. A column the form cannot show is left out. */
+function columnControls(type: LoadedType): readonly FieldControl[] {
+  return type.described.type.listColumns.flatMap((key) => type.controls.filter((control) => control.key === key && control.kind !== 'unsupported'))
 }
 
 const ANY = ''
@@ -99,12 +118,15 @@ interface MorePages {
 
 function RecordList({ workspace, section, type, candidates, tags }: ListProps) {
   const typeName = type.described.type.name
+  const typeDefaults = defaultListPreferences(type.described.type.defaultSort)
   const [preferences, setPreferences] = useState<ListPreferences>(() =>
-    supportedPreferences(loadListPreferences(typeName), {
+    supportedPreferences(loadListPreferences(typeName, typeDefaults), {
       statuses: type.described.type.statuses,
       ownerIds: candidates.map((candidate) => candidate.id),
       tagIds: tags.map((tag) => tag.id),
       filterable: filterableControls(type.controls),
+      sorts: sortsFor(type.described.type),
+      defaultSort: type.described.type.defaultSort,
     }),
   )
   const [notice, setNotice] = useState<NoticeValue | null>(null)
@@ -159,7 +181,7 @@ function RecordList({ workspace, section, type, candidates, tags }: ListProps) {
         resets={resets}
         onReset={() => {
           clearListPreferences(typeName)
-          setPreferences(DEFAULT_LIST_PREFERENCES)
+          setPreferences(typeDefaults)
           setResets((count) => count + 1)
           setNotice({ tone: 'success', text: 'Back to Lumen’s default for this list.' })
         }}
@@ -174,7 +196,7 @@ function RecordList({ workspace, section, type, candidates, tags }: ListProps) {
       ) : records.length === 0 ? (
         <p className="text-ink-muted">No records match.</p>
       ) : (
-        <RecordTable workspace={workspace} section={section} records={records} candidates={candidates} />
+        <RecordTable workspace={workspace} section={section} records={records} candidates={candidates} columns={columnControls(type)} />
       )}
       {nextCursor === null ? null : (
         <div>
@@ -192,11 +214,14 @@ function RecordTable({
   section,
   records,
   candidates,
+  columns,
 }: {
   readonly workspace: Workspace
   readonly section: Section
   readonly records: readonly LumenRecord[]
   readonly candidates: readonly OwnerCandidate[]
+  /** The type's own columns, shown after the owner. */
+  readonly columns: readonly FieldControl[]
 }) {
   return (
     <Table>
@@ -205,6 +230,9 @@ function RecordTable({
           <TableHead>Title</TableHead>
           <TableHead>Status</TableHead>
           <TableHead>Owner</TableHead>
+          {columns.map((control) => (
+            <TableHead key={control.key}>{control.label}</TableHead>
+          ))}
           <TableHead>Tags</TableHead>
           <TableHead>Review by</TableHead>
           <TableHead>Updated</TableHead>
@@ -223,6 +251,11 @@ function RecordTable({
               <Badge>{statusLabel(record.status)}</Badge>
             </TableCell>
             <TableCell className="text-ink-muted">{ownerName(candidates, record.ownerId) ?? 'None'}</TableCell>
+            {columns.map((control) => (
+              <TableCell key={control.key} className="text-ink-muted">
+                <FieldValue control={control} value={Object.hasOwn(record.fields, control.key) ? record.fields[control.key] : undefined} candidates={candidates} />
+              </TableCell>
+            ))}
             <TableCell className="text-ink-muted">{record.tags.length === 0 ? 'None' : record.tags.map((tag) => tag.name).join(', ')}</TableCell>
             <TableCell className="text-ink-muted">{record.reviewBy === null ? 'None' : formatCalendarDate(record.reviewBy)}</TableCell>
             <TableCell className="text-ink-muted">{formatTime(record.updatedAt)}</TableCell>
@@ -248,6 +281,7 @@ interface ControlsProps {
 /** The filters, sort and archived toggle. Each change reads the list again. */
 function ListControls({ type, candidates, tags, preferences, onChange, onSave, onReset, resets }: ControlsProps) {
   const { statuses } = type.described.type
+  const sorts = sortsFor(type.described.type)
 
   return (
     <form
@@ -312,11 +346,11 @@ function ListControls({ type, candidates, tags, preferences, onChange, onSave, o
           Sort
           <Select
             value={preferences.sort}
-            onChange={(event) => onChange({ ...preferences, sort: RECORD_SORTS.find((sort) => sort === event.target.value) ?? 'updated' })}
+            onChange={(event) => onChange({ ...preferences, sort: sorts.find((sort) => sort === event.target.value) ?? type.described.type.defaultSort })}
           >
-            {RECORD_SORTS.map((sort) => (
+            {sorts.map((sort) => (
               <option key={sort} value={sort}>
-                {SORT_LABELS[sort]}
+                {sortLabel(sort, type.controls)}
               </option>
             ))}
           </Select>

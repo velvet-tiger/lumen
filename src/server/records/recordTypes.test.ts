@@ -5,6 +5,7 @@ import { TEST_NOTE_TYPE, TEST_PERSON_TYPE, testRecordTypes } from '../testing/re
 import { addMonths, calendarDate } from './reviewDate.ts'
 import { RECORD_TYPES } from './registry.ts'
 import { createRecordTypeRegistry, describeRecordType, InvalidRecordTypeError, listRecordTypes } from './recordTypes.ts'
+import type { RecordTypeDefinition } from './recordTypes.ts'
 import { slugFromTitle } from './slug.ts'
 
 describe('the record type registry', () => {
@@ -39,12 +40,47 @@ describe('the record type registry', () => {
   it('lists every type in the order declared, without their fields', () => {
     const listed = listRecordTypes(testRecordTypes)
 
-    expect(listed.map((type) => type.name)).toEqual(['test_note', 'person'])
+    expect(listed.map((type) => type.name)).toEqual(['test_note', 'person', 'test_event'])
     expect(listed[0]).not.toHaveProperty('fields')
   })
 
-  it('runs in production with Project and the placeholder Person (LIT-29, LIT-31)', () => {
-    expect(listRecordTypes(RECORD_TYPES).map((type) => type.name)).toEqual(['project', 'person'])
+  it('runs in production with Project, Person and Vendor (LIT-29, LIT-31, LIT-28)', () => {
+    expect(listRecordTypes(RECORD_TYPES).map((type) => type.name)).toEqual(['project', 'person', 'vendor'])
+  })
+
+  it('gives a type with no sorts or columns of its own the built-in order and no columns', () => {
+    expect(listRecordTypes(testRecordTypes)[0]).toMatchObject({ sortableDateFields: [], defaultSort: 'updated', listColumns: [] })
+  })
+
+  it('accepts date fields to sort on, a default sort and list columns that name the type’s own fields', () => {
+    const dated: RecordTypeDefinition = {
+      ...TEST_PERSON_TYPE,
+      fields: z.object({ role: z.string(), due: z.iso.date().optional(), count: z.number().optional() }).strict(),
+      sortableDateFields: ['due'],
+      defaultSort: 'field:due',
+      listColumns: ['role', 'due', 'count'],
+    }
+
+    expect(listRecordTypes(createRecordTypeRegistry([dated]))[0]).toMatchObject({
+      sortableDateFields: ['due'],
+      defaultSort: 'field:due',
+      listColumns: ['role', 'due', 'count'],
+    })
+  })
+
+  it('refuses a sort on a field that is not a top-level date, a default sort it does not offer, and a column with more than one value', () => {
+    const fields = z.object({ role: z.string(), due: z.iso.date().optional(), tags: z.array(z.string()).optional() }).strict()
+    const build = (extra: Partial<RecordTypeDefinition>) => () => createRecordTypeRegistry([{ ...TEST_PERSON_TYPE, fields, ...extra }])
+
+    expect(build({ sortableDateFields: ['role'] })).toThrow(InvalidRecordTypeError)
+    expect(build({ sortableDateFields: ['missing'] })).toThrow(InvalidRecordTypeError)
+    expect(build({ sortableDateFields: ['due', 'due'] })).toThrow(InvalidRecordTypeError)
+    expect(build({ defaultSort: 'field:due' })).toThrow(InvalidRecordTypeError)
+    expect(build({ listColumns: ['tags'] })).toThrow(InvalidRecordTypeError)
+    expect(build({ listColumns: ['missing'] })).toThrow(InvalidRecordTypeError)
+    expect(build({ listColumns: ['role', 'role'] })).toThrow(InvalidRecordTypeError)
+    expect(build({ sortableDateFields: ['due'], defaultSort: 'field:due', listColumns: ['role'] })).not.toThrow()
+    expect(build({ defaultSort: 'title' })).not.toThrow()
   })
 
   it('refuses a malformed definition when it is built, not on the first write', () => {

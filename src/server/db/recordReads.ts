@@ -2,6 +2,8 @@ import { and, asc, desc, eq, inArray, isNull, ne, sql } from 'drizzle-orm'
 import type { SQL } from 'drizzle-orm'
 import { z } from 'zod'
 
+import { fieldSortKey, isFieldRecordSort } from '../records/recordSorts.ts'
+import type { FieldRecordSort, RecordSort } from '../records/recordSorts.ts'
 import type { Database, DatabaseExecutor } from './connection.ts'
 import { record, recordTag, workspace } from './schema/index.ts'
 import { withinScope } from './workspaceScope.ts'
@@ -19,15 +21,9 @@ import type { WorkspaceScope } from './workspaceScope.ts'
 
 export type RecordRow = typeof record.$inferSelect
 
-/** The orders a page of records can come in. Each breaks ties on the id. */
-export const RECORD_SORTS = ['updated', 'title', 'review_by'] as const
-
-/**
- * - `updated`: most recently updated first.
- * - `title`: by title, A to Z, in the database's collation.
- * - `review_by`: soonest review date first, records with none last.
- */
-export type RecordSort = (typeof RECORD_SORTS)[number]
+// The built-in sorts, and the type of every sort, field sorts included (`records/recordSorts.ts`).
+export { RECORD_SORTS } from '../records/recordSorts.ts'
+export type { RecordSort } from '../records/recordSorts.ts'
 
 /**
  * Where a page starts: the record just after this one, in the page's order.
@@ -42,6 +38,19 @@ export type RecordPosition =
   | { readonly sort: 'updated'; readonly updatedAt: string; readonly id: string }
   | { readonly sort: 'title'; readonly title: string; readonly id: string }
   | { readonly sort: 'review_by'; readonly reviewBy: string | null; readonly id: string }
+  /** `value` is the field's date as stored, `YYYY-MM-DD`, or null when the record has none. */
+  | FieldPosition
+
+export interface FieldPosition {
+  readonly sort: FieldRecordSort
+  readonly value: string | null
+  readonly id: string
+}
+
+/** True for a position in a `field:<key>` sort. */
+export function isFieldPosition(position: RecordPosition): position is FieldPosition {
+  return isFieldRecordSort(position.sort)
+}
 
 /** `updated_at` in UTC to the microsecond, in a form `::timestamptz` reads back exactly. */
 export const RECORD_POSITION_TIME_PATTERN = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}\.\d{6}Z$/u
@@ -145,8 +154,41 @@ export async function listLinkTargets(db: DatabaseExecutor, scope: WorkspaceScop
     .limit(limit)
 }
 
+/** The field a field sort names. Throws for any other sort: the caller has checked it is one. */
+function sortedField(sort: RecordSort): string {
+  const key = fieldSortKey(sort)
+
+  if (key === null) {
+    throw new Error(`recordReads: "${sort}" is not a field sort`)
+  }
+
+  return key
+}
+
+/**
+ * A field's text, compared byte by byte. Dates are `YYYY-MM-DD`, so that
+ * orders them as dates whatever the database's collation, which may give
+ * punctuation less weight. The key is a parameter, never spliced into the SQL.
+ */
+function fieldText(key: string): SQL {
+  return sql`((${record.fields} ->> ${key}) collate "C")`
+}
+
+/** "After this position" in a field sort: later dates, then every record with none, as `review_by` does. */
+function afterFieldPosition(after: FieldPosition): SQL {
+  const value = fieldText(sortedField(after.sort))
+
+  return after.value === null
+    ? sql`(${value} is null and ${record.id} > ${after.id})`
+    : sql`(${value} > (${after.value} collate "C") or (${value} = (${after.value} collate "C") and ${record.id} > ${after.id}) or ${value} is null)`
+}
+
 /** The condition for "after this position", in the order of the position's sort. */
 function afterPosition(after: RecordPosition): SQL {
+  if (isFieldPosition(after)) {
+    return afterFieldPosition(after)
+  }
+
   switch (after.sort) {
     case 'updated':
       return sql`(${record.updatedAt}, ${record.id}) < (${after.updatedAt}::timestamptz, ${after.id})`
@@ -161,6 +203,10 @@ function afterPosition(after: RecordPosition): SQL {
 }
 
 function orderFor(sort: RecordSort): readonly SQL[] {
+  if (isFieldRecordSort(sort)) {
+    return [sql`${fieldText(sortedField(sort))} asc nulls last`, asc(record.id)]
+  }
+
   switch (sort) {
     case 'updated':
       return [desc(record.updatedAt), desc(record.id)]
@@ -211,7 +257,29 @@ function pageConditions(scope: WorkspaceScope, workspaceId: string, query: Recor
 
 const positionTimeSchema = z.string().regex(RECORD_POSITION_TIME_PATTERN)
 
+const storedFieldsSchema = z.record(z.string(), z.unknown())
+
+/** A field's stored text, as `->>` gives it. Only date fields are sortable, so it is a string or absent. */
+function storedText(row: RecordRow, key: string): string | null {
+  const fields = storedFieldsSchema.parse(row.fields)
+  const value = Object.hasOwn(fields, key) ? fields[key] : undefined
+
+  if (value === undefined || value === null) {
+    return null
+  }
+
+  if (typeof value !== 'string') {
+    throw new Error(`recordReads: record ${row.id} holds a sorted field "${key}" that is not text`)
+  }
+
+  return value
+}
+
 function positionOf(sort: RecordSort, row: RecordRow, positionTime: string): RecordPosition {
+  if (isFieldRecordSort(sort)) {
+    return { sort, value: storedText(row, sortedField(sort)), id: row.id }
+  }
+
   switch (sort) {
     case 'updated':
       // to_char always gives this form, so a parse failure is a bug: fail loudly.

@@ -85,6 +85,13 @@
       "when": 1795927393162,
       "tag": "0011_tags",
       "breakpoints": true
+    },
+    {
+      "idx": 12,
+      "version": "7",
+      "when": 1795989931528,
+      "tag": "0012_vendor_indexes",
+      "breakpoints": true
     }
   ]
 }

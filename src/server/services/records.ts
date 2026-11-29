@@ -16,8 +16,8 @@ import {
   findRecordForPlatformAdmin,
   listRecords,
   ownsOtherRecords,
+  isFieldPosition,
   RECORD_POSITION_TIME_PATTERN,
-  RECORD_SORTS,
 } from '../db/recordReads.ts'
 import type { RecordFieldEquals, RecordPosition, RecordRow, RecordSort } from '../db/recordReads.ts'
 import { deleteArchivedRecordAtRevision, insertRecord, lockRecordForUpdateForPlatformAdmin, updateRecordAtRevision } from '../db/recordWrites.ts'
@@ -34,6 +34,7 @@ import type { Logger } from '../logger.ts'
 import type { WorkspaceRole } from '../workspaceRole.ts'
 import { classificationSchema } from '../records/classification.ts'
 import type { Classification } from '../records/classification.ts'
+import { PERSON_PICKER_KEYWORD } from '../records/fieldWidgets.ts'
 import { managerChainReaches } from '../records/personRules.ts'
 import { PERSON_DIRECTORY_SLUG } from '../records/personType.ts'
 import { checkFields, envelopeRefusal, RECORD_BODY_MAX_CHARACTERS, toRecordIssues } from '../records/recordRules.ts'
@@ -41,6 +42,7 @@ import type { EnvelopeRefusal, RecordIssue } from '../records/recordRules.ts'
 import { PERSON_RECORD_TYPE } from '../records/recordTypes.ts'
 import type { RecordFields, RecordTypeDefinition, RecordTypeRegistry } from '../records/recordTypes.ts'
 import { addMonths } from '../records/reviewDate.ts'
+import { fieldSort, fieldSortKey, isRecordSort } from '../records/recordSorts.ts'
 import { recordSlugSchema, slugFromTitle } from '../records/slug.ts'
 import { findTextProblem, storableDateSchema } from '../records/textRules.ts'
 import { isRealTime } from './audit.ts'
@@ -65,8 +67,12 @@ import type { SignedInAccount } from './session.ts'
  * never an email address or a title.
  *
  * Lists filter by type, status, owner, one tag and typed text or yes/no
- * fields, and sort by last update, title or review date, each with its own
- * cursor.
+ * fields, and sort by last update, title, review date or one of the type's
+ * sortable date fields (ADR-0010), each with its own cursor.
+ *
+ * A field a type marks as holding a Person's id, such as a Vendor's
+ * reviewer, must name a current Person in Company when it is set or
+ * changed, as an owner must.
  *
  * Tags are part of the envelope (ADR-0009): they change through create and
  * update, so a change of tags makes a revision, needs the expected revision,
@@ -241,7 +247,10 @@ export interface ListRecordsInput {
    * `type`, and each key must be a top-level string or boolean field of it.
    */
   readonly fields?: Readonly<Record<string, string>>
-  /** `updated` when left out. */
+  /**
+   * `updated` when left out. A field sort, `field:<key>`, needs `type`, and
+   * the key must be one of the type's sortable date fields.
+   */
   readonly sort?: RecordSort
   readonly includeArchived?: boolean
   /** 1 to RECORD_PAGE_LIMIT_MAX. */
@@ -409,7 +418,7 @@ const listInputSchema = z
       .record(fieldKeySchema, z.string().max(500))
       .refine((fields) => Object.keys(fields).length <= FIELD_FILTERS_MAX, { message: `Filter on at most ${FIELD_FILTERS_MAX} fields` })
       .optional(),
-    sort: z.enum(RECORD_SORTS).optional(),
+    sort: z.string().max(120).refine(isRecordSort, { message: 'Use a built-in sort or field:<name>' }).optional(),
     includeArchived: z.boolean().optional(),
     limit: z.number().int().min(1).max(RECORD_PAGE_LIMIT_MAX).optional(),
     cursor: z.string().min(1).max(RECORD_CURSOR_MAX_CHARACTERS).optional(),
@@ -582,6 +591,52 @@ async function ownerRefusal(db: Database, ownerId: string | null): Promise<Recor
   const isCurrentPerson = candidate?.type === PERSON_RECORD_TYPE && candidate.archivedAt === null
 
   return isCurrentPerson && candidate.workspaceSlug === PERSON_DIRECTORY_SLUG ? null : 'invalid_owner'
+}
+
+const propertySchema = z.object({ type: z.string().optional() })
+const fieldsObjectSchema = z.object({ properties: z.record(z.string(), z.unknown()) })
+const personPickerSchema = z.object({ type: z.literal('string'), [PERSON_PICKER_KEYWORD]: z.literal(true) })
+
+/**
+ * The top-level fields a type marks as holding a Person's id, such as a
+ * Vendor's reviewer. The Person type's own manager is left out: it has a
+ * stricter rule, checked under the directory's lock (`managerRefusal`).
+ */
+function personFieldKeys(definition: RecordTypeDefinition): readonly string[] {
+  if (definition.name === PERSON_RECORD_TYPE) {
+    return []
+  }
+
+  const schema = fieldsObjectSchema.parse(z.toJSONSchema(definition.fields, { io: 'input', unrepresentable: 'throw' }))
+
+  return Object.entries(schema.properties)
+    .filter(([, property]) => personPickerSchema.safeParse(property).success)
+    .map(([key]) => key)
+}
+
+/**
+ * Issues with the Person fields of `fields`: each must name a current Person
+ * in Company, as an owner must. A value the record already held is not
+ * checked again, so editing other fields never fails on a Person who has
+ * since left. Reads only.
+ */
+async function personFieldIssues(
+  db: Database,
+  definition: RecordTypeDefinition,
+  fields: RecordFields,
+  before: RecordFields | null,
+): Promise<readonly RecordIssue[]> {
+  const issues: RecordIssue[] = []
+
+  for (const key of personFieldKeys(definition)) {
+    const value = stringValue(fields[key])
+
+    if (value !== null && value !== stringValue(before?.[key]) && (await ownerRefusal(db, value)) !== null) {
+      issues.push({ path: `fields.${key}`, message: 'Choose a current Person in the Company workspace' })
+    }
+  }
+
+  return issues
 }
 
 /** What a Person write sets, for the database rules. `before` is what the Person held, or null for a new one. */
@@ -770,6 +825,12 @@ async function prepareCreate(
     return refused(ownerProblem)
   }
 
+  const personIssues = await personFieldIssues(dependencies.db, definition, fields.fields, null)
+
+  if (personIssues.length > 0) {
+    return refused('invalid_fields', personIssues)
+  }
+
   const now = dependencies.now()
 
   const row: NewRecordRow = {
@@ -917,6 +978,8 @@ const cursorSchema = z.discriminatedUnion('s', [
   z.object({ s: z.literal('updated'), t: z.string().regex(RECORD_POSITION_TIME_PATTERN), id: idSchema }).strict(),
   z.object({ s: z.literal('title'), v: z.string().min(1).max(RECORD_TITLE_MAX_CHARACTERS), id: idSchema }).strict(),
   z.object({ s: z.literal('review_by'), d: storableDateSchema.nullable(), id: idSchema }).strict(),
+  // A field sort: `k` is the field, `d` its date on the last record.
+  z.object({ s: z.literal('field'), k: fieldKeySchema, d: storableDateSchema.nullable(), id: idSchema }).strict(),
 ])
 
 /**
@@ -924,14 +987,29 @@ const cursorSchema = z.discriminatedUnion('s', [
  * which for `title` is its title: the caller has just read that record. Pure.
  */
 export function encodeRecordCursor(position: RecordPosition): string {
-  const payload =
-    position.sort === 'updated'
-      ? { s: position.sort, t: position.updatedAt, id: position.id }
-      : position.sort === 'title'
-        ? { s: position.sort, v: position.title, id: position.id }
-        : { s: position.sort, d: position.reviewBy, id: position.id }
+  return Buffer.from(JSON.stringify(cursorPayload(position))).toString('base64url')
+}
 
-  return Buffer.from(JSON.stringify(payload)).toString('base64url')
+function cursorPayload(position: RecordPosition): z.input<typeof cursorSchema> {
+  if (isFieldPosition(position)) {
+    const key = fieldSortKey(position.sort)
+
+    // isFieldPosition has checked the sort names a field.
+    if (key === null) {
+      throw new Error(`encodeRecordCursor: "${position.sort}" names no field`)
+    }
+
+    return { s: 'field', k: key, d: position.value, id: position.id }
+  }
+
+  switch (position.sort) {
+    case 'updated':
+      return { s: position.sort, t: position.updatedAt, id: position.id }
+    case 'title':
+      return { s: position.sort, v: position.title, id: position.id }
+    case 'review_by':
+      return { s: position.sort, d: position.reviewBy, id: position.id }
+  }
 }
 
 /** The position a cursor names, or null when it is not one this service made. Pure. */
@@ -964,14 +1042,13 @@ export function decodeRecordCursor(cursor: string): RecordPosition | null {
       return { sort: 'title', title: parsed.data.v, id: parsed.data.id }
     case 'review_by':
       return { sort: 'review_by', reviewBy: parsed.data.d, id: parsed.data.id }
+    case 'field':
+      return { sort: fieldSort(parsed.data.k), value: parsed.data.d, id: parsed.data.id }
   }
 }
 
 /** JSON Schema types a field may have to be filtered on by equality. */
 const FILTERABLE_FIELD_TYPES: ReadonlySet<string> = new Set(['string', 'boolean'])
-
-const propertySchema = z.object({ type: z.string().optional() })
-const fieldsObjectSchema = z.object({ properties: z.record(z.string(), z.unknown()) })
 
 /**
  * The field filters for `definition`, or the issues with them. A key must be
@@ -1010,6 +1087,17 @@ function listFilters(
 
   if (definition !== null && input.status !== undefined && !definition.statuses.includes(input.status)) {
     return refused('invalid_status')
+  }
+
+  const sortField = input.sort === undefined ? null : fieldSortKey(input.sort)
+
+  if (sortField !== null && !(definition?.sortableDateFields ?? []).includes(sortField)) {
+    return refused('invalid_input', [
+      {
+        path: 'sort',
+        message: definition === null ? 'Name a type to sort on one of its fields' : `"${sortField}" is not a sortable date field of ${definition.name}`,
+      },
+    ])
   }
 
   if (input.fields === undefined || Object.keys(input.fields).length === 0) {
@@ -1285,6 +1373,12 @@ async function prepareChanges(
     if (ownerProblem !== null) {
       return refused(ownerProblem)
     }
+  }
+
+  const personIssues = fields === null ? [] : await personFieldIssues(dependencies.db, definition, fields.fields, view.fields)
+
+  if (personIssues.length > 0) {
+    return refused('invalid_fields', personIssues)
   }
 
   // Tags live in their own table, so they are not a column change.

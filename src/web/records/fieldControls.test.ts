@@ -133,7 +133,9 @@ describe('saved list defaults', () => {
     const filterable = filterableControls(fieldControls(schema))
     const saved = { status: 'gone', ownerId: 'person-1', tagId: 'tag-1', fields: { kind: 'worker', live: 'maybe', removed: 'x' }, sort: 'title', includeArchived: true } as const
 
-    expect(supportedPreferences(saved, { statuses: ['open'], ownerIds: ['person-1'], tagIds: ['tag-1'], filterable })).toEqual({
+    const sorts = ['updated', 'title', 'review_by'] as const
+
+    expect(supportedPreferences(saved, { statuses: ['open'], ownerIds: ['person-1'], tagIds: ['tag-1'], filterable, sorts, defaultSort: 'updated' })).toEqual({
       status: null,
       ownerId: 'person-1',
       tagId: 'tag-1',
@@ -142,6 +144,16 @@ describe('saved list defaults', () => {
       includeArchived: true,
     })
     // A tag deleted since, or another workspace's: the defaults are per type, not per workspace.
-    expect(supportedPreferences(saved, { statuses: ['open'], ownerIds: ['person-1'], tagIds: ['tag-2'], filterable }).tagId).toBeNull()
+    expect(supportedPreferences(saved, { statuses: ['open'], ownerIds: ['person-1'], tagIds: ['tag-2'], filterable, sorts, defaultSort: 'updated' }).tagId).toBeNull()
+  })
+
+  it('replaces a saved sort the type no longer offers with the type’s default', () => {
+    const filterable = filterableControls(fieldControls(schema))
+    const saved = { status: null, ownerId: null, tagId: null, fields: {}, sort: 'field:gone', includeArchived: false } as const
+    const options = { statuses: ['open'], ownerIds: [], tagIds: [], filterable, defaultSort: 'field:due' } as const
+
+    expect(supportedPreferences(saved, { ...options, sorts: ['updated', 'title', 'review_by', 'field:due'] }).sort).toBe('field:due')
+    expect(supportedPreferences({ ...saved, sort: 'field:due' }, { ...options, sorts: ['updated', 'title', 'review_by', 'field:due'] }).sort).toBe('field:due')
+    expect(supportedPreferences({ ...saved, sort: 'title' }, { ...options, sorts: ['updated', 'title', 'review_by', 'field:due'] }).sort).toBe('title')
   })
 })
