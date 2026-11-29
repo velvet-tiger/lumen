@@ -47,15 +47,21 @@ const MONTHS_MAX = 120
 const DAYS_MAX = 3_650
 
 /**
- * A run of 13 to 19 digits, with single spaces or dashes allowed between
- * them: the length of a payment card number, written as people write one.
- * Lumen never holds card details (AGENTS.md), so such text is refused.
+ * A run of 13 to 19 digits, with any run of spaces, dots, dashes, underscores
+ * or slashes between them: the length of a payment card number, written as
+ * people write one. Lumen never holds card details (AGENTS.md), so such text
+ * is refused. Two dates written together also match; the refusal says what
+ * to write instead.
  */
-const CARD_NUMBER_LIKE = /\d(?:[ -]?\d){12,18}/u
+const CARD_NUMBER_LIKE = /\d(?:[ ._/-]*\d){12,18}/u
 
-/** True when the text holds what looks like a card number. Pure. */
+/**
+ * True when the text holds what looks like a card number. NFKC first, so
+ * full-width and other compatibility digits count as the digits they show.
+ * Pure.
+ */
 export function holdsCardNumber(text: string): boolean {
-  return CARD_NUMBER_LIKE.test(text)
+  return CARD_NUMBER_LIKE.test(text.normalize('NFKC'))
 }
 
 const webAddressSchema = z

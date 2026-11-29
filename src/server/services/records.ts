@@ -14,16 +14,16 @@ import {
   findOwnerCandidate,
   findRecord,
   findRecordForPlatformAdmin,
+  isFieldPosition,
   listRecords,
   ownsOtherRecords,
-  isFieldPosition,
   RECORD_POSITION_TIME_PATTERN,
 } from '../db/recordReads.ts'
 import type { RecordFieldEquals, RecordPosition, RecordRow, RecordSort } from '../db/recordReads.ts'
-import type { PersonFieldReference } from '../db/personReads.ts'
 import { deleteArchivedRecordAtRevision, insertRecord, lockRecordForUpdateForPlatformAdmin, updateRecordAtRevision } from '../db/recordWrites.ts'
 import type { NewRecordRow, RecordChanges, RecordState } from '../db/recordWrites.ts'
 import { findPersonIdByEmail, hasAccountWithEmail, listDirectoryPersonLinks, listDirectoryPersonNames, listOwnedRecords, namesPersonAsManager, namesPersonInFields } from '../db/personReads.ts'
+import type { PersonFieldReference } from '../db/personReads.ts'
 import { lockPersonDirectory } from '../db/personWrites.ts'
 import { classifyTagConstraint } from '../db/tagConstraints.ts'
 import { listTagsOnRecords } from '../db/tagReads.ts'
