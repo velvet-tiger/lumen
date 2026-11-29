@@ -16,7 +16,7 @@ import type { Workspace } from '../session/session.ts'
 import type { Section } from '../shell/sections.ts'
 import { FieldInput } from './FieldInputs.tsx'
 import type { FieldProblems } from './FieldInputs.tsx'
-import { fieldsFromValues, formFieldPath, sentRowIndexes, valuesFromFields } from './fieldControls.ts'
+import { fieldsFromValues, formFieldPath, itemsOf, rowsOf, sentRowIndexes, valuesFromFields } from './fieldControls.ts'
 import type { ControlValue, FieldControl, FieldValues } from './fieldControls.ts'
 import { FieldValue } from './FieldValue.tsx'
 import { Markdown } from './Markdown.tsx'
@@ -115,7 +115,7 @@ function formFrom(type: LoadedType, record: LumenRecord | null): FormState {
     status: record?.status ?? type.described.type.statuses[0] ?? '',
     ownerId: record?.ownerId ?? '',
     reviewBy: record?.reviewBy ?? '',
-    classification: record?.classification ?? '',
+    classification: record?.classification ?? type.described.type.fixedClassification ?? '',
     body: record?.body ?? '',
     values: valuesFromFields(type.controls, record?.fields ?? {}),
   }
@@ -173,8 +173,12 @@ function shownFieldPaths(controls: readonly FieldControl[], values: FieldValues)
     paths.add(control.key)
     const value = values[control.key]
 
-    if (control.kind === 'rows' && Array.isArray(value)) {
-      value.forEach((_row, index) => control.columns.forEach((column) => paths.add(`${control.key}.${index}.${column.key}`)))
+    if (control.kind === 'rows') {
+      rowsOf(value).forEach((_row, index) => control.columns.forEach((column) => paths.add(`${control.key}.${index}.${column.key}`)))
+    }
+
+    if (control.kind === 'list') {
+      itemsOf(value).forEach((_item, index) => paths.add(`${control.key}.${index}`))
     }
   }
 
@@ -216,11 +220,17 @@ function controlValueText(control: FieldControl, value: ControlValue | undefined
     return value
   }
 
-  if (control.kind !== 'rows' || value === undefined) {
+  if (control.kind === 'list') {
+    return itemsOf(value).join('\n')
+  }
+
+  if (control.kind !== 'rows') {
     return ''
   }
 
-  return value.map((row) => control.columns.map((column) => String(row[column.key] ?? '')).join(' ')).join('\n')
+  return rowsOf(value)
+    .map((row) => control.columns.map((column) => String(row[column.key] ?? '')).join(' '))
+    .join('\n')
 }
 
 /**
@@ -267,7 +277,7 @@ function RecordForm({ workspace, section, type, candidates, base: initialBase }:
   const [issues, setIssues] = useState<readonly RecordIssue[]>([])
   const [conflict, setConflict] = useState<LumenRecord | null>(null)
   const [kept, setKept] = useState<KeptWork | null>(null)
-  const { statuses, hasClassification, ownerRequired, reviewIntervalMonths } = type.described.type
+  const { statuses, hasClassification, fixedClassification, ownerRequired, reviewIntervalMonths } = type.described.type
   const blocked = type.controls.some((control) => control.kind === 'unsupported')
   const creating = base === null
   const set = (changes: Partial<FormState>): void => setForm((previous) => ({ ...previous, ...changes }))
@@ -377,7 +387,13 @@ function RecordForm({ workspace, section, type, candidates, base: initialBase }:
           <Input type="date" value={form.reviewBy} onChange={(event) => set({ reviewBy: event.target.value })} />
           {creating ? <span className="text-sm font-normal text-ink-muted">Leave empty to review in {reviewIntervalMonths} months.</span> : null}
         </Label>
-        {hasClassification ? (
+        {fixedClassification !== null ? (
+          <div className="flex flex-col gap-1 text-sm">
+            <span className="font-medium text-ink">Classification</span>
+            <span className="text-ink">{classificationLabel(fixedClassification)}</span>
+            <span className="text-ink-muted">Every record of this kind has this classification.</span>
+          </div>
+        ) : hasClassification ? (
           <Label>
             Classification
             <Select value={form.classification} onChange={(event) => set({ classification: event.target.value })}>
@@ -398,6 +414,7 @@ function RecordForm({ workspace, section, type, candidates, base: initialBase }:
           control={control}
           value={form.values[control.key]}
           problems={problems}
+          candidates={candidates}
           onChange={(value) => set({ values: { ...form.values, [control.key]: value } })}
         />
       ))}
@@ -561,7 +578,7 @@ function ConflictDialog({
                 <div key={control.key}>
                   <dt className="font-medium text-ink-muted">{control.label}</dt>
                   <dd>
-                    <FieldValue control={control} value={Object.hasOwn(newer.fields, control.key) ? newer.fields[control.key] : undefined} />
+                    <FieldValue control={control} value={Object.hasOwn(newer.fields, control.key) ? newer.fields[control.key] : undefined} candidates={candidates} />
                   </dd>
                 </div>
               ))}

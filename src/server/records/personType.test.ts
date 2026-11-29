@@ -1,30 +1,104 @@
 import { describe, expect, it } from 'vitest'
 
-import { PERSON_TYPE } from './personType.ts'
+import { isTimeZoneName, PERSON_CAPABILITIES_MAX_ITEMS, PERSON_TYPE } from './personType.ts'
+import { managerChainReaches } from './personRules.ts'
 import { checkFields, envelopeRefusal } from './recordRules.ts'
 import { describeRecordType, PERSON_RECORD_TYPE } from './recordTypes.ts'
 import { RECORD_TYPES } from './registry.ts'
 
-describe('the placeholder Person type', () => {
-  it('is the type every owner must have, needs no owner itself and has no classification', () => {
+const envelope = { status: 'active', classification: 'personal_information', ownerId: null } as const
+
+describe('the Person type', () => {
+  it('is the type every owner must have, needs no owner itself, and is always personal information', () => {
     expect(PERSON_TYPE.name).toBe(PERSON_RECORD_TYPE)
-    expect(envelopeRefusal(PERSON_TYPE, { status: 'active', classification: null, ownerId: null })).toBeNull()
-    expect(envelopeRefusal(PERSON_TYPE, { status: 'left', classification: 'internal', ownerId: null })).toBe('classification_not_allowed')
-    expect(envelopeRefusal(PERSON_TYPE, { status: 'current', classification: null, ownerId: null })).toBe('invalid_status')
+    expect(envelopeRefusal(PERSON_TYPE, envelope)).toBeNull()
+    expect(envelopeRefusal(PERSON_TYPE, { ...envelope, status: 'left' })).toBeNull()
+    expect(envelopeRefusal(PERSON_TYPE, { ...envelope, classification: null })).toBe('classification_required')
+    expect(envelopeRefusal(PERSON_TYPE, { ...envelope, classification: 'internal' })).toBe('classification_fixed')
+    expect(envelopeRefusal(PERSON_TYPE, { ...envelope, status: 'current' })).toBe('invalid_status')
   })
 
-  it('needs a work email and nothing else', () => {
-    expect(checkFields(PERSON_TYPE, { email: 'alex@example.com' })).toEqual({ kind: 'valid', fields: { email: 'alex@example.com' } })
+  it('needs a work email, and keeps it in lower case', () => {
+    expect(checkFields(PERSON_TYPE, { email: 'Alex@Example.com' })).toEqual({ kind: 'valid', fields: { email: 'alex@example.com' } })
     expect(checkFields(PERSON_TYPE, {})).toMatchObject({ kind: 'invalid', issues: [{ path: 'fields.email' }] })
     expect(checkFields(PERSON_TYPE, { email: 'not an address' })).toMatchObject({ kind: 'invalid', issues: [{ path: 'fields.email' }] })
-    // Anything else, such as HR data, is refused rather than stored.
-    expect(checkFields(PERSON_TYPE, { email: 'alex@example.com', salary: 1 })).toMatchObject({ kind: 'invalid' })
   })
 
-  it('is in the production registry', () => {
-    expect(describeRecordType(RECORD_TYPES, PERSON_RECORD_TYPE)?.fieldsSchema).toMatchObject({
-      properties: { email: { type: 'string', format: 'email', title: 'Work email' } },
+  it('takes every field the directory needs', () => {
+    const full = {
+      email: 'alex@example.com',
+      title: 'Engineer',
+      team: 'Platform',
+      capabilities: ['Postgres', 'On-call'],
+      manager: 'a-person-id',
+      employment: 'contractor',
+      startDate: '2025-02-01',
+      endDate: '2026-02-01',
+      location: 'Sydney',
+      timezone: 'Australia/Sydney',
+    }
+
+    expect(checkFields(PERSON_TYPE, full)).toEqual({ kind: 'valid', fields: full })
+  })
+
+  it('refuses HR data, an unknown employment, a bad time zone, too many capabilities and an end before the start', () => {
+    const base = { email: 'alex@example.com' }
+    const path = (fields: Record<string, unknown>) => {
+      const checked = checkFields(PERSON_TYPE, { ...base, ...fields })
+      return checked.kind === 'invalid' ? checked.issues.map((issue) => issue.path) : checked.kind
+    }
+
+    for (const hr of ['salary', 'leave', 'homeAddress', 'emergencyContact', 'performance', 'health']) {
+      expect(checkFields(PERSON_TYPE, { ...base, [hr]: 'x' })).toMatchObject({ kind: 'invalid' })
+    }
+
+    expect(path({ employment: 'intern' })).toEqual(['fields.employment'])
+    expect(path({ timezone: 'Mars/Olympus' })).toEqual(['fields.timezone'])
+    expect(path({ capabilities: Array.from({ length: PERSON_CAPABILITIES_MAX_ITEMS + 1 }, (_, index) => `c${index}`) })).toEqual(['fields.capabilities'])
+    expect(path({ capabilities: [' '] })).toEqual(['fields.capabilities.0'])
+    expect(path({ startDate: '2026-02-01', endDate: '2026-01-31' })).toEqual(['fields.endDate'])
+    expect(path({ startDate: '2026-02-01', endDate: '2026-02-01' })).toBe('valid')
+  })
+
+  it('knows time zone names', () => {
+    expect(isTimeZoneName('Australia/Sydney')).toBe(true)
+    expect(isTimeZoneName('UTC')).toBe(true)
+    expect(isTimeZoneName('Nowhere/Special')).toBe(false)
+  })
+
+  it('is in the production registry, with a Person picker for the manager', () => {
+    const described = describeRecordType(RECORD_TYPES, PERSON_RECORD_TYPE)
+
+    expect(described).toMatchObject({ hasClassification: true, fixedClassification: 'personal_information', ownerRequired: false })
+    expect(described?.fieldsSchema).toMatchObject({
+      properties: {
+        email: { type: 'string', format: 'email', title: 'Work email' },
+        manager: { type: 'string', 'x-lumen-person': true },
+        startDate: { type: 'string', format: 'date' },
+        employment: { enum: ['employee', 'contractor', 'advisor'] },
+        capabilities: { type: 'array', items: { type: 'string' } },
+      },
       required: ['email'],
     })
+  })
+})
+
+describe('the manager chain', () => {
+  const managers = new Map<string, string | null>([
+    ['ceo', null],
+    ['lead', 'ceo'],
+    ['dev', 'lead'],
+    ['loop-a', 'loop-b'],
+    ['loop-b', 'loop-a'],
+  ])
+
+  it('reaches every manager above a Person, and no one below', () => {
+    expect(managerChainReaches(managers, 'dev', 'ceo')).toBe(true)
+    expect(managerChainReaches(managers, 'dev', 'dev')).toBe(true)
+    expect(managerChainReaches(managers, 'ceo', 'dev')).toBe(false)
+  })
+
+  it('stops on a loop that does not reach the target', () => {
+    expect(managerChainReaches(managers, 'loop-a', 'ceo')).toBe(false)
   })
 })

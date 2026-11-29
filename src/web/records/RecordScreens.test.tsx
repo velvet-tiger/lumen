@@ -15,7 +15,7 @@ import { formatCalendarDate } from './recordLabels.ts'
 vi.mock('./recordSections.ts', async (importOriginal) => {
   const actual = await importOriginal<typeof import('./recordSections.ts')>()
 
-  return { ...actual, recordTypeForSection: (slug: string) => (slug === 'projects' ? 'test_widget' : null) }
+  return { ...actual, recordTypeForSection: (slug: string) => (slug === 'projects' ? 'test_widget' : slug === 'people' ? 'person' : null) }
 })
 
 const session: Session = {
@@ -34,6 +34,7 @@ const widgetType = {
     statuses: ['open', 'closed'],
     reviewIntervalMonths: 3,
     hasClassification: true,
+    fixedClassification: null,
     ownerRequired: true,
     links: [],
     fieldsSchema: {
@@ -552,5 +553,120 @@ describe('a viewer', () => {
     await router.navigate('/w/beta/projects/w-1/edit')
     expect(await screen.findByText(/only its editors and owners can change them/u)).toBeInTheDocument()
     expect(screen.queryByRole('button', { name: 'Save' })).toBeNull()
+  })
+})
+
+describe('the people directory', () => {
+  const companySession: Session = {
+    ...session,
+    workspaces: [...session.workspaces, { id: 'ws-c', slug: 'company', name: 'Company', role: 'editor' }],
+  }
+
+  const personType = {
+    type: {
+      name: 'person',
+      statuses: ['active', 'left'],
+      reviewIntervalMonths: 12,
+      hasClassification: true,
+      fixedClassification: 'personal_information',
+      ownerRequired: false,
+      links: [],
+      fieldsSchema: {
+        type: 'object',
+        properties: {
+          email: { type: 'string', format: 'email', title: 'Work email' },
+          capabilities: { type: 'array', maxItems: 20, items: { type: 'string', maxLength: 100 }, title: 'Capabilities' },
+          manager: { type: 'string', title: 'Manager', 'x-lumen-person': true },
+        },
+        required: ['email'],
+        additionalProperties: false,
+      },
+    },
+    classifications: ['none', 'internal', 'personal_information'],
+  }
+
+  const people = [
+    { id: 'person-1', title: 'Alex Example', workspace: { id: 'ws-c', slug: 'company', name: 'Company' } },
+    { id: 'person-2', title: 'Bea Manager', workspace: { id: 'ws-c', slug: 'company', name: 'Company' } },
+  ]
+
+  function alex(overrides: Record<string, unknown> = {}) {
+    return widget({
+      id: 'person-1',
+      workspaceId: 'ws-c',
+      type: 'person',
+      title: 'Alex Example',
+      status: 'active',
+      ownerId: null,
+      body: '',
+      fields: { email: 'alex@example.com', capabilities: ['Postgres', 'On-call'], manager: 'person-2' },
+      classification: 'personal_information',
+      ...overrides,
+    })
+  }
+
+  function peopleApi(): FakeApi {
+    return stubApi({
+      'GET /v1/record-types/person': () => Response.json(personType),
+      'GET /v1/owner-candidates': () => Response.json({ candidates: people }),
+      'GET /v1/workspaces/company/records/person-1': () => Response.json({ record: alex() }),
+      'GET /v1/people/person-1': () =>
+        Response.json({
+          person: alex(),
+          owned: [{ id: 'w-1', workspace: { id: 'ws-1', slug: 'alpha', name: 'Alpha' }, type: 'project', title: 'First project', status: 'active', reviewBy: '2027-01-15' }],
+          ownedTruncated: false,
+          hasAccount: true,
+        }),
+    })
+  }
+
+  it('points the People section of another workspace to Company, or says who can see it', async () => {
+    stubApi({})
+    renderApp(fakeSessionSource({ session: companySession }), '/w/alpha/people')
+    expect(await screen.findByRole('link', { name: 'Open People in Company' })).toHaveAttribute('href', '/w/company/people')
+
+    vi.unstubAllGlobals()
+    stubApi({})
+    renderApp(fakeSessionSource({ session }), '/w/alpha/people/person-1')
+    expect(await screen.findAllByText(/You are not a member of that workspace/u)).not.toHaveLength(0)
+  })
+
+  it('shows a Person with their capabilities, manager, account and what they own', async () => {
+    peopleApi()
+    renderApp(fakeSessionSource({ session: companySession }), '/w/company/people/person-1')
+
+    expect(await screen.findByRole('heading', { level: 1, name: 'Alex Example' })).toBeInTheDocument()
+    const fields = within(screen.getByRole('region', { name: 'Fields' }))
+    expect(fields.getByText('Postgres, On-call')).toBeInTheDocument()
+    expect(fields.getByText('Bea Manager')).toBeInTheDocument()
+    expect(fields.getByText('Personal information')).toBeInTheDocument()
+
+    const owns = within(await screen.findByRole('region', { name: 'Owns' }))
+    expect(await owns.findByRole('link', { name: 'First project' })).toHaveAttribute('href', '/w/alpha/projects/w-1')
+    expect(owns.getByText('Project in Alpha')).toBeInTheDocument()
+    expect(owns.getByText('Signs in to Lumen with this work email.')).toBeInTheDocument()
+  })
+
+  it('creates a Person with the fixed classification, a list of capabilities and a manager', async () => {
+    const api = peopleApi()
+    api.on('POST', '/v1/workspaces/company/records', () => Response.json({ record: alex() }, { status: 201 }))
+    const { user } = renderApp(fakeSessionSource({ session: companySession }), '/w/company/people/new')
+
+    await user.type(await screen.findByRole('textbox', { name: 'Title' }), 'Alex Example')
+    expect(screen.queryByRole('combobox', { name: 'Classification' })).toBeNull()
+    expect(screen.getByText('Every record of this kind has this classification.')).toBeInTheDocument()
+    await user.type(screen.getByRole('textbox', { name: 'Work email' }), 'alex@example.com')
+    await user.click(screen.getByRole('button', { name: 'Add to capabilities' }))
+    await user.type(screen.getByRole('textbox', { name: 'Capabilities 1' }), 'Postgres')
+    await user.selectOptions(screen.getByRole('combobox', { name: 'Manager (optional)' }), 'person-2')
+    await user.click(screen.getByRole('button', { name: 'Save' }))
+
+    await waitFor(() => expect(api.sent('POST', '/v1/workspaces/company/records')).toHaveLength(1))
+    expect(api.sent('POST', '/v1/workspaces/company/records')[0]?.body).toMatchObject({
+      type: 'person',
+      title: 'Alex Example',
+      classification: 'personal_information',
+      fields: { email: 'alex@example.com', capabilities: ['Postgres'], manager: 'person-2' },
+    })
   })
 })

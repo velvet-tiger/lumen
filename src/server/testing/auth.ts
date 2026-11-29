@@ -348,6 +348,7 @@ export const noRecords: RecordService = {
   get: () => Promise.resolve(notFound),
   list: () => Promise.resolve(notFound),
   listOwnerCandidates: () => Promise.resolve([]),
+  getPerson: () => Promise.resolve(notFound),
   update: () => Promise.resolve(notFound),
   archive: () => Promise.resolve(notFound),
   restore: () => Promise.resolve(notFound),

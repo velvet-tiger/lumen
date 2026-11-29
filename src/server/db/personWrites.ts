@@ -1,0 +1,15 @@
+import { eq } from 'drizzle-orm'
+
+import type { DatabaseExecutor } from './connection.ts'
+import { workspace } from './schema/index.ts'
+import { PERSON_DIRECTORY_SLUG } from '../records/personType.ts'
+
+/**
+ * Holds the directory workspace's row lock until the transaction ends. Every
+ * Person write and every hard delete takes it first, so two of them cannot both
+ * pass the manager and email checks, and a delete cannot remove a manager that
+ * a write is naming (plan §5.3). A second caller waits for the first to commit.
+ */
+export async function lockPersonDirectory(tx: DatabaseExecutor): Promise<void> {
+  await tx.select({ id: workspace.id }).from(workspace).where(eq(workspace.slug, PERSON_DIRECTORY_SLUG)).for('update')
+}

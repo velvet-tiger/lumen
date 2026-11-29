@@ -454,6 +454,11 @@ L1 and L2 can overlap: an early read-only MCP server helps seed content.
 | 19 | A platform admin administers Lumen through **`/v1/admin`**: create and rename workspaces, give any account a role, invite to sign in, revoke and reinstate. Anyone else gets 404. Some of these writes bypass the organization plugin's permission model (§3, §7, ADR-0005) |
 | 20 | Workspace invitations last **seven days**, and an owner can resend one, which replaces it with a new invitation (§3) |
 | 21 | Records are stored in **one generic `record` table** with a type column, typed fields in JSONB checked by Zod in code, and a markdown body (D3, LIT-19, §5.1, ADR-0006) |
+| 22 | **Person names are visible to every member** of any workspace, to choose an owner. A full Person record and its owned records are for Company members only (LIT-31, §5.3, ADR-0007) |
+| 23 | A Person **matches a platform account by work email**, compared when read. No link is stored. Work emails are unique among Persons (LIT-31, §5.3) |
+| 24 | A Person's **manager is a Person id in the typed fields**, checked by the service, until links (LIT-22) can hold it (LIT-31, §5.3) |
+| 25 | A Person's **capabilities are short text values** until the capabilities taxonomy (LIT-23) replaces them (LIT-31, §5.2) |
+| 26 | **Every Person record is classified as personal information**. A Person's page lists current owned records only, at most 500 (LIT-31, §5.3, §5.6) |
 
 ### To decide
 

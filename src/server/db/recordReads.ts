@@ -3,7 +3,7 @@ import type { SQL } from 'drizzle-orm'
 import { z } from 'zod'
 
 import type { Database, DatabaseExecutor } from './connection.ts'
-import { record } from './schema/index.ts'
+import { record, workspace } from './schema/index.ts'
 import { withinScope } from './workspaceScope.ts'
 import type { WorkspaceScope } from './workspaceScope.ts'
 
@@ -182,31 +182,6 @@ export async function listRecords(
   return rows.map(({ row, positionTime }) => ({ row, position: positionOf(query.sort, row, positionTime) }))
 }
 
-/** A Person record as an owner picker shows it: no fields, no body. */
-export interface PersonSummaryRow {
-  readonly id: string
-  readonly workspaceId: string
-  readonly title: string
-}
-
-/**
- * The current (unarchived) records of type `person` in every workspace the
- * caller's scope reaches, by title. For choosing an owner. Changes nothing.
- */
-export async function listReachablePersons(
-  db: Database,
-  scope: WorkspaceScope,
-  personType: string,
-  limit: number,
-): Promise<readonly PersonSummaryRow[]> {
-  return db
-    .select({ id: record.id, workspaceId: record.workspaceId, title: record.title })
-    .from(record)
-    .where(and(withinScope(scope, record), eq(record.type, personType), isNull(record.archivedAt)))
-    .orderBy(asc(record.title), asc(record.id))
-    .limit(limit)
-}
-
 /**
  * Any record, whoever is asking. For a platform admin's hard delete only:
  * the caller checks the admin first, and shows the admin no content
@@ -222,20 +197,26 @@ export async function findRecordForPlatformAdmin(db: DatabaseExecutor, recordId:
 export interface OwnerCandidate {
   readonly type: string
   readonly archivedAt: Date | null
+  readonly workspaceSlug: string
 }
 
 /**
- * The type and archive state of the record with this id, in any workspace,
- * or null when there is none. For checking a new owner is a current
- * Person: owners live in the Company workspace, which the caller may not be
- * a member of. Gives back no content. Changes nothing.
+ * The type, archive state and workspace of the record with this id, in any
+ * workspace, or null when there is none. For checking a new owner is a
+ * current Person in the directory workspace: that workspace may be one the
+ * caller is not a member of. Gives back no content. Changes nothing.
  *
  * TODO(LIT-22): owners become links, and links check "may this caller see
  * that a record exists in workspace X" in the scope module. Move this check
  * there then.
  */
 export async function findOwnerCandidate(db: DatabaseExecutor, ownerId: string): Promise<OwnerCandidate | null> {
-  const [row] = await db.select({ type: record.type, archivedAt: record.archivedAt }).from(record).where(eq(record.id, ownerId)).limit(1)
+  const [row] = await db
+    .select({ type: record.type, archivedAt: record.archivedAt, workspaceSlug: workspace.slug })
+    .from(record)
+    .innerJoin(workspace, eq(workspace.id, record.workspaceId))
+    .where(eq(record.id, ownerId))
+    .limit(1)
 
   return row ?? null
 }

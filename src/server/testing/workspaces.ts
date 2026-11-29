@@ -1,11 +1,13 @@
 import { randomUUID } from 'node:crypto'
 
+import { eq } from 'drizzle-orm'
 import type { Hono } from 'hono'
 import { expect } from 'vitest'
 
 import { createInvitation } from '../auth/invitations.ts'
 import type { Database } from '../db/connection.ts'
 import { workspace, workspaceMember } from '../db/schema/index.ts'
+import { PERSON_DIRECTORY_SLUG } from '../records/personType.ts'
 import type { WorkspaceRole } from '../workspaceRole.ts'
 import { signInWithGoogle, testAuthConfig, uniqueEmail, workspaceClaims } from './auth.ts'
 
@@ -54,6 +56,19 @@ export async function createTestWorkspace(db: Database, label: string): Promise<
 
   await db.insert(workspace).values(created)
   return created
+}
+
+/** The directory workspace, Company, created when missing. It is the one `make seed` creates, matched by slug. */
+export async function ensureDirectoryWorkspace(db: Database): Promise<TestWorkspace> {
+  await db.insert(workspace).values({ id: randomUUID(), slug: PERSON_DIRECTORY_SLUG, name: 'Company' }).onConflictDoNothing({ target: workspace.slug })
+
+  const [row] = await db.select({ id: workspace.id, slug: workspace.slug, name: workspace.name }).from(workspace).where(eq(workspace.slug, PERSON_DIRECTORY_SLUG)).limit(1)
+
+  if (row === undefined) {
+    throw new Error(`The ${PERSON_DIRECTORY_SLUG} workspace is missing after it was created`)
+  }
+
+  return row
 }
 
 export async function addMembership(db: Database, workspaceId: string, accountId: string, role: WorkspaceRole): Promise<void> {

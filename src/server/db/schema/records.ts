@@ -1,5 +1,5 @@
 import { sql } from 'drizzle-orm'
-import { check, date, index, integer, jsonb, pgTable, text, timestamp, unique } from 'drizzle-orm/pg-core'
+import { check, date, index, integer, jsonb, pgTable, text, timestamp, unique, uniqueIndex } from 'drizzle-orm/pg-core'
 import type { AnyPgColumn } from 'drizzle-orm/pg-core'
 
 import { WORKSPACE_SLUG_PATTERN, workspace } from './workspaces.ts'
@@ -65,6 +65,8 @@ export const record = pgTable(
     index('record_owner_id_idx').on(table.ownerId),
     index('record_review_by_idx').on(table.reviewBy),
     index('record_status_idx').on(table.status),
+    // One work email, one Person (plan §5.3). Only Persons: other types may repeat an address.
+    uniqueIndex('record_person_email_unique').on(sql`lower(${table.fields} ->> 'email')`).where(sql`${table.type} = 'person'`),
     check('record_title_check', sql`length(btrim(title)) > 0`),
     check('record_slug_check', sql.raw(`slug ~ '${RECORD_SLUG_PATTERN}'`)),
     check(

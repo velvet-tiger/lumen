@@ -13,6 +13,9 @@ import { z } from 'zod'
 /** Set by a type on a string field to show it as several lines (`src/server/records/fieldWidgets.ts`). */
 const MULTILINE_KEYWORD = 'x-lumen-multiline'
 
+/** Set by a type on a string field that holds a Person's id, to show a Person picker (`src/server/records/fieldWidgets.ts`). */
+const PERSON_PICKER_KEYWORD = 'x-lumen-person'
+
 interface ControlBase {
   /** The field's name in `fields`. */
   readonly key: string
@@ -29,16 +32,22 @@ export type ScalarControl =
   | (ControlBase & { readonly kind: 'date' })
   | (ControlBase & { readonly kind: 'number'; readonly integer: boolean })
   | (ControlBase & { readonly kind: 'boolean' })
+  /** A Person's id, chosen from the Persons who can own records. */
+  | (ControlBase & { readonly kind: 'person' })
 
 export type FieldControl =
   | ScalarControl
+  /** A list of short text values, such as what a person can be asked about. */
+  | (ControlBase & { readonly kind: 'list'; readonly maxItems: number | null; readonly itemMaxLength: number | null })
   /** A list of objects, such as links with a label and an address. Each row has the same columns. */
   | (ControlBase & { readonly kind: 'rows'; readonly columns: readonly ScalarControl[] })
   | (ControlBase & { readonly kind: 'unsupported'; readonly reason: string })
 
 /** The value a control holds while the form is open. Numbers and dates are held as the text typed. */
 export type ScalarValue = string | boolean
-export type ControlValue = ScalarValue | readonly Readonly<Record<string, ScalarValue>>[]
+export type RowValue = Readonly<Record<string, ScalarValue>>
+/** A rows control holds rows of cells; a list control holds text values. */
+export type ControlValue = ScalarValue | readonly RowValue[] | readonly string[]
 export type FieldValues = Readonly<Record<string, ControlValue>>
 
 const propertySchema = z.looseObject({
@@ -46,11 +55,22 @@ const propertySchema = z.looseObject({
   enum: z.array(z.string()).optional(),
   format: z.string().optional(),
   maxLength: z.number().optional(),
+  maxItems: z.number().optional(),
   title: z.string().optional(),
   description: z.string().optional(),
   [MULTILINE_KEYWORD]: z.boolean().optional(),
+  [PERSON_PICKER_KEYWORD]: z.boolean().optional(),
   items: z.unknown().optional(),
 })
+
+const textItemsSchema = z.looseObject({ type: z.literal('string'), maxLength: z.number().optional() })
+
+/** The items of a list of plain text, or null for anything else: choices and formats need more than a text box. */
+function textItems(items: unknown): z.infer<typeof textItemsSchema> | null {
+  const parsed = textItemsSchema.safeParse(items)
+
+  return parsed.success && !Object.hasOwn(parsed.data, 'enum') && !Object.hasOwn(parsed.data, 'format') ? parsed.data : null
+}
 
 const objectSchema = z.looseObject({
   type: z.literal('object'),
@@ -85,6 +105,10 @@ function scalarControl(key: string, property: Property, required: boolean): Scal
 
   switch (property.type) {
     case 'string':
+      if (property[PERSON_PICKER_KEYWORD] === true) {
+        return { ...common, kind: 'person' }
+      }
+
       if (property.enum !== undefined) {
         return { ...common, kind: 'select', options: property.enum }
       }
@@ -144,7 +168,11 @@ function controlFor(key: string, raw: unknown, required: boolean): FieldControl 
   }
 
   if (property.data.type === 'array') {
-    return rowsControl(key, property.data, required)
+    const items = textItems(property.data.items)
+
+    return items === null
+      ? rowsControl(key, property.data, required)
+      : { ...base(key, property.data, required), kind: 'list', maxItems: property.data.maxItems ?? null, itemMaxLength: items.maxLength ?? null }
   }
 
   return scalarControl(key, property.data, required) ?? unsupported(key, property.data, required, `a field of type "${property.data.type ?? 'unknown'}"`)
@@ -183,7 +211,9 @@ export function valuesFromFields(controls: readonly FieldControl[], fields: Read
   for (const control of controls) {
     const stored = Object.hasOwn(fields, control.key) ? fields[control.key] : undefined
 
-    if (control.kind === 'rows') {
+    if (control.kind === 'list') {
+      values[control.key] = Array.isArray(stored) ? stored.filter((item: unknown): item is string => typeof item === 'string') : []
+    } else if (control.kind === 'rows') {
       const rows = Array.isArray(stored) ? stored : []
       values[control.key] = rows.map((row: unknown) => {
         const parsed = cellsSchema.safeParse(row)
@@ -197,6 +227,16 @@ export function valuesFromFields(controls: readonly FieldControl[], fields: Read
   }
 
   return values
+}
+
+/** The rows a rows control holds. Anything else in the value is not a row. */
+export function rowsOf(value: ControlValue | undefined): readonly RowValue[] {
+  return Array.isArray(value) ? value.filter((row: unknown): row is RowValue => typeof row === 'object' && row !== null) : []
+}
+
+/** The text values a list control holds. */
+export function itemsOf(value: ControlValue | undefined): readonly string[] {
+  return Array.isArray(value) ? value.filter((item: unknown): item is string => typeof item === 'string') : []
 }
 
 /** An empty row for a rows control. */
@@ -238,9 +278,9 @@ function isEmptyRow(control: RowsControl, row: Readonly<Record<string, ScalarVal
 }
 
 /**
- * For each rows field, the form's index of each row a save sends, in order.
- * `fieldsFromValues` drops empty rows, so the server's row 0 can be the
- * form's row 1. Pure.
+ * For each rows or list field, the form's index of each row or value a save
+ * sends, in order. `fieldsFromValues` drops empty ones, so the server's row
+ * 0 can be the form's row 1. Pure.
  */
 export function sentRowIndexes(controls: readonly FieldControl[], values: FieldValues): Readonly<Record<string, readonly number[]>> {
   const indexes: Record<string, number[]> = {}
@@ -249,7 +289,11 @@ export function sentRowIndexes(controls: readonly FieldControl[], values: FieldV
     const value = values[control.key]
 
     if (control.kind === 'rows') {
-      indexes[control.key] = (Array.isArray(value) ? value : []).flatMap((row, index) => (isEmptyRow(control, row) ? [] : [index]))
+      indexes[control.key] = rowsOf(value).flatMap((row, index) => (isEmptyRow(control, row) ? [] : [index]))
+    }
+
+    if (control.kind === 'list') {
+      indexes[control.key] = itemsOf(value).flatMap((item, index) => (item.trim() === '' ? [] : [index]))
     }
   }
 
@@ -284,8 +328,20 @@ export function fieldsFromValues(controls: readonly FieldControl[], values: Fiel
       continue
     }
 
+    if (control.kind === 'list') {
+      const items = itemsOf(value)
+        .map((item) => item.trim())
+        .filter((item) => item !== '')
+
+      if (items.length > 0 || control.required) {
+        fields[control.key] = items
+      }
+
+      continue
+    }
+
     if (control.kind === 'rows') {
-      const rows = (Array.isArray(value) ? value : [])
+      const rows = rowsOf(value)
         .filter((row) => !isEmptyRow(control, row))
         .map((row) =>
           Object.fromEntries(
