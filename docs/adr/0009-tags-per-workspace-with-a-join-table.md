@@ -31,6 +31,8 @@ Plan §5.2 asks for a list of business areas, such as HR, IT and Software engine
 - **Tags are part of the record envelope** (decision 38). They change through record create and update (`tagIds`), so a change of tags makes a revision, needs the expected revision (`If-Match`), and records `record.updated`. At most 20 per record, each once (decision 41). A tag being added must be a current tag of the record's workspace; one the record already has may stay when it is archived (`tag_invalid` otherwise). The write locks each tag for share in its transaction, so an archive or delete of a tag waits for it, and one that committed first stops it.
 - **A tag in use is archived, not deleted** (decision 35). Archiving hides it from pickers and leaves it on its records. Delete works only on a tag no record carries, archived records included. The delete locks the tag for update before it counts, and the restrict key is the backstop.
 - **Any member reads a workspace's tags; editors and owners manage them** (decision 33). A rename needs no `If-Match` (decision 37). Each tag write records `tag.created`, `tag.renamed`, `tag.archived`, `tag.restored` or `tag.deleted` in the same transaction, with the tag's id only and no name (decision 40).
+- **Names are visible text.** The service normalises a name to NFC and refuses any control or format character (Unicode Cc or Cf), so "HR" and "H\u200BR" cannot both exist.
+- **A workspace has at most 500 tags**, archived ones included. The create counts them inside its transaction, under an advisory lock per workspace, and refuses with `tag_limit_reached`.
 - **A record list filters by one tag** (decision 36). An unknown tag id, or one from another workspace, gives an empty page, as an unknown owner does.
 - **Tags are not shown at a link's far end**, on owner candidates, or on a Person's owned records. Each of those shows only what it showed before.
 
@@ -47,6 +49,8 @@ Plan §5.2 asks for a list of business areas, such as HR, IT and Software engine
 - Each record read makes one more query, for the tags of the records on the page.
 - The audit log says a record was updated, not which tags changed. Revision history (LIT-21) can add that.
 - A rename has no conflict check: two people renaming one tag at once leave the last name.
+- The audit log cannot rebuild a tag's past names or a record's past tags. Revisions (LIT-21) must store them.
+- Record titles do not yet get the visible-text rule that tag names have.
 - `make seed` matches starter tags by name. A starter tag someone renamed is created again under its original name on the next seed.
 
 ### Risks

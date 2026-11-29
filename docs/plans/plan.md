@@ -146,6 +146,8 @@ Tags are the areas of the business a record belongs to: HR, IT, Software enginee
 - **A record list filters by one tag at a time** (decision 36).
 - **A tag rename needs no `If-Match`** (decision 37). The record envelope keeps it.
 - **Audit entries for tags hold ids only**, never names (decision 40).
+- **Names are visible text.** A name is normalised to NFC and may hold no control, zero-width or text-direction character, so two names that look the same are the same tag.
+- **A workspace has at most 500 tags**, archived ones included. A rename to the name a tag already has changes nothing.
 
 ### 5.3 Types in v1
 
@@ -157,7 +159,7 @@ Fields marked * are required. "Person" means a link to a Person record.
 |---|---|
 | title*, body* | Markdown |
 | parent | Another Page. Gives the handbook its tree |
-| tags | One or more |
+| tags | Up to 20 |
 | owner | Person accountable for keeping it right |
 | status | draft, published, archived |
 | review by | Date. Drives the review queue (§9.1) |
