@@ -168,9 +168,11 @@ function TagRow({
       await report(() => moveTag(workspace.slug, tag.id, to), () => (to === 'archive' ? `Archived the tag ${tag.name}.` : `Restored the tag ${tag.name}.`), reported)
     })
 
-  const remove = async (): Promise<void> => {
-    await report(() => deleteTag(workspace.slug, tag.id), () => `Deleted the tag ${tag.name}.`, reported)
-  }
+  // Inside `run`, like every other change here, so the other rows wait while a delete is in flight.
+  const remove = (): Promise<void> =>
+    run(tag.id, async () => {
+      await report(() => deleteTag(workspace.slug, tag.id), () => `Deleted the tag ${tag.name}.`, reported)
+    })
 
   return (
     <TableRow>
@@ -204,7 +206,17 @@ function TagRow({
       {writable ? (
         <TableCell className="text-right whitespace-nowrap">
           {renaming ? null : (
-            <Button variant="ghost" size="sm" aria-label={`Rename ${tag.name}`} disabled={busy !== null} onClick={() => setRenaming(true)}>
+            <Button
+              variant="ghost"
+              size="sm"
+              aria-label={`Rename ${tag.name}`}
+              disabled={busy !== null}
+              onClick={() => {
+                // The list may have been read again since this row first showed, so start from the name it shows now.
+                setName(tag.name)
+                setRenaming(true)
+              }}
+            >
               Rename
             </Button>
           )}{' '}

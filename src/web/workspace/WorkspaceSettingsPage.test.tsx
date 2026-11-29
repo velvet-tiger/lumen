@@ -327,6 +327,43 @@ describe('workspace tags, for an editor', () => {
     await waitFor(() => expect(api.sent('GET', '/v1/workspaces/alpha/tags').length).toBeGreaterThanOrEqual(5))
   })
 
+  it('holds every row’s controls while a delete is in flight', async () => {
+    const api = editorApi()
+    let answer: (response: Response) => void = () => undefined
+    api.on('DELETE', '/v1/workspaces/alpha/tags/tag-it', () => new Promise<Response>((resolve) => (answer = resolve)))
+    const { user } = renderApp(fakeSessionSource({ session: editorSession }), '/w/alpha/settings')
+
+    await user.click(await screen.findByRole('button', { name: 'Delete IT' }))
+    await user.click(within(await screen.findByRole('dialog', { name: 'Delete the tag IT?' })).getByRole('button', { name: 'Delete' }))
+
+    // The open dialog hides the page from the accessibility tree, so look past it.
+    const archiveHr = screen.getByRole('button', { name: 'Archive HR', hidden: true })
+    await waitFor(() => expect(archiveHr).toBeDisabled())
+    expect(screen.getByRole('button', { name: 'Rename HR', hidden: true })).toBeDisabled()
+
+    answer(noContent())
+    expect(await screen.findByText('Deleted the tag IT.')).toBeInTheDocument()
+    await waitFor(() => expect(screen.getByRole('button', { name: 'Archive HR' })).not.toBeDisabled())
+  })
+
+  it('starts a rename from the name the list shows now, after it was read again', async () => {
+    const api = editorApi()
+    api.on('POST', '/v1/workspaces/alpha/tags/tag-hr/archive', () => {
+      // Someone else renamed IT meanwhile: the list read after this change shows it.
+      api.on('GET', '/v1/workspaces/alpha/tags', () =>
+        Response.json({ tags: [tag('tag-it', 'Information technology'), tag('tag-hr', 'HR', { archived: true, records: 3 }), tag('tag-old', 'Old area', { archived: true, records: 1 })] }),
+      )
+      return Response.json({ tag: tag('tag-hr', 'HR', { archived: true, records: 3 }) })
+    })
+    const { user } = renderApp(fakeSessionSource({ session: editorSession }), '/w/alpha/settings')
+    const panel = within(await screen.findByRole('region', { name: 'Tags' }))
+
+    await user.click(await panel.findByRole('button', { name: 'Archive HR' }))
+    await user.click(await panel.findByRole('button', { name: 'Rename Information technology' }))
+
+    expect(panel.getByRole('textbox', { name: 'New name for Information technology' })).toHaveValue('Information technology')
+  })
+
   it('shows a refusal in the tag’s own words', async () => {
     const api = editorApi()
     api.on('POST', '/v1/workspaces/alpha/tags', () => refusal(409, 'tag_name_taken'))

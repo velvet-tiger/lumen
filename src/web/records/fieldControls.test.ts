@@ -26,32 +26,32 @@ describe('a list of text values and a Person picker', () => {
   const personSchema = {
     type: 'object',
     properties: {
-      capabilities: { type: 'array', maxItems: 3, items: { type: 'string', maxLength: 100 }, title: 'Capabilities' },
+      aliases: { type: 'array', maxItems: 3, items: { type: 'string', maxLength: 100 }, title: 'Aliases' },
       manager: { type: 'string', title: 'Manager', 'x-lumen-person': true },
     },
   }
 
   it('gives a list of plain text a list control, and a Person field a picker', () => {
     expect(fieldControls(personSchema)).toEqual([
-      { key: 'capabilities', label: 'Capabilities', description: null, required: false, kind: 'list', maxItems: 3, itemMaxLength: 100 },
+      { key: 'aliases', label: 'Aliases', description: null, required: false, kind: 'list', maxItems: 3, itemMaxLength: 100 },
       { key: 'manager', label: 'Manager', description: null, required: false, kind: 'person' },
     ])
   })
 
   it('round-trips the values, trimming text and leaving out empty ones', () => {
     const controls = fieldControls(personSchema)
-    const values = valuesFromFields(controls, { capabilities: ['Postgres', 'On-call'], manager: 'person-2' })
+    const values = valuesFromFields(controls, { aliases: ['Postgres', 'On-call'], manager: 'person-2' })
 
-    expect(values).toEqual({ capabilities: ['Postgres', 'On-call'], manager: 'person-2' })
-    expect(fieldsFromValues(controls, { capabilities: ['', ' Postgres ', ''], manager: '' })).toEqual({ capabilities: ['Postgres'] })
-    expect(fieldsFromValues(controls, { capabilities: [], manager: 'person-2' })).toEqual({ manager: 'person-2' })
+    expect(values).toEqual({ aliases: ['Postgres', 'On-call'], manager: 'person-2' })
+    expect(fieldsFromValues(controls, { aliases: ['', ' Postgres ', ''], manager: '' })).toEqual({ aliases: ['Postgres'] })
+    expect(fieldsFromValues(controls, { aliases: [], manager: 'person-2' })).toEqual({ manager: 'person-2' })
   })
 
   it('maps the server’s value numbers back past empty values that were not sent', () => {
     const controls = fieldControls(personSchema)
-    const indexes = sentRowIndexes(controls, { capabilities: ['', 'Postgres', 'x'], manager: '' })
+    const indexes = sentRowIndexes(controls, { aliases: ['', 'Postgres', 'x'], manager: '' })
 
-    expect(formFieldPath('capabilities.1', indexes)).toBe('capabilities.2')
+    expect(formFieldPath('aliases.1', indexes)).toBe('aliases.2')
   })
 })
 
