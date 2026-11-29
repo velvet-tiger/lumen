@@ -715,7 +715,7 @@ describe('the links panel', () => {
         direction: 'outgoing',
         note: null,
         // Anything more than the workspace is never shown, even if a server sent it.
-        far: { restricted: true, workspace: beta, title: 'Hidden title', id: 'hidden-id' },
+        far: { restricted: true, workspace: beta, personName: null, title: 'Hidden title', id: 'hidden-id' },
       },
     ],
     incoming: [
@@ -727,7 +727,17 @@ describe('the links panel', () => {
         label: 'Related from',
         direction: 'incoming',
         note: null,
-        far: { restricted: true, workspace: beta },
+        far: { restricted: true, workspace: beta, personName: null },
+      },
+      {
+        // A current Person the person cannot open: their name, with the workspace in brackets.
+        id: null,
+        derived: false,
+        kind: 'works_on',
+        label: 'People on it',
+        direction: 'incoming',
+        note: null,
+        far: { restricted: true, workspace: company, personName: 'Sam Hidden' },
       },
     ],
     truncated: false,
@@ -758,6 +768,9 @@ describe('the links panel', () => {
     expect(restricted.every((element) => element.closest('a') === null)).toBe(true)
     expect(document.body).not.toHaveTextContent('Hidden title')
     expect(document.body.innerHTML).not.toContain('hidden-id')
+
+    const person = panel.getByText('Sam Hidden (Company)')
+    expect(person.closest('a')).toBeNull()
 
     // Only the links this record makes can be removed here: not the owner, not an incoming link.
     expect(panel.getAllByRole('button', { name: 'Remove' })).toHaveLength(2)
@@ -854,11 +867,24 @@ describe('the links panel', () => {
     expect(within(owner).queryByText('A person you cannot see')).toBeNull()
   })
 
-  it('shows an owner the person cannot see as a restricted record in its workspace', async () => {
+  it('shows an owner the person cannot open by name, with the workspace in brackets', async () => {
     const api = widgetApi()
     api.on('GET', '/v1/workspaces/alpha/records/w-1', () => Response.json({ record: widget({ ownerId: 'person-9' }) }))
     api.on('GET', '/v1/workspaces/alpha/records/w-1/links', () =>
-      Response.json({ ...noLinks, outgoing: [{ ...links.outgoing[0], far: { restricted: true, workspace: company } }] }),
+      Response.json({ ...noLinks, outgoing: [{ ...links.outgoing[0], far: { restricted: true, workspace: company, personName: 'Sam Hidden' } }] }),
+    )
+    renderApp(fakeSessionSource({ session }), '/w/alpha/projects/w-1')
+
+    const fields = within(await screen.findByRole('region', { name: 'Fields' }))
+    const owner = (await fields.findByText('Owner')).closest('div') as HTMLElement
+    expect(await within(owner).findByText('Sam Hidden (Company)')).toBeInTheDocument()
+  })
+
+  it('shows an owner the person cannot see, and who is not a current Person, as a restricted record in its workspace', async () => {
+    const api = widgetApi()
+    api.on('GET', '/v1/workspaces/alpha/records/w-1', () => Response.json({ record: widget({ ownerId: 'person-9' }) }))
+    api.on('GET', '/v1/workspaces/alpha/records/w-1/links', () =>
+      Response.json({ ...noLinks, outgoing: [{ ...links.outgoing[0], far: { restricted: true, workspace: company, personName: null } }] }),
     )
     renderApp(fakeSessionSource({ session }), '/w/alpha/projects/w-1')
 

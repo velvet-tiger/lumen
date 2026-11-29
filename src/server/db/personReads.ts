@@ -1,4 +1,4 @@
-import { and, asc, eq, isNull, ne, sql } from 'drizzle-orm'
+import { and, asc, eq, inArray, isNull, ne, sql } from 'drizzle-orm'
 
 import type { DatabaseExecutor } from './connection.ts'
 import { record, user, workspace } from './schema/index.ts'
@@ -127,6 +127,29 @@ export async function listDirectoryPersonNames(db: DatabaseExecutor, scope: Work
     .where(and(withinDirectoryNames(scope, PERSON_DIRECTORY_SLUG), eq(record.type, PERSON_RECORD_TYPE), isNull(record.archivedAt)))
     .orderBy(asc(record.title), asc(record.id))
     .limit(limit)
+}
+
+/** A current Person's id and name, read under the directory-names exception. */
+export interface DirectoryPersonNameById {
+  readonly id: string
+  readonly title: string
+}
+
+/**
+ * The names of those of `ids` that are current Persons in the directory
+ * workspace, for a caller in any workspace (decision 22). Empty for a caller
+ * who reaches no workspace. Used for link ends the caller cannot otherwise
+ * see: a name only, never the rest of the record.
+ */
+export async function listDirectoryPersonNamesById(db: DatabaseExecutor, scope: WorkspaceScope, ids: readonly string[]): Promise<readonly DirectoryPersonNameById[]> {
+  if (ids.length === 0) {
+    return []
+  }
+
+  return db
+    .select({ id: record.id, title: record.title })
+    .from(record)
+    .where(and(withinDirectoryNames(scope, PERSON_DIRECTORY_SLUG), eq(record.type, PERSON_RECORD_TYPE), isNull(record.archivedAt), inArray(record.id, [...ids])))
 }
 
 /** Whether a platform account signs in with this address. The address is in lower case, as Better Auth stores it. */

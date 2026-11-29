@@ -247,9 +247,13 @@ export async function fetchRecordTypeNames(signal: AbortSignal): Promise<ApiResu
 
 const linkWorkspaceSchema = z.object({ id: z.string().min(1), slug: z.string().min(1), name: z.string().min(1) })
 
-/** The record at the other end of a link. A restricted one carries its workspace and nothing else (`src/server/routes/links.ts`). */
+/**
+ * The record at the other end of a link. A restricted one carries its
+ * workspace, and a current Person's name, and nothing else
+ * (`src/server/routes/links.ts`).
+ */
 const linkEndSchema = z.discriminatedUnion('restricted', [
-  z.object({ restricted: z.literal(true), workspace: linkWorkspaceSchema }),
+  z.object({ restricted: z.literal(true), workspace: linkWorkspaceSchema, personName: z.string().min(1).nullable() }),
   z.object({
     restricted: z.literal(false),
     id: z.string().min(1),

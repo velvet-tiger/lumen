@@ -35,7 +35,7 @@ const linkSchema = z.object({
   direction: z.enum(['outgoing', 'incoming']),
   note: z.string().nullable(),
   far: z.union([
-    z.object({ restricted: z.literal(true), workspace: z.object({ id: z.string(), slug: z.string(), name: z.string() }) }).strict(),
+    z.object({ restricted: z.literal(true), workspace: z.object({ id: z.string(), slug: z.string(), name: z.string() }), personName: z.string().nullable() }).strict(),
     z
       .object({
         restricted: z.literal(false),
@@ -237,7 +237,7 @@ describe('link refusals', () => {
 })
 
 describe('a far end the caller cannot see, through the API', () => {
-  it('carries only its workspace: no id, type, title, status, fields, archive state or restricted note', async () => {
+  it('carries only its workspace, and a current Person\'s name: no id, type, title, status, fields, archive state or restricted note', async () => {
     const w = await world('link-leak')
     const outgoing = await w.app.request(
       linksPath(w.workspace.slug, w.noteA),
@@ -258,17 +258,18 @@ describe('a far end the caller cannot see, through the API', () => {
     expect(response.status).toBe(200)
     const text = await response.text()
 
-    for (const secret of [w.noteB, incomingId, SECRET_TITLE, SECRET_TOPIC, 'published', 'Secret incoming note', w.personId, 'Owner link-leak', '"archived"']) {
+    for (const secret of [w.noteB, incomingId, SECRET_TITLE, SECRET_TOPIC, 'published', 'Secret incoming note', w.personId, '"archived"']) {
       expect(text, secret).not.toContain(secret)
     }
 
     const parsed = linksSchema.parse(JSON.parse(text))
     const ends = [...parsed.outgoing, ...parsed.incoming]
-    // The owner, in Company, and both links: each restricted, with its workspace and nothing else.
+    // The owner, in Company, and both links: each restricted, with its workspace. The owner is a
+    // current Person, so their name shows too (decision 22); the other records carry nothing more.
     expect(ends.map((link) => link.far)).toEqual([
-      { restricted: true, workspace: expect.objectContaining({ slug: 'company' }) },
-      { restricted: true, workspace: { id: w.other.id, slug: w.other.slug, name: w.other.name } },
-      { restricted: true, workspace: { id: w.other.id, slug: w.other.slug, name: w.other.name } },
+      { restricted: true, workspace: expect.objectContaining({ slug: 'company' }), personName: 'Owner link-leak' },
+      { restricted: true, workspace: { id: w.other.id, slug: w.other.slug, name: w.other.name }, personName: null },
+      { restricted: true, workspace: { id: w.other.id, slug: w.other.slug, name: w.other.name }, personName: null },
     ])
     expect(parsed.outgoing.find((link) => !link.derived)?.note).toBe('Visible note')
     // A link from a source the caller cannot see has no id; one from a source they can see keeps it.

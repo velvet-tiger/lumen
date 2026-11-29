@@ -426,7 +426,7 @@ describe('archiving and deleting a linked record', () => {
 
     // Someone who cannot see B still sees the link, with nothing about the far end, not even that it is archived.
     const restricted = stored(okValue(await links().listForRecord(w.t.viewer, w.t.workspace.slug, w.noteA.id)).outgoing)
-    expect(restricted.map((link) => link.far)).toEqual([{ restricted: true, workspace: { id: w.other.id, slug: w.other.slug, name: w.other.name } }])
+    expect(restricted.map((link) => link.far)).toEqual([{ restricted: true, workspace: { id: w.other.id, slug: w.other.slug, name: w.other.name }, personName: null }])
   })
 
   it('removes a hard-deleted record’s links, both ways, and counts them in the audit entry', async () => {
@@ -608,12 +608,12 @@ describe('a far end the caller cannot see', () => {
     return { ...w, incomingId: incoming.id ?? '' }
   }
 
-  it('never leaks its id, type, title, status, fields, archive state or the note of a restricted source', async () => {
+  it('never leaks its id, type, title, status, fields, archive state or the note of a restricted source, and names only a current Person', async () => {
     const w = await withLinksBothWays('links-leak')
     okValue(await records().archive(w.otherOwner, w.other.slug, w.noteB.id, { expectedRevision: 1 }))
     const { json, value } = await serialisedLinks(w, w.noteA.id)
 
-    for (const secret of [w.noteB.id, w.incomingId, SECRET_TITLE, SECRET_TOPIC, 'published', 'Secret note on B', w.t.person.id, 'Alex Example']) {
+    for (const secret of [w.noteB.id, w.incomingId, SECRET_TITLE, SECRET_TOPIC, 'published', 'Secret note on B', w.t.person.id]) {
       expect(json).not.toContain(secret)
     }
 
@@ -622,13 +622,44 @@ describe('a far end the caller cannot see', () => {
     expect(ends).toHaveLength(3)
 
     for (const far of ends) {
-      expect(Object.keys(far).sort()).toEqual(['restricted', 'workspace'])
+      expect(Object.keys(far).sort()).toEqual(['personName', 'restricted', 'workspace'])
     }
+
+    // The owner is a current Person, so every member sees their name (decision 22). The notes are not Persons.
+    expect(ends.map((far) => (far.restricted ? far.personName : 'visible'))).toEqual([w.t.person.title, null, null])
 
     // A link from a restricted source has no id: the caller cannot act on it.
     expect(stored(value.incoming)).toMatchObject([{ id: null, note: null, far: { restricted: true, workspace: { id: w.other.id } } }])
     // The source's own note and id are the source's to show.
     expect(stored(value.outgoing)).toMatchObject([{ id: expect.any(String), note: 'Visible note on A' }])
+  })
+
+  it('does not name an archived Person to someone outside Company, as owner candidates leave them out', async () => {
+    const w = await linkWorld('links-leak-archived-person')
+    okValue(await records().archive(w.t.directoryOwner, w.t.directory.slug, w.t.person.id, { expectedRevision: w.t.person.revision }))
+    const { json, value } = await serialisedLinks(w, w.noteA.id)
+
+    expect(json).not.toContain(w.t.person.title)
+    expect(json).not.toContain(w.t.person.id)
+    expect(value.outgoing.map((link) => link.far)).toEqual([
+      { restricted: true, workspace: { id: w.t.directory.id, slug: w.t.directory.slug, name: w.t.directory.name }, personName: null },
+    ])
+  })
+
+  it('names only Persons: another record in Company stays a plain restricted record', async () => {
+    const w = await linkWorld('links-leak-company-note')
+    // A Company owner who can see A links a Company note to A's note, so A's viewer sees it come in.
+    // Company is shared by every test, so the note needs its own slug.
+    await addMembership(database.db, w.t.workspace.id, w.t.directoryOwner.account.id, 'viewer')
+    const companyNote = okValue(await records().create(w.t.directoryOwner, w.t.directory.slug, testNote(w.t, { title: 'Company-only note', slug: `company-note-${randomUUID()}` })))
+    okValue(await links().create(w.t.directoryOwner, w.t.directory.slug, companyNote.id, { targetId: w.noteA.id, kind: 'relates_to' }))
+    const { json, value } = await serialisedLinks(w, w.noteA.id)
+
+    expect(json).not.toContain('Company-only note')
+    expect(json).not.toContain(companyNote.id)
+    expect(stored(value.incoming).map((link) => link.far)).toEqual([
+      { restricted: true, workspace: { id: w.t.directory.id, slug: w.t.directory.slug, name: w.t.directory.name }, personName: null },
+    ])
   })
 
   it('shows the same links in full to someone who can see the far end', async () => {
