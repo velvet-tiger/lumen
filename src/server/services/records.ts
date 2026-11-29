@@ -6,6 +6,7 @@ import type { AuditActor, AuditSurface } from '../audit/events.ts'
 import { recordAuditEntry } from '../audit/record.ts'
 import { isPlatformAdmin, lockPlatformAdminForShare } from '../auth/platformAdmins.ts'
 import { drizzleAuditWriter } from '../db/auditWrites.ts'
+import { countLinksForPlatformAdmin } from '../db/linkReads.ts'
 import type { Database, DatabaseExecutor } from '../db/connection.ts'
 import { classifyRecordConstraint } from '../db/recordConstraints.ts'
 import type { RecordConstraintContext } from '../db/recordConstraints.ts'
@@ -19,7 +20,7 @@ import {
   RECORD_SORTS,
 } from '../db/recordReads.ts'
 import type { RecordFieldEquals, RecordPosition, RecordRow, RecordSort } from '../db/recordReads.ts'
-import { deleteArchivedRecordAtRevision, insertRecord, updateRecordAtRevision } from '../db/recordWrites.ts'
+import { deleteArchivedRecordAtRevision, insertRecord, lockRecordForUpdateForPlatformAdmin, updateRecordAtRevision } from '../db/recordWrites.ts'
 import type { NewRecordRow, RecordChanges, RecordState } from '../db/recordWrites.ts'
 import { findPersonIdByEmail, hasAccountWithEmail, listDirectoryPersonLinks, listDirectoryPersonNames, listOwnedRecords, namesPersonAsManager } from '../db/personReads.ts'
 import { lockPersonDirectory } from '../db/personWrites.ts'
@@ -63,8 +64,10 @@ import type { SignedInAccount } from './session.ts'
  * Lists filter by type, status, owner and typed text or yes/no fields, and
  * sort by last update, title or review date, each with its own cursor.
  *
- * Not built here: capabilities (LIT-23), revision history (LIT-21), links
- * (LIT-22).
+ * Links are their own service (`services/links.ts`). A hard delete removes
+ * every link touching the record and counts them in its audit entry.
+ *
+ * Not built here: capabilities (LIT-23), revision history (LIT-21).
  */
 
 /** Someone signed in, acting on their own behalf. `WorkspaceCaller` fits this shape. */
@@ -751,7 +754,8 @@ async function createRecord(
   return ok(toView(registry, written.value))
 }
 
-type RecordAction = 'record.created' | 'record.updated' | 'record.archived' | 'record.restored' | 'record.deleted'
+/** The record writes that share one shape of details. A hard delete also counts its links (`deleteAuditEntryFor`). */
+type RecordAction = 'record.created' | 'record.updated' | 'record.archived' | 'record.restored'
 
 /**
  * The audit entry for a write: the type and the revision. Never the title,
@@ -767,6 +771,18 @@ function auditEntryFor(caller: RecordCaller, action: RecordAction, row: RecordRo
     workspaceId: row.workspaceId,
     targetId: row.id,
     details: { type: row.type, revision: row.revision },
+  }
+}
+
+/** The audit entry for a hard delete: as `auditEntryFor`, with the number of links the delete removed. */
+function deleteAuditEntryFor(caller: RecordCaller, row: RecordRow, links: number) {
+  return {
+    action: 'record.deleted' as const,
+    actor: actorOf(caller),
+    surface: caller.surface,
+    workspaceId: row.workspaceId,
+    targetId: row.id,
+    details: { type: row.type, revision: row.revision, links },
   }
 }
 
@@ -1284,10 +1300,14 @@ async function hardDeleteRecord(
         return { kind: 'refused', refusal: 'manager_in_use' }
       }
 
+      // Counted before the delete, whose cascade removes them. The record is locked first, so
+      // no link to or from it can be made or removed between the count and the delete.
+      await lockRecordForUpdateForPlatformAdmin(tx, recordId)
+      const links = await countLinksForPlatformAdmin(tx, recordId)
       const row = await deleteArchivedRecordAtRevision(tx, recordId, expectedRevision)
 
       if (row !== null) {
-        await recordAuditEntry(drizzleAuditWriter(tx), auditEntryFor(caller, 'record.deleted', row))
+        await recordAuditEntry(drizzleAuditWriter(tx), deleteAuditEntryFor(caller, row, links))
       }
 
       return { kind: 'written', value: row }

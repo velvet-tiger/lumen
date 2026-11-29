@@ -73,6 +73,17 @@ export async function updateRecordAtRevision(
 }
 
 /**
+ * Locks the record for update until the transaction ends. For a platform
+ * admin's hard delete only, so it has no workspace scope (ADR-0005). Every
+ * link write locks both its ends for share, and a link insert takes a key
+ * share lock on both, so each one waits for this lock, and one that started
+ * first has committed before it is granted.
+ */
+export async function lockRecordForUpdateForPlatformAdmin(tx: DatabaseExecutor, recordId: string): Promise<void> {
+  await tx.select({ id: record.id }).from(record).where(eq(record.id, recordId)).for('update')
+}
+
+/**
  * Deletes the record when it is archived and still at `revision`, and gives
  * back the row deleted. Null, deleting nothing, when it is not. For a
  * platform admin's hard delete only, so it has no workspace scope

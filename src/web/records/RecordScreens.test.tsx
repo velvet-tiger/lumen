@@ -15,7 +15,11 @@ import { formatCalendarDate } from './recordLabels.ts'
 vi.mock('./recordSections.ts', async (importOriginal) => {
   const actual = await importOriginal<typeof import('./recordSections.ts')>()
 
-  return { ...actual, recordTypeForSection: (slug: string) => (slug === 'projects' ? 'test_widget' : slug === 'people' ? 'person' : null) }
+  return {
+    ...actual,
+    recordTypeForSection: (slug: string) => (slug === 'projects' ? 'test_widget' : slug === 'people' ? 'person' : null),
+    sectionForRecordType: (type: string) => (type === 'test_widget' ? 'projects' : actual.sectionForRecordType(type)),
+  }
 })
 
 const session: Session = {
@@ -36,7 +40,7 @@ const widgetType = {
     hasClassification: true,
     fixedClassification: null,
     ownerRequired: true,
-    links: [],
+    links: [{ kind: 'relates_to', targetType: 'test_widget', label: 'Relates to', inverseLabel: 'Related from' }],
     fieldsSchema: {
       $schema: 'https://json-schema.org/draft/2020-12/schema',
       type: 'object',
@@ -94,12 +98,17 @@ function page(records: readonly unknown[], nextCursor: string | null = null) {
   return Response.json({ records, nextCursor })
 }
 
+const noLinks = { outgoing: [], incoming: [], truncated: false }
+
 function widgetApi(slug = 'alpha'): FakeApi {
   return stubApi({
     'GET /v1/record-types/test_widget': () => Response.json(widgetType),
+    'GET /v1/record-types': () => Response.json({ types: [{ name: 'test_widget' }, { name: 'person' }] }),
     'GET /v1/owner-candidates': () => Response.json({ candidates }),
     [`GET /v1/workspaces/${slug}/records`]: () => page([widget()]),
     [`GET /v1/workspaces/${slug}/records/w-1`]: () => Response.json({ record: widget() }),
+    [`GET /v1/workspaces/${slug}/records/w-1/links`]: () => Response.json(noLinks),
+    'GET /v1/link-targets': () => Response.json({ targets: [], truncated: false }),
   })
 }
 
@@ -235,7 +244,7 @@ describe('saved defaults the list can no longer use', () => {
 })
 
 describe('the record detail', () => {
-  it('shows the body as markdown, without raw HTML or unsafe links, the fields, and placeholders for links and history', async () => {
+  it('shows the body as markdown, without raw HTML or unsafe links, the fields, the links and a placeholder for history', async () => {
     widgetApi()
     renderApp(fakeSessionSource({ session }), '/w/alpha/projects/w-1')
 
@@ -270,7 +279,7 @@ describe('the record detail', () => {
     expect(fields.getByText('Yes')).toBeInTheDocument()
     expect(fields.getByRole('link', { name: 'Docs' })).toHaveAttribute('href', 'https://example.com/docs')
 
-    expect(within(screen.getByRole('region', { name: 'Links' })).getByText('Links between records are not built yet.')).toBeInTheDocument()
+    expect(await within(screen.getByRole('region', { name: 'Links' })).findByText('No links yet.')).toBeInTheDocument()
     expect(within(screen.getByRole('region', { name: 'History' })).getByText(/not built yet/u)).toBeInTheDocument()
   })
 
@@ -610,6 +619,8 @@ describe('the people directory', () => {
       'GET /v1/record-types/person': () => Response.json(personType),
       'GET /v1/owner-candidates': () => Response.json({ candidates: people }),
       'GET /v1/workspaces/company/records/person-1': () => Response.json({ record: alex() }),
+      'GET /v1/workspaces/company/records/person-1/links': () => Response.json(noLinks),
+      'GET /v1/record-types': () => Response.json({ types: [{ name: 'person' }] }),
       'GET /v1/people/person-1': () =>
         Response.json({
           person: alex(),
@@ -668,5 +679,191 @@ describe('the people directory', () => {
       classification: 'personal_information',
       fields: { email: 'alex@example.com', capabilities: ['Postgres'], manager: 'person-2' },
     })
+  })
+})
+
+describe('the links panel', () => {
+  const alpha = { id: 'ws-1', slug: 'alpha', name: 'Alpha' }
+  const company = { id: 'ws-c', slug: 'company', name: 'Company' }
+  const beta = { id: 'ws-2', slug: 'beta', name: 'Beta' }
+
+  const links = {
+    outgoing: [
+      {
+        id: null,
+        derived: true,
+        kind: 'owned_by',
+        label: 'Owner',
+        direction: 'outgoing',
+        note: null,
+        far: { restricted: false, id: 'person-1', workspace: company, type: 'person', title: 'Alex Example', status: 'active', archived: false },
+      },
+      {
+        id: 'link-1',
+        derived: false,
+        kind: 'relates_to',
+        label: 'Relates to',
+        direction: 'outgoing',
+        note: 'Same supplier',
+        far: { restricted: false, id: 'w-2', workspace: alpha, type: 'test_widget', title: 'Second widget', status: 'open', archived: true },
+      },
+      {
+        id: 'link-2',
+        derived: false,
+        kind: 'relates_to',
+        label: 'Relates to',
+        direction: 'outgoing',
+        note: null,
+        // Anything more than the workspace is never shown, even if a server sent it.
+        far: { restricted: true, workspace: beta, title: 'Hidden title', id: 'hidden-id' },
+      },
+    ],
+    incoming: [
+      {
+        // A link from a record the person cannot see carries no id.
+        id: null,
+        derived: false,
+        kind: 'relates_to',
+        label: 'Related from',
+        direction: 'incoming',
+        note: null,
+        far: { restricted: true, workspace: beta },
+      },
+    ],
+    truncated: false,
+  }
+
+  function linksApi(slug = 'alpha'): FakeApi {
+    const api = widgetApi(slug)
+    api.on('GET', `/v1/workspaces/${slug}/records/w-1/links`, () => Response.json(links))
+    return api
+  }
+
+  it('groups links by label, links to a far end it can see, marks it archived, and shows a restricted one by its workspace only', async () => {
+    linksApi()
+    renderApp(fakeSessionSource({ session }), '/w/alpha/projects/w-1')
+
+    const panel = within(await screen.findByRole('region', { name: 'Links' }))
+    expect(await panel.findByRole('heading', { level: 3, name: 'Relates to' })).toBeInTheDocument()
+    expect(panel.getByRole('heading', { level: 3, name: 'Related from' })).toBeInTheDocument()
+    expect(panel.getByRole('heading', { level: 3, name: 'Owner' })).toBeInTheDocument()
+
+    const second = panel.getByRole('link', { name: 'Second widget' })
+    expect(second).toHaveAttribute('href', '/w/alpha/projects/w-2')
+    expect(within(second.closest('li') as HTMLElement).getByText('Archived')).toBeInTheDocument()
+    expect(panel.getByText('Same supplier')).toBeInTheDocument()
+
+    const restricted = panel.getAllByText('Restricted record in Beta')
+    expect(restricted).toHaveLength(2)
+    expect(restricted.every((element) => element.closest('a') === null)).toBe(true)
+    expect(document.body).not.toHaveTextContent('Hidden title')
+    expect(document.body.innerHTML).not.toContain('hidden-id')
+
+    // Only the links this record makes can be removed here: not the owner, not an incoming link.
+    expect(panel.getAllByRole('button', { name: 'Remove' })).toHaveLength(2)
+  })
+
+  it('adds a link: a kind, a record from the targets, and a note', async () => {
+    const api = widgetApi()
+    api.on('GET', '/v1/link-targets', () =>
+      Response.json({
+        targets: [
+          { id: 'w-1', title: 'First widget', workspace: alpha },
+          { id: 'w-9', title: 'Far widget', workspace: beta },
+        ],
+        truncated: false,
+      }),
+    )
+    api.on('POST', '/v1/workspaces/alpha/records/w-1/links', () =>
+      Response.json(
+        { link: { ...links.outgoing[1], id: 'link-9', note: 'Shared', far: { restricted: false, id: 'w-9', workspace: beta, type: 'test_widget', title: 'Far widget', status: 'open', archived: false } } },
+        { status: 201 },
+      ),
+    )
+    const { user } = renderApp(fakeSessionSource({ session }), '/w/alpha/projects/w-1')
+
+    const form = within(await screen.findByRole('form', { name: 'Add a link' }))
+    const record = await form.findByRole('combobox', { name: 'Record' })
+    // A record cannot link to itself, so it is not offered.
+    expect(within(record).queryByRole('option', { name: 'First widget (Alpha)' })).toBeNull()
+    await user.selectOptions(record, 'w-9')
+    await user.type(form.getByRole('textbox', { name: 'Note (optional)' }), ' Shared ')
+    await user.click(form.getByRole('button', { name: 'Add link' }))
+
+    expect(await screen.findByText('Linked to Far widget.')).toBeInTheDocument()
+    expect(api.sent('POST', '/v1/workspaces/alpha/records/w-1/links').map((request) => request.body)).toEqual([{ targetId: 'w-9', kind: 'relates_to', note: 'Shared' }])
+    expect(new URLSearchParams(api.sent('GET', '/v1/link-targets').at(-1)?.query ?? '').get('type')).toBe('test_widget')
+    // The links are read again after the change.
+    expect(api.sent('GET', '/v1/workspaces/alpha/records/w-1/links').length).toBeGreaterThan(1)
+  })
+
+  it('shows a refusal to add a link as a readable message', async () => {
+    const api = widgetApi()
+    api.on('GET', '/v1/link-targets', () => Response.json({ targets: [{ id: 'w-9', title: 'Far widget', workspace: beta }], truncated: false }))
+    api.on('POST', '/v1/workspaces/alpha/records/w-1/links', () => refusal(409, 'link_exists'))
+    const { user } = renderApp(fakeSessionSource({ session }), '/w/alpha/projects/w-1')
+
+    const form = within(await screen.findByRole('form', { name: 'Add a link' }))
+    await user.selectOptions(await form.findByRole('combobox', { name: 'Record' }), 'w-9')
+    await user.click(form.getByRole('button', { name: 'Add link' }))
+
+    expect(await screen.findByRole('alert')).toHaveTextContent('These records are already linked that way.')
+  })
+
+  it('removes a link after confirming', async () => {
+    const api = linksApi()
+    api.on('DELETE', '/v1/workspaces/alpha/records/w-1/links/link-1', () => new Response(null, { status: 204 }))
+    const { user } = renderApp(fakeSessionSource({ session }), '/w/alpha/projects/w-1')
+
+    const panel = within(await screen.findByRole('region', { name: 'Links' }))
+    const item = (await panel.findByRole('link', { name: 'Second widget' })).closest('li') as HTMLElement
+    await user.click(within(item).getByRole('button', { name: 'Remove' }))
+    const dialog = await screen.findByRole('dialog', { name: 'Remove the link to Second widget?' })
+    expect(api.sent('DELETE', '/v1/workspaces/alpha/records/w-1/links/link-1')).toHaveLength(0)
+    await user.click(within(dialog).getByRole('button', { name: 'Remove' }))
+
+    expect(await screen.findByText('Removed the link to Second widget.')).toBeInTheDocument()
+    expect(api.sent('DELETE', '/v1/workspaces/alpha/records/w-1/links/link-1')).toHaveLength(1)
+  })
+
+  it('gives a viewer the links with no controls to change them', async () => {
+    linksApi('beta')
+    renderApp(fakeSessionSource({ session }), '/w/beta/projects/w-1')
+
+    const panel = within(await screen.findByRole('region', { name: 'Links' }))
+    expect(await panel.findByRole('link', { name: 'Second widget' })).toBeInTheDocument()
+    expect(panel.queryByRole('button', { name: 'Remove' })).toBeNull()
+    expect(screen.queryByRole('form', { name: 'Add a link' })).toBeNull()
+  })
+
+  it('shows an owner the candidates leave out from the owner link: an archived Person by name, or a restricted record', async () => {
+    const api = widgetApi()
+    api.on('GET', '/v1/workspaces/alpha/records/w-1', () => Response.json({ record: widget({ ownerId: 'person-9' }) }))
+    api.on('GET', '/v1/workspaces/alpha/records/w-1/links', () =>
+      Response.json({
+        ...noLinks,
+        outgoing: [{ ...links.outgoing[0], far: { restricted: false, id: 'person-9', workspace: company, type: 'person', title: 'Former Person', status: 'left', archived: true } }],
+      }),
+    )
+    renderApp(fakeSessionSource({ session }), '/w/alpha/projects/w-1')
+
+    const fields = within(await screen.findByRole('region', { name: 'Fields' }))
+    const owner = (await fields.findByText('Owner')).closest('div') as HTMLElement
+    expect(await within(owner).findByText('Former Person')).toBeInTheDocument()
+    expect(within(owner).getByText('Archived')).toBeInTheDocument()
+    expect(within(owner).queryByText('A person you cannot see')).toBeNull()
+  })
+
+  it('shows an owner the person cannot see as a restricted record in its workspace', async () => {
+    const api = widgetApi()
+    api.on('GET', '/v1/workspaces/alpha/records/w-1', () => Response.json({ record: widget({ ownerId: 'person-9' }) }))
+    api.on('GET', '/v1/workspaces/alpha/records/w-1/links', () =>
+      Response.json({ ...noLinks, outgoing: [{ ...links.outgoing[0], far: { restricted: true, workspace: company } }] }),
+    )
+    renderApp(fakeSessionSource({ session }), '/w/alpha/projects/w-1')
+
+    const fields = within(await screen.findByRole('region', { name: 'Fields' }))
+    const owner = (await fields.findByText('Owner')).closest('div') as HTMLElement
+    expect(await within(owner).findByText('Restricted record in Company')).toBeInTheDocument()
   })
 })

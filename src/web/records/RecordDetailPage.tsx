@@ -4,6 +4,7 @@ import { Link } from 'react-router'
 
 import { messageOf } from '../api/request.ts'
 import { useApiRead } from '../api/useApiRead.ts'
+import type { ReadState } from '../api/useApiRead.ts'
 import { ConfirmDialog } from '../components/ConfirmDialog.tsx'
 import { Notice } from '../components/Notice.tsx'
 import type { NoticeValue } from '../components/Notice.tsx'
@@ -15,14 +16,15 @@ import type { Workspace } from '../session/session.ts'
 import type { Section } from '../shell/sections.ts'
 import { FieldValue } from './FieldValue.tsx'
 import { Markdown } from './Markdown.tsx'
-import { fetchRecord, moveRecord } from './recordApi.ts'
-import type { LumenRecord, OwnerCandidate } from './recordApi.ts'
-import { classificationLabel, formatCalendarDate, formatTime, statusLabel } from './recordLabels.ts'
+import { FarEnd, LinksPanel } from './LinksPanel.tsx'
+import { fetchRecord, fetchRecordLinks, moveRecord } from './recordApi.ts'
+import type { LumenRecord, OwnerCandidate, RecordLinks } from './recordApi.ts'
+import { classificationLabel, formatCalendarDate, formatTime, HIDDEN_OWNER_LABEL, statusLabel } from './recordLabels.ts'
 import { recordRefusalMessage } from './recordMessages.ts'
 import { PersonOwnedPanel } from './PersonOwnedPanel.tsx'
 import { editRecordPath, PERSON_TYPE_NAME } from './recordSections.ts'
 import type { LoadedType } from './useRecordType.ts'
-import { canWriteIn, ownerName, useOwnerCandidates, useRecordType } from './useRecordType.ts'
+import { canWriteIn, useOwnerCandidates, useRecordType } from './useRecordType.ts'
 
 interface DetailProps {
   readonly workspace: Workspace
@@ -33,7 +35,9 @@ interface DetailProps {
 
 /**
  * One record of any type: the markdown body in the middle, its fields on the
- * side, and links and history below. Editors and owners can edit, archive
+ * side, and links and history below. The owner reads from the owner
+ * candidates, or from the record's owner link when the candidates leave the
+ * owner out, as they do an archived Person. Editors and owners can edit, archive
  * and restore it; viewers see no controls that change it.
  */
 export function RecordDetailPage({ workspace, section, typeName, recordId }: DetailProps) {
@@ -97,6 +101,8 @@ function RecordDetail({
   const [notice, setNotice] = useState<NoticeValue | null>(null)
   const archived = record.archivedAt !== null
   const writable = canWriteIn(workspace)
+  // Keyed on the revision too, so an archive or restore reads the links again.
+  const links = useApiRead((signal) => fetchRecordLinks(workspace.slug, record.id, signal), `${workspace.slug}:${record.id}:links:${record.revision}`)
 
   const move = async (to: 'archive' | 'restore'): Promise<void> => {
     try {
@@ -162,7 +168,9 @@ function RecordDetail({
           </h2>
           <dl className="flex flex-col gap-3 text-sm">
             <Item term="Status">{statusLabel(record.status)}</Item>
-            <Item term="Owner">{ownerName(candidates, record.ownerId) ?? 'None'}</Item>
+            <Item term="Owner">
+              <Owner candidates={candidates} ownerId={record.ownerId} links={links.state} />
+            </Item>
             <Item term="Review by">{record.reviewBy === null ? 'None' : formatCalendarDate(record.reviewBy)}</Item>
             {type.described.type.hasClassification ? (
               <Item term="Classification">{record.classification === null ? 'None' : classificationLabel(record.classification)}</Item>
@@ -179,13 +187,14 @@ function RecordDetail({
 
       {record.type === PERSON_TYPE_NAME ? <PersonOwnedPanel recordId={record.id} /> : null}
 
-      <section aria-labelledby="links-heading" className="flex flex-col gap-2">
-        <h2 id="links-heading" className="text-lg font-semibold text-ink">
-          Links
-        </h2>
-        {/* TODO(LIT-22): links between records, shown on both ends. */}
-        <p className="rounded-lg border border-dashed border-border-strong bg-surface-sunken p-4 text-ink-muted">Links between records are not built yet.</p>
-      </section>
+      <LinksPanel
+        workspaceSlug={workspace.slug}
+        record={record}
+        declared={type.described.type.links}
+        writable={writable}
+        links={links.state}
+        onChanged={links.reload}
+      />
       <section aria-labelledby="history-heading" className="flex flex-col gap-2">
         <h2 id="history-heading" className="text-lg font-semibold text-ink">
           History
@@ -197,6 +206,34 @@ function RecordDetail({
       </section>
     </>
   )
+}
+
+/**
+ * The record's owner: their name from the owner candidates, or else what the
+ * owner link shows, which may be an archived Person or a restricted record.
+ */
+function Owner({
+  candidates,
+  ownerId,
+  links,
+}: {
+  readonly candidates: readonly OwnerCandidate[]
+  readonly ownerId: string | null
+  readonly links: ReadState<RecordLinks>
+}) {
+  if (ownerId === null) {
+    return <>None</>
+  }
+
+  const candidate = candidates.find((person) => person.id === ownerId)
+
+  if (candidate !== undefined) {
+    return <>{candidate.title}</>
+  }
+
+  const owner = links.kind === 'loaded' ? links.value.outgoing.find((link) => link.derived) : undefined
+
+  return owner === undefined ? <>{HIDDEN_OWNER_LABEL}</> : <FarEnd far={owner.far} />
 }
 
 function Item({ term, children }: { readonly term: string; readonly children: ReactNode }) {

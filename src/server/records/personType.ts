@@ -113,6 +113,6 @@ export const PERSON_TYPE: RecordTypeDefinition = {
   fixedClassification: 'personal_information',
   // Every owner is a Person, so a Person needing an owner would need one to exist first.
   ownerRequired: false,
-  // Declared only: links are built in LIT-22.
-  links: [{ kind: 'works_on', targetType: 'project' }],
+  // The manager stays in the typed fields for now (decision 24). Moving it to a link is a follow-up.
+  links: [{ kind: 'works_on', targetType: 'project', label: 'Works on', inverseLabel: 'People on it' }],
 }

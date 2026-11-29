@@ -2,7 +2,7 @@
 title: Architectural decision records
 description: The log of decisions that shape Lumen's architecture.
 status: active
-updated: 2026-11-28
+updated: 2026-11-29
 type: Index
 ---
 
@@ -19,6 +19,7 @@ Write an ADR for a decision that shapes the architecture and would be costly to 
 | [0005](0005-platform-admin-writes-outside-the-plugin-permission-model.md) | Platform admin administration, with direct writes outside the plugin's permission model | Accepted | 2026-11-28 |
 | [0006](0006-one-generic-records-table.md) | One generic records table, with typed fields checked in code | Accepted | 2026-11-29 |
 | [0007](0007-people-directory-in-company.md) | The people directory lives in Company, with names visible to every member | Accepted | 2026-11-29 |
+| [0008](0008-links-table-and-restricted-references.md) | A links table with foreign keys, and restricted references across workspaces | Accepted | 2026-11-29 |
 
 ## Expected next
 

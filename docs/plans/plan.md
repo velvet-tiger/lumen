@@ -2,7 +2,7 @@
 title: Lumen plan
 description: What Lumen is, its information model, surfaces, phases, and every decision so far.
 status: draft
-updated: 2026-11-28
+updated: 2026-11-29
 type: Plan
 ---
 
@@ -225,14 +225,16 @@ No pay, leave, performance, health, home address or emergency contacts. Those be
 
 ### 5.4 Links
 
-A `links` table: from record, to record, link kind, optional note. Kinds are defined per type pair (for example System `belongs_to` Project, System `hosted_on` Vendor, Project `owned_by` Person). Links are shown on both ends. Owner fields are links too, so "everything Alex owns" is one query.
+A `record_link` table (built, LIT-22, ADR-0008): from record, to record, link kind, optional note of up to 500 characters. Foreign keys hold both ends. Kinds are declared per type pair in the type registry, by the source type, with a label for each end (for example Person "Works on" Project, and Project "People on it"). Links are shown on both ends. Owners stay in `record.owner_id` and show as derived `owned_by` links, so "everything Alex owns" is one query (decision 27).
 
-**Cross-workspace links are allowed** (decided). For example, a Nextrad Project can use a Literad System, and any record's owner is a Person in the Company workspace. Proposed rules:
+**Cross-workspace links are allowed** (decided). For example, a Nextrad Project can use a Literad System, and any record's owner is a Person in the Company workspace. Rules (decided, decision 30):
 
-- Creating a link needs edit rights on the source record and at least view rights on the target.
-- A user who cannot see the target sees the link as "restricted record in workspace X". The title and fields stay hidden.
-- Search and MCP results never include records from a workspace the credential cannot reach. They return the link as a bare restricted reference.
-- Archiving a record keeps its incoming links and marks them as pointing at an archived record.
+- Creating a link needs edit rights on the source record's workspace and at least view rights on the target's. A target the caller cannot reach answers "not found", like one that does not exist.
+- A user who cannot see the far end of a link sees it as "restricted record in workspace X": the workspace only. Its id, title, status, archive state and fields stay hidden. Its type is not sent, but the link's kind and label can hint at it (ADR-0008). A link's note and id belong to its source, so both are hidden when the source is restricted.
+- Search and MCP results never include records from a workspace the credential cannot reach. They return the link as a bare restricted reference. (Search and MCP are not built yet.)
+- Archiving a record keeps its links, both ways, and marks them as pointing at an archived record to anyone who can see it. An archived record gains and loses no links until it is restored. The one exception: an editor of the source may remove a link whose target is in a workspace they cannot reach, since refusing would tell them the target is archived.
+- A hard delete removes every link that touches the record, and its audit entry counts them (decision 29).
+- Adding or removing a link does not change either record's revision.
 
 ### 5.5 Attachments
 
@@ -459,6 +461,10 @@ L1 and L2 can overlap: an early read-only MCP server helps seed content.
 | 24 | A Person's **manager is a Person id in the typed fields**, checked by the service, until links (LIT-22) can hold it (LIT-31, §5.3) |
 | 25 | A Person's **capabilities are short text values** until the capabilities taxonomy (LIT-23) replaces them (LIT-31, §5.2) |
 | 26 | **Every Person record is classified as personal information**. A Person's page lists current owned records only, at most 500 (LIT-31, §5.3, §5.6) |
+| 27 | **Owners stay in `record.owner_id`** and show as derived `owned_by` links. They are not copied into the links table (LIT-22, §5.4, ADR-0008) |
+| 28 | A Person's **manager stays in the typed fields** for now (decision 24). A follow-up will move it to a link (LIT-22, §5.3) |
+| 29 | A **hard delete removes the record's links**, both ways, and the `record.deleted` audit entry counts them (LIT-22, §5.4, ADR-0008) |
+| 30 | A link's far end that the caller cannot reach **shows only its workspace** (LIT-22, §5.4, ADR-0008) |
 
 ### To decide
 

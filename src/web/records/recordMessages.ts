@@ -53,3 +53,30 @@ export const KNOWN_RECORD_REFUSAL_CODES: readonly string[] = [...RECORD_MESSAGES
 export function recordRefusalMessage(code: string): string {
   return RECORD_MESSAGES.get(code) ?? refusalMessage(code)
 }
+
+/**
+ * What to tell a person when a link route refuses: each key is an `error`
+ * code from `src/server/routes/links.ts`. A code with no entry here falls
+ * back to the record messages, then the shared ones.
+ */
+const LINK_MESSAGE_TABLE: Readonly<Record<string, string>> = {
+  not_found: 'Lumen could not find that record or link. It may have been removed, or you may no longer have access.',
+  forbidden: 'Only an editor or owner of this workspace can change its links.',
+  invalid_input: 'Lumen could not use that link. Choose a kind and a record, and keep the note to 500 characters.',
+  unknown_link_kind: 'This kind of record cannot link to that record with that kind of link.',
+  link_exists: 'These records are already linked that way.',
+  self_link: 'A record cannot link to itself.',
+  archived: 'One of the two records is archived. Restore it before changing its links.',
+  unknown_type: 'Lumen does not know that kind of record.',
+  too_large: 'That note is too long. Keep it to 500 characters.',
+}
+
+const LINK_MESSAGES: ReadonlyMap<string, string> = new Map(Object.entries(LINK_MESSAGE_TABLE))
+
+/** Every link code with its own message. */
+export const KNOWN_LINK_REFUSAL_CODES: readonly string[] = [...LINK_MESSAGES.keys()]
+
+/** A readable message for a refusal from a link route. */
+export function linkRefusalMessage(code: string): string {
+  return LINK_MESSAGES.get(code) ?? recordRefusalMessage(code)
+}
