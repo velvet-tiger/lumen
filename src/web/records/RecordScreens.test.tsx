@@ -877,7 +877,7 @@ describe('the links panel', () => {
 
     const fields = within(await screen.findByRole('region', { name: 'Fields' }))
     const owner = (await fields.findByText('Owner')).closest('div') as HTMLElement
-    expect(await within(owner).findAllByText('Sam Hidden (Company)')).not.toHaveLength(0)
+    expect(await within(owner).findByText('Sam Hidden (Company)')).toBeInTheDocument()
   })
 
   it('shows an owner the person cannot see, and who is not a current Person, as a restricted record in its workspace', async () => {

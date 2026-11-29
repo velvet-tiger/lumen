@@ -646,6 +646,22 @@ describe('a far end the caller cannot see', () => {
     ])
   })
 
+  it('names only Persons: another record in Company stays a plain restricted record', async () => {
+    const w = await linkWorld('links-leak-company-note')
+    // A Company owner who can see A links a Company note to A's note, so A's viewer sees it come in.
+    // Company is shared by every test, so the note needs its own slug.
+    await addMembership(database.db, w.t.workspace.id, w.t.directoryOwner.account.id, 'viewer')
+    const companyNote = okValue(await records().create(w.t.directoryOwner, w.t.directory.slug, testNote(w.t, { title: 'Company-only note', slug: `company-note-${randomUUID()}` })))
+    okValue(await links().create(w.t.directoryOwner, w.t.directory.slug, companyNote.id, { targetId: w.noteA.id, kind: 'relates_to' }))
+    const { json, value } = await serialisedLinks(w, w.noteA.id)
+
+    expect(json).not.toContain('Company-only note')
+    expect(json).not.toContain(companyNote.id)
+    expect(stored(value.incoming).map((link) => link.far)).toEqual([
+      { restricted: true, workspace: { id: w.t.directory.id, slug: w.t.directory.slug, name: w.t.directory.name }, personName: null },
+    ])
+  })
+
   it('shows the same links in full to someone who can see the far end', async () => {
     const w = await withLinksBothWays('links-leak-control')
     const value = okValue(await links().listForRecord(w.crossEditor, w.t.workspace.slug, w.noteA.id))
