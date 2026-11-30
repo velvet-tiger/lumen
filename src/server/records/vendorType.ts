@@ -3,7 +3,7 @@ import { z } from 'zod'
 import { MULTILINE, PERSON_PICKER } from './fieldWidgets.ts'
 import { fieldSort } from './recordSorts.ts'
 import type { RecordTypeDefinition } from './recordTypes.ts'
-import { storableDateSchema } from './textRules.ts'
+import { multilineText, storableDateSchema, visibleText } from './textRules.ts'
 import { webAddressSchema } from './webAddress.ts'
 
 /**
@@ -70,14 +70,14 @@ const addressSchema = webAddressSchema(ADDRESS_MAX_CHARACTERS)
 const certificationSchema = z
   .object({
     kind: z.enum(CERTIFICATION_KINDS).meta({ title: 'Certification' }),
-    detail: z.string().trim().max(TEXT_MAX_CHARACTERS).optional().meta({ title: 'Detail', description: 'Such as the scope, or the name of an "other" certification.' }),
+    detail: visibleText(z.string().trim().max(TEXT_MAX_CHARACTERS)).optional().meta({ title: 'Detail', description: 'Such as the scope, or the name of an "other" certification.' }),
     expiresOn: storableDateSchema.optional().meta({ title: 'Expires' }),
   })
   .strict()
 
 const subProcessorSchema = z
   .object({
-    name: z.string().trim().min(1).max(TEXT_MAX_CHARACTERS).meta({ title: 'Name' }),
+    name: visibleText(z.string().trim().min(1).max(TEXT_MAX_CHARACTERS)).meta({ title: 'Name' }),
     url: addressSchema.optional().meta({ title: 'Address' }),
   })
   .strict()
@@ -86,7 +86,7 @@ const vendorFieldsSchema = z
   .object({
     url: addressSchema.optional().meta({ title: 'Website' }),
     category: z.enum(VENDOR_CATEGORIES).optional().meta({ title: 'Category' }),
-    usedFor: z.string().trim().max(TEXT_MAX_CHARACTERS).optional().meta({ title: 'What we use it for' }),
+    usedFor: visibleText(z.string().trim().max(TEXT_MAX_CHARACTERS)).optional().meta({ title: 'What we use it for' }),
     contractingEntity: z
       .enum(CONTRACTING_ENTITIES)
       .meta({ title: 'Contracting entity', description: 'Literad and Nextrad are separate legal entities. Both means each holds a contract.' }),
@@ -106,15 +106,12 @@ const vendorFieldsSchema = z
       .optional()
       .meta({ title: 'Contract: currency', description: 'A three-letter code, such as AUD or USD.' }),
     billingFrequency: z.enum(BILLING_FREQUENCIES).optional().meta({ title: 'Contract: billing frequency' }),
-    paymentMethod: z
-      .string()
-      .trim()
-      .max(TEXT_MAX_CHARACTERS)
+    paymentMethod: visibleText(z.string().trim().max(TEXT_MAX_CHARACTERS))
       .refine((text) => !holdsCardNumber(text), { message: 'Name how we pay, not the card number' })
       .optional()
       .meta({ title: 'Contract: payment method', description: 'How we pay, such as "Company card" or "Invoice". Never card details.' }),
     dataLocations: z
-      .array(z.string().trim().min(1).max(TEXT_MAX_CHARACTERS))
+      .array(visibleText(z.string().trim().min(1).max(TEXT_MAX_CHARACTERS)))
       .max(DATA_LOCATIONS_MAX)
       .optional()
       .meta({ title: 'Data: locations', description: 'Countries or regions where the vendor stores or accesses our data. Needed for APP 8.' }),
@@ -136,10 +133,7 @@ const vendorFieldsSchema = z
       .meta({ title: 'Due diligence: certifications', description: 'Certifications held, with their expiry dates.' }),
     dpaSigned: z.boolean().optional().meta({ title: 'Due diligence: DPA signed' }),
     dpaSignedOn: storableDateSchema.optional().meta({ title: 'Due diligence: DPA signed on' }),
-    breachNotificationTerms: z
-      .string()
-      .trim()
-      .max(LONG_TEXT_MAX_CHARACTERS)
+    breachNotificationTerms: multilineText(z.string().trim().max(LONG_TEXT_MAX_CHARACTERS))
       .optional()
       .meta({ title: 'Due diligence: breach notification terms', ...MULTILINE }),
     subProcessors: z.array(subProcessorSchema).max(SUB_PROCESSORS_MAX).optional().meta({ title: 'Due diligence: sub-processors' }),

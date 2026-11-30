@@ -156,6 +156,32 @@ export function hasInvisibleCharacter(text: string): boolean {
   return INVISIBLE_OR_CONTROL.test(text)
 }
 
+const LINE_FEED_AND_TAB = /[\n\t]/gu
+
+/**
+ * The same check for a multiline field: a line feed and a tab are kept, and
+ * every other character in `hasInvisibleCharacter` is still refused. A
+ * carriage return is refused: a browser textarea already sends line feeds
+ * only, so a carriage return means the text came from somewhere else. Pure.
+ */
+export function hasHiddenMultilineCharacter(text: string): boolean {
+  return hasInvisibleCharacter(text.replace(LINE_FEED_AND_TAB, ''))
+}
+
+/**
+ * Refuses a string field that holds an invisible or text-direction character.
+ * Written as a refinement, not a transform, so the field still converts to
+ * JSON Schema for the types API.
+ */
+export function visibleText<Schema extends z.ZodString>(schema: Schema): Schema {
+  return schema.refine((text) => !hasInvisibleCharacter(text), { message: INVISIBLE_CHARACTER_MESSAGE })
+}
+
+/** As `visibleText`, for a field that may span lines (see `hasHiddenMultilineCharacter`). */
+export function multilineText<Schema extends z.ZodString>(schema: Schema): Schema {
+  return schema.refine((text) => !hasHiddenMultilineCharacter(text), { message: INVISIBLE_CHARACTER_MESSAGE })
+}
+
 /**
  * A name as it is stored and compared: NFC, every space separator as a plain
  * space, runs of spaces as one, and trimmed. So "Sales and" written with a

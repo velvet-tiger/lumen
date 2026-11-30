@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest'
 
 import { PROJECT_DOCUMENTATION_LINKS_MAX, PROJECT_SUMMARY_MAX_CHARACTERS } from './projectType.ts'
-import { findTextProblem, hasInvisibleCharacter, normaliseName, INPUT_MAX_DEPTH, INPUT_MAX_VALUES, INVISIBLE_CHARACTER_MESSAGE, storableDateSchema, visibleNameSchema } from './textRules.ts'
+import { findTextProblem, hasHiddenMultilineCharacter, hasInvisibleCharacter, normaliseName, INPUT_MAX_DEPTH, INPUT_MAX_VALUES, INVISIBLE_CHARACTER_MESSAGE, storableDateSchema, visibleNameSchema } from './textRules.ts'
 
 function nestedTo(depth: number): unknown {
   let value: unknown = 'end'
@@ -86,5 +86,22 @@ describe('visible names', () => {
   it('refuses a blank or overlong name', () => {
     expect(name.safeParse('   ').success).toBe(false)
     expect(name.safeParse('x'.repeat(11)).success).toBe(false)
+  })
+})
+
+describe('multiline text', () => {
+  it('keeps line feeds and tabs, and refuses every other hidden character', () => {
+    const kept = 'Line one\nLine two\n\tIndented'
+
+    expect(hasHiddenMultilineCharacter(kept)).toBe(false)
+
+    for (const hidden of ['Line\rtwo', 'a‮b', 'a​b', 'a b', 'a\u0007b', 'a⠀b', 'ab']) {
+      expect(hasHiddenMultilineCharacter(hidden), JSON.stringify(hidden)).toBe(true)
+    }
+  })
+
+  it('refuses a hidden character in a single-line field, though a line feed is refused there too', () => {
+    expect(hasInvisibleCharacter('a\nb')).toBe(true)
+    expect(hasInvisibleCharacter('a‮b')).toBe(true)
   })
 })

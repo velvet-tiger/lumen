@@ -1,6 +1,7 @@
 import { z } from 'zod'
 
 import { MULTILINE } from './fieldWidgets.ts'
+import { multilineText, visibleText } from './textRules.ts'
 import type { RecordTypeDefinition } from './recordTypes.ts'
 import { webAddressSchema } from './webAddress.ts'
 
@@ -20,17 +21,14 @@ const addressSchema = webAddressSchema(2_000).meta({ title: 'Address' })
 
 const documentationLinkSchema = z
   .object({
-    label: z.string().trim().min(1).max(200).meta({ title: 'Label' }),
+    label: visibleText(z.string().trim().min(1).max(200)).meta({ title: 'Label' }),
     url: addressSchema,
   })
   .strict()
 
 const projectFieldsSchema = z
   .object({
-    summary: z
-      .string()
-      .trim()
-      .max(PROJECT_SUMMARY_MAX_CHARACTERS)
+    summary: multilineText(z.string().trim().max(PROJECT_SUMMARY_MAX_CHARACTERS))
       .optional()
       .meta({ title: 'Summary', description: 'One paragraph on what the project is.', ...MULTILINE }),
     documentationLinks: z

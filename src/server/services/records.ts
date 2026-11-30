@@ -53,7 +53,7 @@ import { editorOnlyStatusesOf, PERSON_RECORD_TYPE } from '../records/recordTypes
 import type { RecordFields, RecordTypeDefinition, RecordTypeRegistry } from '../records/recordTypes.ts'
 import { addMonths } from '../records/reviewDate.ts'
 import { recordSlugSchema, slugFromTitle } from '../records/slug.ts'
-import { findTextProblem, storableDateSchema } from '../records/textRules.ts'
+import { findTextProblem, multilineText, storableDateSchema, visibleText } from '../records/textRules.ts'
 import { isRealTime } from './audit.ts'
 import { placePage } from './pagePlacement.ts'
 import type { PlacementRefusal } from './pagePlacement.ts'
@@ -436,11 +436,11 @@ const typeNameSchema = z.string().min(1).max(100)
 /** The longest title, after trimming. */
 export const RECORD_TITLE_MAX_CHARACTERS = 200
 const ID_MAX_CHARACTERS = 200
-const titleSchema = z.string().trim().min(1).max(RECORD_TITLE_MAX_CHARACTERS)
+const titleSchema = visibleText(z.string().trim().min(1).max(RECORD_TITLE_MAX_CHARACTERS))
 const idSchema = z.string().min(1).max(ID_MAX_CHARACTERS)
 const reviewBySchema = storableDateSchema.nullable()
 const revisionSchema = z.number().int().min(1).max(REVISION_NUMBER_MAX)
-const bodySchema = z.string().max(RECORD_BODY_MAX_CHARACTERS)
+const bodySchema = multilineText(z.string().max(RECORD_BODY_MAX_CHARACTERS))
 const tagIdsSchema = z
   .array(idSchema)
   .max(RECORD_TAGS_MAX, { message: `A record can have at most ${RECORD_TAGS_MAX} tags` })
