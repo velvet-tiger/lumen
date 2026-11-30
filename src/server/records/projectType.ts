@@ -54,9 +54,7 @@ export const PROJECT_TYPE: RecordTypeDefinition = {
   // A project's data lives in its Systems, which carry the classification.
   hasClassification: false,
   ownerRequired: true,
-  // The registry accepts target types that are not registered yet (System
-  // is LIT-30, Vendor LIT-28). No record of them exists, so no such link can
-  // be made until they are.
+  // A System also declares "Belongs to" a Project, from its own side.
   links: [
     { kind: 'uses', targetType: 'system', label: 'Uses', inverseLabel: 'Used by' },
     { kind: 'depends_on', targetType: 'vendor', label: 'Depends on', inverseLabel: 'Projects that depend on it' },

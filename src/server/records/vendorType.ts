@@ -172,7 +172,7 @@ export const VENDOR_TYPE: RecordTypeDefinition = {
   // The data the vendor handles, on the shared scale (plan §5.6). The caller chooses it.
   hasClassification: true,
   ownerRequired: true,
-  // Projects link to vendors with "Depends on". Systems' hosting providers come with LIT-30.
+  // Projects and Systems link to vendors, so a vendor declares no links of its own.
   links: [],
   sortableDateFields: [VENDOR_RENEWAL_DATE_FIELD, 'contractEndDate', 'lastReviewedOn'],
   defaultSort: fieldSort(VENDOR_RENEWAL_DATE_FIELD),
