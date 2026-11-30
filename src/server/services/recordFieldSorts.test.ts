@@ -188,7 +188,25 @@ describe('statuses a type hides from its list', () => {
       refusal: 'invalid_input',
       issues: [{ path: 'includeHidden' }],
     })
-    expect(refusalOf(await records.list(t.viewer, t.workspace.slug, { includeHidden: false }))).toBe('invalid_input')
+    // False with no type asks for nothing, so it is accepted.
+    expect((await records.list(t.viewer, t.workspace.slug, { includeHidden: false })).kind).toBe('ok')
+  })
+
+  it('pages one at a time past a hidden record, giving each visible record once', async () => {
+    const t = await team('hidden-status-paging')
+    const records = testRecordService(database.db)
+    const make = async (title: string, startsOn: string, status: string) =>
+      okValue(await records.create(t.editor, t.workspace.slug, { ...event(title, { startsOn }), status })).id
+    const first = await make('First', '2027-01-01', 'planned')
+    // Between the visible ones in the sort order, so a page boundary falls next to it.
+    await make('Hidden', '2027-02-01', 'held')
+    const second = await make('Second', '2027-03-01', 'planned')
+    const third = await make('Third', '2027-04-01', 'planned')
+
+    const { ids } = await readAll(t, { type: 'test_event' }, 1)
+
+    expect(ids).toEqual([first, second, third])
+    expect(new Set(ids).size).toBe(3)
   })
 })
 

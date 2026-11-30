@@ -23,7 +23,7 @@ import { clearListPreferences, defaultListPreferences, loadListPreferences, save
 import type { ListPreferences } from './listPreferences.ts'
 import { fieldSortKey, listRecords, sortsFor } from './recordApi.ts'
 import type { LumenRecord, OwnerCandidate, RecordListQuery, RecordSort } from './recordApi.ts'
-import { formatCalendarDate, formatTime, showHiddenLabel, statusLabel } from './recordLabels.ts'
+import { formatCalendarDate, formatTime, HIDDEN_STATUS_FILTERED_HINT, hiddenStatusesNotice, showHiddenLabel, statusLabel } from './recordLabels.ts'
 import { recordRefusalMessage } from './recordMessages.ts'
 import { newRecordPath, recordPath } from './recordSections.ts'
 import type { LoadedType } from './useRecordType.ts'
@@ -55,6 +55,8 @@ function columnControls(type: LoadedType): readonly FieldControl[] {
 }
 
 const ANY = ''
+
+const HIDDEN_HINT_ID = 'record-list-hidden-hint'
 
 /**
  * A section's list of records, for any type. Filters, sort and the archived
@@ -127,6 +129,7 @@ function RecordList({ workspace, section, type, candidates, tags }: ListProps) {
       filterable: filterableControls(type.controls),
       sorts: sortsFor(type.described.type),
       defaultSort: type.described.type.defaultSort,
+      hidesStatuses: type.described.type.hiddenStatuses.length > 0,
     }),
   )
   const [notice, setNotice] = useState<NoticeValue | null>(null)
@@ -158,6 +161,8 @@ function RecordList({ workspace, section, type, candidates, tags }: ListProps) {
   }
 
   const records = first.state.kind === 'loaded' ? [...first.state.value.records, ...(extra?.records ?? [])] : []
+  // The list leaves the type's hidden statuses out only with the toggle off and no status chosen.
+  const hidesRecords = type.described.type.hiddenStatuses.length > 0 && !preferences.includeHidden && preferences.status === null
   const nextCursor = extra === null ? (first.state.kind === 'loaded' ? first.state.value.nextCursor : null) : extra.nextCursor
 
   return (
@@ -194,7 +199,10 @@ function RecordList({ workspace, section, type, candidates, tags }: ListProps) {
       ) : first.state.kind !== 'loaded' ? (
         <ReadStatus state={first.state} what="the records" />
       ) : records.length === 0 ? (
-        <p className="text-ink-muted">No records match.</p>
+        <p className="text-ink-muted">
+          No records match.
+          {hidesRecords ? ` ${hiddenStatusesNotice(type.described.type.hiddenStatuses)}` : null}
+        </p>
       ) : (
         <RecordTable workspace={workspace} section={section} records={records} candidates={candidates} columns={columnControls(type)} />
       )}
@@ -282,6 +290,8 @@ interface ControlsProps {
 function ListControls({ type, candidates, tags, preferences, onChange, onSave, onReset, resets }: ControlsProps) {
   const { statuses, hiddenStatuses } = type.described.type
   const sorts = sortsFor(type.described.type)
+  // A status filter on a hidden status shows those records whatever the toggle says.
+  const filteringHidden = preferences.status !== null && hiddenStatuses.includes(preferences.status)
 
   return (
     <form
@@ -367,15 +377,24 @@ function ListControls({ type, candidates, tags, preferences, onChange, onSave, o
           Show archived
         </label>
         {hiddenStatuses.length === 0 ? null : (
-          <label className="flex items-center gap-2 text-sm text-ink">
-            <input
-              type="checkbox"
-              className="size-4 accent-accent"
-              checked={preferences.includeHidden}
-              onChange={(event) => onChange({ ...preferences, includeHidden: event.target.checked })}
-            />
-            {showHiddenLabel(hiddenStatuses)}
-          </label>
+          <span className="flex items-center gap-2 text-sm">
+            <label className="flex items-center gap-2 text-ink">
+              <input
+                type="checkbox"
+                className="size-4 accent-accent"
+                checked={preferences.includeHidden}
+                disabled={filteringHidden}
+                aria-describedby={filteringHidden ? HIDDEN_HINT_ID : undefined}
+                onChange={(event) => onChange({ ...preferences, includeHidden: event.target.checked })}
+              />
+              {showHiddenLabel(hiddenStatuses)}
+            </label>
+            {filteringHidden ? (
+              <span id={HIDDEN_HINT_ID} className="text-ink-muted">
+                {HIDDEN_STATUS_FILTERED_HINT}
+              </span>
+            ) : null}
+          </span>
         )}
         <Button type="button" variant="secondary" size="sm" onClick={onSave}>
           Save as my default

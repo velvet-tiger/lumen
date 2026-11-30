@@ -260,7 +260,7 @@ export interface ListRecordsInput {
   readonly includeArchived?: boolean
   /**
    * With `type` and no `status`, the type's hidden statuses are left out
-   * (decision 46). True brings them back. Refused without `type`.
+   * (decision 46). True brings them back, and is refused without `type`.
    */
   readonly includeHidden?: boolean
   /** 1 to RECORD_PAGE_LIMIT_MAX. */
@@ -1128,7 +1128,8 @@ function listFilters(
     ])
   }
 
-  if (input.includeHidden !== undefined && definition === null) {
+  // Only true asks for anything: false with no type changes nothing, so it is accepted.
+  if (input.includeHidden === true && definition === null) {
     return refused('invalid_input', [{ path: 'includeHidden', message: 'Name a type to show its hidden statuses' }])
   }
 

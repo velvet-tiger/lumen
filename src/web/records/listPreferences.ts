@@ -114,6 +114,8 @@ export interface ListOptions {
   readonly sorts: readonly RecordSort[]
   /** The type's default sort, which replaces a saved sort the type no longer offers. */
   readonly defaultSort: RecordSort
+  /** True when the type hides some statuses from its list. Otherwise a saved toggle for them means nothing. */
+  readonly hidesStatuses: boolean
 }
 
 /** True when `value` is one a filter on `control` can hold. */
@@ -131,7 +133,8 @@ function fitsFilter(control: ScalarControl, value: string): boolean {
  * a tag this workspace does not have (deleted, or another workspace's), a
  * field filter on a field that is gone or a choice it no longer has, or a
  * sort on a field the type no longer sorts on, which becomes the type's
- * default.
+ * default. A saved "show hidden" for a type that now hides nothing is
+ * cleared.
  * Without this, one stale default would make the list refuse until Reset.
  * Pure.
  */
@@ -151,5 +154,6 @@ export function supportedPreferences(preferences: ListPreferences, options: List
     tagId: preferences.tagId !== null && options.tagIds.includes(preferences.tagId) ? preferences.tagId : null,
     fields,
     sort: options.sorts.includes(preferences.sort) ? preferences.sort : options.defaultSort,
+    includeHidden: options.hidesStatuses && preferences.includeHidden,
   }
 }

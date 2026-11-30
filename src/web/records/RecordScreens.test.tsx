@@ -350,6 +350,35 @@ describe('a type that hides some statuses from its list', () => {
     expect(lastListQuery(api).get('includeHidden')).toBeNull()
   })
 
+  it('disables the toggle, with a hint, while the status filter is a hidden status', async () => {
+    const api = widgetApi()
+    api.on('GET', '/v1/record-types/test_widget', () => Response.json(hidingType))
+    const { user } = renderApp(fakeSessionSource({ session }), '/w/alpha/projects')
+    const filters = within(await screen.findByRole('form', { name: 'Filter and sort' }))
+    const toggle = filters.getByRole('checkbox', { name: 'Show closed' })
+
+    expect(toggle).toBeEnabled()
+    await user.selectOptions(filters.getByRole('combobox', { name: 'Status' }), 'closed')
+    await waitFor(() => expect(lastListQuery(api).get('status')).toBe('closed'))
+    expect(toggle).toBeDisabled()
+    expect(toggle).toHaveAccessibleDescription('The status filter shows these already.')
+
+    await user.selectOptions(filters.getByRole('combobox', { name: 'Status' }), 'open')
+    expect(toggle).toBeEnabled()
+  })
+
+  it('says on an empty list which statuses are hidden and how to show them', async () => {
+    const api = widgetApi()
+    api.on('GET', '/v1/record-types/test_widget', () => Response.json(hidingType))
+    api.on('GET', '/v1/workspaces/alpha/records', () => page([]))
+    const { user } = renderApp(fakeSessionSource({ session }), '/w/alpha/projects')
+
+    expect(await screen.findByText(/No records match\./u)).toHaveTextContent('No records match. Closed records are hidden. Tick Show closed to see them.')
+
+    await user.click(within(screen.getByRole('form', { name: 'Filter and sort' })).getByRole('checkbox', { name: 'Show closed' }))
+    await waitFor(() => expect(screen.getByText(/No records match\./u)).toHaveTextContent(/^No records match\.$/u))
+  })
+
   it('shows no toggle for a type that hides nothing, and reads an old saved default as not showing them', async () => {
     window.localStorage.setItem(
       'lumen:record-list:test_widget',
