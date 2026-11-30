@@ -18,6 +18,7 @@ import { createLinkService } from './links.ts'
 import type { LinkService } from './links.ts'
 import { createRecordService } from './records.ts'
 import type { CreateRecordInput, RecordCaller, RecordService, RecordView } from './records.ts'
+import { createTagService } from './tags.ts'
 
 /**
  * Draft pages are seen by editors and owners only (LIT-27, ADR-0011). To a
@@ -212,5 +213,21 @@ describe('a draft page, read by a viewer of its workspace', () => {
     expect(okValue(await records().get(w.viewer, w.workspace.slug, w.draft.id)).title).toBe(DRAFT_TITLE)
     okValue(await records().update(w.editor, w.workspace.slug, w.draft.id, { expectedRevision: published.revision, changes: { status: 'draft' } }))
     expect((await records().get(w.viewer, w.workspace.slug, w.draft.id)).kind).toBe('refused')
+  })
+
+  it('is left out of a tag’s count of records, while the check before a delete still counts it', async () => {
+    const w = await world('draft-tag-count')
+    const tags = createTagService({ db: database.db, registry: RECORD_TYPES, logger: silentLogger, now: () => new Date() })
+    const hr = okValue(await tags.create(w.editor, w.workspace.slug, { name: 'HR' }))
+    okValue(await records().update(w.editor, w.workspace.slug, w.draft.id, { expectedRevision: w.draft.revision, changes: { tagIds: [hr.id] } }))
+    okValue(await records().update(w.editor, w.workspace.slug, w.published.id, { expectedRevision: w.published.revision, changes: { tagIds: [hr.id] } }))
+    const count = async (caller: RecordCaller) => okValue(await tags.list(caller, w.workspace.slug, {})).find((t) => t.id === hr.id)?.records
+
+    expect(await count(w.viewer)).toBe(1)
+    expect(await count(w.editor)).toBe(2)
+    okValue(await records().update(w.editor, w.workspace.slug, w.published.id, { expectedRevision: w.published.revision + 1, changes: { tagIds: [] } }))
+    // Only the draft carries it now, which a viewer cannot see. The delete still refuses.
+    expect(await count(w.viewer)).toBe(0)
+    expect(await tags.remove(w.editor, w.workspace.slug, hr.id)).toEqual({ kind: 'refused', refusal: 'tag_in_use', issues: [] })
   })
 })

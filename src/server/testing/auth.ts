@@ -202,7 +202,7 @@ export function createTestApp(
     records: createRecordService({ db, registry: recordTypes, logger, now: () => new Date() }),
     recordTypes,
     links: createLinkService({ db, registry: recordTypes, logger, now: () => new Date() }),
-    tags: createTagService({ db, logger, now: () => new Date() }),
+    tags: createTagService({ db, registry: recordTypes, logger, now: () => new Date() }),
     handbook: createHandbookService({ db, registry: recordTypes, logger, now: () => new Date() }),
     publicOrigin: config.url,
     webDirectory: null,

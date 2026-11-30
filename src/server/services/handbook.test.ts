@@ -206,7 +206,7 @@ describe('reading the tree', () => {
 
   it('gives the pages with one tag as a flat list by title', async () => {
     const w = await world('hb-tag')
-    const tags = createTagService({ db: database.db, logger: silentLogger, now: () => new Date() })
+    const tags = createTagService({ db: database.db, registry: RECORD_TYPES, logger: silentLogger, now: () => new Date() })
     const tagId = okValue(await tags.create(w.editor, w.workspace.slug, { name: 'HR' })).id
     const leave = await createPage(w, 'Leave', { tagIds: [tagId] })
     await createPage(w, 'Annual leave', { parentId: leave.id, tagIds: [tagId] })

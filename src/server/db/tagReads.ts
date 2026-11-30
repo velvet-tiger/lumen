@@ -1,7 +1,7 @@
 import { and, asc, count, eq, inArray, isNull, sql } from 'drizzle-orm'
 
 import type { DatabaseExecutor } from './connection.ts'
-import { recordTag, tag } from './schema/index.ts'
+import { record, recordTag, tag } from './schema/index.ts'
 import { withinScope } from './workspaceScope.ts'
 import type { WorkspaceScope } from './workspaceScope.ts'
 
@@ -16,18 +16,26 @@ export type TagRow = typeof tag.$inferSelect
 /** A tag, with how many records carry it. */
 export interface TagWithUseRow {
   readonly tag: TagRow
-  /** Archived records count too: their tags stay. */
+  /**
+   * The records carrying it that the caller may see. Archived records count
+   * too: their tags stay. A draft a viewer cannot see does not (ADR-0011).
+   */
   readonly records: number
+}
+
+/** The tag's uses on records the caller may see, joined so the scope's record rules apply. */
+function visibleUses(db: DatabaseExecutor, scope: WorkspaceScope, workspaceId: string) {
+  return db
+    .select({ tagId: recordTag.tagId, records: count().as('records') })
+    .from(recordTag)
+    .innerJoin(record, and(eq(record.id, recordTag.recordId), eq(record.workspaceId, recordTag.workspaceId)))
+    .where(and(withinScope(scope, recordTag, workspaceId), withinScope(scope, record, workspaceId)))
+    .groupBy(recordTag.tagId)
 }
 
 /** A workspace's tags by name, ignoring case, with how many records carry each. Archived ones only when asked. */
 export async function listTags(db: DatabaseExecutor, scope: WorkspaceScope, workspaceId: string, includeArchived: boolean): Promise<readonly TagWithUseRow[]> {
-  const uses = db
-    .select({ tagId: recordTag.tagId, records: count().as('records') })
-    .from(recordTag)
-    .where(withinScope(scope, recordTag, workspaceId))
-    .groupBy(recordTag.tagId)
-    .as('uses')
+  const uses = visibleUses(db, scope, workspaceId).as('uses')
 
   const rows = await db
     .select({ tag, records: sql<number>`coalesce(${uses.records}, 0)::int` })
@@ -57,7 +65,19 @@ export async function countWorkspaceTags(db: DatabaseExecutor, scope: WorkspaceS
   return row?.tags ?? 0
 }
 
-/** How many records carry the tag, in its workspace. */
+/** How many records the caller may see carry the tag, as the tag list counts them. */
+export async function countVisibleTagUses(db: DatabaseExecutor, scope: WorkspaceScope, workspaceId: string, tagId: string): Promise<number> {
+  const [row] = await visibleUses(db, scope, workspaceId).having(eq(recordTag.tagId, tagId))
+
+  return row?.records ?? 0
+}
+
+/**
+ * How many records carry the tag, in its workspace, drafts included whoever
+ * asks. For the check before a delete, which must never leave a record with
+ * a tag that is gone. Only editors and owners delete, and they see every
+ * record anyway.
+ */
 export async function countTagUses(db: DatabaseExecutor, scope: WorkspaceScope, workspaceId: string, tagId: string): Promise<number> {
   const [row] = await db
     .select({ records: count() })

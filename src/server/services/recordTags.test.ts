@@ -7,7 +7,7 @@ import { auditEntriesAbout } from '../testing/audit.ts'
 import { connectTestDatabase } from '../testing/database.ts'
 import type { TestDatabase } from '../testing/database.ts'
 import { silentLogger } from '../testing/logger.ts'
-import { createRecordTeam, okValue, recordCaller, testLinkService, testNote, testRecordService, withStepBeforeTransaction } from '../testing/records.ts'
+import { createRecordTeam, okValue, recordCaller, testLinkService, testNote, testRecordService, testRecordTypes, withStepBeforeTransaction } from '../testing/records.ts'
 import type { RecordTeam } from '../testing/records.ts'
 import { addMembership } from '../testing/workspaces.ts'
 import { RECORD_TAGS_MAX } from './records.ts'
@@ -28,7 +28,7 @@ afterAll(async () => {
 })
 
 const records = () => testRecordService(database.db)
-const tags = () => createTagService({ db: database.db, logger: silentLogger, now: () => new Date() })
+const tags = () => createTagService({ db: database.db, registry: testRecordTypes, logger: silentLogger, now: () => new Date() })
 
 function tagValue<Value>(outcome: TagOutcome<Value>): Value {
   if (outcome.kind !== 'ok') {

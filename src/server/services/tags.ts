@@ -8,7 +8,7 @@ import { drizzleAuditWriter } from '../db/auditWrites.ts'
 import type { Database, DatabaseExecutor } from '../db/connection.ts'
 import { TAG_NAME_MAX_CHARACTERS } from '../db/schema/index.ts'
 import { classifyTagConstraint } from '../db/tagConstraints.ts'
-import { countTagUses, countWorkspaceTags, findTag, listTags } from '../db/tagReads.ts'
+import { countTagUses, countVisibleTagUses, countWorkspaceTags, findTag, listTags } from '../db/tagReads.ts'
 import type { TagRow } from '../db/tagReads.ts'
 import { deleteTag, insertTag, lockTagCreation, lockTagForUpdate, renameTag, setTagArchived } from '../db/tagWrites.ts'
 import type { TagTarget } from '../db/tagWrites.ts'
@@ -18,6 +18,8 @@ import type { ScopedWorkspace, WorkspaceScope } from '../db/workspaceScope.ts'
 import type { Logger } from '../logger.ts'
 import { toRecordIssues } from '../records/recordRules.ts'
 import type { RecordIssue } from '../records/recordRules.ts'
+import { editorOnlyStatusesOf } from '../records/recordTypes.ts'
+import type { RecordTypeRegistry } from '../records/recordTypes.ts'
 import { findTextProblem, visibleNameSchema } from '../records/textRules.ts'
 import type { WorkspaceRole } from '../workspaceRole.ts'
 import type { RecordCaller } from './records.ts'
@@ -93,6 +95,8 @@ export interface TagNameInput {
 
 export interface TagServiceDependencies {
   readonly db: Database
+  /** For the statuses a viewer may not see, which the use counts leave out (ADR-0011). */
+  readonly registry: RecordTypeRegistry
   readonly logger: Logger
   readonly now: () => Date
 }
@@ -154,8 +158,13 @@ interface Reached {
 }
 
 /** The workspace, if the caller can reach it, or why not. Writes need editor or owner. */
-async function reach(db: Database, caller: RecordCaller, workspaceSlug: string, access: 'read' | 'write'): Promise<TagOutcome<Reached>> {
-  const scope = await loadWorkspaceScope(db, caller.account.id)
+async function reach(
+  dependencies: Pick<TagServiceDependencies, 'db' | 'registry'>,
+  caller: RecordCaller,
+  workspaceSlug: string,
+  access: 'read' | 'write',
+): Promise<TagOutcome<Reached>> {
+  const scope = await loadWorkspaceScope(dependencies.db, caller.account.id, editorOnlyStatusesOf(dependencies.registry))
   const workspace = findReachableWorkspace(scope, workspaceSlug)
 
   if (workspace === null) {
@@ -234,7 +243,7 @@ async function listWorkspaceTags(dependencies: TagServiceDependencies, caller: R
     return parsed
   }
 
-  const reached = await reach(dependencies.db, caller, workspaceSlug, 'read')
+  const reached = await reach(dependencies, caller, workspaceSlug, 'read')
 
   if (reached.kind === 'refused') {
     return reached
@@ -255,7 +264,7 @@ async function createTag(dependencies: TagServiceDependencies, caller: RecordCal
     return parsed
   }
 
-  const reached = await reach(db, caller, workspaceSlug, 'write')
+  const reached = await reach(dependencies, caller, workspaceSlug, 'write')
 
   if (reached.kind === 'refused') {
     return reached
@@ -293,20 +302,20 @@ async function createTag(dependencies: TagServiceDependencies, caller: RecordCal
 }
 
 /** The workspace and tag a change is about, or why not. A malformed id is `not_found`, like a missing tag. */
-async function reachTag(db: Database, caller: RecordCaller, workspaceSlug: string, tagId: string): Promise<TagOutcome<Reached & { readonly target: TagTarget }>> {
+async function reachTag(dependencies: Pick<TagServiceDependencies, 'db' | 'registry'>, caller: RecordCaller, workspaceSlug: string, tagId: string): Promise<TagOutcome<Reached & { readonly target: TagTarget }>> {
   const id = idSchema.safeParse(tagId)
 
   if (!id.success || findTextProblem(tagId) !== null) {
     return refused('not_found')
   }
 
-  const reached = await reach(db, caller, workspaceSlug, 'write')
+  const reached = await reach(dependencies, caller, workspaceSlug, 'write')
 
   if (reached.kind === 'refused') {
     return reached
   }
 
-  const found = await findTag(db, reached.value.scope, reached.value.workspace.id, id.data)
+  const found = await findTag(dependencies.db, reached.value.scope, reached.value.workspace.id, id.data)
 
   return found === null ? refused('not_found') : ok({ ...reached.value, target: { workspaceId: found.workspaceId, tagId: found.id } })
 }
@@ -347,11 +356,11 @@ async function changeTag(
 
       if ('unchanged' in row) {
         changed = false
-        return { kind: 'written', value: toView(row.unchanged, await countTagUses(tx, reached.scope, row.unchanged.workspaceId, row.unchanged.id)) }
+        return { kind: 'written', value: toView(row.unchanged, await countVisibleTagUses(tx, reached.scope, row.unchanged.workspaceId, row.unchanged.id)) }
       }
 
       await recordAuditEntry(drizzleAuditWriter(tx), auditEntryFor(caller, action, row))
-      return { kind: 'written', value: toView(row, await countTagUses(tx, reached.scope, row.workspaceId, row.id)) }
+      return { kind: 'written', value: toView(row, await countVisibleTagUses(tx, reached.scope, row.workspaceId, row.id)) }
     }),
   )
 
@@ -380,7 +389,7 @@ async function renameWorkspaceTag(
     return parsed
   }
 
-  const reached = await reachTag(dependencies.db, caller, workspaceSlug, tagId)
+  const reached = await reachTag(dependencies, caller, workspaceSlug, tagId)
 
   if (reached.kind === 'refused') {
     return reached
@@ -412,7 +421,7 @@ async function moveTag(
   tagId: string,
   to: 'archived' | 'active',
 ): Promise<TagOutcome<TagView>> {
-  const reached = await reachTag(dependencies.db, caller, workspaceSlug, tagId)
+  const reached = await reachTag(dependencies, caller, workspaceSlug, tagId)
 
   if (reached.kind === 'refused') {
     return reached
@@ -441,7 +450,7 @@ async function moveTag(
 
 async function removeTag(dependencies: TagServiceDependencies, caller: RecordCaller, workspaceSlug: string, tagId: string): Promise<TagOutcome<null>> {
   const { db, logger } = dependencies
-  const reached = await reachTag(db, caller, workspaceSlug, tagId)
+  const reached = await reachTag(dependencies, caller, workspaceSlug, tagId)
 
   if (reached.kind === 'refused') {
     return reached

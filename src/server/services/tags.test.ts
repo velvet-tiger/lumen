@@ -6,7 +6,7 @@ import { auditEntriesAbout, failAuditEntries } from '../testing/audit.ts'
 import { connectTestDatabase } from '../testing/database.ts'
 import type { TestDatabase } from '../testing/database.ts'
 import { createRecordingLogger, silentLogger } from '../testing/logger.ts'
-import { createRecordTeam, okValue, recordCaller, testNote, testRecordService, withStepBeforeTransaction } from '../testing/records.ts'
+import { createRecordTeam, okValue, recordCaller, testNote, testRecordService, testRecordTypes, withStepBeforeTransaction } from '../testing/records.ts'
 import type { RecordTeam } from '../testing/records.ts'
 import { createTestWorkspace } from '../testing/workspaces.ts'
 import type { RecordCaller } from './records.ts'
@@ -23,7 +23,7 @@ afterAll(async () => {
   await database.close()
 })
 
-const tags = (): TagService => createTagService({ db: database.db, logger: silentLogger, now: () => new Date() })
+const tags = (): TagService => createTagService({ db: database.db, registry: testRecordTypes, logger: silentLogger, now: () => new Date() })
 
 function tagValue<Value>(outcome: TagOutcome<Value>): Value {
   if (outcome.kind !== 'ok') {
@@ -203,7 +203,7 @@ describe('managing a workspace’s tags', () => {
     const takeTheLast = async () => {
       await create(t, 'Taken first')
     }
-    const service = createTagService({ db: withStepBeforeTransaction(database.db, takeTheLast), logger: silentLogger, now: () => new Date() })
+    const service = createTagService({ db: withStepBeforeTransaction(database.db, takeTheLast), registry: testRecordTypes, logger: silentLogger, now: () => new Date() })
 
     expect(refusalOf(await service.create(t.editor, t.workspace.slug, { name: 'Second' }))).toBe('tag_limit_reached')
   })
@@ -252,7 +252,7 @@ describe('managing a workspace’s tags', () => {
         .set({ role: 'viewer' })
         .where(and(eq(workspaceMember.workspaceId, t.workspace.id), eq(workspaceMember.userId, t.editor.account.id)))
     }
-    const service = createTagService({ db: withStepBeforeTransaction(database.db, demote), logger: silentLogger, now: () => new Date() })
+    const service = createTagService({ db: withStepBeforeTransaction(database.db, demote), registry: testRecordTypes, logger: silentLogger, now: () => new Date() })
 
     expect(refusalOf(await service.create(t.editor, t.workspace.slug, { name: 'IT' }))).toBe('forbidden')
     expect(tagValue(await tags().list(t.owner, t.workspace.slug, {}))).toEqual([])
@@ -264,7 +264,7 @@ describe('managing a workspace’s tags', () => {
     const tagIt = async () => {
       okValue(await testRecordService(database.db).create(t.editor, t.workspace.slug, testNote(t, { tagIds: [hr.id] })))
     }
-    const service = createTagService({ db: withStepBeforeTransaction(database.db, tagIt), logger: silentLogger, now: () => new Date() })
+    const service = createTagService({ db: withStepBeforeTransaction(database.db, tagIt), registry: testRecordTypes, logger: silentLogger, now: () => new Date() })
 
     expect(refusalOf(await service.remove(t.editor, t.workspace.slug, hr.id))).toBe('tag_in_use')
   })
@@ -285,7 +285,7 @@ describe('managing a workspace’s tags', () => {
   it('logs ids only, never the name', async () => {
     const t = await createRecordTeam(database.db, 'tags-log')
     const { logger, lines } = createRecordingLogger()
-    const service = createTagService({ db: database.db, logger, now: () => new Date() })
+    const service = createTagService({ db: database.db, registry: testRecordTypes, logger, now: () => new Date() })
 
     tagValue(await service.create(t.editor, t.workspace.slug, { name: 'Secret area name' }))
 
