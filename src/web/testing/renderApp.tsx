@@ -51,12 +51,13 @@ export type RenderedApp = RenderResult & {
 }
 
 /**
- * Renders the real routes at `path`, with an in-memory history. Wrapped in
+ * Renders the real routes at `path`, with an in-memory history. `state` is the
+ * location state the page is reached with, as a link would send it. Wrapped in
  * StrictMode like the browser entry point, so effects run twice on mount here
  * too. Assert what the screen shows, not how often a source was called.
  */
-export function renderApp(source: SessionSource, path: string): RenderedApp {
-  const router = createMemoryRouter(createRoutes(), { initialEntries: [path] })
+export function renderApp(source: SessionSource, path: string, state?: unknown): RenderedApp {
+  const router = createMemoryRouter(createRoutes(), { initialEntries: [state === undefined ? path : { pathname: path, state }] })
   const user = userEvent.setup()
   const result = render(
     <StrictMode>

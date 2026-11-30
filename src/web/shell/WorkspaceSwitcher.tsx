@@ -12,12 +12,13 @@ import {
 } from '../components/ui/dropdown-menu.tsx'
 import type { Workspace } from '../session/session.ts'
 import type { Section } from './sections.ts'
-import { sectionPath } from './sections.ts'
+import { defaultSectionSlug, sectionPath } from './sections.ts'
 
 export type WorkspaceSwitcherProps = {
   readonly workspaces: readonly Workspace[]
   readonly current: Workspace
-  readonly section: Section
+  /** Absent on account pages. Picking a workspace then opens its default section. */
+  readonly section?: Section
   /** Called after a choice, so a mobile drawer can close. */
   readonly onNavigate?: () => void
 }
@@ -41,7 +42,7 @@ export function WorkspaceSwitcher({ workspaces, current, section, onNavigate }: 
     }
 
     chose.current = true
-    void navigate(sectionPath(slug, section.slug))
+    void navigate(sectionPath(slug, section?.slug ?? defaultSectionSlug))
     onNavigate?.()
   }
 

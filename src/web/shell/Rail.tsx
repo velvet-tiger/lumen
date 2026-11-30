@@ -12,7 +12,8 @@ import { WorkspaceSwitcher } from './WorkspaceSwitcher.tsx'
 export type RailProps = {
   readonly session: Session
   readonly workspace: Workspace
-  readonly section: Section
+  /** Absent on account pages, which belong to the person rather than a section. */
+  readonly section?: Section
   readonly onSignOut: () => void
   /** Called after any navigation, so a mobile drawer can close. */
   readonly onNavigate?: () => void
@@ -29,7 +30,7 @@ export function Rail({ session, workspace, section, onSignOut, onNavigate }: Rai
       <WorkspaceSwitcher
         workspaces={session.workspaces}
         current={workspace}
-        section={section}
+        {...(section === undefined ? {} : { section })}
         {...(onNavigate === undefined ? {} : { onNavigate })}
       />
       <Link

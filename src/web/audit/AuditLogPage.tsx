@@ -1,13 +1,10 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
-import { Link, useLocation } from 'react-router'
-
 import { fetchAdminWorkspaces } from '../api/adminApi.ts'
 import type { ApiResult } from '../api/request.ts'
 import { useApiRead } from '../api/useApiRead.ts'
 import { Button } from '../components/ui/button.tsx'
-import { buttonVariants } from '../components/ui/button-variants.ts'
+import { AccountScreen } from '../pages/AccountScreen.tsx'
 import { NotFoundPage } from '../pages/NotFoundPage.tsx'
-import { returnPathFrom } from '../pages/statusPageState.ts'
 import { useSignedInSession } from '../session/sessionContext.ts'
 import { describeActor, describeDetails, fetchAuditLog } from './auditLog.ts'
 import type { AuditLogEntry } from './auditLog.ts'
@@ -56,7 +53,6 @@ function EntryRow({ entry }: { readonly entry: AuditLogEntry }) {
  */
 export function AuditLogPage() {
   const { session } = useSignedInSession()
-  const returnPath = returnPathFrom(useLocation().state)
   const [workspace, setWorkspace] = useState(ALL_ENTRIES)
   const [state, setState] = useState<LogState>({ kind: 'loading' })
   // The "Load older entries" request in flight, if any. Changing the filter
@@ -151,10 +147,14 @@ export function AuditLogPage() {
   }
 
   return (
-    <main className="mx-auto max-w-6xl p-4 sm:p-8">
-      <p className="text-sm font-semibold tracking-wide text-accent">Lumen</p>
-      <h1 className="mt-2 text-2xl font-medium text-ink">Audit log</h1>
-      <p className="mt-2 text-ink-muted">Every sign-in, invitation and workspace change. Entries cannot be changed or deleted.</p>
+    <AccountScreen>
+      <div>
+        {/* Focusable from script only: the shell moves focus here after navigation. */}
+        <h1 tabIndex={-1} className="text-2xl font-medium text-ink outline-none">
+          Audit log
+        </h1>
+        <p className="mt-2 text-ink-muted">Every sign-in, invitation and workspace change. Entries cannot be changed or deleted.</p>
+      </div>
 
       {ownedWorkspaces.length > 0 ? (
         <label className="mt-6 flex max-w-sm flex-col gap-1 text-sm font-medium text-ink">
@@ -217,10 +217,7 @@ export function AuditLogPage() {
             {state.loadingMore ? 'Loading…' : 'Load older entries'}
           </Button>
         ) : null}
-        <Link className={buttonVariants({ variant: 'secondary' })} to={returnPath}>
-          Back to Lumen
-        </Link>
       </div>
-    </main>
+    </AccountScreen>
   )
 }

@@ -14,7 +14,8 @@ import { sectionPath } from './sections.ts'
 
 export type AppShellProps = {
   readonly workspace: Workspace
-  readonly section: Section
+  /** Absent on account pages, which have no section to mark in the rail. */
+  readonly section?: Section
   readonly children: ReactNode
 }
 
@@ -95,7 +96,7 @@ export function AppShell({ workspace, section, children }: AppShellProps) {
   useCloseWhenRailFixed(closeDrawer)
   useFocusHeadingOnNavigation(main)
 
-  const railProps = { session, workspace, section, onSignOut: signOut }
+  const railProps = { session, workspace, onSignOut: signOut, ...(section === undefined ? {} : { section }) }
 
   return (
     // The open plane: the sidebar and the canvas share one ground with no line

@@ -15,7 +15,7 @@ import {
 import { API_KEYS_PAGE_PATH } from '../keys/ApiKeysPage.tsx'
 import { INVITATIONS_PAGE_PATH } from '../invitations/InvitationsPage.tsx'
 import { initialsOf } from '../lib/initials.ts'
-import { statusPageState } from '../pages/statusPageState.ts'
+import { carriedStatusPageState } from '../pages/statusPageState.ts'
 import type { Account } from '../session/session.ts'
 
 export type AccountMenuProps = {
@@ -32,7 +32,9 @@ export type AccountMenuProps = {
  * the service status, the audit log and admin screens if allowed, and sign-out.
  */
 export function AccountMenu({ account, canViewAuditLog, platformAdmin, onSignOut }: AccountMenuProps) {
-  const { pathname } = useLocation()
+  const { pathname, state } = useLocation()
+  // Each link carries the workspace the rail shows, so the next account page keeps it.
+  const linkState = carriedStatusPageState(pathname, state)
 
   return (
     <DropdownMenu>
@@ -52,26 +54,26 @@ export function AccountMenu({ account, canViewAuditLog, platformAdmin, onSignOut
         </DropdownMenuLabel>
         <DropdownMenuSeparator />
         <DropdownMenuItem asChild>
-          <Link to={INVITATIONS_PAGE_PATH} state={statusPageState(pathname)}>
+          <Link to={INVITATIONS_PAGE_PATH} state={linkState}>
             <MailIcon aria-hidden="true" />
             Your invitations
           </Link>
         </DropdownMenuItem>
         <DropdownMenuItem asChild>
-          <Link to={API_KEYS_PAGE_PATH} state={statusPageState(pathname)}>
+          <Link to={API_KEYS_PAGE_PATH} state={linkState}>
             <KeyRoundIcon aria-hidden="true" />
             API keys
           </Link>
         </DropdownMenuItem>
         <DropdownMenuItem asChild>
-          <Link to="/status" state={statusPageState(pathname)}>
+          <Link to="/status" state={linkState}>
             <ActivityIcon aria-hidden="true" />
             Service status
           </Link>
         </DropdownMenuItem>
         {canViewAuditLog ? (
           <DropdownMenuItem asChild>
-            <Link to={AUDIT_LOG_PATH} state={statusPageState(pathname)}>
+            <Link to={AUDIT_LOG_PATH} state={linkState}>
               <ScrollTextIcon aria-hidden="true" />
               Audit log
             </Link>
@@ -79,7 +81,7 @@ export function AccountMenu({ account, canViewAuditLog, platformAdmin, onSignOut
         ) : null}
         {platformAdmin ? (
           <DropdownMenuItem asChild>
-            <Link to={ADMIN_PAGE_PATH} state={statusPageState(pathname)}>
+            <Link to={ADMIN_PAGE_PATH} state={linkState}>
               <ShieldIcon aria-hidden="true" />
               Admin
             </Link>

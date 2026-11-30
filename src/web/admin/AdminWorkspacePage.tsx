@@ -1,6 +1,6 @@
 import { useState } from 'react'
 import type { FormEvent } from 'react'
-import { Link, useParams } from 'react-router'
+import { Link, useLocation, useParams } from 'react-router'
 
 import { fetchAdminAccounts, fetchAdminWorkspace, renameWorkspace, setMemberRole } from '../api/adminApi.ts'
 import type { AdminAccount, AdminAccounts, AdminWorkspaceDetail } from '../api/adminApi.ts'
@@ -20,7 +20,9 @@ import { Input } from '../components/ui/input.tsx'
 import { Label } from '../components/ui/label.tsx'
 import { Select } from '../components/ui/select.tsx'
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '../components/ui/table.tsx'
+import { AccountScreen } from '../pages/AccountScreen.tsx'
 import { NotFoundPage } from '../pages/NotFoundPage.tsx'
+import { carriedStatusPageState } from '../pages/statusPageState.ts'
 import { useSignedInSession } from '../session/sessionContext.ts'
 import { InvitationExpiry } from '../workspace/InvitationExpiry.tsx'
 import { roleLabel } from '../workspace/labels.ts'
@@ -38,6 +40,8 @@ function roleFrom(value: string): Role | undefined {
  */
 export function AdminWorkspacePage() {
   const { workspaceSlug = '' } = useParams()
+  const { pathname, state } = useLocation()
+  const linkState = carriedStatusPageState(pathname, state)
   const { session, refresh } = useSignedInSession()
   const detail = useApiRead((signal) => fetchAdminWorkspace(workspaceSlug, signal), workspaceSlug)
   const accounts = useApiRead(fetchAdminAccounts, 'accounts')
@@ -79,37 +83,41 @@ export function AdminWorkspacePage() {
     })
 
   return (
-    <main className="mx-auto flex max-w-4xl flex-col gap-8 p-4 sm:p-8">
-      <div>
-        <p className="text-sm font-semibold tracking-wide text-accent">Lumen admin</p>
-        <h1 className="mt-2 text-2xl font-medium text-ink">{detail.state.kind === 'loaded' ? detail.state.value.workspace.name : 'Workspace'}</h1>
-        <p className="mt-2 font-mono text-xs text-ink-muted">{workspaceSlug}</p>
+    <AccountScreen>
+      <div className="flex flex-col gap-8">
+        <div>
+          {/* Focusable from script only: the shell moves focus here after navigation. */}
+          <h1 tabIndex={-1} className="text-2xl font-medium text-ink outline-none">
+            {detail.state.kind === 'loaded' ? detail.state.value.workspace.name : 'Workspace'}
+          </h1>
+          <p className="mt-2 font-mono text-xs text-ink-muted">{workspaceSlug}</p>
+        </div>
+
+        <Notice notice={notice} />
+
+        {detail.state.kind === 'loaded' ? (
+          <>
+            <RenameForm
+              key={detail.state.value.workspace.name}
+              current={detail.state.value.workspace.name}
+              slug={workspaceSlug}
+              onRenamed={(text) => void changed(text, session.workspaces.some((workspace) => workspace.slug === workspaceSlug))}
+              onFailed={failed}
+            />
+            <MembersSection detail={detail.state.value} accounts={accounts.state} busy={busy} onSetRole={setRole} />
+            <InvitationsSection detail={detail.state.value} now={now} />
+          </>
+        ) : (
+          <ReadStatus state={detail.state} what="the workspace" />
+        )}
+
+        <div>
+          <Link className={buttonVariants({ variant: 'secondary' })} to={ADMIN_PAGE_PATH} state={linkState}>
+            Back to admin
+          </Link>
+        </div>
       </div>
-
-      <Notice notice={notice} />
-
-      {detail.state.kind === 'loaded' ? (
-        <>
-          <RenameForm
-            key={detail.state.value.workspace.name}
-            current={detail.state.value.workspace.name}
-            slug={workspaceSlug}
-            onRenamed={(text) => void changed(text, session.workspaces.some((workspace) => workspace.slug === workspaceSlug))}
-            onFailed={failed}
-          />
-          <MembersSection detail={detail.state.value} accounts={accounts.state} busy={busy} onSetRole={setRole} />
-          <InvitationsSection detail={detail.state.value} now={now} />
-        </>
-      ) : (
-        <ReadStatus state={detail.state} what="the workspace" />
-      )}
-
-      <div>
-        <Link className={buttonVariants({ variant: 'secondary' })} to={ADMIN_PAGE_PATH}>
-          Back to admin
-        </Link>
-      </div>
-    </main>
+    </AccountScreen>
   )
 }
 
