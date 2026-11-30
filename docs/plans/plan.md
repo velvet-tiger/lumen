@@ -518,7 +518,7 @@ L1 and L2 can overlap: an early read-only MCP server helps seed content.
 | 59 | **A revert restores** the title, slug, status, owner, body, fields, classification, review date and tags of an earlier revision, as a new revision. It does not change the archive state, links or a Page's place in the tree. It runs through the update checks and refuses an archived record (LIT-21, ADR-0013) |
 | 60 | **Each revision stores its tags with their names at the time**, so a later rename does not change history (LIT-21, LIT-23, ADR-0013) |
 | 61 | **Editors and owners revert.** Viewers see history only (LIT-21) |
-| 62 | **A summary is at most 500 characters, and a write cites at most 20 sources of at most 2,000 characters each.** Proposal to confirm (LIT-21) |
+| 62 | **A summary is at most 500 characters, and a write cites at most 20 sources of at most 2,000 characters each.** The owner approved these limits (LIT-21) |
 | 63 | **MCP writes need a summary and at least one source**, refused as `provenance_required` otherwise. The UI and REST API may leave them out (LIT-21, §9.1) |
 
 ### To decide

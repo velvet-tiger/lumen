@@ -34,7 +34,7 @@ Until now a record kept only its current state and a revision counter for optimi
 - **The owner is copied as an id, with no foreign key.** A Person named only in an old revision can still be deleted. The history shows a current Person's name, which every member may see (decision 22).
 - **The database keeps rows as written.** A trigger refuses every UPDATE and TRUNCATE, and every DELETE except the cascade from the record's own hard delete. A hard delete removes the record's revisions; its audit entry stays.
 - **Viewers do not see draft-era revisions.** In a workspace where the caller is a viewer, a revision made while the record was in one of its type's editor-only statuses is left out, in the statement that reads it (ADR-0011). The list says how many are hidden.
-- **A revert is a new revision.** It copies an earlier revision's title, slug, status, owner, body, fields, classification, review date and tags. It leaves the archive state, links and a Page's place in the tree alone. It runs through the same checks as an update, names the current revision in `If-Match`, and records `record.reverted`. Editors and owners only, and not on an archived record.
+- **A revert is a new revision, always.** Only reverting to the record's current revision number is refused (`no_change`). Reverting to an earlier revision whose content equals the current content still makes a new revision, with its own provenance. It copies an earlier revision's title, slug, status, owner, body, fields, classification, review date and tags. It leaves the archive state, links and a Page's place in the tree alone. It runs through the same checks as an update, names the current revision in `If-Match`, and records `record.reverted`. Editors and owners only, and not on an archived record.
 - **A write from MCP must carry a summary and at least one source** (`provenance_required`). The UI and the REST API may leave them out.
 - **Records that existed before this table each got one revision**, at their current number, with the actor `system`, the surface `migration`, and a summary saying earlier history is not available.
 
@@ -55,6 +55,9 @@ Until now a record kept only its current state and a revision counter for optimi
 
 - An old revision may no longer fit its type after a type changes. A revert then answers `invalid_input`, naming what no longer fits; the history still shows the old copy as stored.
 - The database owner can drop the trigger. Stopping that is a hosting decision (LIT-5), as for the audit log.
+- The trigger also blocks data migrations on old revisions, such as renaming a status or a field key. A migration that must rewrite history has to drop the trigger and create it again, in the same migration.
+- Draft hiding reads the type's editor-only statuses as they are now, not as they were. If a status stops being editor-only, viewers can read the old revisions made in it.
+- The trigger function runs with a fixed search path and names `public.record` in full (migration 0016). Without that, a session with a temporary table called `record` could delete revisions.
 
 ## Alternatives considered
 
@@ -70,4 +73,4 @@ The audit log holds ids only by design, and must outlive a hard delete. Putting 
 
 - Plan §5.6, §9.1 and §12 (decisions 56 to 63)
 - `src/server/db/schema/revisions.ts`, `src/server/db/revisionWrites.ts`, `src/server/db/revisionReads.ts`, `src/server/services/revisionHistory.ts`, `src/server/records/provenance.ts`
-- Migration `0015_record_revision.sql`
+- Migrations `0015_record_revision.sql` and `0016_record_revision_hardening.sql`
