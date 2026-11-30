@@ -12,12 +12,13 @@ import {
 } from '../components/ui/dropdown-menu.tsx'
 import type { Workspace } from '../session/session.ts'
 import type { Section } from './sections.ts'
-import { sectionPath } from './sections.ts'
+import { defaultSectionSlug, sectionPath } from './sections.ts'
 
 export type WorkspaceSwitcherProps = {
   readonly workspaces: readonly Workspace[]
   readonly current: Workspace
-  readonly section: Section
+  /** Absent on account pages. Picking a workspace then opens its default section. */
+  readonly section?: Section
   /** Called after a choice, so a mobile drawer can close. */
   readonly onNavigate?: () => void
 }
@@ -34,14 +35,16 @@ export function WorkspaceSwitcher({ workspaces, current, section, onNavigate }: 
   const chose = useRef(false)
 
   function choose(slug: string): void {
-    // Re-choosing the current workspace changes no path, so the shell will not
-    // focus a heading. Let Radix return focus to the trigger as usual.
-    if (slug === current.slug) {
+    // On a section, re-choosing the current workspace changes no path, so the
+    // shell will not focus a heading. Let Radix return focus to the trigger as
+    // usual. On an account page there is no section, so the choice still opens
+    // the workspace's default section.
+    if (section !== undefined && slug === current.slug) {
       return
     }
 
     chose.current = true
-    void navigate(sectionPath(slug, section.slug))
+    void navigate(sectionPath(slug, section?.slug ?? defaultSectionSlug))
     onNavigate?.()
   }
 
@@ -71,9 +74,10 @@ export function WorkspaceSwitcher({ workspaces, current, section, onNavigate }: 
         }}
       >
         <DropdownMenuLabel>Switch workspace</DropdownMenuLabel>
-        <DropdownMenuRadioGroup value={current.slug} onValueChange={choose}>
+        {/* Radix calls onValueChange only when the value changes, so each item selects itself. */}
+        <DropdownMenuRadioGroup value={current.slug}>
           {workspaces.map((workspace) => (
-            <DropdownMenuRadioItem key={workspace.id} value={workspace.slug}>
+            <DropdownMenuRadioItem key={workspace.id} value={workspace.slug} onSelect={() => choose(workspace.slug)}>
               {workspace.name}
             </DropdownMenuRadioItem>
           ))}

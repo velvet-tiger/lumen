@@ -15,13 +15,14 @@ import { ReadStatus } from '../components/ReadStatus.tsx'
 import type { NoticeValue } from '../components/Notice.tsx'
 import { Badge } from '../components/ui/badge.tsx'
 import { Button } from '../components/ui/button.tsx'
-import { buttonVariants } from '../components/ui/button-variants.ts'
 import { Input } from '../components/ui/input.tsx'
 import { Label } from '../components/ui/label.tsx'
 import { Select } from '../components/ui/select.tsx'
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '../components/ui/table.tsx'
+import { AccountScreen } from '../pages/AccountScreen.tsx'
 import { NotFoundPage } from '../pages/NotFoundPage.tsx'
-import { returnPathFrom } from '../pages/statusPageState.ts'
+import { carriedFromState } from '../pages/statusPageState.ts'
+import type { FromState } from '../pages/statusPageState.ts'
 import { useSignedInSession } from '../session/sessionContext.ts'
 import { formatDate } from '../workspace/labels.ts'
 import { adminWorkspacePath } from './adminPaths.ts'
@@ -37,7 +38,8 @@ import { slugFromName } from './slugFromName.ts'
  * there, and sees "Page not found" here.
  */
 export function AdminPage() {
-  const returnPath = returnPathFrom(useLocation().state)
+  const { pathname, state } = useLocation()
+  const linkState = carriedFromState(pathname, state)
   const workspaces = useApiRead(fetchAdminWorkspaces, 'workspaces')
   const accounts = useApiRead(fetchAdminAccounts, 'accounts')
   const [notice, setNotice] = useState<NoticeValue | null>(null)
@@ -51,68 +53,76 @@ export function AdminPage() {
   }
 
   return (
-    <main className="mx-auto flex max-w-5xl flex-col gap-8 p-4 sm:p-8">
-      <div>
-        <p className="text-sm font-semibold tracking-wide text-accent">Lumen</p>
-        <h1 className="mt-2 text-2xl font-medium text-ink">Admin</h1>
-        <p className="mt-2 text-ink-muted">
-          Workspaces, and who may sign in. This shows each workspace's name, members and invitations, not its content.
-        </p>
-      </div>
+    <AccountScreen>
+      <div className="flex flex-col gap-8">
+        <div>
+          {/* Focusable from script only: the shell moves focus here after navigation. */}
+          <h1 tabIndex={-1} className="text-2xl font-medium text-ink outline-none">
+            Admin
+          </h1>
+          <p className="mt-2 text-ink-muted">
+            Workspaces, and who may sign in. This shows each workspace's name, members and invitations, not its content.
+          </p>
+        </div>
 
-      <Notice notice={notice} />
+        <Notice notice={notice} />
 
-      <section aria-labelledby="admin-workspaces-heading" className="flex flex-col gap-3">
-        <h2 id="admin-workspaces-heading" className="text-sm font-semibold text-ink">
-          Workspaces
-        </h2>
-        {workspaces.state.kind === 'loaded' ? <WorkspaceTable workspaces={workspaces.state.value} /> : <ReadStatus state={workspaces.state} what="the workspaces" />}
-        <h3 className="mt-2 font-medium text-ink">Create a workspace</h3>
-        <CreateWorkspaceForm
-          accounts={accounts.state}
-          onCreated={(text) => {
-            report.onChanged(text)
-            workspaces.reload()
-          }}
-          onFailed={report.onFailed}
-        />
-      </section>
+        <section aria-labelledby="admin-workspaces-heading" className="flex flex-col gap-3">
+          <h2 id="admin-workspaces-heading" className="text-sm font-semibold text-ink">
+            Workspaces
+          </h2>
+          {workspaces.state.kind === 'loaded' ? (
+            <WorkspaceTable workspaces={workspaces.state.value} linkState={linkState} />
+          ) : (
+            <ReadStatus state={workspaces.state} what="the workspaces" />
+          )}
+          <h3 className="mt-2 font-medium text-ink">Create a workspace</h3>
+          <CreateWorkspaceForm
+            accounts={accounts.state}
+            onCreated={(text) => {
+              report.onChanged(text)
+              workspaces.reload()
+            }}
+            onFailed={report.onFailed}
+          />
+        </section>
 
-      <section aria-labelledby="admin-accounts-heading" className="flex flex-col gap-3">
-        <h2 id="admin-accounts-heading" className="text-sm font-semibold text-ink">
-          Accounts
-        </h2>
-        <InviteToSignInForm
-          onInvited={(text) => {
-            report.onChanged(text)
-            accounts.reload()
-          }}
-          onFailed={report.onFailed}
-        />
-        {accounts.state.kind === 'loaded' ? (
-          <AccountTables
-            accounts={accounts.state.value}
-            onChanged={(text) => {
+        <section aria-labelledby="admin-accounts-heading" className="flex flex-col gap-3">
+          <h2 id="admin-accounts-heading" className="text-sm font-semibold text-ink">
+            Accounts
+          </h2>
+          <InviteToSignInForm
+            onInvited={(text) => {
               report.onChanged(text)
               accounts.reload()
             }}
             onFailed={report.onFailed}
           />
-        ) : (
-          <ReadStatus state={accounts.state} what="the accounts" />
-        )}
-      </section>
-
-      <div>
-        <Link className={buttonVariants({ variant: 'secondary' })} to={returnPath}>
-          Back to Lumen
-        </Link>
+          {accounts.state.kind === 'loaded' ? (
+            <AccountTables
+              accounts={accounts.state.value}
+              onChanged={(text) => {
+                report.onChanged(text)
+                accounts.reload()
+              }}
+              onFailed={report.onFailed}
+            />
+          ) : (
+            <ReadStatus state={accounts.state} what="the accounts" />
+          )}
+        </section>
       </div>
-    </main>
+    </AccountScreen>
   )
 }
 
-function WorkspaceTable({ workspaces }: { readonly workspaces: readonly AdminWorkspace[] }) {
+function WorkspaceTable({
+  workspaces,
+  linkState,
+}: {
+  readonly workspaces: readonly AdminWorkspace[]
+  readonly linkState: FromState | undefined
+}) {
   if (workspaces.length === 0) {
     return <p className="text-ink-muted">No workspaces yet.</p>
   }
@@ -130,7 +140,7 @@ function WorkspaceTable({ workspaces }: { readonly workspaces: readonly AdminWor
         {workspaces.map((workspace) => (
           <TableRow key={workspace.id}>
             <TableCell>
-              <Link className="font-medium text-accent underline-offset-2 hover:underline" to={adminWorkspacePath(workspace.slug)}>
+              <Link className="font-medium text-accent underline-offset-2 hover:underline" to={adminWorkspacePath(workspace.slug)} state={linkState}>
                 {workspace.name}
               </Link>
             </TableCell>

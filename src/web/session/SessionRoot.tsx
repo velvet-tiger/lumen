@@ -2,6 +2,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { Outlet, useSearchParams } from 'react-router'
 
 import { SessionFailedPage, SessionLoadingPage, SignInPage, SignOutFailedPage } from '../pages/SessionStatePages.tsx'
+import { useFocusHeadingOnNavigation } from '../shell/useFocusHeadingOnNavigation.ts'
 import type { Session, SessionLookup } from './session.ts'
 import { SignedInSessionContext, useSessionSource } from './sessionContext.ts'
 import type { SignedInSession } from './sessionContext.ts'
@@ -47,6 +48,8 @@ function messageOf(error: unknown): string {
  */
 export function SessionRoot() {
   const source = useSessionSource()
+  // Above every signed-in route, so focus follows navigation between all of them.
+  useFocusHeadingOnNavigation()
   // Better Auth sends a refused sign-in back here with `?error=<code>`.
   const [searchParams] = useSearchParams()
   const refusal = signInErrorMessage(searchParams.get('error'))

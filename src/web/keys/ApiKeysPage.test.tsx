@@ -53,7 +53,7 @@ afterEach(() => {
 describe('the API keys page', () => {
   it('lists the person’s own keys, marks a revoked one, and offers revoke only for an active one', async () => {
     keysApi()
-    renderApp(fakeSessionSource({ session: ownerSession }), '/api-keys')
+    renderApp(fakeSessionSource({ session: ownerSession }), '/account/api-keys')
 
     const panel = within(await screen.findByRole('region', { name: 'Your keys' }))
     const deploys = (await panel.findByText('Deploys')).closest('tr') as HTMLElement
@@ -71,7 +71,7 @@ describe('the API keys page', () => {
     const api = keysApi({
       'POST /v1/api-keys': () => Response.json({ key: key('key-new', 'Nightly import'), secret: 'lum_secret_value_0042' }, { status: 201 }),
     })
-    const { user } = renderApp(fakeSessionSource({ session: ownerSession }), '/api-keys')
+    const { user } = renderApp(fakeSessionSource({ session: ownerSession }), '/account/api-keys')
     const panel = within(await screen.findByRole('region', { name: 'Your keys' }))
 
     await user.type(panel.getByRole('textbox', { name: 'Key name' }), 'Nightly import')
@@ -89,7 +89,7 @@ describe('the API keys page', () => {
     keysApi({
       'POST /v1/api-keys': () => refusal(409, 'no_workspace'),
     })
-    const { user } = renderApp(fakeSessionSource({ session: ownerSession }), '/api-keys')
+    const { user } = renderApp(fakeSessionSource({ session: ownerSession }), '/account/api-keys')
     const panel = within(await screen.findByRole('region', { name: 'Your keys' }))
 
     await user.type(panel.getByRole('textbox', { name: 'Key name' }), 'Alone')
@@ -102,7 +102,7 @@ describe('the API keys page', () => {
     const api = keysApi({
       'POST /v1/api-keys/key-deploy/revoke': () => Response.json({ key: key('key-deploy', 'Deploys', { status: 'revoked', role: 'editor' }) }),
     })
-    const { user } = renderApp(fakeSessionSource({ session: ownerSession }), '/api-keys')
+    const { user } = renderApp(fakeSessionSource({ session: ownerSession }), '/account/api-keys')
     const panel = within(await screen.findByRole('region', { name: 'Your keys' }))
 
     await user.click(await panel.findByRole('button', { name: 'Revoke Deploys' }))
@@ -116,7 +116,7 @@ describe('the API keys page', () => {
 
   it('is open to any signed-in person, not only an owner', async () => {
     keysApi()
-    renderApp(fakeSessionSource({ session: editorSession }), '/api-keys')
+    renderApp(fakeSessionSource({ session: editorSession }), '/account/api-keys')
 
     expect(await screen.findByRole('region', { name: 'Your keys' })).toBeInTheDocument()
     expect(await screen.findByText('Deploys')).toBeInTheDocument()
@@ -132,8 +132,19 @@ describe('the API keys page', () => {
     const { user } = renderApp(fakeSessionSource({ session: ownerSession }), '/w/alpha/settings')
 
     await user.click(await screen.findByRole('button', { name: 'Account menu for Owner Person' }))
-    await user.click(within(await screen.findByRole('menu')).getByRole('menuitem', { name: 'API keys' }))
+    const item = within(await screen.findByRole('menu')).getByRole('menuitem', { name: 'API keys' })
+    expect(item).toHaveAttribute('href', '/account/api-keys')
+    await user.click(item)
 
     expect(await screen.findByRole('heading', { level: 1, name: 'API keys' })).toBeInTheDocument()
+    expect(screen.getByRole('navigation', { name: 'Alpha sections' })).toBeInTheDocument()
+  })
+
+  it('sends the old /api-keys address to the new one', async () => {
+    keysApi()
+    const { router } = renderApp(fakeSessionSource({ session: ownerSession }), '/api-keys')
+
+    expect(await screen.findByRole('heading', { level: 1, name: 'API keys' })).toBeInTheDocument()
+    expect(router.state.location.pathname).toBe('/account/api-keys')
   })
 })

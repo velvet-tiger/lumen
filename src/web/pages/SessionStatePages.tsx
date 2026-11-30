@@ -10,7 +10,9 @@ function StatePanel({ title, children }: { readonly title: string; readonly chil
     <main className="flex min-h-full items-center justify-center bg-surface-sunken p-4">
       <div className="w-full max-w-md rounded-lg border border-border bg-surface-raised p-6">
         <p className="text-sm font-semibold tracking-wide text-accent">Lumen</p>
-        <h1 className="mt-2 text-2xl font-medium text-ink">{title}</h1>
+        <h1 tabIndex={-1} className="mt-2 text-2xl font-medium text-ink outline-none">
+          {title}
+        </h1>
         <div className="mt-3 text-ink-muted">{children}</div>
       </div>
     </main>

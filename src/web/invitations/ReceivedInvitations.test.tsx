@@ -107,7 +107,10 @@ describe('invitations for the person invited', () => {
 
     expect(await screen.findByRole('heading', { level: 1, name: 'Invitations' })).toBeInTheDocument()
     expect(await screen.findByText('You have no invitations waiting.')).toBeInTheDocument()
-    await user.click(screen.getByRole('link', { name: 'Back to Lumen' }))
+    expect(screen.getByRole('navigation', { name: 'Nextrad sections' })).toBeInTheDocument()
+    expect(screen.queryByRole('link', { name: 'Back to Lumen' })).not.toBeInTheDocument()
+
+    await user.click(within(screen.getByRole('navigation', { name: 'Nextrad sections' })).getByRole('link', { name: 'Handbook' }))
     expect(await screen.findByRole('heading', { level: 1, name: 'Handbook in Nextrad' })).toBeInTheDocument()
   })
 })

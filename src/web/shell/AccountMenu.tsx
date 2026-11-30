@@ -1,4 +1,5 @@
 import { ActivityIcon, KeyRoundIcon, LogOutIcon, MailIcon, ScrollTextIcon, ShieldIcon } from 'lucide-react'
+import { useRef } from 'react'
 import { Link, useLocation } from 'react-router'
 
 import { ADMIN_PAGE_PATH } from '../admin/adminPaths.ts'
@@ -12,10 +13,10 @@ import {
   DropdownMenuSeparator,
   DropdownMenuTrigger,
 } from '../components/ui/dropdown-menu.tsx'
-import { API_KEYS_PAGE_PATH } from '../keys/ApiKeysPage.tsx'
-import { INVITATIONS_PAGE_PATH } from '../invitations/InvitationsPage.tsx'
+import { API_KEYS_PAGE_PATH } from '../keys/apiKeysPaths.ts'
+import { INVITATIONS_PAGE_PATH } from '../invitations/invitationsPaths.ts'
 import { initialsOf } from '../lib/initials.ts'
-import { statusPageState } from '../pages/statusPageState.ts'
+import { carriedFromState } from '../pages/statusPageState.ts'
 import type { Account } from '../session/session.ts'
 
 export type AccountMenuProps = {
@@ -32,7 +33,17 @@ export type AccountMenuProps = {
  * the service status, the audit log and admin screens if allowed, and sign-out.
  */
 export function AccountMenu({ account, canViewAuditLog, platformAdmin, onSignOut }: AccountMenuProps) {
-  const { pathname } = useLocation()
+  const { pathname, state } = useLocation()
+  // Each link carries the workspace the rail shows, so the next account page keeps it.
+  const linkState = carriedFromState(pathname, state)
+  // Radix would return focus to this trigger once the menu closes, which would
+  // take it from the new page's heading. A link to another page sets this. A
+  // link to the current page is a replace with no navigation, so no heading
+  // moves, and the return to the trigger is what the person should get.
+  const followed = useRef(false)
+  const followLink = (target: string) => (): void => {
+    followed.current = target !== pathname
+  }
 
   return (
     <DropdownMenu>
@@ -45,41 +56,51 @@ export function AccountMenu({ account, canViewAuditLog, platformAdmin, onSignOut
         </Avatar>
         <span className="min-w-0 flex-1 truncate text-sm font-medium">{account.name}</span>
       </DropdownMenuTrigger>
-      <DropdownMenuContent side="top" align="start" className="w-60">
+      <DropdownMenuContent
+        side="top"
+        align="start"
+        className="w-60"
+        onCloseAutoFocus={(event) => {
+          if (followed.current) {
+            followed.current = false
+            event.preventDefault()
+          }
+        }}
+      >
         <DropdownMenuLabel className="flex flex-col gap-0.5">
           <span className="text-sm text-ink">{account.name}</span>
           <span className="truncate font-normal">{account.email}</span>
         </DropdownMenuLabel>
         <DropdownMenuSeparator />
-        <DropdownMenuItem asChild>
-          <Link to={INVITATIONS_PAGE_PATH} state={statusPageState(pathname)}>
+        <DropdownMenuItem asChild onSelect={followLink(INVITATIONS_PAGE_PATH)}>
+          <Link to={INVITATIONS_PAGE_PATH} state={linkState}>
             <MailIcon aria-hidden="true" />
             Your invitations
           </Link>
         </DropdownMenuItem>
-        <DropdownMenuItem asChild>
-          <Link to={API_KEYS_PAGE_PATH} state={statusPageState(pathname)}>
+        <DropdownMenuItem asChild onSelect={followLink(API_KEYS_PAGE_PATH)}>
+          <Link to={API_KEYS_PAGE_PATH} state={linkState}>
             <KeyRoundIcon aria-hidden="true" />
             API keys
           </Link>
         </DropdownMenuItem>
-        <DropdownMenuItem asChild>
-          <Link to="/status" state={statusPageState(pathname)}>
+        <DropdownMenuItem asChild onSelect={followLink('/status')}>
+          <Link to="/status" state={linkState}>
             <ActivityIcon aria-hidden="true" />
             Service status
           </Link>
         </DropdownMenuItem>
         {canViewAuditLog ? (
-          <DropdownMenuItem asChild>
-            <Link to={AUDIT_LOG_PATH} state={statusPageState(pathname)}>
+          <DropdownMenuItem asChild onSelect={followLink(AUDIT_LOG_PATH)}>
+            <Link to={AUDIT_LOG_PATH} state={linkState}>
               <ScrollTextIcon aria-hidden="true" />
               Audit log
             </Link>
           </DropdownMenuItem>
         ) : null}
         {platformAdmin ? (
-          <DropdownMenuItem asChild>
-            <Link to={ADMIN_PAGE_PATH} state={statusPageState(pathname)}>
+          <DropdownMenuItem asChild onSelect={followLink(ADMIN_PAGE_PATH)}>
+            <Link to={ADMIN_PAGE_PATH} state={linkState}>
               <ShieldIcon aria-hidden="true" />
               Admin
             </Link>
