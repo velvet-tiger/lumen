@@ -81,6 +81,17 @@ describe('the from path', () => {
     expect(returnPathFrom({ from })).toBe('/')
   })
 
+  it.each([
+    ['a tab that would hide a dot segment', '/w/.\t./admin'],
+    ['a line feed inside a segment', '/w/alpha/hand\nbook'],
+    ['a carriage return at the end', '/w/alpha/handbook\r'],
+    ['a NUL character', '/w/alpha\u0000/handbook'],
+    ['a delete character', '/w/alpha\u007f/handbook'],
+  ])('refuses %s', (_case, from) => {
+    expect(carriedFromState('/audit', { from })).toBeUndefined()
+    expect(returnPathFrom({ from })).toBe('/')
+  })
+
   it('accepts a segment that only starts with dots', () => {
     expect(returnPathFrom({ from: '/w/alpha/..handbook' })).toBe('/w/alpha/..handbook')
   })

@@ -1,4 +1,4 @@
-import { screen, waitFor, within } from '@testing-library/react'
+import { act, screen, waitFor, within } from '@testing-library/react'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
 import type { Session } from '../session/session.ts'
@@ -427,6 +427,19 @@ describe('a type that hides some statuses from its list', () => {
     await screen.findByRole('link', { name: 'First widget' })
     expect(lastListQuery(api).get('sort')).toBe('title')
     expect(screen.queryByRole('checkbox', { name: /^Show (?!archived)/u })).toBeNull()
+  })
+})
+
+describe('focus when a record opens', () => {
+  it('moves focus from the list to the record heading, and keeps it when the record arrives', async () => {
+    widgetApi()
+    const { user } = renderApp(fakeSessionSource({ session }), '/w/alpha/projects')
+
+    await user.click(await screen.findByRole('link', { name: 'First widget' }))
+
+    await waitFor(() => expect(screen.getByRole('heading', { level: 1, name: 'First widget' })).toHaveFocus())
+    await act(() => new Promise<void>((resolve) => setTimeout(resolve, 100)))
+    expect(screen.getByRole('heading', { level: 1, name: 'First widget' })).toHaveFocus()
   })
 })
 

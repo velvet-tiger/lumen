@@ -37,10 +37,12 @@ export function AccountMenu({ account, canViewAuditLog, platformAdmin, onSignOut
   // Each link carries the workspace the rail shows, so the next account page keeps it.
   const linkState = carriedFromState(pathname, state)
   // Radix would return focus to this trigger once the menu closes, which would
-  // take it from the new page's heading. Set when a link is chosen.
+  // take it from the new page's heading. A link to another page sets this. A
+  // link to the current page is a replace with no navigation, so no heading
+  // moves, and the return to the trigger is what the person should get.
   const followed = useRef(false)
-  const markFollowed = (): void => {
-    followed.current = true
+  const followLink = (target: string) => (): void => {
+    followed.current = target !== pathname
   }
 
   return (
@@ -70,26 +72,26 @@ export function AccountMenu({ account, canViewAuditLog, platformAdmin, onSignOut
           <span className="truncate font-normal">{account.email}</span>
         </DropdownMenuLabel>
         <DropdownMenuSeparator />
-        <DropdownMenuItem asChild onSelect={markFollowed}>
+        <DropdownMenuItem asChild onSelect={followLink(INVITATIONS_PAGE_PATH)}>
           <Link to={INVITATIONS_PAGE_PATH} state={linkState}>
             <MailIcon aria-hidden="true" />
             Your invitations
           </Link>
         </DropdownMenuItem>
-        <DropdownMenuItem asChild onSelect={markFollowed}>
+        <DropdownMenuItem asChild onSelect={followLink(API_KEYS_PAGE_PATH)}>
           <Link to={API_KEYS_PAGE_PATH} state={linkState}>
             <KeyRoundIcon aria-hidden="true" />
             API keys
           </Link>
         </DropdownMenuItem>
-        <DropdownMenuItem asChild onSelect={markFollowed}>
+        <DropdownMenuItem asChild onSelect={followLink('/status')}>
           <Link to="/status" state={linkState}>
             <ActivityIcon aria-hidden="true" />
             Service status
           </Link>
         </DropdownMenuItem>
         {canViewAuditLog ? (
-          <DropdownMenuItem asChild onSelect={markFollowed}>
+          <DropdownMenuItem asChild onSelect={followLink(AUDIT_LOG_PATH)}>
             <Link to={AUDIT_LOG_PATH} state={linkState}>
               <ScrollTextIcon aria-hidden="true" />
               Audit log
@@ -97,7 +99,7 @@ export function AccountMenu({ account, canViewAuditLog, platformAdmin, onSignOut
           </DropdownMenuItem>
         ) : null}
         {platformAdmin ? (
-          <DropdownMenuItem asChild onSelect={markFollowed}>
+          <DropdownMenuItem asChild onSelect={followLink(ADMIN_PAGE_PATH)}>
             <Link to={ADMIN_PAGE_PATH} state={linkState}>
               <ShieldIcon aria-hidden="true" />
               Admin

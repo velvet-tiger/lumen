@@ -47,77 +47,121 @@ export function RecordDetailPage({ workspace, section, typeName, recordId }: Det
   const type = useRecordType(typeName)
   const candidates = useOwnerCandidates()
   const record = useApiRead((signal) => fetchRecord(workspace.slug, recordId, signal), `${workspace.slug}:${recordId}`)
-
-  if (record.state.kind !== 'loaded') {
-    return (
-      <div className="mx-auto max-w-5xl">
-        <h1 tabIndex={-1} className="text-2xl font-medium text-ink outline-none">
-          {section.label}
-        </h1>
-        <div className="mt-4">
-          <ReadStatus state={record.state} what="the record" />
-        </div>
-      </div>
-    )
-  }
+  const [notice, setNotice] = useState<NoticeValue | null>(null)
 
   // A record of another type has no screen in this section: the same answer as a missing one.
-  if (record.state.value.type !== typeName) {
+  if (record.state.kind === 'loaded' && record.state.value.type !== typeName) {
     return <ReadStatus state={{ kind: 'refused', status: 404, error: 'not_found' }} what="the record" />
   }
 
+  const loaded = record.state.kind === 'loaded' ? record.state.value : null
+
+  // The heading is the same element in every state, so focus that lands on it
+  // survives the record arriving.
   return (
     <div className="mx-auto flex max-w-5xl flex-col gap-6">
-      {type.kind !== 'loaded' ? (
+      <RecordHeader
+        workspace={workspace}
+        section={section}
+        title={loaded === null ? 'Record' : loaded.title}
+        breadcrumb={
+          loaded !== null && loaded.type === PAGE_TYPE_NAME ? (
+            <PageBreadcrumb workspaceSlug={workspace.slug} sectionSlug={section.slug} pageId={loaded.id} />
+          ) : null
+        }
+        badges={loaded === null ? null : <RecordBadges record={loaded} />}
+        actions={
+          loaded === null || !canWriteIn(workspace) ? null : (
+            <RecordActions workspace={workspace} section={section} record={loaded} onNotice={setNotice} onChanged={record.reload} />
+          )
+        }
+      />
+      <Notice notice={notice} />
+      {loaded === null ? (
+        <ReadStatus state={record.state} what="the record" />
+      ) : type.kind !== 'loaded' ? (
         <ReadStatus state={type} what="this kind of record" />
       ) : candidates.kind !== 'loaded' ? (
         <ReadStatus state={candidates} what="the people who can own records" />
       ) : (
-        <RecordDetail
-          workspace={workspace}
-          section={section}
-          type={type.value}
-          candidates={candidates.value}
-          record={record.state.value}
-          onChanged={record.reload}
-        />
+        <RecordDetail workspace={workspace} type={type.value} candidates={candidates.value} record={loaded} onChanged={record.reload} />
       )}
     </div>
   )
 }
 
-function RecordDetail({
+/**
+ * The top of a record screen. Every state renders it in the same place, so the
+ * heading keeps its element while the record loads.
+ */
+function RecordHeader({
   workspace,
   section,
-  type,
-  candidates,
+  title,
+  breadcrumb,
+  badges,
+  actions,
+}: {
+  readonly workspace: Workspace
+  readonly section: Section
+  readonly title: string
+  readonly breadcrumb: ReactNode
+  readonly badges: ReactNode
+  readonly actions: ReactNode
+}) {
+  return (
+    <div className="flex flex-wrap items-start justify-between gap-3">
+      <div className="flex flex-col gap-2">
+        <Link className="text-sm text-ink-muted hover:underline" to={`/w/${encodeURIComponent(workspace.slug)}/${encodeURIComponent(section.slug)}`}>
+          {section.label}
+        </Link>
+        {breadcrumb}
+        <h1 tabIndex={-1} className="text-2xl font-medium text-ink outline-none">
+          {title}
+        </h1>
+        {badges}
+      </div>
+      {actions}
+    </div>
+  )
+}
+
+function RecordBadges({ record }: { readonly record: LumenRecord }) {
+  return (
+    <div className="flex gap-2">
+      <Badge>{statusLabel(record.status)}</Badge>
+      {record.archivedAt !== null ? <Badge tone="warning">Archived</Badge> : null}
+    </div>
+  )
+}
+
+/** Edit, and archive or restore. Each change reports through the notice, then reads the record again. */
+function RecordActions({
+  workspace,
+  section,
   record,
+  onNotice,
   onChanged,
 }: {
   readonly workspace: Workspace
   readonly section: Section
-  readonly type: LoadedType
-  readonly candidates: readonly OwnerCandidate[]
   readonly record: LumenRecord
+  readonly onNotice: (notice: NoticeValue) => void
   readonly onChanged: () => void
 }) {
-  const [notice, setNotice] = useState<NoticeValue | null>(null)
   const archived = record.archivedAt !== null
-  const writable = canWriteIn(workspace)
-  // Keyed on the revision too, so an archive or restore reads the links again.
-  const links = useApiRead((signal) => fetchRecordLinks(workspace.slug, record.id, signal), `${workspace.slug}:${record.id}:links:${record.revision}`)
 
   const move = async (to: 'archive' | 'restore'): Promise<void> => {
     try {
       const result = await moveRecord(workspace.slug, record.id, record.revision, to)
 
       if (result.kind === 'saved') {
-        setNotice({ tone: 'success', text: to === 'archive' ? `Archived ${record.title}.` : `Restored ${record.title}.` })
+        onNotice({ tone: 'success', text: to === 'archive' ? `Archived ${record.title}.` : `Restored ${record.title}.` })
       } else {
-        setNotice({ tone: 'error', text: result.kind === 'stale' ? `${recordRefusalMessage('stale')} The newer version is shown now.` : recordRefusalMessage(result.error) })
+        onNotice({ tone: 'error', text: result.kind === 'stale' ? `${recordRefusalMessage('stale')} The newer version is shown now.` : recordRefusalMessage(result.error) })
       }
     } catch (error: unknown) {
-      setNotice({ tone: 'error', text: messageOf(error) })
+      onNotice({ tone: 'error', text: messageOf(error) })
       return
     }
 
@@ -125,43 +169,44 @@ function RecordDetail({
   }
 
   return (
+    <div className="flex gap-2">
+      {archived ? null : (
+        <Link className={buttonVariants({ variant: 'secondary' })} to={editRecordPath(workspace.slug, section.slug, record.id)}>
+          Edit
+        </Link>
+      )}
+      <ConfirmDialog
+        trigger={<Button variant="secondary">{archived ? 'Restore' : 'Archive'}</Button>}
+        title={archived ? `Restore ${record.title}?` : `Archive ${record.title}?`}
+        description={
+          archived ? 'It shows in lists again, and can be changed.' : 'It leaves lists unless "Show archived" is ticked, and cannot be changed until it is restored.'
+        }
+        confirmLabel={archived ? 'Restore' : 'Archive'}
+        onConfirm={() => move(archived ? 'restore' : 'archive')}
+      />
+    </div>
+  )
+}
+
+function RecordDetail({
+  workspace,
+  type,
+  candidates,
+  record,
+  onChanged,
+}: {
+  readonly workspace: Workspace
+  readonly type: LoadedType
+  readonly candidates: readonly OwnerCandidate[]
+  readonly record: LumenRecord
+  readonly onChanged: () => void
+}) {
+  const writable = canWriteIn(workspace)
+  // Keyed on the revision too, so an archive or restore reads the links again.
+  const links = useApiRead((signal) => fetchRecordLinks(workspace.slug, record.id, signal), `${workspace.slug}:${record.id}:links:${record.revision}`)
+
+  return (
     <>
-      <div className="flex flex-wrap items-start justify-between gap-3">
-        <div className="flex flex-col gap-2">
-          <Link className="text-sm text-ink-muted hover:underline" to={`/w/${encodeURIComponent(workspace.slug)}/${encodeURIComponent(section.slug)}`}>
-            {section.label}
-          </Link>
-          {record.type === PAGE_TYPE_NAME ? <PageBreadcrumb workspaceSlug={workspace.slug} sectionSlug={section.slug} pageId={record.id} /> : null}
-          <h1 tabIndex={-1} className="text-2xl font-medium text-ink outline-none">
-            {record.title}
-          </h1>
-          <div className="flex gap-2">
-            <Badge>{statusLabel(record.status)}</Badge>
-            {archived ? <Badge tone="warning">Archived</Badge> : null}
-          </div>
-        </div>
-        {writable ? (
-          <div className="flex gap-2">
-            {archived ? null : (
-              <Link className={buttonVariants({ variant: 'secondary' })} to={editRecordPath(workspace.slug, section.slug, record.id)}>
-                Edit
-              </Link>
-            )}
-            <ConfirmDialog
-              trigger={<Button variant="secondary">{archived ? 'Restore' : 'Archive'}</Button>}
-              title={archived ? `Restore ${record.title}?` : `Archive ${record.title}?`}
-              description={
-                archived ? 'It shows in lists again, and can be changed.' : 'It leaves lists unless "Show archived" is ticked, and cannot be changed until it is restored.'
-              }
-              confirmLabel={archived ? 'Restore' : 'Archive'}
-              onConfirm={() => move(archived ? 'restore' : 'archive')}
-            />
-          </div>
-        ) : null}
-      </div>
-
-      <Notice notice={notice} />
-
       <div className="grid gap-6 lg:grid-cols-[minmax(0,1fr)_18rem]">
         <section aria-label="Body" className="min-w-0 rounded-lg border border-border bg-surface p-5">
           {record.body.trim() === '' ? <p className="text-ink-muted">No body yet.</p> : <Markdown source={record.body} />}

@@ -16,6 +16,19 @@ function hasDotSegment(path: string): boolean {
   return path.split('/').some((segment) => dotSegments.has(segment.toLowerCase()))
 }
 
+/**
+ * A control character, including tab, line feed and carriage return. Browsers
+ * strip some of these before they resolve dot segments, so `.<tab>.` would
+ * otherwise read as `..`.
+ */
+function hasControlCharacter(path: string): boolean {
+  return [...path].some((character) => {
+    const code = character.charCodeAt(0)
+
+    return code <= 0x1f || code === 0x7f
+  })
+}
+
 // Only paths inside a workspace are accepted, so the link can never point
 // anywhere but a Lumen screen. A backslash is refused too, because a browser
 // reads it as a slash and so could resolve the path somewhere else.
@@ -23,7 +36,7 @@ const fromStateSchema = z.object({
   from: z
     .string()
     .startsWith('/w/')
-    .refine((path) => !hasDotSegment(path) && !path.includes('\\')),
+    .refine((path) => !hasDotSegment(path) && !path.includes('\\') && !hasControlCharacter(path)),
 })
 
 export type FromState = z.infer<typeof fromStateSchema>

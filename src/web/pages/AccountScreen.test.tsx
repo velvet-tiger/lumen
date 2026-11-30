@@ -1,4 +1,4 @@
-import { screen, within } from '@testing-library/react'
+import { act, screen, waitFor, within } from '@testing-library/react'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 
 import type { Session } from '../session/session.ts'
@@ -85,6 +85,19 @@ describe('the rail on an account page', () => {
     for (const link of within(nav).getAllByRole('link')) {
       expect(link).not.toHaveAttribute('aria-current')
     }
+  })
+
+  it('returns focus to the account menu when the current page is chosen again', async () => {
+    stubAccountPages()
+    const { user } = renderApp(fakeSessionSource({ session }), '/audit', { from: '/w/beta/people' })
+
+    const menu = await openAccountMenu(user)
+    await user.click(within(menu).getByRole('menuitem', { name: 'Audit log' }))
+
+    const trigger = screen.getByRole('button', { name: 'Account menu for Test Person' })
+    await waitFor(() => expect(trigger).toHaveFocus())
+    await act(() => new Promise<void>((resolve) => setTimeout(resolve, 100)))
+    expect(trigger).toHaveFocus()
   })
 
   it('keeps the same workspace when moving from one account page to another', async () => {
