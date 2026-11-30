@@ -1,5 +1,7 @@
 import { sql } from 'drizzle-orm'
-import { check, foreignKey, index, pgTable, text } from 'drizzle-orm/pg-core'
+import { check, foreignKey, index, pgTable, text, unique } from 'drizzle-orm/pg-core'
+
+import { SORT_KEY_MAX_CHARACTERS, SORT_KEY_PATTERN } from '../../records/sortKeys.ts'
 
 import { record } from './records.ts'
 
@@ -13,14 +15,12 @@ import { record } from './records.ts'
  *
  * `sort_key` orders a Page among its siblings. Keys are compared byte by
  * byte and leave room between them, so a move rewrites the moved row only
- * (`records/sortKeys.ts`).
+ * (`records/sortKeys.ts`). A key is at most 64 characters; past that the
+ * parent's pages get fresh keys. Siblings never share a key.
  *
  * A hard delete of a Page takes its row with it. A Page that is still a
  * parent cannot be deleted: the parent key restricts it.
  */
-
-/** Digits and lower-case letters, never ending in `0`, so there is always a key between two others. */
-export const PAGE_SORT_KEY_PATTERN = '^[0-9a-z]*[1-9a-z]$'
 
 export const pageTree = pgTable(
   'page_tree',
@@ -48,6 +48,9 @@ export const pageTree = pgTable(
     index('page_tree_parent_id_idx').on(table.parentId),
     index('page_tree_workspace_id_idx').on(table.workspaceId),
     check('page_tree_not_own_parent_check', sql`parent_id is null or parent_id <> record_id`),
-    check('page_tree_sort_key_check', sql.raw(`sort_key ~ '${PAGE_SORT_KEY_PATTERN}'`)),
+    check('page_tree_sort_key_check', sql.raw(`sort_key ~ '${SORT_KEY_PATTERN}' and length(sort_key) <= ${SORT_KEY_MAX_CHARACTERS}`)),
+    // Siblings never share a key. Nulls count as one group, so the top of a workspace is one set of siblings.
+    // Migration 0014 makes it deferrable to the end of each statement, so one statement can give a parent's pages fresh keys.
+    unique('page_tree_sibling_sort_key_unique').on(table.workspaceId, table.parentId, table.sortKey).nullsNotDistinct(),
   ],
 )

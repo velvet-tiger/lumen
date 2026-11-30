@@ -1,11 +1,12 @@
 import { randomUUID } from 'node:crypto'
 
-import { eq } from 'drizzle-orm'
+import { asc, eq, sql } from 'drizzle-orm'
 import { afterAll, beforeAll, describe, expect, it } from 'vitest'
 
 import { grantPlatformAdmin } from '../auth/platformAdmins.ts'
 import { pageTree } from '../db/schema/index.ts'
 import { RECORD_TYPES } from '../records/registry.ts'
+import { SORT_KEY_MAX_CHARACTERS } from '../records/sortKeys.ts'
 import { auditEntriesAbout, failAuditEntries } from '../testing/audit.ts'
 import { uniqueEmail } from '../testing/auth.ts'
 import { connectTestDatabase } from '../testing/database.ts'
@@ -107,6 +108,15 @@ async function revisionOf(w: HandbookWorld, id: string): Promise<number> {
 
 async function move(w: HandbookWorld, id: string, parentId: string | null, beforeId: string | null = null, caller = w.editor): Promise<HandbookMoveOutcome> {
   return handbook().move(caller, w.workspace.slug, id, { expectedRevision: await revisionOf(w, id), parentId, beforeId })
+}
+
+/** The stored sort keys under one parent, in their order. */
+async function keysUnder(parentId: string): Promise<readonly { readonly id: string; readonly sortKey: string }[]> {
+  return database.db
+    .select({ id: pageTree.recordId, sortKey: pageTree.sortKey })
+    .from(pageTree)
+    .where(eq(pageTree.parentId, parentId))
+    .orderBy(asc(sql`${pageTree.sortKey} collate "C"`))
 }
 
 function refusalOf(outcome: { readonly kind: string; readonly refusal?: string }): string {
@@ -351,5 +361,41 @@ describe('moving a page', () => {
     const children = (await tree(w)).filter((p) => p.parentId === target.id)
     expect(children).toHaveLength(5)
     expect(new Set(children.map((p) => p.id)).size).toBe(5)
+    const keys = (await keysUnder(target.id)).map((row) => row.sortKey)
+    expect(new Set(keys).size).toBe(5)
+    expect(keys.every((key, index) => index === 0 || (keys[index - 1] ?? '') < key)).toBe(true)
+  })
+
+  it('reorders the children of an archived page, refuses a move in from elsewhere, and answers stale with the page detached', async () => {
+    const w = await world('hb-archived-reorder')
+    const parent = await createPage(w, 'Parent')
+    const first = await createPage(w, 'First', { parentId: parent.id })
+    const second = await createPage(w, 'Second', { parentId: parent.id })
+    const outside = await createPage(w, 'Outside')
+    okValue(await records().archive(w.editor, w.workspace.slug, parent.id, { expectedRevision: parent.revision }))
+
+    okValue(await move(w, second.id, parent.id, first.id))
+    expect((await keysUnder(parent.id)).map((row) => row.id)).toEqual([second.id, first.id])
+    expect(refusalOf(await move(w, outside.id, parent.id))).toBe('archived')
+
+    const stale = await handbook().move(w.editor, w.workspace.slug, first.id, { expectedRevision: first.revision + 9, parentId: parent.id })
+    expect(stale.kind === 'stale' ? [stale.current.parentId, stale.current.detached] : null).toEqual([null, true])
+  })
+
+  it('gives the siblings fresh keys, in the same order and without new revisions, when a key would grow past the cap', async () => {
+    const w = await world('hb-renumber')
+    const parent = await createPage(w, 'Parent')
+    const [a, b, c] = [await createPage(w, 'A', { parentId: parent.id }), await createPage(w, 'B', { parentId: parent.id }), await createPage(w, 'C', { parentId: parent.id })]
+    const nearCap = (last: string) => `${'0'.repeat(SORT_KEY_MAX_CHARACTERS - 1)}${last}`
+    await database.db.update(pageTree).set({ sortKey: nearCap('1') }).where(eq(pageTree.recordId, a.id))
+    await database.db.update(pageTree).set({ sortKey: nearCap('2') }).where(eq(pageTree.recordId, b.id))
+
+    okValue(await move(w, c.id, parent.id, b.id))
+
+    const after = await keysUnder(parent.id)
+    expect(after.map((row) => row.id)).toEqual([a.id, c.id, b.id])
+    expect(after.every((row) => row.sortKey.length <= 3)).toBe(true)
+    expect(await revisionOf(w, a.id)).toBe(a.revision)
+    expect(await revisionOf(w, b.id)).toBe(b.revision)
   })
 })

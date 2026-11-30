@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 
-import { InvalidSortKeyError, isSortKey, sortKeyBetween } from './sortKeys.ts'
+import { evenSortKeys, InvalidSortKeyError, isSortKey, SORT_KEY_MAX_CHARACTERS, sortKeyBetween } from './sortKeys.ts'
 
 describe('sortKeyBetween', () => {
   it('gives a first key, then keys after, before and between others', () => {
@@ -46,5 +46,24 @@ describe('sortKeyBetween', () => {
     expect(() => sortKeyBetween('B', null)).toThrow(InvalidSortKeyError)
     expect(() => sortKeyBetween('m', 'c')).toThrow(InvalidSortKeyError)
     expect(() => sortKeyBetween('m', 'm')).toThrow(InvalidSortKeyError)
+  })
+})
+
+describe('evenSortKeys and the length cap', () => {
+  it('refuses a key over the cap', () => {
+    expect(isSortKey('i'.repeat(SORT_KEY_MAX_CHARACTERS))).toBe(true)
+    expect(isSortKey('i'.repeat(SORT_KEY_MAX_CHARACTERS + 1))).toBe(false)
+  })
+
+  it('gives keys in order, all different and short', () => {
+    for (const count of [0, 1, 2, 35, 36, 1_000, 5_000]) {
+      const keys = evenSortKeys(count)
+
+      expect(keys).toHaveLength(count)
+      expect(new Set(keys).size).toBe(count)
+      expect([...keys].sort()).toEqual(keys)
+      expect(keys.every(isSortKey)).toBe(true)
+      expect(keys.every((key) => key.length <= 3)).toBe(true)
+    }
   })
 })

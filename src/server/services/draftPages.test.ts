@@ -146,22 +146,40 @@ describe('a draft page, read by a viewer of its workspace', () => {
     expect(okValue(await list(w.editor, 'draft')).records.map((r) => r.id)).toEqual([w.draft.id])
   })
 
-  it('shows as a restricted record at the far end of a link, either way, with no note or link id', async () => {
+  it('is left out of every link list, either way, in the viewer’s own workspace', async () => {
     const w = await world('draft-links')
 
     const onProject = okValue(await links().listForRecord(w.viewer, w.workspace.slug, w.project.id))
-    const incoming = onProject.incoming.filter((link) => !link.derived)
-    expect(incoming.map((link) => [link.label, link.far.restricted, link.id, link.note])).toEqual([['Handbook pages', true, null, null]])
+    expect(onProject.incoming.filter((link) => !link.derived)).toEqual([])
     expect(mentionsDraft(w, onProject)).toBe(false)
 
     const onPublished = okValue(await links().listForRecord(w.viewer, w.workspace.slug, w.published.id))
-    expect(onPublished.outgoing.filter((link) => !link.derived).map((link) => link.far.restricted)).toEqual([true])
+    expect(onPublished.outgoing.filter((link) => !link.derived)).toEqual([])
     expect(mentionsDraft(w, onPublished)).toBe(false)
 
     expect((await links().listForRecord(w.viewer, w.workspace.slug, w.draft.id)).kind).toBe('refused')
 
     const editorView = okValue(await links().listForRecord(w.editor, w.workspace.slug, w.project.id))
     expect(editorView.incoming.filter((link) => !link.derived).map((link) => [link.far.restricted, link.note])).toEqual([[false, DRAFT_NOTE]])
+  })
+
+  it('is left out of what its owner owns on the Person’s links, while a record the viewer cannot reach stays restricted', async () => {
+    const w = await world('draft-owns')
+    const elsewhere = await createTestWorkspace(database.db, 'draft-owns-elsewhere')
+    const elsewhereEditor = await member(elsewhere, 'draft-owns-elsewhere-editor', 'owner')
+    okValue(await records().create(elsewhereEditor, elsewhere.slug, page(w, 'Out of reach')))
+
+    const owns = okValue(await links().listForRecord(w.viewer, w.directory.slug, w.person.id)).incoming.filter((link) => link.derived)
+    expect(mentionsDraft(w, owns)).toBe(false)
+    expect(owns.filter((link) => !link.far.restricted).map((link) => (link.far.restricted ? null : link.far.title)).sort()).toEqual([
+      'Lumen',
+      'Published child',
+      'Published page',
+    ])
+    expect(owns.filter((link) => link.far.restricted).map((link) => link.far.workspace.id)).toEqual([elsewhere.id])
+
+    const editorOwns = okValue(await links().listForRecord(w.editor, w.directory.slug, w.person.id)).incoming.filter((link) => link.derived)
+    expect(editorOwns.some((link) => !link.far.restricted && link.far.id === w.draft.id)).toBe(true)
   })
 
   it('is no link target, and a link to it is refused as not found', async () => {

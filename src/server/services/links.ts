@@ -293,6 +293,26 @@ interface LinkEnds {
   readonly owned: readonly LinkFarEnd[]
 }
 
+/**
+ * The ends with every far end left out that sits in a workspace the caller
+ * reaches but that the scoped read did not return. Only a record kept from
+ * the caller in their own workspace, such as a draft page a viewer cannot
+ * see (ADR-0011), can be one. Shown as restricted, it would tell them such a
+ * record exists, its type from the label, and how many there are. A far end
+ * in a workspace the caller cannot reach keeps the restricted shape
+ * (ADR-0008). Pure.
+ */
+function withoutHiddenInScope(scope: WorkspaceScope, ends: LinkEnds, summaries: ReadonlyMap<string, RecordSummaryRow>): LinkEnds {
+  const shown = (far: LinkFarEnd) => summaries.has(far.id) || !scope.workspaces.some((candidate) => candidate.id === far.workspaceId)
+
+  return {
+    outgoing: ends.outgoing.filter((row) => shown(row.far)),
+    incoming: ends.incoming.filter((row) => shown(row.far)),
+    owner: ends.owner === null || shown(ends.owner) ? ends.owner : null,
+    owned: ends.owned.filter(shown),
+  }
+}
+
 /** The label for one end of a stored link. Throws for a link the registry no longer declares. */
 function labelFor(registry: RecordTypeRegistry, seen: RecordRow, row: LinkEndRow, direction: LinkDirection): string {
   const [sourceType, targetType] = direction === 'outgoing' ? [seen.type, row.far.type] : [row.far.type, seen.type]
@@ -379,7 +399,7 @@ async function listForRecord(dependencies: LinkServiceDependencies, caller: Reco
       const names = await listDirectoryPersonNamesById(tx, scope, hidden)
       const personNames = new Map(names.map((person) => [person.id, person.title]))
 
-      return ok(toRecordLinks(registry, scope, record, ends, { summaries, personNames }))
+      return ok(toRecordLinks(registry, scope, record, withoutHiddenInScope(scope, ends, summaries), { summaries, personNames }))
     },
     { isolationLevel: 'repeatable read', accessMode: 'read only' },
   )

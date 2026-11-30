@@ -70,7 +70,7 @@ function caller(c: Context<Env>): RecordCaller {
   return { account: c.get('account'), surface: surfaceOf(c.get('credential')) }
 }
 
-export function pageJson(page: HandbookPage) {
+function pageJson(page: HandbookPage) {
   return {
     id: page.id,
     title: page.title,

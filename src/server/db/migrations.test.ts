@@ -77,3 +77,16 @@ describe('the handbook tree (migration 0013)', () => {
     expect(byName.has('page_tree_not_own_parent_check')).toBe(true)
   })
 })
+
+describe('the handbook sort key limits (migration 0014)', () => {
+  it('caps a key at 64 characters and keeps siblings’ keys apart, checked at the end of each statement', async () => {
+    const rows = await database.db.execute<{ conname: string; definition: string; condeferrable: boolean }>(
+      sql`select conname, pg_get_constraintdef(oid) as definition, condeferrable from pg_constraint where conrelid = 'page_tree'::regclass`,
+    )
+    const byName = new Map(rows.map((row) => [row.conname, row]))
+
+    expect(byName.get('page_tree_sort_key_check')?.definition).toContain('length(sort_key) <= 64')
+    expect(byName.get('page_tree_sibling_sort_key_unique')?.definition).toContain('UNIQUE NULLS NOT DISTINCT (workspace_id, parent_id, sort_key)')
+    expect(byName.get('page_tree_sibling_sort_key_unique')?.condeferrable).toBe(true)
+  })
+})

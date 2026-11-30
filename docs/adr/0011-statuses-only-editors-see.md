@@ -26,7 +26,7 @@ A handbook page is drafted before it is published. Viewers should read published
 - **A type declares its editor-only statuses** (`editorOnlyStatuses`). The registry checks each is one of the type's statuses, with no repeats, and that at least one status is left for viewers. The types API gives the list. Page declares `draft`.
 - **The workspace scope applies the rule.** `withinScope` on the `record` table adds one condition: in each workspace where the caller is a viewer, a record whose type and status are editor-only is left out. It is part of the statement that reads the record, so a status change cannot slip between a check and the read.
 - **A scope must be loaded with the statuses to read records.** `loadWorkspaceScope` takes them from the registry. A scope loaded without them makes `withinScope` on `record` throw, so a service that forgets cannot show a draft.
-- **To a viewer, such a record is exactly an unreachable record.** A read answers `not_found`. A list leaves it out, even when filtered on its status. At a link's far end it is a restricted record, with no link id or note. Counts the viewer reads leave it out. Owner candidates are Persons, which have no editor-only status.
+- **To a viewer, such a record does not exist.** A read answers `not_found`. A list leaves it out, even when filtered on its status. A link to or from it is left out of the viewer's link lists, both ways, and so is a derived owner link on a Person. Showing it as a restricted record would tell the viewer that a hidden record exists in their own workspace, its type from the label, and how many there are. A far end in a workspace the viewer cannot reach keeps the restricted shape (ADR-0008). Counts the viewer reads leave it out. Owner candidates are Persons, which have no editor-only status.
 - **A platform admin gets no other view.** Only the role in the record's workspace counts.
 
 ## Consequences
@@ -43,7 +43,7 @@ A handbook page is drafted before it is published. Viewers should read published
 ### Risks
 
 - A role change between loading the scope and the read gives one answer under the old role, as it does for workspace membership today.
-- A link's label at a restricted far end can hint at the hidden record's type, as for any unreachable record (ADR-0008).
+- A link list's `truncated` flag counts the links left out, so a viewer near the 500-link cap could tell that more links exist than they see.
 
 ## Alternatives considered
 

@@ -69,3 +69,35 @@ export async function updatePagePlacement(tx: DatabaseExecutor, scope: Workspace
 
   return rows.length > 0
 }
+
+/** One sibling's fresh key. */
+export interface FreshSortKey {
+  readonly pageId: string
+  readonly sortKey: string
+}
+
+/**
+ * Gives the Pages under one parent fresh keys, in one statement. The sibling
+ * key constraint is checked at the end of the statement (migration 0014), so
+ * an old key and a new one may meet halfway. Under the tree lock.
+ *
+ * Revisions are not bumped: a fresh key keeps each Page in the same place
+ * among its siblings, so nothing a reader sees has changed, and bumping
+ * would make every open edit of those Pages answer stale for no reason.
+ */
+export async function renumberSiblings(tx: DatabaseExecutor, scope: WorkspaceScope, workspaceId: string, keys: readonly FreshSortKey[]): Promise<void> {
+  if (keys.length === 0) {
+    return
+  }
+
+  const values = sql.join(
+    keys.map((entry) => sql`(${entry.pageId}, ${entry.sortKey})`),
+    sql`, `,
+  )
+
+  await tx.execute(sql`
+    update ${pageTree} set sort_key = fresh.sort_key
+    from (values ${values}) as fresh(record_id, sort_key)
+    where ${pageTree.recordId} = fresh.record_id and ${withinScope(scope, pageTree, workspaceId)}
+  `)
+}

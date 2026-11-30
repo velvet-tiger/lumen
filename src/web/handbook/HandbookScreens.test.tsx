@@ -140,7 +140,10 @@ describe('the handbook tree', () => {
     expect(screen.getByRole('button', { name: 'Move Page a up' })).toBeDisabled()
     expect(screen.getByRole('button', { name: 'Move Page a out, after its parent' })).toBeDisabled()
 
-    await user.click(screen.getByRole('button', { name: 'Move Page a2 up' }))
+    api.on('POST', '/v1/workspaces/alpha/handbook/a1/move', () => Response.json({ page: handbookPage('a1', 'a', { revision: 3 }) }))
+    await user.click(screen.getByRole('button', { name: 'Move Page a1 down' }))
+    await waitFor(() => expect(api.sent('POST', '/v1/workspaces/alpha/handbook/a1/move').at(-1)?.body).toEqual({ parentId: 'a', beforeId: null }))
+    await user.click(await screen.findByRole('button', { name: 'Move Page a2 up' }))
     await waitFor(() => expect(moved({ parentId: 'a', beforeId: 'a1' })).toBe(true))
     await user.click(await screen.findByRole('button', { name: 'Move Page a2 in, under the page above' }))
     await waitFor(() => expect(moved({ parentId: 'a1', beforeId: null })).toBe(true))
@@ -151,6 +154,32 @@ describe('the handbook tree', () => {
 
     expect(api.sent('POST', '/v1/workspaces/alpha/handbook/a2/move').at(0)?.headers['if-match']).toBe('"2"')
     expect(await screen.findByText('Moved Page b.')).toBeInTheDocument()
+  })
+
+  it('keeps every move control off until the tree has reloaded after a move', async () => {
+    const api = handbookApi()
+    let release: () => void = () => undefined
+    const held = new Promise<void>((resolve) => {
+      release = resolve
+    })
+    api.on('POST', '/v1/workspaces/alpha/handbook/a1/move', () => Response.json({ page: handbookPage('a1', 'a', { revision: 3 }) }))
+    const { user } = renderApp(fakeSessionSource({ session }), '/w/alpha/handbook')
+    await treeList()
+    // From now on the tree's reload waits until the test lets it go.
+    api.on('GET', '/v1/workspaces/alpha/handbook', async () => {
+      await held
+      return Response.json({ pages: pages.map((p) => ({ ...p, revision: 3 })), truncated: false })
+    })
+
+    await user.click(screen.getByRole('button', { name: 'Move Page a1 down' }))
+    await screen.findByText('Moved Page a1.')
+
+    expect(screen.getByRole('button', { name: 'Move Page a2 up' })).toBeDisabled()
+    release()
+    await waitFor(() => expect(screen.getByRole('button', { name: 'Move Page a2 up' })).toBeEnabled())
+    api.on('POST', '/v1/workspaces/alpha/handbook/a2/move', () => Response.json({ page: handbookPage('a2', 'a', { revision: 4 }) }))
+    await user.click(screen.getByRole('button', { name: 'Move Page a2 up' }))
+    await waitFor(() => expect(api.sent('POST', '/v1/workspaces/alpha/handbook/a2/move').at(-1)?.headers['if-match']).toBe('"3"'))
   })
 
   it('says so and reloads the tree when someone else changed the page first', async () => {
@@ -215,6 +244,8 @@ describe('a page’s own screens', () => {
     const { user } = renderApp(fakeSessionSource({ session }), '/w/alpha/handbook/new?parent=a')
 
     const picker = await screen.findByRole('combobox', { name: /Parent page/u })
+    expect(screen.getByRole('option', { name: 'Draft (only editors and owners see it)' })).toBeInTheDocument()
+    expect(screen.getByRole('textbox', { name: 'Body' })).toHaveAttribute('aria-required', 'true')
     expect(picker).toHaveValue('a')
     expect(within(picker).getByRole('option', { name: '— Page a1' })).toBeInTheDocument()
 

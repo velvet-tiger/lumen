@@ -1,9 +1,10 @@
 import type { DatabaseExecutor } from '../db/connection.ts'
 import { listPageAncestry, listPageSiblings } from '../db/pageTreeReads.ts'
-import { lockPageTree, lockParentForShare } from '../db/pageTreeWrites.ts'
+import { lockPageTree, lockParentForShare, renumberSiblings } from '../db/pageTreeWrites.ts'
+import type { PageSiblingRow } from '../db/pageTreeReads.ts'
 import type { WorkspaceScope } from '../db/workspaceScope.ts'
 import { PAGE_RECORD_TYPE } from '../records/pageType.ts'
-import { sortKeyBetween } from '../records/sortKeys.ts'
+import { evenSortKeys, isSortKey, sortKeyBetween } from '../records/sortKeys.ts'
 
 /**
  * Where a Page goes in its workspace's handbook tree (ADR-0012), worked out
@@ -30,6 +31,12 @@ export interface PlacementRequest {
   readonly parentId: string | null
   /** Place it just before this sibling. Null: last. */
   readonly beforeId: string | null
+  /**
+   * Where the Page sits now, for a move; undefined for a create. A reorder
+   * under the same parent needs no check of the parent, so the children of
+   * an archived Page can still be put in order.
+   */
+  readonly currentParentId?: string | null
 }
 
 /**
@@ -40,7 +47,7 @@ export interface PlacementRequest {
 export async function placePage(tx: DatabaseExecutor, scope: WorkspaceScope, request: PlacementRequest): Promise<PlacementOutcome> {
   await lockPageTree(tx, request.workspaceId)
 
-  if (request.parentId !== null) {
+  if (request.parentId !== null && request.parentId !== request.currentParentId) {
     const refusal = await parentRefusal(tx, scope, request.workspaceId, request.pageId, request.parentId)
 
     if (refusal !== null) {
@@ -49,19 +56,49 @@ export async function placePage(tx: DatabaseExecutor, scope: WorkspaceScope, req
   }
 
   const siblings = (await listPageSiblings(tx, scope, request.workspaceId, request.parentId)).filter((sibling) => sibling.id !== request.pageId)
+  const index = request.beforeId === null ? siblings.length : siblings.findIndex((sibling) => sibling.id === request.beforeId)
 
-  if (request.beforeId === null) {
-    return { kind: 'placed', sortKey: sortKeyBetween(siblings.at(-1)?.sortKey ?? null, null) }
-  }
-
-  const index = siblings.findIndex((sibling) => sibling.id === request.beforeId)
-  const before = siblings[index]
-
-  if (before === undefined) {
+  if (index < 0) {
     return { kind: 'refused', refusal: 'not_a_sibling' }
   }
 
-  return { kind: 'placed', sortKey: sortKeyBetween(siblings[index - 1]?.sortKey ?? null, before.sortKey) }
+  const keys = keysForPlacement(siblings, index)
+
+  if (keys.renumbered.length > 0) {
+    await renumberSiblings(tx, scope, request.workspaceId, keys.renumbered)
+  }
+
+  return { kind: 'placed', sortKey: keys.sortKey }
+}
+
+/** The new Page's key at `index` among `siblings`, and any fresh keys the siblings need for it. */
+export interface PlacementKeys {
+  readonly sortKey: string
+  /** Empty unless the new key would be too long: then every sibling gets a fresh key, leaving a gap at `index`. */
+  readonly renumbered: readonly { readonly pageId: string; readonly sortKey: string }[]
+}
+
+/** Works out the keys for placing a Page at `index` among `siblings`, in their order. Pure. */
+export function keysForPlacement(siblings: readonly PageSiblingRow[], index: number): PlacementKeys {
+  const key = sortKeyBetween(siblings[index - 1]?.sortKey ?? null, siblings[index]?.sortKey ?? null)
+
+  if (isSortKey(key)) {
+    return { sortKey: key, renumbered: [] }
+  }
+
+  const fresh = evenSortKeys(siblings.length + 1)
+  const freshAt = (at: number): string => {
+    const found = fresh[at]
+
+    // evenSortKeys gives one key for each sibling and the new Page.
+    if (found === undefined) {
+      throw new Error(`keysForPlacement: no key at ${at} for ${siblings.length} siblings`)
+    }
+
+    return found
+  }
+
+  return { sortKey: freshAt(index), renumbered: siblings.map((sibling, at) => ({ pageId: sibling.id, sortKey: freshAt(at < index ? at : at + 1) })) }
 }
 
 async function parentRefusal(tx: DatabaseExecutor, scope: WorkspaceScope, workspaceId: string, pageId: string, parentId: string): Promise<PlacementRefusal | null> {

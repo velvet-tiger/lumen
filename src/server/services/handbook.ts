@@ -39,8 +39,9 @@ import type { RecordCaller } from './records.ts'
  *
  * A move names the Page's revision, like any record change, and makes a new
  * one. It commits with its audit entry, `page.moved`, which carries ids only.
- * Moving an archived Page, or under an archived Page, is refused. So is a
- * move that would put a Page under itself.
+ * Moving an archived Page, or under an archived Page, is refused, with one
+ * exception: the children of an archived Page may be reordered among
+ * themselves. A move that would put a Page under itself is refused too.
  */
 
 export type HandbookRefusal =
@@ -223,9 +224,9 @@ function toPage(row: PageTreeRow, placement: { readonly parentId: string | null;
 
 /**
  * The Pages in tree order: the top first, then detached Pages, each followed
- * by its children, depth first. `rows` are in sibling order. Pure.
+ * by its children, depth first. `pages` are in sibling order. Pure.
  */
-export function inTreeOrder(pages: readonly HandbookPage[]): readonly HandbookPage[] {
+function inTreeOrder(pages: readonly HandbookPage[]): readonly HandbookPage[] {
   const children = new Map<string | null, HandbookPage[]>()
 
   for (const page of pages) {
@@ -301,13 +302,28 @@ async function readTree(dependencies: HandbookServiceDependencies, caller: Recor
   )
 }
 
-/** One Page as the handbook shows it, with its own stored parent. For a move's answer. */
+/**
+ * The parent a Page shows, as the tree shows it by default: a current parent
+ * the caller sees, or none. An archived parent the caller sees makes the Page
+ * detached.
+ */
+async function seenPlacement(db: DatabaseExecutor, scope: WorkspaceScope, row: RecordRow, parentId: string | null): Promise<{ readonly parentId: string | null; readonly detached: boolean }> {
+  const parent = parentId === null ? null : await findRecord(db, scope, row.workspaceId, parentId)
+
+  if (parent === null) {
+    return { parentId: null, detached: false }
+  }
+
+  return parent.archivedAt === null ? { parentId: parent.id, detached: false } : { parentId: null, detached: true }
+}
+
+/** One Page as the default tree shows it, for a move's answer and a stale one, so both agree with the tree. */
 async function pageOf(db: DatabaseExecutor, scope: WorkspaceScope, row: RecordRow, placement: PagePlacementRow): Promise<HandbookPage> {
   const fields = storedFieldsSchema.parse(row.fields)
   const kind = Object.hasOwn(fields, 'kind') ? fields.kind : undefined
   const treeRow: PageTreeRow = { ...row, kind: typeof kind === 'string' ? kind : null, parentId: placement.parentId, sortKey: placement.sortKey }
 
-  return toPage(treeRow, { parentId: placement.parentId, detached: false }, await tagsOnPages(db, scope, [row.id]))
+  return toPage(treeRow, await seenPlacement(db, scope, row, placement.parentId), await tagsOnPages(db, scope, [row.id]))
 }
 
 /** The Page a move is about, as it is now, or why the move may not go ahead. */
@@ -424,7 +440,7 @@ async function applyMove(
     return { kind: 'refused', refusal: denied }
   }
 
-  const placed = await placePage(tx, scope, { workspaceId: workspace.id, pageId: target.row.id, ...move })
+  const placed = await placePage(tx, scope, { workspaceId: workspace.id, pageId: target.row.id, currentParentId: target.placement.parentId, ...move })
 
   if (placed.kind === 'refused') {
     return { kind: 'refused', refusal: MOVE_PLACEMENT_REFUSALS[placed.refusal] }

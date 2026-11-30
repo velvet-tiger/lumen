@@ -20,10 +20,20 @@ export class InvalidSortKeyError extends Error {
   override readonly name = 'InvalidSortKeyError'
 }
 
-const KEY_PATTERN = /^[0-9a-z]*[1-9a-z]$/u
+/** What a key looks like: digits and lower-case letters, never ending in `0`. The database checks the same (`db/schema/pageTree.ts`). */
+export const SORT_KEY_PATTERN = '^[0-9a-z]*[1-9a-z]$'
+
+/**
+ * The longest key. Placing pages between the same two keys again and again
+ * makes keys longer, so past this the siblings are given fresh keys
+ * (`evenSortKeys`). Far above what any real handbook reaches.
+ */
+export const SORT_KEY_MAX_CHARACTERS = 64
+
+const KEY_PATTERN = new RegExp(SORT_KEY_PATTERN, 'u')
 
 export function isSortKey(key: string): boolean {
-  return KEY_PATTERN.test(key)
+  return key.length <= SORT_KEY_MAX_CHARACTERS && KEY_PATTERN.test(key)
 }
 
 function digitAt(key: string, index: number): number {
@@ -77,4 +87,31 @@ export function sortKeyBetween(before: string | null, after: string | null): str
   }
 
   return between(before ?? '', after)
+}
+
+/**
+ * `count` keys in order, spread evenly and all the same length: the
+ * shortest length with room for them. For giving a parent's pages fresh keys
+ * when a new key would be too long.
+ */
+export function evenSortKeys(count: number): readonly string[] {
+  if (!Number.isInteger(count) || count < 0) {
+    throw new InvalidSortKeyError(`evenSortKeys: ${count} is not a count of keys`)
+  }
+
+  let width = 1
+
+  while (BASE ** width <= count) {
+    width += 1
+  }
+
+  const span = BASE ** width
+
+  return Array.from({ length: count }, (_unused, index) =>
+    // Spread over (0, 1); trailing zeros are dropped, which keeps the value and the order.
+    Math.floor(((index + 1) * span) / (count + 1))
+      .toString(BASE)
+      .padStart(width, '0')
+      .replace(/0+$/u, ''),
+  )
 }

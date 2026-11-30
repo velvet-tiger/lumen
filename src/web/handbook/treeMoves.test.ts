@@ -59,6 +59,21 @@ describe('the handbook tree', () => {
     expect(dropMove(pages, byId('b'), { kind: 'before', pageId: 'd' })).toBeNull()
   })
 
+  it('sends nothing for a drop just before the page’s own next sibling', () => {
+    expect(dropMove(pages, byId('a1'), { kind: 'before', pageId: 'a2' })).toBeNull()
+    expect(dropMove(pages, byId('a'), { kind: 'before', pageId: 'b' })).toBeNull()
+    expect(dropMove(pages, byId('a2'), { kind: 'before', pageId: 'a1' })).toEqual({ parentId: 'a', beforeId: 'a1' })
+  })
+
+  it('reorders under an archived page, and refuses a drop in from elsewhere', () => {
+    const shown = [page('p', null, { archived: true }), page('p1', 'p'), page('p2', 'p'), page('q', null)]
+    const find = (id: string) => shown.find((candidate) => candidate.id === id) ?? page(id, null)
+
+    expect(dropMove(shown, find('p2'), { kind: 'before', pageId: 'p1' })).toEqual({ parentId: 'p', beforeId: 'p1' })
+    expect(keyboardMove(shown, find('p2'), 'up')).toEqual({ parentId: 'p', beforeId: 'p1' })
+    expect(dropMove(shown, find('q'), { kind: 'before', pageId: 'p1' })).toBeNull()
+  })
+
   it('round-trips drop target ids, and refuses ids it did not make', () => {
     for (const target of [{ kind: 'inside', pageId: 'x:y' }, { kind: 'before', pageId: 'a' }, { kind: 'end' }] as const) {
       expect(parseDropTargetId(dropTargetId(target))).toEqual(target)

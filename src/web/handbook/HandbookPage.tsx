@@ -1,5 +1,5 @@
-import { DndContext, PointerSensor, useDraggable, useDroppable, useSensor, useSensors } from '@dnd-kit/core'
-import type { DragEndEvent } from '@dnd-kit/core'
+import { DndContext, DragOverlay, PointerSensor, pointerWithin, useDndContext, useDraggable, useDroppable, useSensor, useSensors } from '@dnd-kit/core'
+import type { DragEndEvent, DragStartEvent } from '@dnd-kit/core'
 import { useState } from 'react'
 import { Link } from 'react-router'
 
@@ -130,9 +130,16 @@ interface BodyProps {
   readonly onReload: () => void
 }
 
+/** What dnd-kit tells a screen reader about a drag handle. Dragging has no keyboard path of its own: the row's buttons are that path. */
+const SCREEN_READER_INSTRUCTIONS = { draggable: 'To move this page without a mouse, use the move buttons on its row.' }
+
 function HandbookBody({ workspace, section, pages, flat, truncated, onReload }: BodyProps) {
   const [notice, setNotice] = useState<NoticeValue | null>(null)
-  const [moving, setMoving] = useState(false)
+  // The tree a move was sent from. The controls stay off until a newer tree arrives, so a second move
+  // never goes out with the revision the first one replaced.
+  const [movedFrom, setMovedFrom] = useState<readonly Page[] | null>(null)
+  const [dragging, setDragging] = useState<Page | null>(null)
+  const moving = movedFrom !== null && movedFrom === pages
   const writable = canWriteIn(workspace) && !flat
   const sensors = useSensors(useSensor(PointerSensor, { activationConstraint: { distance: 5 } }))
 
@@ -141,7 +148,7 @@ function HandbookBody({ workspace, section, pages, flat, truncated, onReload }: 
       return
     }
 
-    setMoving(true)
+    setMovedFrom(pages)
     setNotice(null)
 
     try {
@@ -150,15 +157,18 @@ function HandbookBody({ workspace, section, pages, flat, truncated, onReload }: 
       setNotice(result.kind === 'ok' ? { tone: 'success', text: `Moved ${page.title}.` } : { tone: 'error', text: handbookRefusalMessage(result.error) })
     } catch (error: unknown) {
       setNotice({ tone: 'error', text: `Lumen could not move the page: ${messageOf(error)}` })
-    } finally {
-      setMoving(false)
     }
 
     // After a refusal too: a stale page means the tree on screen is out of date.
     onReload()
   }
 
+  const onDragStart = (event: DragStartEvent): void => {
+    setDragging(pages.find((page) => page.id === String(event.active.id)) ?? null)
+  }
+
   const onDragEnd = (event: DragEndEvent): void => {
+    setDragging(null)
     const dragged = pages.find((page) => page.id === String(event.active.id))
     const target = event.over === null ? null : parseDropTargetId(String(event.over.id))
     const move = dragged === undefined || target === null ? null : dropMove(pages, dragged, target)
@@ -185,13 +195,22 @@ function HandbookBody({ workspace, section, pages, flat, truncated, onReload }: 
           ))}
         </ul>
       ) : (
-        <DndContext sensors={sensors} onDragEnd={onDragEnd}>
+        <DndContext
+          sensors={sensors}
+          collisionDetection={pointerWithin}
+          accessibility={{ screenReaderInstructions: SCREEN_READER_INSTRUCTIONS }}
+          onDragStart={onDragStart}
+          onDragEnd={onDragEnd}
+          onDragCancel={() => setDragging(null)}
+        >
           <ul aria-label="Handbook pages" className="flex flex-col">
             {buildTree(pages).map((node) => (
               <TreeRow key={node.page.id} node={node} {...rows} />
             ))}
           </ul>
           {writable ? <DropZone target={{ kind: 'end' }} label="Drop here to put a page last at the top" /> : null}
+          {/* The page follows the pointer while it is dragged. */}
+          <DragOverlay>{dragging === null ? null : <div className="rounded-md bg-surface px-3 py-1 text-ink shadow-md ring-1 ring-border">{dragging.title}</div>}</DragOverlay>
         </DndContext>
       )}
     </>
@@ -318,9 +337,26 @@ function EditableRow({ node, workspace, section, pages, moving, onMove }: RowPro
   )
 }
 
-/** A thin strip a dragged page can be dropped on: before a page, or at the end of the top level. */
+/**
+ * Where a dragged page can be dropped before a page, or at the end of the top
+ * level. A thin gap at rest; while a page is dragged it opens into a band
+ * large enough to aim at, saying what a drop there does.
+ */
 function DropZone({ target, label }: { readonly target: DropTarget; readonly label: string }) {
   const droppable = useDroppable({ id: dropTargetId(target) })
+  const { active } = useDndContext()
 
-  return <div ref={droppable.setNodeRef} aria-hidden="true" title={label} className={cn('h-1.5 rounded', droppable.isOver ? 'bg-accent' : null)} />
+  return (
+    <div
+      ref={droppable.setNodeRef}
+      aria-hidden="true"
+      className={cn(
+        'rounded text-xs text-ink-muted',
+        active === null ? 'h-1' : 'my-0.5 flex h-6 items-center border border-dashed border-border px-2',
+        droppable.isOver ? 'border-accent bg-accent-soft text-ink' : null,
+      )}
+    >
+      {active === null ? null : label}
+    </div>
+  )
 }

@@ -25,7 +25,7 @@ import { FieldValue } from './FieldValue.tsx'
 import { Markdown } from './Markdown.tsx'
 import { createRecord, fetchRecord, updateRecord } from './recordApi.ts'
 import type { LumenRecord, OwnerCandidate, RecordDraft, RecordIssue, WriteResult } from './recordApi.ts'
-import { classificationLabel, formatTime, statusLabel } from './recordLabels.ts'
+import { classificationLabel, editorOnlyStatusLabel, formatTime, statusLabel } from './recordLabels.ts'
 import { recordRefusalMessage } from './recordMessages.ts'
 import { PAGE_TYPE_NAME, recordPath } from './recordSections.ts'
 import type { LoadedType } from './useRecordType.ts'
@@ -332,7 +332,7 @@ function RecordForm({ workspace, section, type, candidates, tags, base: initialB
   const [issues, setIssues] = useState<readonly RecordIssue[]>([])
   const [conflict, setConflict] = useState<LumenRecord | null>(null)
   const [kept, setKept] = useState<KeptWork | null>(null)
-  const { statuses, hasClassification, fixedClassification, ownerRequired, reviewIntervalMonths } = type.described.type
+  const { statuses, hasClassification, fixedClassification, ownerRequired, reviewIntervalMonths, editorOnlyStatuses, bodyRequired } = type.described.type
   const blocked = type.controls.some((control) => control.kind === 'unsupported')
   const creating = base === null
   const set = (changes: Partial<FormState>): void => setForm((previous) => ({ ...previous, ...changes }))
@@ -420,7 +420,7 @@ function RecordForm({ workspace, section, type, candidates, tags, base: initialB
           <Select value={form.status} onChange={(event) => set({ status: event.target.value })}>
             {statuses.map((status) => (
               <option key={status} value={status}>
-                {statusLabel(status)}
+                {editorOnlyStatuses.includes(status) ? editorOnlyStatusLabel(status) : statusLabel(status)}
               </option>
             ))}
           </Select>
@@ -482,7 +482,7 @@ function RecordForm({ workspace, section, type, candidates, tags, base: initialB
         />
       ))}
 
-      <BodyEditor body={form.body} tab={tab} onTab={setTab} onChange={(next) => set({ body: next })} problems={messagesFor(issues, 'body')} />
+      <BodyEditor body={form.body} required={bodyRequired} tab={tab} onTab={setTab} onChange={(next) => set({ body: next })} problems={messagesFor(issues, 'body')} />
 
       {kept === null ? null : <KeptWorkPanel kept={kept} />}
 
@@ -546,12 +546,15 @@ function TagPicker({
  */
 function BodyEditor({
   body,
+  required,
   tab,
   onTab,
   onChange,
   problems,
 }: {
   readonly body: string
+  /** The type needs a body, so an empty one is refused. */
+  readonly required: boolean
   readonly tab: 'write' | 'preview'
   readonly onTab: (tab: 'write' | 'preview') => void
   readonly onChange: (body: string) => void
@@ -582,6 +585,7 @@ function BodyEditor({
       {tab === 'write' ? (
         <textarea
           aria-labelledby="body-label"
+          aria-required={required}
           className={TEXTAREA_CLASS}
           value={body}
           onChange={(event) => onChange(event.target.value)}
@@ -593,7 +597,7 @@ function BodyEditor({
         </div>
       )}
       <InputProblems id="problem-body" messages={problems} />
-      <span className="text-sm text-ink-muted">Markdown. Pasting images is not built yet.</span>
+      <span className="text-sm text-ink-muted">{required ? 'Required. ' : ''}Markdown. Pasting images is not built yet.</span>
     </div>
   )
 }

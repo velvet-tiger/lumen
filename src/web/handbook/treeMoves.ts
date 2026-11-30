@@ -133,7 +133,22 @@ export function dropMove(pages: readonly HandbookPage[], dragged: HandbookPage, 
     return { parentId: onto.id, beforeId: null }
   }
 
-  return onto.detached ? null : { parentId: onto.parentId, beforeId: onto.id }
+  if (onto.detached) {
+    return null
+  }
+
+  const siblings = siblingsOf(pages, onto)
+  const after = siblings[siblings.findIndex((candidate) => candidate.id === dragged.id) + 1]
+
+  // Just before its own next sibling is where it already is.
+  if (dragged.parentId === onto.parentId && after?.id === onto.id) {
+    return null
+  }
+
+  // An archived page takes no new children, though its own children may be put in order.
+  const parent = onto.parentId === null ? null : findPage(pages, onto.parentId)
+
+  return parent?.archived === true && dragged.parentId !== parent.id ? null : { parentId: onto.parentId, beforeId: onto.id }
 }
 
 /** The page and each page above it, top first, as far as the person can see. */

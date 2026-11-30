@@ -8,9 +8,9 @@ import { withinScope } from './workspaceScope.ts'
 import type { WorkspaceScope } from './workspaceScope.ts'
 
 /**
- * Reads of the handbook tree (ADR-0012). Every read takes its workspace
- * condition from the scope module, on both `page_tree` and the Page's
- * `record` row, so a draft a viewer cannot see never comes back (ADR-0011).
+ * Reads of the handbook tree (ADR-0012). Every read joins the Page's
+ * `record` row and takes its workspace condition from the scope module on
+ * both, so a draft a viewer cannot see never comes back (ADR-0011).
  * Changes nothing. `hasChildPagesForPlatformAdmin` is the one exception, and
  * says so in its name.
  */
@@ -38,6 +38,9 @@ export interface PageTreeQuery {
 
 const kindSchema = z.string().nullable()
 
+/** A tree row's own record. */
+const onPageRecord = and(eq(record.id, pageTree.recordId), eq(record.workspaceId, pageTree.workspaceId))
+
 /**
  * Every Page of the workspace the caller may see, archived ones too, with
  * where each sits. Siblings come in their order, so a parent's children keep
@@ -57,7 +60,7 @@ export async function listPageTree(db: DatabaseExecutor, scope: WorkspaceScope, 
       sortKey: pageTree.sortKey,
     })
     .from(pageTree)
-    .innerJoin(record, and(eq(record.id, pageTree.recordId), eq(record.workspaceId, pageTree.workspaceId)))
+    .innerJoin(record, onPageRecord)
     .where(
       and(
         withinScope(scope, pageTree, workspaceId),
@@ -86,7 +89,8 @@ export async function findPagePlacement(db: DatabaseExecutor, scope: WorkspaceSc
   const [row] = await db
     .select({ parentId: pageTree.parentId, sortKey: pageTree.sortKey })
     .from(pageTree)
-    .where(and(withinScope(scope, pageTree, workspaceId), eq(pageTree.recordId, pageId)))
+    .innerJoin(record, onPageRecord)
+    .where(and(withinScope(scope, pageTree, workspaceId), withinScope(scope, record, workspaceId), eq(pageTree.recordId, pageId)))
     .limit(1)
 
   return row ?? null
@@ -106,7 +110,14 @@ export async function listPageSiblings(db: DatabaseExecutor, scope: WorkspaceSco
   return db
     .select({ id: pageTree.recordId, sortKey: pageTree.sortKey })
     .from(pageTree)
-    .where(and(withinScope(scope, pageTree, workspaceId), parentId === null ? isNull(pageTree.parentId) : eq(pageTree.parentId, parentId)))
+    .innerJoin(record, onPageRecord)
+    .where(
+      and(
+        withinScope(scope, pageTree, workspaceId),
+        withinScope(scope, record, workspaceId),
+        parentId === null ? isNull(pageTree.parentId) : eq(pageTree.parentId, parentId),
+      ),
+    )
     .orderBy(sql`${pageTree.sortKey} collate "C"`, asc(pageTree.recordId))
 }
 
@@ -122,12 +133,14 @@ export async function listPageAncestry(db: DatabaseExecutor, scope: WorkspaceSco
     with recursive ancestry(id, parent_id, depth) as (
       select ${pageTree.recordId}, ${pageTree.parentId}, 0
       from ${pageTree}
-      where ${withinScope(scope, pageTree, workspaceId)} and ${pageTree.recordId} = ${pageId}
+      join ${record} on ${onPageRecord}
+      where ${withinScope(scope, pageTree, workspaceId)} and ${withinScope(scope, record, workspaceId)} and ${pageTree.recordId} = ${pageId}
       union all
       select ${pageTree.recordId}, ${pageTree.parentId}, ancestry.depth + 1
       from ${pageTree}
+      join ${record} on ${onPageRecord}
       join ancestry on ${pageTree.recordId} = ancestry.parent_id
-      where ${withinScope(scope, pageTree, workspaceId)}
+      where ${withinScope(scope, pageTree, workspaceId)} and ${withinScope(scope, record, workspaceId)}
         and ancestry.depth < (select count(*) from ${pageTree} where ${withinScope(scope, pageTree, workspaceId)})
     )
     select id from ancestry order by depth
