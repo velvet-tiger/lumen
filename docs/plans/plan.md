@@ -153,17 +153,23 @@ Tags are the areas of the business a record belongs to: HR, IT, Software enginee
 
 Fields marked * are required. "Person" means a link to a Person record.
 
-**Page** (handbook)
+**Page** (handbook). Built (LIT-27, decisions 50 to 55). Pages can be in any workspace. Each workspace has its own handbook tree.
 
 | Field | Notes |
 |---|---|
-| title*, body* | Markdown |
-| parent | Another Page. Gives the handbook its tree |
+| title*, body* | Markdown. The body must hold more than white space |
+| parent | Another current Page in the same workspace, or none for the top. Gives the handbook its tree. Kept in its own table (decision 50, ADR-0012). Set on create; changed only by a move |
 | tags | Up to 20 |
-| owner | Person accountable for keeping it right |
-| status | draft, published, archived |
-| review by | Date. Drives the review queue (§9.1) |
+| owner* | Person accountable for keeping it right (decision 52) |
+| status | draft, published. Archiving the record stands in for "archived" (decision 51). A draft is seen by editors and owners only (decision 53, ADR-0011) |
+| review by | Date. Drives the review queue (§9.1). 12 months by default, a proposal to confirm |
+| classification* | The shared scale (§5.6), chosen by the caller |
 | kind | Optional: policy, procedure, guide, reference. Policies may need approval for agent edits (§9.1) |
+| applies to | Literad, Nextrad or both. Required for a policy, refused for any other kind |
+
+A Page links to other Pages ("Related pages" both ways) and is "About" Projects, Systems and Vendors, which show it as "Handbook pages" (decision 54). A System's "Runbooks" links point at Pages. Links in the markdown body work as on any record.
+
+The Handbook section opens on the tree. Editors and owners move a page by dragging it, or with buttons for up, down, indent and outdent (decision 55). A move names the page's revision and makes a new one, with a `page.moved` audit entry. A page cannot go under itself, under an archived page, or move while archived. An archived page's current children show at the top of the tree, marked as having an archived parent. A page that is still a parent cannot be hard-deleted. A tag filter shows the pages with that tag as a flat list by title. The list view stays at `?view=list`.
 
 **Vendor**: a system or service provider we buy from or outsource to. Built (LIT-28, decisions 42 to 45). Vendors can be in any workspace. The contracting entity is a field, apart from the workspace.
 
@@ -215,7 +221,7 @@ Examples: Literad, Nextrad operations, Job board, Lumen itself.
 | access | Who grants access (a Person picker) and how (for example "Google group X"). Never credentials. Nothing checks the text for a pasted secret |
 | backups | Where, how often, and when a restore was last tested (a date the list can sort on) |
 | dependencies | "Depends on" links to other Systems and to Vendors |
-| runbooks | "Runbooks" links to Pages. They can be made once Pages exist (LIT-27) |
+| runbooks | "Runbooks" links to Pages (LIT-27) |
 
 Fields are flat, with titles naming their group, because the generic form shows no nested objects. Two records have at most one link of each kind, so a Vendor that hosts several environments is one "Hosted on" link, its note naming them, such as "prod, staging". Web addresses on every type refuse sign-in details, such as `https://user:token@host`. A System's Projects are required by this plan, but a link can only be made once the record exists, so create does not check them. A System with no "Belongs to" link is a gap for the needs-attention view (LIT-33). Retired systems are left out of the list unless the person ticks "Show retired" or filters on that status (decision 49). The list opens on the last update and shows the kind. The review interval is 12 months, a proposal to confirm.
 
@@ -499,6 +505,12 @@ L1 and L2 can overlap: an early read-only MCP server helps seed content.
 | 47 | A **System's Projects are "Belongs to" links**, not a field. They are not enforced on create, because a link needs the record to exist first. The needs-attention view (LIT-33) flags a System with none (LIT-30, §5.3, §5.4) |
 | 48 | A **System's hosting provider is a "Hosted on" link to a Vendor**, with the environment or environments in the link's note, such as "prod, staging". One link per Vendor, since two records have at most one link of each kind. A location row holds the environment, region and addresses only (LIT-30, §5.3) |
 | 49 | **System hides `retired` from its list**, as Vendor hides `ended`. Kind is optional. Systems can be in any workspace. The 12-month review interval is a proposal to confirm (LIT-30, §5.3) |
+| 50 | **The handbook tree lives in its own table**, `page_tree`, not in a Page's fields: one row per Page, with its parent and a sort key among its siblings. Both keys name the pair (id, workspace), so a parent is always in the Page's workspace. Sort keys leave room between them, so a move rewrites only the moved row (LIT-27, §5.3, ADR-0012) |
+| 51 | **Page statuses are draft and published only.** The record archive stands in for "archived" (LIT-27, §5.3) |
+| 52 | **A Page needs an owner** (LIT-27, §5.3) |
+| 53 | **Drafts are seen by editors and owners only.** A type may declare editor-only statuses; to a viewer, a record in one is out of reach on every read, like a record in a workspace they cannot reach. A published child of a hidden draft shows at the top with no parent. A platform admin gets no other view (LIT-27, §3, ADR-0011) |
+| 54 | **Page links**: `related` Page to Page ("Related pages" both ways), and `about` Page to Project, System and Vendor ("About", inverse "Handbook pages"). A System's `runbook` link to a Page now works (LIT-27, §5.3, §5.4) |
+| 55 | **Pages move by drag and drop** (dnd-kit) **and by keyboard buttons**: up, down, indent (last child of the page above) and outdent (next sibling of the parent). Editors and owners only. A move needs `If-Match`; a stale move reloads the tree (LIT-27, §5.3, §7.1) |
 
 ### To decide
 
