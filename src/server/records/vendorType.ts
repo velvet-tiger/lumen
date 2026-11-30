@@ -4,6 +4,7 @@ import { MULTILINE, PERSON_PICKER } from './fieldWidgets.ts'
 import { fieldSort } from './recordSorts.ts'
 import type { RecordTypeDefinition } from './recordTypes.ts'
 import { storableDateSchema } from './textRules.ts'
+import { webAddressSchema } from './webAddress.ts'
 
 /**
  * Vendor: a system or service provider we buy from or outsource to (plan
@@ -64,9 +65,7 @@ export function holdsCardNumber(text: string): boolean {
   return CARD_NUMBER_LIKE.test(text.normalize('NFKC'))
 }
 
-const webAddressSchema = z
-  .url({ protocol: /^https?$/u, error: 'Use a web address that starts with https:// or http://' })
-  .max(ADDRESS_MAX_CHARACTERS)
+const addressSchema = webAddressSchema(ADDRESS_MAX_CHARACTERS)
 
 const certificationSchema = z
   .object({
@@ -79,13 +78,13 @@ const certificationSchema = z
 const subProcessorSchema = z
   .object({
     name: z.string().trim().min(1).max(TEXT_MAX_CHARACTERS).meta({ title: 'Name' }),
-    url: webAddressSchema.optional().meta({ title: 'Address' }),
+    url: addressSchema.optional().meta({ title: 'Address' }),
   })
   .strict()
 
 const vendorFieldsSchema = z
   .object({
-    url: webAddressSchema.optional().meta({ title: 'Website' }),
+    url: addressSchema.optional().meta({ title: 'Website' }),
     category: z.enum(VENDOR_CATEGORIES).optional().meta({ title: 'Category' }),
     usedFor: z.string().trim().max(TEXT_MAX_CHARACTERS).optional().meta({ title: 'What we use it for' }),
     contractingEntity: z

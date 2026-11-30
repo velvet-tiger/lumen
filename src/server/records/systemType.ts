@@ -3,6 +3,7 @@ import { z } from 'zod'
 import { MULTILINE, PERSON_PICKER } from './fieldWidgets.ts'
 import type { RecordTypeDefinition } from './recordTypes.ts'
 import { storableDateSchema } from './textRules.ts'
+import { webAddressSchema } from './webAddress.ts'
 
 /**
  * System: something we build and deploy for a Project (plan §5.3), such as
@@ -23,7 +24,14 @@ import { storableDateSchema } from './textRules.ts'
  * link as a gap.
  *
  * The hosting provider is a "Hosted on" link to a Vendor, with the
- * environment in the link's note (decision 48), so it is not a field.
+ * environment or environments in the link's note, such as "prod, staging"
+ * (decision 48), so it is not a field. One record links to another once per
+ * kind, so a Vendor hosting two environments is one link.
+ *
+ * The environments (prod, staging, dev) are a proposal to confirm.
+ *
+ * Optional text is trimmed and must then hold something, so a value of
+ * spaces is refused, not stored as empty text.
  *
  * `accessMethod` names how access is granted, never a credential. Nothing
  * can tell a pasted secret from ordinary text reliably, so the field's
@@ -44,16 +52,14 @@ export const SYSTEM_STACK_MAX = 50
 /** Enough for each environment in each region a system runs in. */
 export const SYSTEM_LOCATIONS_MAX = 20
 
-const webAddressSchema = z
-  .url({ protocol: /^https?$/u, error: 'Use a web address that starts with https:// or http://' })
-  .max(ADDRESS_MAX_CHARACTERS)
+const addressSchema = webAddressSchema(ADDRESS_MAX_CHARACTERS)
 
 const locationSchema = z
   .object({
     environment: z.enum(SYSTEM_ENVIRONMENTS).meta({ title: 'Environment' }),
-    region: z.string().trim().max(TEXT_MAX_CHARACTERS).optional().meta({ title: 'Region' }),
-    url: webAddressSchema.optional().meta({ title: 'Address' }),
-    repositoryUrl: webAddressSchema.optional().meta({ title: 'Repository' }),
+    region: z.string().trim().min(1).max(TEXT_MAX_CHARACTERS).optional().meta({ title: 'Region' }),
+    url: addressSchema.optional().meta({ title: 'Address' }),
+    repositoryUrl: addressSchema.optional().meta({ title: 'Repository' }),
   })
   .strict()
 
@@ -71,15 +77,16 @@ const systemFieldsSchema = z
       .optional()
       .meta({
         title: 'Locations',
-        description: 'Where each environment runs. The hosting provider is a "Hosted on" link to a Vendor, with the environment in the link’s note.',
+        description: 'Where each environment runs. The hosting provider is a "Hosted on" link to a Vendor, with the environment or environments in the link’s note, such as "prod, staging".',
       }),
     personalInformation: z
       .string()
       .trim()
+      .min(1)
       .max(LONG_TEXT_MAX_CHARACTERS)
       .optional()
       .meta({ title: 'Data: personal information held', description: 'What kinds of personal information it holds, if any. Needed for APP 11.', ...MULTILINE }),
-    retentionRule: z.string().trim().max(LONG_TEXT_MAX_CHARACTERS).optional().meta({ title: 'Data: retention rule', ...MULTILINE }),
+    retentionRule: z.string().trim().min(1).max(LONG_TEXT_MAX_CHARACTERS).optional().meta({ title: 'Data: retention rule', ...MULTILINE }),
     accessGrantor: z
       .string()
       .min(1)
@@ -89,11 +96,12 @@ const systemFieldsSchema = z
     accessMethod: z
       .string()
       .trim()
+      .min(1)
       .max(ADDRESS_MAX_CHARACTERS)
       .optional()
       .meta({ title: 'Access: how it is granted', description: 'Such as "Google group X". Never credentials.', ...MULTILINE }),
-    backupLocation: z.string().trim().max(TEXT_MAX_CHARACTERS).optional().meta({ title: 'Backups: where' }),
-    backupFrequency: z.string().trim().max(TEXT_MAX_CHARACTERS).optional().meta({ title: 'Backups: how often' }),
+    backupLocation: z.string().trim().min(1).max(TEXT_MAX_CHARACTERS).optional().meta({ title: 'Backups: where' }),
+    backupFrequency: z.string().trim().min(1).max(TEXT_MAX_CHARACTERS).optional().meta({ title: 'Backups: how often' }),
     lastRestoreTestedOn: storableDateSchema.optional().meta({ title: 'Backups: restore last tested' }),
   })
   .strict()

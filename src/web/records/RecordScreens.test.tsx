@@ -1029,6 +1029,31 @@ describe('the links panel', () => {
     expect(api.sent('GET', '/v1/workspaces/alpha/records/w-1/links').length).toBeGreaterThan(1)
   })
 
+  it('names the target type when two kinds of link share a label, and lists that type’s records', async () => {
+    const api = widgetApi()
+    api.on('GET', '/v1/record-types/test_widget', () =>
+      Response.json({
+        ...widgetType,
+        type: {
+          ...widgetType.type,
+          links: [
+            { kind: 'relates_to', targetType: 'test_widget', label: 'Relates to', inverseLabel: 'Related from' },
+            { kind: 'relates_to', targetType: 'person', label: 'Relates to', inverseLabel: 'Related widgets' },
+          ],
+        },
+      }),
+    )
+    const { user } = renderApp(fakeSessionSource({ session }), '/w/alpha/projects/w-1')
+
+    const form = within(await screen.findByRole('form', { name: 'Add a link' }))
+    const kind = form.getByRole('combobox', { name: 'Kind of link' })
+    expect(within(kind).getAllByRole('option').map((option) => option.textContent)).toEqual(['Relates to (Test widget)', 'Relates to (Person)'])
+
+    await user.selectOptions(kind, 'Relates to (Person)')
+    await form.findByRole('combobox', { name: 'Record' })
+    expect(new URLSearchParams(api.sent('GET', '/v1/link-targets').at(-1)?.query ?? '').get('type')).toBe('person')
+  })
+
   it('shows a refusal to add a link as a readable message', async () => {
     const api = widgetApi()
     api.on('GET', '/v1/link-targets', () => Response.json({ targets: [{ id: 'w-9', title: 'Far widget', workspace: beta }], truncated: false }))

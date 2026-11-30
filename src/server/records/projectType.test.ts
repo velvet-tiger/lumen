@@ -49,6 +49,15 @@ describe('the Project type', () => {
     expect(issuesOf({ documentationLinks: tooMany })).toEqual(['fields.documentationLinks'])
   })
 
+  it('refuses a documentation link with sign-in details in its address', () => {
+    for (const address of ['https://user:pass@example.com', 'https://ghp_x@github.com/example/app', 'https://x-access-token:ghp_abc@github.com/org/repo']) {
+      expect(checkFields(PROJECT_TYPE, { documentationLinks: [{ label: 'Repo', url: address }] }), address).toMatchObject({
+        kind: 'invalid',
+        issues: [{ path: 'fields.documentationLinks.0.url', message: 'Leave sign-in details out of the address' }],
+      })
+    }
+  })
+
   it('is in the production registry, and describes its fields for a generic form', () => {
     const described = describeRecordType(RECORD_TYPES, 'project')
 

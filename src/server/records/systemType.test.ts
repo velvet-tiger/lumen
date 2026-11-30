@@ -58,6 +58,26 @@ describe('the System type', () => {
     expect(new Set(issuesOf({ lastRestoreTestedOn: '1 October 2026' }))).toEqual(new Set(['fields.lastRestoreTestedOn']))
   })
 
+  it('accepts plain http and https addresses, and refuses one with sign-in details', () => {
+    expect(issuesOf({ locations: [{ environment: 'dev', url: 'http://localhost:5173', repositoryUrl: 'https://github.com/example/app' }] })).toBe('valid')
+
+    for (const address of ['https://user:pass@example.com', 'https://ghp_x@github.com/example/app', 'https://x-access-token:ghp_abc@github.com/org/repo']) {
+      expect(issuesOf({ locations: [{ environment: 'prod', url: address }] }), address).toEqual(['fields.locations.0.url'])
+      expect(checkFields(SYSTEM_TYPE, { locations: [{ environment: 'prod', repositoryUrl: address }] }), address).toMatchObject({
+        kind: 'invalid',
+        issues: [{ path: 'fields.locations.0.repositoryUrl', message: 'Leave sign-in details out of the address' }],
+      })
+    }
+  })
+
+  it('refuses optional text that is only spaces, rather than storing it empty', () => {
+    for (const key of ['personalInformation', 'retentionRule', 'accessMethod', 'backupLocation', 'backupFrequency']) {
+      expect(issuesOf({ [key]: '   ' }), key).toEqual([`fields.${key}`])
+    }
+
+    expect(issuesOf({ locations: [{ environment: 'prod', region: '  ' }] })).toEqual(['fields.locations.0.region'])
+  })
+
   it('caps the stack and the locations', () => {
     expect(issuesOf({ stack: Array.from({ length: SYSTEM_STACK_MAX }, (_, index) => `Tool ${index}`) })).toBe('valid')
     expect(issuesOf({ stack: Array.from({ length: SYSTEM_STACK_MAX + 1 }, (_, index) => `Tool ${index}`) })).toEqual(['fields.stack'])

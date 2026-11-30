@@ -125,6 +125,41 @@ describe('systems with the production types', () => {
     expect(madeUp).toMatchObject({ kind: 'refused', refusal: 'invalid_fields', issues: [{ path: 'fields.accessGrantor' }] })
   })
 
+  it('refuses as grantor an archived Person, and a record the caller cannot reach with the same answer as a made-up one', async () => {
+    const w = await world('system-grantor-refused')
+    const service = records()
+
+    const archived = okValue(
+      await service.archive(w.directoryOwner, w.directory.slug, w.person.id, { expectedRevision: w.person.revision }),
+    )
+    // The archived Person cannot own the system either, so another Person does.
+    const owner = okValue(
+      await service.create(w.directoryOwner, w.directory.slug, {
+        type: 'person',
+        title: 'Olive Owner',
+        slug: `person-${randomUUID()}`,
+        status: 'active',
+        body: '',
+        fields: { email: uniqueEmail('system-grantor-refused-owner') },
+        classification: 'personal_information',
+      }),
+    )
+    const withArchived = await service.create(w.editor, w.workspace.slug, { ...system(w, 'Back office', { accessGrantor: archived.id }), ownerId: owner.id })
+    expect(withArchived).toMatchObject({ kind: 'refused', refusal: 'invalid_fields', issues: [{ path: 'fields.accessGrantor' }] })
+
+    // A Project in a workspace the editor is not in.
+    const other = await createTestWorkspace(database.db, 'system-grantor-other')
+    const otherOwner = await member(other, 'system-grantor-other-owner', 'owner')
+    const hidden = okValue(
+      await service.create(otherOwner, other.slug, { type: 'project', title: 'Hidden', status: 'active', ownerId: owner.id, body: '', fields: {} }),
+    )
+
+    const unreachable = await service.create(w.editor, w.workspace.slug, { ...system(w, 'Connector', { accessGrantor: hidden.id }), ownerId: owner.id })
+    const madeUp = await service.create(w.editor, w.workspace.slug, { ...system(w, 'Connector', { accessGrantor: randomUUID() }), ownerId: owner.id })
+    expect(unreachable).toMatchObject({ kind: 'refused', refusal: 'invalid_fields' })
+    expect(unreachable).toEqual(madeUp)
+  })
+
   it('belongs to a Project in another workspace, is hosted on a Vendor, and depends on a System and a Vendor', async () => {
     const w = await world('system-links')
     const service = records()
@@ -161,6 +196,15 @@ describe('systems with the production types', () => {
     expect(shown(okValue(await linkService.listForRecord(w.editor, w.workspace.slug, database_.id)).incoming)).toEqual([
       ['Systems that depend on it', server.id, null],
     ])
+    expect(shown(okValue(await linkService.listForRecord(w.editor, w.workspace.slug, mail.id)).incoming)).toEqual([
+      ['Systems that depend on it', server.id, null],
+    ])
+
+    // One link per kind between two records: a Vendor hosting two environments is one link, its note naming both (decision 48).
+    expect(await linkService.create(w.editor, w.workspace.slug, server.id, { targetId: host.id, kind: 'hosted_on', note: 'staging' })).toMatchObject({
+      kind: 'refused',
+      refusal: 'link_exists',
+    })
 
     // A system cannot link to itself, and "Hosted on" only reaches a Vendor.
     expect(await linkService.create(w.editor, w.workspace.slug, server.id, { targetId: server.id, kind: 'depends_on' })).toMatchObject({
