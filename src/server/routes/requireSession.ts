@@ -1,49 +1,56 @@
 import type { Context, MiddlewareHandler } from 'hono'
 import { createMiddleware } from 'hono/factory'
 
+import type { Actor } from '../actor.ts'
 import type { AuditSurface } from '../audit/events.ts'
 import type { Authenticator } from '../auth/createAuth.ts'
 import type { Logger } from '../logger.ts'
+import type { ApiKeyService } from '../services/apiKeys.ts'
 import { assessSession, endRevokedSessions } from '../services/session.ts'
 import type { SessionAccessRules, SignedInAccount } from '../services/session.ts'
 
 /**
- * Session checks shared by every route that needs a signed-in person.
+ * Who a request is, shared by every route that needs a caller.
  *
- * A session is only as good as the access behind it. Each check reads the
- * session, then re-checks the invitation and domain. If access was withdrawn
- * it ends every session of that account, clears the browser's session
- * cookies, and answers 401.
+ * Two guards. `requireSession` accepts only a signed-in person's session
+ * cookie, and it is the default for every route a person alone reaches.
+ * `requireCaller` also accepts a workspace API key (LIT-36), in an
+ * `Authorization: Bearer` header. Only the record, link, tag and handbook
+ * routes use it, so a key reaches nothing else.
+ *
+ * A session is only as good as the access behind it. Each cookie check reads
+ * the session, then re-checks the invitation and domain. If access was
+ * withdrawn it ends every session of that account, clears the browser's
+ * session cookies, and answers 401.
  */
 
 export interface SessionCheckDependencies {
   readonly auth: Authenticator
   readonly access: SessionAccessRules
   readonly logger: Logger
+  readonly apiKeys: Pick<ApiKeyService, 'authenticate'>
 }
 
 /**
- * How a request proved who it is. Only a session cookie for now. API keys
- * (LIT-36) will add their own kind, and checks that exist only because
- * browsers send cookies on their own, such as the Origin check, key off this.
+ * How a request proved who it is. Browsers send a session cookie on their own,
+ * so checks that exist only for that reason, such as the Origin check, key off
+ * `session_cookie`. A key is sent on purpose, so it skips them.
  */
-export type RequestCredential = 'session_cookie'
+export type RequestCredential = 'session_cookie' | 'api_key'
 
-/**
- * The surface a request's changes are recorded under in the audit log. Only
- * the browser holds a session cookie, so a cookie means the UI. An API key
- * (LIT-36) will mean the API.
- */
+/** The surface a request's changes are recorded under in the audit log. */
 export function surfaceOf(credential: RequestCredential): AuditSurface {
   switch (credential) {
     case 'session_cookie':
       return 'ui'
+    case 'api_key':
+      return 'api'
   }
 }
 
-/** What `requireSession` puts on the context for the handler. */
+/** What the guards put on the context for the handler. */
 export interface SessionVariables {
-  readonly account: SignedInAccount
+  readonly actor: Actor
   readonly credential: RequestCredential
 }
 
@@ -89,17 +96,15 @@ async function checkSession(c: Context, dependencies: SessionCheckDependencies):
   return { kind: 'revoked' }
 }
 
-/** Lets the request through only with a live session whose access still holds. */
-export function requireSession(
-  dependencies: SessionCheckDependencies,
-): MiddlewareHandler<{ Variables: SessionVariables }> {
+/**
+ * Lets the request through only with a live session cookie whose access still
+ * holds. A key is refused here, whatever it says.
+ */
+export function requireSession(dependencies: SessionCheckDependencies): MiddlewareHandler<{ Variables: SessionVariables }> {
   return createMiddleware<{ Variables: SessionVariables }>(async (c, next) => {
-    // Two route groups can both guard one path, such as the workspace and
-    // record routes under /v1/workspaces. The first check stands for the
+    // Two route groups can both guard one path. The first check stands for the
     // request; a second would read the session again for nothing.
-    const checked: RequestCredential | undefined = c.get('credential')
-
-    if (checked !== undefined) {
+    if (c.get('credential') !== undefined) {
       await next()
       return
     }
@@ -116,10 +121,70 @@ export function requireSession(
       return unauthenticated(c)
     }
 
-    c.set('account', check.account)
+    c.set('actor', { kind: 'account', account: check.account })
     c.set('credential', 'session_cookie')
     await next()
   })
+}
+
+/** The secret in an `Authorization: Bearer` header, or null when the header is another kind. */
+export function bearerSecret(authorization: string): string | null {
+  const match = /^Bearer (\S+)$/u.exec(authorization)
+
+  return match === null ? null : (match[1] ?? null)
+}
+
+/**
+ * Lets the request through with either a live session cookie or a workspace
+ * API key (LIT-36). A request that carries an Authorization header is judged
+ * by that header alone: a refused key is not retried as a cookie.
+ */
+export function requireCaller(dependencies: SessionCheckDependencies): MiddlewareHandler<{ Variables: SessionVariables }> {
+  const cookieGuard = requireSession(dependencies)
+
+  return createMiddleware<{ Variables: SessionVariables }>(async (c, next) => {
+    if (c.get('credential') !== undefined) {
+      await next()
+      return
+    }
+
+    const authorization = c.req.header('authorization')
+
+    if (authorization === undefined) {
+      return cookieGuard(c, next)
+    }
+
+    const secret = bearerSecret(authorization)
+
+    if (secret === null) {
+      return unauthenticated(c)
+    }
+
+    const authentication = await dependencies.apiKeys.authenticate(secret)
+
+    if (authentication.kind === 'refused') {
+      return unauthenticated(c)
+    }
+
+    c.set('actor', { kind: 'api_key', key: authentication.key })
+    c.set('credential', 'api_key')
+    await next()
+  })
+}
+
+/**
+ * The signed-in account of a route only a person reaches. `requireSession`
+ * guards those routes and refuses a key, so the account is always there. A
+ * request without one means a route was wired to the wrong guard.
+ */
+export function accountOf(c: Context<{ Variables: SessionVariables }>): SignedInAccount {
+  const actor = c.get('actor')
+
+  if (actor.kind !== 'account') {
+    throw new Error(`${c.req.method} ${c.req.path} is a route for a signed-in person, but the request came with a ${actor.kind}`)
+  }
+
+  return actor.account
 }
 
 /**

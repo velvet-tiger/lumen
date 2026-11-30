@@ -15,7 +15,8 @@ import { createRecordTeam, okValue, recordCaller, testNote, testRecordService, t
 import type { BlockedTransaction } from '../testing/records.ts'
 import { addMembership, archiveDirectoryPersons, createTestWorkspace } from '../testing/workspaces.ts'
 import { createRecordService, encodeRecordCursor, StoredRecordMismatchError } from './records.ts'
-import type { RecordCaller } from './records.ts'
+import type {} from './records.ts'
+import type { AccountRecordCaller } from '../testing/records.ts'
 
 let database: TestDatabase
 
@@ -87,7 +88,7 @@ describe('creating and reading records', () => {
     expect(logged).toHaveLength(1)
     expect(logged[0]).toContain(created.id)
     expect(logged[0]).not.toContain('Secret sounding title')
-    expect(logged[0]).not.toContain(t.editor.account.email)
+    expect(logged[0]).not.toContain(t.editor.actor.account.email)
   })
 })
 
@@ -437,7 +438,7 @@ describe('owner candidates', () => {
     const elsewhere = await createTestWorkspace(database.db, 'owners-elsewhere')
     const stranger = await recordCaller(database.db, 'owners-stranger')
     // The workspace's first member, so an owner.
-    await addMembership(database.db, elsewhere.id, stranger.account.id, 'owner')
+    await addMembership(database.db, elsewhere.id, stranger.actor.account.id, 'owner')
     expect((await records.listOwnerCandidates(stranger)).map((candidate) => candidate.id)).toEqual(expect.arrayContaining([mine.person.id, current.id]))
 
     expect(await records.listOwnerCandidates(await recordCaller(database.db, 'owners-nobody'))).toEqual([])
@@ -499,7 +500,7 @@ describe('hard delete', () => {
     const records = service()
     // An admin who is not a member of the workspace (ADR-0005).
     const admin = await recordCaller(database.db, 'delete-admin')
-    await grantPlatformAdmin(database.db, admin.account.id)
+    await grantPlatformAdmin(database.db, admin.actor.account.id)
     const created = okValue(await records.create(t.editor, t.workspace.slug, testNote(t)))
 
     expect(refusalOf(await records.hardDelete(admin, created.id, { expectedRevision: 1 }))).toBe('not_archived')
@@ -559,10 +560,10 @@ describe('the database rules on records', () => {
 })
 
 /** An account that is a platform admin and a member of no workspace. */
-async function platformAdmin(label: string): Promise<RecordCaller> {
+async function platformAdmin(label: string): Promise<AccountRecordCaller> {
   const admin = await recordCaller(database.db, label)
 
-  await grantPlatformAdmin(database.db, admin.account.id)
+  await grantPlatformAdmin(database.db, admin.actor.account.id)
   return admin
 }
 
@@ -703,8 +704,8 @@ describe('size limits', () => {
 })
 
 describe('a role lost between the scope check and the write', () => {
-  function membershipOf(caller: RecordCaller, workspaceId: string) {
-    return and(eq(workspaceMember.workspaceId, workspaceId), eq(workspaceMember.userId, caller.account.id))
+  function membershipOf(caller: AccountRecordCaller, workspaceId: string) {
+    return and(eq(workspaceMember.workspaceId, workspaceId), eq(workspaceMember.userId, caller.actor.account.id))
   }
 
   it('answers forbidden for a caller demoted to viewer, and writes nothing', async () => {
@@ -798,7 +799,7 @@ describe('a platform admin removed during a hard delete', () => {
     const created = okValue(await service().create(t.editor, t.workspace.slug, testNote(t)))
     okValue(await service().archive(t.editor, t.workspace.slug, created.id, { expectedRevision: 1 }))
     const removeAdmin = async () => {
-      await database.db.delete(platformAdminTable).where(eq(platformAdminTable.accountId, admin.account.id))
+      await database.db.delete(platformAdminTable).where(eq(platformAdminTable.accountId, admin.actor.account.id))
     }
 
     const outcome = await testRecordService(withStepBeforeTransaction(database.db, removeAdmin)).hardDelete(admin, created.id, {
@@ -822,7 +823,7 @@ describe('a platform admin removed while a hard delete is open', () => {
     // Runs inside the delete's transaction, after its admin check, before it commits.
     const removeAdminWhileDeleteIsOpen = async () => {
       const removal = await startTransactionOnOwnConnection(database.db, (tx) =>
-        tx.delete(platformAdminTable).where(eq(platformAdminTable.accountId, admin.account.id)),
+        tx.delete(platformAdminTable).where(eq(platformAdminTable.accountId, admin.actor.account.id)),
       )
       removals.push(removal)
       await waitUntilWaitingOnLock(database.db, removal.pid)
@@ -839,7 +840,7 @@ describe('a platform admin removed while a hard delete is open', () => {
     expect(removals).toHaveLength(1)
     await Promise.all(removals.map((removal) => removal.done))
     expect(await storedRow(created.id)).toBeUndefined()
-    expect(await database.db.select().from(platformAdminTable).where(eq(platformAdminTable.accountId, admin.account.id))).toEqual([])
+    expect(await database.db.select().from(platformAdminTable).where(eq(platformAdminTable.accountId, admin.actor.account.id))).toEqual([])
   })
 })
 

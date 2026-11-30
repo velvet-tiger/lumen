@@ -1,6 +1,6 @@
 import { z } from 'zod'
 
-import type { AuditActor } from '../audit/events.ts'
+import { actorId, auditActorOf } from '../actor.ts'
 import { recordAuditEntry } from '../audit/record.ts'
 import { drizzleAuditWriter } from '../db/auditWrites.ts'
 import type { Database, DatabaseExecutor } from '../db/connection.ts'
@@ -13,7 +13,7 @@ import type { RecordRow } from '../db/recordReads.ts'
 import { updateRecordAtRevision } from '../db/recordWrites.ts'
 import { insertRevision } from '../db/revisionWrites.ts'
 import { listTagsOnRecords } from '../db/tagReads.ts'
-import { lockMembershipForShare } from '../db/workspaceWrites.ts'
+import { lockActorForShare } from '../db/workspaceWrites.ts'
 import { findReachableWorkspace, loadWorkspaceScope } from '../db/workspaceScope.ts'
 import type { ScopedWorkspace, WorkspaceScope } from '../db/workspaceScope.ts'
 import type { Logger } from '../logger.ts'
@@ -170,10 +170,6 @@ function canWrite(role: WorkspaceRole): boolean {
   return role === 'owner' || role === 'editor'
 }
 
-function actorOf(caller: RecordCaller): AuditActor {
-  return { kind: 'account', accountId: caller.account.id, email: caller.account.email }
-}
-
 interface Reached {
   readonly scope: WorkspaceScope
   readonly workspace: ScopedWorkspace
@@ -181,7 +177,7 @@ interface Reached {
 
 /** The workspace, if the caller can reach it, or why not. Moves need editor or owner. */
 async function reach(dependencies: HandbookServiceDependencies, caller: RecordCaller, workspaceSlug: string, access: 'read' | 'write'): Promise<HandbookOutcome<Reached>> {
-  const scope = await loadWorkspaceScope(dependencies.db, caller.account.id, editorOnlyStatusesOf(dependencies.registry))
+  const scope = await loadWorkspaceScope(dependencies.db, caller.actor, editorOnlyStatusesOf(dependencies.registry))
   const workspace = findReachableWorkspace(scope, workspaceSlug)
 
   if (workspace === null) {
@@ -391,7 +387,7 @@ type Committed = { readonly kind: 'written'; readonly value: HandbookPage } | { 
  * removal or demotion waits for the move.
  */
 async function writeAccessRefusal(tx: DatabaseExecutor, caller: RecordCaller, workspaceId: string): Promise<HandbookRefusal | null> {
-  const role = await lockMembershipForShare(tx, workspaceId, caller.account.id)
+  const role = await lockActorForShare(tx, workspaceId, caller.actor)
 
   if (role === null) {
     return 'not_found'
@@ -444,7 +440,7 @@ async function movePage(
     return refused(written.refusal, written.refusal === 'invalid_input' ? [{ path: 'beforeId', message: 'Choose a page directly under the new parent' }] : [])
   }
 
-  dependencies.logger.info('handbook: moved', { workspaceId: target.row.workspaceId, recordId: target.row.id, revision: written.value.revision, by: caller.account.id })
+  dependencies.logger.info('handbook: moved', { workspaceId: target.row.workspaceId, recordId: target.row.id, revision: written.value.revision, by: actorId(caller.actor) })
   return ok(written.value)
 }
 
@@ -526,7 +522,7 @@ async function applyMove(
   await insertRevision(tx, updated, tags.get(updated.id) ?? [], revisionProvenance(caller, move.provenance))
   await recordAuditEntry(drizzleAuditWriter(tx), {
     action: 'page.moved',
-    actor: actorOf(caller),
+    actor: auditActorOf(caller.actor),
     surface: caller.surface,
     workspaceId: workspace.id,
     targetId: updated.id,

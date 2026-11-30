@@ -138,7 +138,7 @@ describe('the database rules on tags', () => {
     const hr = await insertTag(t.workspace.id, 'HR')
     const records = testRecordService(database.db)
     const admin = await recordCaller(database.db, 'tagdb-admin')
-    await grantPlatformAdmin(database.db, admin.account.id)
+    await grantPlatformAdmin(database.db, admin.actor.account.id)
     const note = okValue(await records.create(t.editor, t.workspace.slug, testNote(t, { tagIds: [hr] })))
     const archived = okValue(await records.archive(t.editor, t.workspace.slug, note.id, { expectedRevision: note.revision }))
 

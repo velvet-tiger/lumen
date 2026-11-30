@@ -16,7 +16,9 @@ import type { Logger } from '../logger.ts'
 import { createRecordTypeRegistry } from '../records/recordTypes.ts'
 import type { RecordTypeRegistry } from '../records/recordTypes.ts'
 import { RECORD_TYPES } from '../records/registry.ts'
+import { createApiKeyService } from '../services/apiKeys.ts'
 import { createAuditService } from '../services/audit.ts'
+import type { ApiKeyService } from '../services/apiKeys.ts'
 import type { AuditService } from '../services/audit.ts'
 import { createPlatformAdminService } from '../services/platformAdmin.ts'
 import type { PlatformAdminService } from '../services/platformAdmin.ts'
@@ -202,6 +204,7 @@ export function createTestApp(
     records: createRecordService({ db, registry: recordTypes, logger, now: () => new Date() }),
     recordTypes,
     links: createLinkService({ db, registry: recordTypes, logger, now: () => new Date() }),
+    apiKeys: createApiKeyService({ db, auth, now: () => new Date() }),
     tags: createTagService({ db, registry: recordTypes, logger, now: () => new Date() }),
     handbook: createHandbookService({ db, registry: recordTypes, logger, now: () => new Date() }),
     publicOrigin: config.url,
@@ -293,6 +296,7 @@ export const signedOutAuthenticator: Authenticator = {
   carriesSession: () => false,
   guardsPath: () => false,
   expiredSessionCookies: [],
+  verifyApiKey: () => Promise.resolve({ kind: 'refused' }),
   workspaces: {
     addMember: noWorkspaceChanges,
     updateMemberRole: noWorkspaceChanges,
@@ -386,6 +390,14 @@ export const noTags: TagService = {
 }
 
 /** A handbook service for tests that never reach a page: every call is not_found. */
+/** A key service for tests that never reach a key: every call answers as a stranger would. */
+export const noApiKeys: ApiKeyService = {
+  list: () => Promise.resolve(notFound),
+  create: () => Promise.resolve(notFound),
+  revoke: () => Promise.resolve(notFound),
+  authenticate: () => Promise.resolve({ kind: 'refused' }),
+}
+
 export const noHandbook: HandbookService = {
   readTree: () => Promise.resolve(notFound),
   move: () => Promise.resolve(notFound),

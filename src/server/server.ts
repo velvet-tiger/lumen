@@ -11,6 +11,7 @@ import { connectDatabase } from './db/connection.ts'
 import { createDatabaseProbe } from './db/probe.ts'
 import { createLogger, stdoutSink } from './logger.ts'
 import { RECORD_TYPES } from './records/registry.ts'
+import { createApiKeyService } from './services/apiKeys.ts'
 import { createAuditService } from './services/audit.ts'
 import { createPlatformAdminService } from './services/platformAdmin.ts'
 import { createHandbookService } from './services/handbook.ts'
@@ -64,6 +65,7 @@ function main(): void {
     records: createRecordService({ db: connection.db, registry: RECORD_TYPES, logger, now }),
     recordTypes: RECORD_TYPES,
     links: createLinkService({ db: connection.db, registry: RECORD_TYPES, logger, now }),
+    apiKeys: createApiKeyService({ db: connection.db, auth, now }),
     tags: createTagService({ db: connection.db, registry: RECORD_TYPES, logger, now }),
     handbook: createHandbookService({ db: connection.db, registry: RECORD_TYPES, logger, now }),
     publicOrigin: config.auth.url,

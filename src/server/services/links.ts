@@ -2,7 +2,7 @@ import { randomUUID } from 'node:crypto'
 
 import { z } from 'zod'
 
-import type { AuditActor } from '../audit/events.ts'
+import { actorId, auditActorOf } from '../actor.ts'
 import { recordAuditEntry } from '../audit/record.ts'
 import { drizzleAuditWriter } from '../db/auditWrites.ts'
 import type { Database, DatabaseExecutor } from '../db/connection.ts'
@@ -14,7 +14,7 @@ import { findRecord, findRecordInScope, listLinkTargets, listRecordSummaries } f
 import type { RecordRow, RecordSummaryRow } from '../db/recordReads.ts'
 import { RECORD_LINK_NOTE_MAX_CHARACTERS } from '../db/schema/index.ts'
 import { listDirectoryPersonNamesById } from '../db/personReads.ts'
-import { lockMembershipForShare } from '../db/workspaceWrites.ts'
+import { lockActorForShare } from '../db/workspaceWrites.ts'
 import { findReachableWorkspace, loadWorkspaceScope } from '../db/workspaceScope.ts'
 import type { ScopedWorkspace, WorkspaceScope } from '../db/workspaceScope.ts'
 import type { Logger } from '../logger.ts'
@@ -217,10 +217,6 @@ function canWrite(role: WorkspaceRole): boolean {
   return role === 'owner' || role === 'editor'
 }
 
-function actorOf(caller: RecordCaller): AuditActor {
-  return { kind: 'account', accountId: caller.account.id, email: caller.account.email }
-}
-
 interface Reached {
   readonly scope: WorkspaceScope
   readonly workspace: ScopedWorkspace
@@ -236,7 +232,7 @@ async function reachRecord(
   access: 'read' | 'write',
 ): Promise<LinkOutcome<Reached>> {
   const { workspaceSlug, recordId } = target
-  const scope = await loadWorkspaceScope(db, caller.account.id, editorOnlyStatusesOf(registry))
+  const scope = await loadWorkspaceScope(db, caller.actor, editorOnlyStatusesOf(registry))
   const workspace = findReachableWorkspace(scope, workspaceSlug)
 
   if (workspace === null) {
@@ -485,7 +481,7 @@ async function refusingOnConstraint<Value>(write: () => Promise<Committed<Value>
  * committed first stops it. Null when the write may go ahead.
  */
 async function writeAccessRefusal(tx: DatabaseExecutor, caller: RecordCaller, workspaceId: string): Promise<LinkRefusal | null> {
-  const role = await lockMembershipForShare(tx, workspaceId, caller.account.id)
+  const role = await lockActorForShare(tx, workspaceId, caller.actor)
 
   if (role === null) {
     return 'not_found'
@@ -505,7 +501,7 @@ async function endsRefusal(tx: DatabaseExecutor, caller: RecordCaller, prepared:
   const { scope, record } = prepared.reached
 
   // Any role in the target's workspace is enough to link to it.
-  if ((await lockMembershipForShare(tx, prepared.target.workspaceId, caller.account.id)) === null) {
+  if ((await lockActorForShare(tx, prepared.target.workspaceId, caller.actor)) === null) {
     return 'not_found'
   }
 
@@ -528,7 +524,7 @@ async function endsRefusal(tx: DatabaseExecutor, caller: RecordCaller, prepared:
 function auditEntryFor(caller: RecordCaller, action: 'link.created' | 'link.deleted', link: LinkRow) {
   return {
     action,
-    actor: actorOf(caller),
+    actor: auditActorOf(caller.actor),
     surface: caller.surface,
     workspaceId: link.workspaceId,
     targetId: link.id,
@@ -538,7 +534,7 @@ function auditEntryFor(caller: RecordCaller, action: 'link.created' | 'link.dele
 
 /** What the log stream gets about a link write: ids and the kind. */
 function logFields(caller: RecordCaller, link: LinkRow): Readonly<Record<string, string>> {
-  return { workspaceId: link.workspaceId, linkId: link.id, sourceId: link.sourceId, targetId: link.targetId, kind: link.kind, by: caller.account.id }
+  return { workspaceId: link.workspaceId, linkId: link.id, sourceId: link.sourceId, targetId: link.targetId, kind: link.kind, by: actorId(caller.actor) }
 }
 
 async function createLink(
@@ -572,7 +568,7 @@ async function createLink(
         kind: declared.kind,
         note,
         createdAt: dependencies.now(),
-        createdBy: caller.account.id,
+        createdBy: caller.actor.kind === 'account' ? caller.actor.account.id : null,
       })
 
       await recordAuditEntry(drizzleAuditWriter(tx), auditEntryFor(caller, 'link.created', link))
@@ -692,7 +688,7 @@ async function listTargets(dependencies: LinkServiceDependencies, caller: Record
     return refused('unknown_type')
   }
 
-  const scope = await loadWorkspaceScope(dependencies.db, caller.account.id, editorOnlyStatusesOf(dependencies.registry))
+  const scope = await loadWorkspaceScope(dependencies.db, caller.actor, editorOnlyStatusesOf(dependencies.registry))
   const rows = await listLinkTargets(dependencies.db, scope, name.data, LINK_TARGETS_MAX + 1)
 
   return ok({

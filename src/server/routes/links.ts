@@ -6,7 +6,7 @@ import { z } from 'zod'
 import type { RecordIssue } from '../records/recordRules.ts'
 import type { LinkEndView, LinkRefusal, LinkService, LinkView, RecordLinks } from '../services/links.ts'
 import type { RecordCaller } from '../services/records.ts'
-import { requireSession, surfaceOf } from './requireSession.ts'
+import { requireCaller, surfaceOf } from './requireSession.ts'
 import type { SessionCheckDependencies, SessionVariables } from './requireSession.ts'
 import { idSchema, invalidRequest, noStore, readBody, requireSameOriginForCookies, slugSchema } from './requestRules.ts'
 import { WORKSPACES_PATH } from './workspaces.ts'
@@ -71,7 +71,7 @@ function refusal(c: Context, reason: LinkRefusal, issues: readonly RecordIssue[]
 }
 
 function caller(c: Context<Env>): RecordCaller {
-  return { account: c.get('account'), surface: surfaceOf(c.get('credential')) }
+  return { actor: c.get('actor'), surface: surfaceOf(c.get('credential')) }
 }
 
 /**
@@ -117,9 +117,9 @@ export function linkRoutes(dependencies: LinkRouteDependencies): Hono<Env> {
   const { links } = dependencies
   const limitBody = bodyLimit({ maxSize: LINK_REQUEST_MAX_BYTES, onError: (c) => c.json({ error: 'too_large' }, 413) })
 
-  // `/*` also matches the bare path in Hono. requireSession runs once per request.
+  // `/*` also matches the bare path in Hono. requireCaller runs once per request.
   for (const path of [`${LINKS_PATH}/*`, `${LINK_TARGETS_PATH}/*`]) {
-    routes.use(path, noStore, requireSession(dependencies), requireSameOriginForCookies(dependencies.publicOrigin), limitBody)
+    routes.use(path, noStore, requireCaller(dependencies), requireSameOriginForCookies(dependencies.publicOrigin), limitBody)
   }
 
   routes.get(LINK_TARGETS_PATH, async (c) => {

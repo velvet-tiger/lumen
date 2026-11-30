@@ -5,7 +5,7 @@ import { afterAll, beforeAll, describe, expect, it } from 'vitest'
 import { grantPlatformAdmin } from '../auth/platformAdmins.ts'
 import { findRecord } from '../db/recordReads.ts'
 import { listLinkEnds, listOwnedEnds } from '../db/linkReads.ts'
-import { loadWorkspaceScope } from '../db/workspaceScope.ts'
+import { loadAccountWorkspaceScope } from '../db/workspaceScope.ts'
 import { editorOnlyStatusesOf } from '../records/recordTypes.ts'
 import { RECORD_TYPES } from '../records/registry.ts'
 import { uniqueEmail } from '../testing/auth.ts'
@@ -21,8 +21,9 @@ import type { HandbookService } from './handbook.ts'
 import { createLinkService } from './links.ts'
 import type { LinkService } from './links.ts'
 import { createRecordService } from './records.ts'
-import type { CreateRecordInput, RecordCaller, RecordService, RecordView } from './records.ts'
+import type { CreateRecordInput, RecordService, RecordView } from './records.ts'
 import { createTagService } from './tags.ts'
+import type { AccountRecordCaller } from '../testing/records.ts'
 
 /**
  * Draft pages are seen by editors and owners only (LIT-27, ADR-0011). To a
@@ -57,21 +58,21 @@ function handbook(): HandbookService {
   return createHandbookService({ db: database.db, registry: RECORD_TYPES, logger: silentLogger, now: () => new Date() })
 }
 
-async function member(workspace: TestWorkspace, label: string, role: WorkspaceRole): Promise<RecordCaller> {
+async function member(workspace: TestWorkspace, label: string, role: WorkspaceRole): Promise<AccountRecordCaller> {
   const caller = await recordCaller(database.db, label)
 
-  await addMembership(database.db, workspace.id, caller.account.id, role)
+  await addMembership(database.db, workspace.id, caller.actor.account.id, role)
   return caller
 }
 
 interface DraftWorld {
   readonly workspace: TestWorkspace
   readonly directory: TestWorkspace
-  readonly editor: RecordCaller
+  readonly editor: AccountRecordCaller
   /** A viewer here, and a member of Company, so they can open the Person's page. */
-  readonly viewer: RecordCaller
+  readonly viewer: AccountRecordCaller
   /** A viewer here who is also a platform admin. */
-  readonly adminViewer: RecordCaller
+  readonly adminViewer: AccountRecordCaller
   readonly person: RecordView
   readonly draft: RecordView
   /** Published, under the draft. */
@@ -92,11 +93,11 @@ async function world(label: string): Promise<DraftWorld> {
   const editor = await member(workspace, `${label}-editor`, 'editor')
   const viewer = await member(workspace, `${label}-viewer`, 'viewer')
   const adminViewer = await member(workspace, `${label}-admin-viewer`, 'viewer')
-  await grantPlatformAdmin(database.db, adminViewer.account.id)
+  await grantPlatformAdmin(database.db, adminViewer.actor.account.id)
   const directory = await ensureDirectoryWorkspace(database.db)
   const directoryOwner = await member(directory, `${label}-directory-owner`, 'owner')
-  await addMembership(database.db, directory.id, viewer.account.id, 'viewer')
-  await addMembership(database.db, directory.id, editor.account.id, 'viewer')
+  await addMembership(database.db, directory.id, viewer.actor.account.id, 'viewer')
+  await addMembership(database.db, directory.id, editor.actor.account.id, 'viewer')
   const person = okValue(
     await records().create(directoryOwner, directory.slug, {
       type: 'person',
@@ -139,7 +140,7 @@ describe('a draft page, read by a viewer of its workspace', () => {
 
   it('is left out of lists, even when the list asks for drafts', async () => {
     const w = await world('draft-list')
-    const list = (caller: RecordCaller, status?: string) =>
+    const list = (caller: AccountRecordCaller, status?: string) =>
       records().list(caller, w.workspace.slug, { type: 'page', ...(status === undefined ? {} : { status }) })
 
     const all = okValue(await list(w.viewer))
@@ -169,7 +170,7 @@ describe('a draft page, read by a viewer of its workspace', () => {
 
   it('is left out by the link reads themselves, so a list’s limit counts only the ends shown', async () => {
     const w = await world('draft-link-reads')
-    const scope = await loadWorkspaceScope(database.db, w.viewer.account.id, editorOnlyStatusesOf(RECORD_TYPES))
+    const scope = await loadAccountWorkspaceScope(database.db, w.viewer.actor.account.id, editorOnlyStatusesOf(RECORD_TYPES))
     const project = await findRecord(database.db, scope, w.workspace.id, w.project.id)
     const person = await findRecord(database.db, scope, w.directory.id, w.person.id)
 
@@ -202,7 +203,7 @@ describe('a draft page, read by a viewer of its workspace', () => {
     const w = await world('draft-targets')
     // An editor in another workspace who is only a viewer here.
     const elsewhere = await createTestWorkspace(database.db, 'draft-targets-elsewhere')
-    await addMembership(database.db, elsewhere.id, w.viewer.account.id, 'owner')
+    await addMembership(database.db, elsewhere.id, w.viewer.actor.account.id, 'owner')
     const theirs = okValue(await records().create(w.viewer, elsewhere.slug, page(w, 'Their page')))
 
     const targets = okValue(await links().listTargets(w.viewer, 'page'))
@@ -255,7 +256,7 @@ describe('a draft page, read by a viewer of its workspace', () => {
     const hr = okValue(await tags.create(w.editor, w.workspace.slug, { name: 'HR' }))
     okValue(await records().update(w.editor, w.workspace.slug, w.draft.id, { expectedRevision: w.draft.revision, changes: { tagIds: [hr.id] } }))
     okValue(await records().update(w.editor, w.workspace.slug, w.published.id, { expectedRevision: w.published.revision, changes: { tagIds: [hr.id] } }))
-    const count = async (caller: RecordCaller) => okValue(await tags.list(caller, w.workspace.slug, {})).find((t) => t.id === hr.id)?.records
+    const count = async (caller: AccountRecordCaller) => okValue(await tags.list(caller, w.workspace.slug, {})).find((t) => t.id === hr.id)?.records
 
     expect(await count(w.viewer)).toBe(1)
     expect(await count(w.editor)).toBe(2)

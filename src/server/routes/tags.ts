@@ -6,7 +6,7 @@ import { z } from 'zod'
 import type { RecordIssue } from '../records/recordRules.ts'
 import type { RecordCaller } from '../services/records.ts'
 import type { TagOutcome, TagRefusal, TagService, TagView } from '../services/tags.ts'
-import { requireSession, surfaceOf } from './requireSession.ts'
+import { requireCaller, surfaceOf } from './requireSession.ts'
 import type { SessionCheckDependencies, SessionVariables } from './requireSession.ts'
 import { idSchema, invalidRequest, noStore, readBody, requireSameOriginForCookies, slugSchema } from './requestRules.ts'
 import { WORKSPACES_PATH } from './workspaces.ts'
@@ -67,7 +67,7 @@ function refusal(c: Context, reason: TagRefusal, issues: readonly RecordIssue[] 
 }
 
 function caller(c: Context<Env>): RecordCaller {
-  return { account: c.get('account'), surface: surfaceOf(c.get('credential')) }
+  return { actor: c.get('actor'), surface: surfaceOf(c.get('credential')) }
 }
 
 /** A tag as JSON: times as ISO 8601. */
@@ -102,8 +102,8 @@ export function tagRoutes(dependencies: TagRouteDependencies): Hono<Env> {
   const { tags } = dependencies
   const limitBody = bodyLimit({ maxSize: TAG_REQUEST_MAX_BYTES, onError: (c) => c.json({ error: 'too_large' }, 413) })
 
-  // `/*` also matches the bare path in Hono. requireSession runs once per request.
-  routes.use(`${TAGS_PATH}/*`, noStore, requireSession(dependencies), requireSameOriginForCookies(dependencies.publicOrigin), limitBody)
+  // `/*` also matches the bare path in Hono. requireCaller runs once per request.
+  routes.use(`${TAGS_PATH}/*`, noStore, requireCaller(dependencies), requireSameOriginForCookies(dependencies.publicOrigin), limitBody)
 
   routes.get(TAGS_PATH, async (c) => {
     const slug = slugSchema.safeParse(c.req.param('slug'))

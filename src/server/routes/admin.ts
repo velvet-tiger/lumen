@@ -6,7 +6,7 @@ import { z } from 'zod'
 import type { InvitationRow, MemberRow } from '../db/workspaceReads.ts'
 import type { PlatformAdminCaller, PlatformAdminRefusal, PlatformAdminService } from '../services/platformAdmin.ts'
 import { workspaceRoleSchema } from '../workspaceRole.ts'
-import { requireSession, surfaceOf } from './requireSession.ts'
+import { accountOf, requireSession, surfaceOf } from './requireSession.ts'
 import type { SessionCheckDependencies, SessionVariables } from './requireSession.ts'
 import { idSchema, invalidRequest, noStore, readBody, requireSameOriginForCookies, slugSchema } from './requestRules.ts'
 
@@ -68,7 +68,7 @@ function refusal(c: Context, reason: PlatformAdminRefusal): Response {
 }
 
 function caller(c: Context<Env>): PlatformAdminCaller {
-  return { account: c.get('account'), surface: surfaceOf(c.get('credential')) }
+  return { account: accountOf(c), surface: surfaceOf(c.get('credential')) }
 }
 
 function memberJson(member: MemberRow) {
@@ -82,7 +82,7 @@ function invitationJson(invitation: InvitationRow) {
 /** 404 for anyone who is not a platform admin, before anything else about the request is looked at. */
 function requirePlatformAdmin(admin: PlatformAdminService) {
   return createMiddleware<Env>(async (c, next) => {
-    if (!(await admin.isPlatformAdmin(c.get('account').id))) {
+    if (!(await admin.isPlatformAdmin(accountOf(c).id))) {
       return refusal(c, 'not_found')
     }
 

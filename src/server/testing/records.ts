@@ -81,12 +81,17 @@ export const TEST_EVENT_TYPE: RecordTypeDefinition = {
 
 export const testRecordTypes = createRecordTypeRegistry([TEST_NOTE_TYPE, TEST_PERSON_TYPE, TEST_EVENT_TYPE])
 
+/** A caller that is a signed-in account, so a test can read its account id. */
+export interface AccountRecordCaller extends RecordCaller {
+  readonly actor: Extract<RecordCaller['actor'], { readonly kind: 'account' }>
+}
+
 /** An account written straight into the table, as a caller on the API surface. */
-export async function recordCaller(db: Database, label: string, surface: AuditSurface = 'api'): Promise<RecordCaller> {
+export async function recordCaller(db: Database, label: string, surface: AuditSurface = 'api'): Promise<AccountRecordCaller> {
   const account = { id: randomUUID(), name: label, email: uniqueEmail(label) }
 
   await db.insert(user).values(account)
-  return { account, surface }
+  return { actor: { kind: 'account', account }, surface }
 }
 
 /** The record service over the test types, with the real clock unless `now` is given. */
@@ -111,21 +116,21 @@ export function okValue<Value>(outcome: { readonly kind: 'ok'; readonly value: V
 /** A workspace with one member in each role, and a Person in it to own notes. */
 export interface RecordTeam {
   readonly workspace: TestWorkspace
-  readonly owner: RecordCaller
-  readonly editor: RecordCaller
-  readonly viewer: RecordCaller
+  readonly owner: AccountRecordCaller
+  readonly editor: AccountRecordCaller
+  readonly viewer: AccountRecordCaller
   /** In Company, the directory workspace, not in `workspace` (plan §3). */
   readonly person: RecordView
   /** Company. */
   readonly directory: TestWorkspace
   /** An owner of Company only, to write the team's Persons. */
-  readonly directoryOwner: RecordCaller
+  readonly directoryOwner: AccountRecordCaller
 }
 
-async function member(db: Database, workspaceId: string, label: string, role: WorkspaceRole): Promise<RecordCaller> {
+async function member(db: Database, workspaceId: string, label: string, role: WorkspaceRole): Promise<AccountRecordCaller> {
   const caller = await recordCaller(db, label)
 
-  await addMembership(db, workspaceId, caller.account.id, role)
+  await addMembership(db, workspaceId, caller.actor.account.id, role)
   return caller
 }
 

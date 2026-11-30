@@ -17,8 +17,9 @@ import type { RecordTeam } from '../testing/records.ts'
 import { addMembership, createTestWorkspace, ensureDirectoryWorkspace } from '../testing/workspaces.ts'
 import { createHandbookService } from './handbook.ts'
 import { createRecordService } from './records.ts'
-import type { CreateRecordInput, RecordCaller, RecordView } from './records.ts'
+import type { CreateRecordInput, RecordView } from './records.ts'
 import { createTagService } from './tags.ts'
+import type { AccountRecordCaller } from '../testing/records.ts'
 
 /**
  * Revisions (LIT-21, ADR-0013): every write keeps exactly one full copy of
@@ -85,7 +86,7 @@ describe('every write keeps one revision', () => {
       archived: false,
       tags: [{ id: legal, name: 'Legal' }],
       actorKind: 'account',
-      actorAccountId: t.editor.account.id,
+      actorAccountId: t.editor.actor.account.id,
       actorCredentialId: null,
       surface: 'api',
       summary: 'First draft',
@@ -93,7 +94,7 @@ describe('every write keeps one revision', () => {
       revertedFrom: null,
     })
     expect(rows[1]).toMatchObject({ body: 'v2', tags: [], summary: null, sources: [] })
-    expect(rows[2]).toMatchObject({ archived: true, actorAccountId: t.owner.account.id, summary: 'No longer used' })
+    expect(rows[2]).toMatchObject({ archived: true, actorAccountId: t.owner.actor.account.id, summary: 'No longer used' })
     expect(rows[3]).toMatchObject({ archived: false, sources: ['LIT-21'] })
     expect(rows[0]?.createdAt.toISOString()).toBe(created.createdAt.toISOString())
   })
@@ -142,7 +143,7 @@ describe('every write keeps one revision', () => {
 describe('provenance', () => {
   it('refuses a write from MCP without a summary and a source, and keeps both when given', async () => {
     const t = await team('rev-mcp')
-    const agent: RecordCaller = { ...t.editor, surface: 'mcp' }
+    const agent: AccountRecordCaller = { ...t.editor, surface: 'mcp' }
 
     const missing = await records().create(agent, t.workspace.slug, testNote(t))
     expect(missing).toMatchObject({ kind: 'refused', refusal: 'provenance_required' })
@@ -185,7 +186,7 @@ describe('reading history', () => {
     const first = okValue(await records().listRevisions(t.viewer, t.workspace.slug, created.id, { limit: 3 }))
     expect(first.revisions.map((revision) => revision.revision)).toEqual([4, 3, 2])
     expect(first.hiddenCount).toBe(0)
-    expect(first.revisions[0]).toMatchObject({ actor: { kind: 'account', accountId: t.editor.account.id, name: t.editor.account.name }, surface: 'api', title: 'Backup policy' })
+    expect(first.revisions[0]).toMatchObject({ actor: { kind: 'account', accountId: t.editor.actor.account.id, name: t.editor.actor.account.name }, surface: 'api', title: 'Backup policy' })
     expect(first.nextCursor).toBe('2')
 
     const second = okValue(await records().listRevisions(t.viewer, t.workspace.slug, created.id, { cursor: first.nextCursor ?? '', limit: 3 }))
@@ -346,7 +347,7 @@ describe('the record_revision table', () => {
   it('goes with its record on a hard delete, while the audit entry stays', async () => {
     const t = await team('rev-delete')
     const admin = await recordCaller(database.db, 'rev-delete-admin')
-    await grantPlatformAdmin(database.db, admin.account.id)
+    await grantPlatformAdmin(database.db, admin.actor.account.id)
     const created = okValue(await records().create(t.editor, t.workspace.slug, testNote(t)))
     okValue(await records().archive(t.editor, t.workspace.slug, created.id, { expectedRevision: 1 }))
 
@@ -361,10 +362,10 @@ describe('pages: moves, drafts and reverts (production types)', () => {
   const pageRecords = () => createRecordService({ db: database.db, registry: RECORD_TYPES, logger: silentLogger, now: () => new Date() })
   const handbook = () => createHandbookService({ db: database.db, registry: RECORD_TYPES, logger: silentLogger, now: () => new Date() })
 
-  async function member(workspaceId: string, label: string, role: 'owner' | 'editor' | 'viewer'): Promise<RecordCaller> {
+  async function member(workspaceId: string, label: string, role: 'owner' | 'editor' | 'viewer'): Promise<AccountRecordCaller> {
     const caller = await recordCaller(database.db, label)
 
-    await addMembership(database.db, workspaceId, caller.account.id, role)
+    await addMembership(database.db, workspaceId, caller.actor.account.id, role)
     return caller
   }
 

@@ -13,6 +13,7 @@ import {
   signInWithGoogle,
   testAuthConfig,
   testClientIp,
+  noApiKeys,
   uniqueEmail,
   workspaceClaims,
 } from '../testing/auth.ts'
@@ -323,7 +324,7 @@ describe('Google sign-in', () => {
         },
         now: () => new Date(),
       }),
-      sessionAccess: noSessionAccess, workspaces: noWorkspaces, audit: noAuditLog, admin: noPlatformAdmins, records: noRecords, recordTypes: noRecordTypes, links: noLinks, tags: noTags, handbook: noHandbook, publicOrigin: testAuthConfig.url,
+      sessionAccess: noSessionAccess, workspaces: noWorkspaces, audit: noAuditLog, admin: noPlatformAdmins, records: noRecords, recordTypes: noRecordTypes, links: noLinks, tags: noTags, handbook: noHandbook, apiKeys: noApiKeys, publicOrigin: testAuthConfig.url,
       webDirectory: null,
     })
 

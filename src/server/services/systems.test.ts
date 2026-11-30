@@ -15,7 +15,8 @@ import type { WorkspaceRole } from '../workspaceRole.ts'
 import { createLinkService } from './links.ts'
 import type { LinkService, LinkView } from './links.ts'
 import { createRecordService } from './records.ts'
-import type { CreateRecordInput, RecordCaller, RecordService, RecordView } from './records.ts'
+import type { CreateRecordInput, RecordService, RecordView } from './records.ts'
+import type { AccountRecordCaller } from '../testing/records.ts'
 
 /**
  * The System type end to end, with the production registry against real
@@ -35,10 +36,10 @@ afterAll(async () => {
   await database.close()
 })
 
-async function member(workspace: TestWorkspace, label: string, role: WorkspaceRole): Promise<RecordCaller> {
+async function member(workspace: TestWorkspace, label: string, role: WorkspaceRole): Promise<AccountRecordCaller> {
   const caller = await recordCaller(database.db, label)
 
-  await addMembership(database.db, workspace.id, caller.account.id, role)
+  await addMembership(database.db, workspace.id, caller.actor.account.id, role)
   return caller
 }
 
@@ -53,9 +54,9 @@ function links(): LinkService {
 interface SystemWorld {
   /** A Literad-like workspace, not Company. */
   readonly workspace: TestWorkspace
-  readonly editor: RecordCaller
+  readonly editor: AccountRecordCaller
   readonly directory: TestWorkspace
-  readonly directoryOwner: RecordCaller
+  readonly directoryOwner: AccountRecordCaller
   /** A current Person in Company. */
   readonly person: RecordView
 }
@@ -168,7 +169,7 @@ describe('systems with the production types', () => {
     // The Project lives in another workspace, where the editor can read.
     const other = await createTestWorkspace(database.db, 'system-links-nextrad')
     const otherOwner = await member(other, 'system-links-other-owner', 'owner')
-    await addMembership(database.db, other.id, w.editor.account.id, 'viewer')
+    await addMembership(database.db, other.id, w.editor.actor.account.id, 'viewer')
     const project = okValue(
       await service.create(otherOwner, other.slug, { type: 'project', title: 'Ravana', status: 'active', ownerId: w.person.id, body: '', fields: {} }),
     )
@@ -247,7 +248,7 @@ describe('systems with the production types', () => {
     const w = await world('system-grantor-delete')
     const service = records()
     const admin = await recordCaller(database.db, 'system-grantor-delete-admin')
-    await grantPlatformAdmin(database.db, admin.account.id)
+    await grantPlatformAdmin(database.db, admin.actor.account.id)
     // Another Person owns the system, so only the access grantor field names this one.
     const owner = okValue(
       await service.create(w.directoryOwner, w.directory.slug, {

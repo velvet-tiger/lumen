@@ -4,6 +4,7 @@
  *
  * Export each table from here as it is added, then run `make db-generate`.
  */
+export { workspaceApiKey } from './apiKeys.ts'
 export { AUDIT_ACTOR_KINDS, AUDIT_SURFACES, auditEntry } from './audit.ts'
 export { account, invitation, session, user, verification } from './auth.ts'
 export { RECORD_LINK_KIND_PATTERN, RECORD_LINK_NOTE_MAX_CHARACTERS, recordLink } from './links.ts'

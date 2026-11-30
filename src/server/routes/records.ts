@@ -12,7 +12,7 @@ import { RECORD_CURSOR_MAX_CHARACTERS } from '../services/records.ts'
 import type { ListRecordsInput, PersonPage, RecordCaller, RecordRefusal, RecordService, RecordView, RecordWriteOutcome } from '../services/records.ts'
 import { REVISION_CURSOR_MAX_CHARACTERS } from '../services/revisionHistory.ts'
 import type { RevisionSummaryView, RevisionView } from '../services/revisionHistory.ts'
-import { requireSession, surfaceOf } from './requireSession.ts'
+import { requireCaller, requireSession, surfaceOf } from './requireSession.ts'
 import type { SessionCheckDependencies, SessionVariables } from './requireSession.ts'
 import { idSchema, invalidRequest, noStore, readBody, requireSameOriginForCookies, slugSchema } from './requestRules.ts'
 import { WORKSPACES_PATH } from './workspaces.ts'
@@ -212,7 +212,7 @@ function refusal(c: Context, reason: RecordRefusal, issues: readonly RecordIssue
 }
 
 function caller(c: Context<Env>): RecordCaller {
-  return { account: c.get('account'), surface: surfaceOf(c.get('credential')) }
+  return { actor: c.get('actor'), surface: surfaceOf(c.get('credential')) }
 }
 
 /** A record as JSON: times as ISO 8601. */
@@ -420,10 +420,13 @@ export function recordRoutes(dependencies: RecordRouteDependencies): Hono<Env> {
   const limitBody = bodyLimit({ maxSize: RECORD_REQUEST_MAX_BYTES, onError: (c) => c.json({ error: 'too_large' }, 413) })
 
   // `/*` also matches the bare path in Hono. Under /v1/workspaces the
-  // workspace routes' checks run too; requireSession runs once per request.
-  for (const path of [`${RECORDS_PATH}/*`, `${RECORD_TYPES_PATH}/*`, `${OWNER_CANDIDATES_PATH}/*`, `${PEOPLE_PATH}/*`]) {
-    routes.use(path, noStore, requireSession(dependencies), requireSameOriginForCookies(dependencies.publicOrigin), limitBody)
+  // workspace routes' checks run too; each guard runs once per request. Keys
+  // reach the record routes, the type list and owner candidates. A Person's page
+  // is a person's own view, so only a session reaches it.
+  for (const path of [`${RECORDS_PATH}/*`, `${RECORD_TYPES_PATH}/*`, `${OWNER_CANDIDATES_PATH}/*`]) {
+    routes.use(path, noStore, requireCaller(dependencies), requireSameOriginForCookies(dependencies.publicOrigin), limitBody)
   }
+  routes.use(`${PEOPLE_PATH}/*`, noStore, requireSession(dependencies), requireSameOriginForCookies(dependencies.publicOrigin), limitBody)
 
   routes.get(RECORD_TYPES_PATH, (c) => c.json({ types: listRecordTypes(registry) }, 200))
 

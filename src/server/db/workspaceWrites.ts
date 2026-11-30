@@ -1,9 +1,10 @@
 import { and, eq } from 'drizzle-orm'
 
+import type { Actor } from '../actor.ts'
 import { workspaceRoleSchema } from '../workspaceRole.ts'
 import type { WorkspaceRole } from '../workspaceRole.ts'
 import type { DatabaseExecutor } from './connection.ts'
-import { workspaceMember } from './schema/index.ts'
+import { workspaceApiKey, workspaceMember } from './schema/index.ts'
 
 /**
  * Locks one membership row until the transaction ends, and reads its role.
@@ -37,6 +38,29 @@ export async function lockMembershipForShare(
     .for('share')
 
   // The role CHECK constraint allows only Lumen's roles, so a parse failure is a broken constraint.
+  return row === undefined ? null : workspaceRoleSchema.parse(row.role)
+}
+
+/**
+ * The role an actor holds in a workspace, locked for share until the transaction
+ * ends (LIT-36). For a key, the lock is on the key's row, and a revoked key
+ * (`enabled` false) holds no role. A key holds a role in its own workspace only.
+ */
+export async function lockActorForShare(tx: DatabaseExecutor, workspaceId: string, actor: Actor): Promise<WorkspaceRole | null> {
+  if (actor.kind === 'account') {
+    return lockMembershipForShare(tx, workspaceId, actor.account.id)
+  }
+
+  if (actor.key.workspaceId !== workspaceId) {
+    return null
+  }
+
+  const [row] = await tx
+    .select({ role: workspaceApiKey.role })
+    .from(workspaceApiKey)
+    .where(and(eq(workspaceApiKey.id, actor.key.keyId), eq(workspaceApiKey.workspaceId, workspaceId), eq(workspaceApiKey.enabled, true)))
+    .for('share')
+
   return row === undefined ? null : workspaceRoleSchema.parse(row.role)
 }
 

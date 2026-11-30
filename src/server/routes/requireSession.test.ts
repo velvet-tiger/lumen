@@ -4,11 +4,11 @@ import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from 'vitest
 
 import { createInvitation } from '../auth/invitations.ts'
 import { invitation, session, user } from '../db/schema/index.ts'
-import { createTestApp, signedOutAuthenticator, signInWithGoogle, testAuthConfig, testClientIp, uniqueEmail, workspaceClaims } from '../testing/auth.ts'
+import { createTestApp, noApiKeys, signedOutAuthenticator, signInWithGoogle, testAuthConfig, testClientIp, uniqueEmail, workspaceClaims } from '../testing/auth.ts'
 import { connectTestDatabase } from '../testing/database.ts'
 import type { TestDatabase } from '../testing/database.ts'
 import { silentLogger } from '../testing/logger.ts'
-import { requireSession } from './requireSession.ts'
+import { accountOf, requireSession } from './requireSession.ts'
 import type { SessionVariables } from './requireSession.ts'
 
 /**
@@ -191,12 +191,13 @@ describe('two route groups guarding one path', () => {
       auth: { ...signedOutAuthenticator, lookUpSession },
       access: { allowedDomains: ['example.com'], isInvited: () => Promise.resolve(true) },
       logger: silentLogger,
+      apiKeys: noApiKeys,
     }
     const outer = new Hono<{ Variables: SessionVariables }>()
     outer.use('/v1/things/*', requireSession(dependencies))
     const inner = new Hono<{ Variables: SessionVariables }>()
     inner.use('/v1/things/:id/parts/*', requireSession(dependencies))
-    inner.get('/v1/things/:id/parts', (c) => c.json({ account: c.get('account').id }))
+    inner.get('/v1/things/:id/parts', (c) => c.json({ account: accountOf(c).id }))
     const app = new Hono()
     app.route('/', outer)
     app.route('/', inner)

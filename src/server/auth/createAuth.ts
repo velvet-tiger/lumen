@@ -18,12 +18,14 @@ import {
   user,
   verification,
   workspace,
+  workspaceApiKey,
   workspaceInvitation,
   workspaceMember,
 } from '../db/schema/index.ts'
 import type { Logger } from '../logger.ts'
 import { safeErrorMessage } from '../safeErrorMessage.ts'
 import type { WorkspaceRole } from '../workspaceRole.ts'
+import { apiKeyPlugin, apiKeyPluginPaths } from './apiKeyPlugin.ts'
 import { adapterAuditWriter, AUDIT_MODEL, auditLogPlugin } from './auditLogPlugin.ts'
 import { createBetterAuthLogger } from './betterAuthLogger.ts'
 import type { InvitationLookup } from './invitations.ts'
@@ -272,7 +274,12 @@ export interface Authenticator {
   readonly expiredSessionCookies: readonly string[]
   /** Workspace changes through the organization plugin. */
   readonly workspaces: WorkspaceChanges
+  /** Checks a key's secret. Refuses a key that is disabled, deleted or unknown. */
+  readonly verifyApiKey: (secret: string) => Promise<ApiKeyCheck>
 }
+
+/** Whether a secret names a live key, and if so which key and workspace it belongs to. */
+export type ApiKeyCheck = { readonly kind: 'valid'; readonly keyId: string; readonly workspaceId: string } | { readonly kind: 'refused' }
 
 export interface AuthDependencies {
   readonly config: AuthConfig
@@ -308,6 +315,7 @@ function authOptions(dependencies: AuthDependencies) {
   const { config, db, logger, invitations, now } = dependencies
   const publicUrl = new URL(config.url)
   const workspaces = workspacePlugin({ mayCreateWorkspace: (accountId) => isPlatformAdmin(db, accountId) })
+  const apiKeys = apiKeyPlugin()
 
   return {
     appName: 'Lumen',
@@ -317,17 +325,17 @@ function authOptions(dependencies: AuthDependencies) {
     trustedOrigins: [publicUrl.origin],
     database: drizzleAdapter(db, {
       provider: 'pg',
-      schema: { user, session, account, verification, workspace, workspaceMember, workspaceInvitation, [AUDIT_MODEL]: auditEntry },
+      schema: { user, session, account, verification, workspace, workspaceMember, workspaceInvitation, workspaceApiKey, [AUDIT_MODEL]: auditEntry },
       // Creating an account writes a user and its Google account. Without a
       // transaction a failure between the two leaves a user who cannot sign in.
       transaction: true,
     }),
-    plugins: [workspaces, auditLogPlugin()],
+    plugins: [workspaces, apiKeys, auditLogPlugin()],
     // The plugin's HTTP paths answer 404. Lumen's routes are the only way in
     // to workspaces, and they call the plugin server-side (ADR-0003).
     // update-user is closed too: a person's name comes from Google, and
     // other members see it, so nobody may set their own.
-    disabledPaths: [...workspacePluginPaths(workspaces), ...CLOSED_CORE_PATHS],
+    disabledPaths: [...workspacePluginPaths(workspaces), ...apiKeyPluginPaths(apiKeys), ...CLOSED_CORE_PATHS],
     emailAndPassword: { enabled: false },
     session: {
       expiresIn: SESSION_LIFETIME_SECONDS,
@@ -593,6 +601,17 @@ async function changesRecorded<Value>(
   return change(async () => await runWithTransaction(adapter, () => run(record)))
 }
 
+/** Asks the plugin whether a secret names a live key. Reads only, apart from the plugin's last-request time. */
+async function verifyApiKey(auth: BetterAuthInstance, secret: string): Promise<ApiKeyCheck> {
+  const result = await auth.api.verifyApiKey({ body: { key: secret } })
+
+  if (!result.valid || result.key === null) {
+    return { kind: 'refused' }
+  }
+
+  return { kind: 'valid', keyId: result.key.id, workspaceId: result.key.referenceId }
+}
+
 function workspaceChanges(auth: BetterAuthInstance): WorkspaceChanges {
   return {
     addMember: (input, audit) =>
@@ -760,5 +779,6 @@ export function createAuth(dependencies: AuthDependencies): Authenticator {
     ],
 
     workspaces: workspaceChanges(auth),
+    verifyApiKey: (secret) => verifyApiKey(auth, secret),
   }
 }

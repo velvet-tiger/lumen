@@ -4,7 +4,7 @@ import type { AuditService } from '../services/audit.ts'
 import type { PlatformAdminService } from '../services/platformAdmin.ts'
 import { describeSession } from '../services/session.ts'
 import type { WorkspaceService } from '../services/workspaces.ts'
-import { requireSession } from './requireSession.ts'
+import { accountOf, requireSession } from './requireSession.ts'
 import type { SessionCheckDependencies, SessionVariables } from './requireSession.ts'
 
 export const SESSION_PATH = '/v1/session'
@@ -26,7 +26,7 @@ export function sessionRoutes(
   const routes = new Hono<{ Variables: SessionVariables }>()
 
   routes.get(SESSION_PATH, requireSession(dependencies), async (c) => {
-    const account = c.get('account')
+    const account = accountOf(c)
     const workspaces = await dependencies.workspaces.listForAccount(account.id)
     const canViewAuditLog = await dependencies.audit.canViewAuditLog(account.id)
     const platformAdmin = await dependencies.admin.isPlatformAdmin(account.id)

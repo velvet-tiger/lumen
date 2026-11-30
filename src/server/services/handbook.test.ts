@@ -19,8 +19,9 @@ import type { WorkspaceRole } from '../workspaceRole.ts'
 import { createHandbookService } from './handbook.ts'
 import type { HandbookMoveOutcome, HandbookPage, HandbookService } from './handbook.ts'
 import { createRecordService } from './records.ts'
-import type { CreateRecordInput, RecordCaller, RecordService, RecordView } from './records.ts'
+import type { CreateRecordInput, RecordService, RecordView } from './records.ts'
 import { createTagService } from './tags.ts'
+import type { AccountRecordCaller } from '../testing/records.ts'
 
 /**
  * The handbook end to end, with the production registry against real
@@ -46,17 +47,17 @@ function handbook(logger = silentLogger): HandbookService {
   return createHandbookService({ db: database.db, registry: RECORD_TYPES, logger, now: () => new Date() })
 }
 
-async function member(workspace: TestWorkspace, label: string, role: WorkspaceRole): Promise<RecordCaller> {
+async function member(workspace: TestWorkspace, label: string, role: WorkspaceRole): Promise<AccountRecordCaller> {
   const caller = await recordCaller(database.db, label)
 
-  await addMembership(database.db, workspace.id, caller.account.id, role)
+  await addMembership(database.db, workspace.id, caller.actor.account.id, role)
   return caller
 }
 
 interface HandbookWorld {
   readonly workspace: TestWorkspace
-  readonly editor: RecordCaller
-  readonly viewer: RecordCaller
+  readonly editor: AccountRecordCaller
+  readonly viewer: AccountRecordCaller
   readonly person: RecordView
 }
 
@@ -90,12 +91,12 @@ async function createPage(w: HandbookWorld, title: string, overrides: Partial<Cr
   return okValue(await records().create(w.editor, w.workspace.slug, page(w, title, overrides)))
 }
 
-async function tree(w: HandbookWorld, caller: RecordCaller = w.editor): Promise<readonly HandbookPage[]> {
+async function tree(w: HandbookWorld, caller: AccountRecordCaller = w.editor): Promise<readonly HandbookPage[]> {
   return okValue(await handbook().readTree(caller, w.workspace.slug, {})).pages
 }
 
 /** Each Page's title and its parent's title, in tree order. */
-async function shape(w: HandbookWorld, caller: RecordCaller = w.editor): Promise<readonly (readonly [string, string | null])[]> {
+async function shape(w: HandbookWorld, caller: AccountRecordCaller = w.editor): Promise<readonly (readonly [string, string | null])[]> {
   const pages = await tree(w, caller)
   const titles = new Map(pages.map((p) => [p.id, p.title]))
 
@@ -180,7 +181,7 @@ describe('placing a new page', () => {
   it('refuses to hard-delete a page that is still a parent, and deletes it once its children have moved', async () => {
     const w = await world('hb-delete')
     const admin = await recordCaller(database.db, 'hb-delete-admin')
-    await grantPlatformAdmin(database.db, admin.account.id)
+    await grantPlatformAdmin(database.db, admin.actor.account.id)
     const parent = await createPage(w, 'Parent')
     const child = await createPage(w, 'Child', { parentId: parent.id })
     const archived = okValue(await records().archive(w.editor, w.workspace.slug, parent.id, { expectedRevision: parent.revision }))
