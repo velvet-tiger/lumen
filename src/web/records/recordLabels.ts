@@ -10,6 +10,37 @@ export function statusLabel(status: string): string {
   return humanise(status)
 }
 
+/**
+ * A type's hidden statuses in plain English: "ended", "ended and paused", or
+ * "ended, paused and retired". Only the first letter of each status label is
+ * lowered, so a name that keeps capitals, such as an acronym, keeps them.
+ */
+function hiddenStatusNames(hiddenStatuses: readonly string[]): string {
+  const names = hiddenStatuses.map((status) => {
+    const label = statusLabel(status)
+
+    return label.charAt(0).toLowerCase() + label.slice(1)
+  })
+  const last = names.at(-1) ?? ''
+
+  return names.length <= 1 ? last : `${names.slice(0, -1).join(', ')} and ${last}`
+}
+
+/** "Show ended", or "Show ended and paused" for several: the toggle for a type's hidden statuses. */
+export function showHiddenLabel(hiddenStatuses: readonly string[]): string {
+  return `Show ${hiddenStatusNames(hiddenStatuses)}`
+}
+
+/** What an empty list says while a type's hidden statuses are left out: which are hidden, and how to show them. */
+export function hiddenStatusesNotice(hiddenStatuses: readonly string[]): string {
+  const names = hiddenStatusNames(hiddenStatuses)
+
+  return `${names.charAt(0).toUpperCase()}${names.slice(1)} records are hidden. Tick ${showHiddenLabel(hiddenStatuses)} to see them.`
+}
+
+/** Why the toggle is off while the status filter names a hidden status: the filter already shows it. */
+export const HIDDEN_STATUS_FILTERED_HINT = 'The status filter shows these already.'
+
 export function classificationLabel(classification: string): string {
   return humanise(classification)
 }

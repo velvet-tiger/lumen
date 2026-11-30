@@ -31,6 +31,7 @@ const RECORD_MESSAGE_TABLE: Readonly<Record<string, string>> = {
   manager_invalid: 'The manager must be a current person in the Company people directory.',
   manager_cycle: 'That manager would make a loop: a person cannot manage themselves or anyone above them.',
   manager_in_use: 'Another person still names this person as their manager.',
+  person_field_in_use: 'Another record still names this person, for example as a vendor’s reviewer.',
   too_large: 'That is too long to save. Shorten the body or the fields.',
   invalid_fields: 'Some fields need fixing. Each one says what is wrong.',
   invalid_review_by: 'Enter the review date as a date.',

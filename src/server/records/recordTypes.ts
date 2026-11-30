@@ -1,11 +1,15 @@
 import { z } from 'zod'
 
 import type { Classification } from './classification.ts'
+import { PERSON_PICKER_KEYWORD } from './fieldWidgets.ts'
+import { fieldSortKey, isBuiltInRecordSort } from './recordSorts.ts'
+import type { RecordSort } from './recordSorts.ts'
 
 /**
  * Record types (plan §5.1, ADR-0006). A type is declared in code: its typed
  * fields as a Zod schema, its statuses, its review interval, whether it has
- * a classification, whether it needs an owner, and the links it allows.
+ * a classification, whether it needs an owner, the links it allows, and
+ * how its list sorts and which fields it shows (ADR-0010).
  * Adding a type is adding a definition to the registry. It needs no
  * migration, routes or MCP tools.
  *
@@ -72,6 +76,21 @@ export interface RecordTypeDefinition {
   /** True: every record of this type has an owner, given on create and never removed. */
   readonly ownerRequired: boolean
   readonly links: readonly RecordLinkDefinition[]
+  /**
+   * Top-level date fields a list of this type may be sorted on, as
+   * `field:<key>` (ADR-0010). Left out: none.
+   */
+  readonly sortableDateFields?: readonly string[]
+  /** The order a list of this type opens in. A field sort must name one of `sortableDateFields`. Left out: `updated`. */
+  readonly defaultSort?: RecordSort
+  /** Top-level single-value fields a list of this type shows as columns, in this order. Left out: none. */
+  readonly listColumns?: readonly string[]
+  /**
+   * Statuses a list of this type leaves out unless asked, such as an ended
+   * vendor (decision 46). A filter on the status, or `includeHidden`, shows
+   * them. Left out: none.
+   */
+  readonly hiddenStatuses?: readonly string[]
 }
 
 /** What `types_list` shows for a type, without its fields. */
@@ -84,6 +103,10 @@ export interface RecordTypeSummary {
   readonly fixedClassification: Classification | null
   readonly ownerRequired: boolean
   readonly links: readonly RecordLinkDefinition[]
+  readonly sortableDateFields: readonly string[]
+  readonly defaultSort: RecordSort
+  readonly listColumns: readonly string[]
+  readonly hiddenStatuses: readonly string[]
 }
 
 /** What `type_describe` shows: the summary, and the JSON Schema of the fields a write must send. */
@@ -135,6 +158,121 @@ function checkLinks(links: readonly RecordLinkDefinition[], problem: (message: s
   }
 }
 
+const fieldsObjectSchema = z.object({ properties: z.record(z.string(), z.unknown()).optional() })
+const fieldPropertySchema = z.object({ type: z.string().optional(), format: z.string().optional() })
+
+/** JSON Schema types a list column can show as one value. */
+const COLUMN_FIELD_TYPES: ReadonlySet<string> = new Set(['string', 'number', 'integer', 'boolean'])
+
+/** The JSON Schema of each top-level field, by name. */
+function topLevelFields(schema: z.core.JSONSchema.BaseSchema): ReadonlyMap<string, z.infer<typeof fieldPropertySchema>> {
+  const properties = fieldsObjectSchema.parse(schema).properties ?? {}
+  const fields = new Map<string, z.infer<typeof fieldPropertySchema>>()
+
+  for (const [key, raw] of Object.entries(properties)) {
+    const parsed = fieldPropertySchema.safeParse(raw)
+
+    if (parsed.success) {
+      fields.set(key, parsed.data)
+    }
+  }
+
+  return fields
+}
+
+/**
+ * The paths in a JSON Schema that carry the Person picker hint, such as
+ * `properties.reviewer` or `properties.rows.items.properties.who`. Pure.
+ */
+function personPickerPaths(node: unknown, path: string): readonly string[] {
+  if (Array.isArray(node)) {
+    return node.flatMap((child, index) => personPickerPaths(child, `${path}.${index}`))
+  }
+
+  if (typeof node !== 'object' || node === null) {
+    return []
+  }
+
+  return Object.entries(node).flatMap(([key, child]) =>
+    key === PERSON_PICKER_KEYWORD ? [path] : personPickerPaths(child, path === '' ? key : `${path}.${key}`),
+  )
+}
+
+/**
+ * Refuses the Person picker hint anywhere but on a top-level text field.
+ * The service checks a Person field, and a hard delete looks for one, only at
+ * the top level, so a hint deeper down would name a Person nothing checks.
+ */
+function checkPersonPickers(schema: z.core.JSONSchema.BaseSchema, problem: (message: string) => InvalidRecordTypeError): void {
+  const fields = topLevelFields(schema)
+
+  for (const path of personPickerPaths(schema, '')) {
+    const key = path.startsWith('properties.') ? path.slice('properties.'.length) : null
+
+    if (key === null || key.includes('.') || fields.get(key)?.type !== 'string') {
+      throw problem(`the Person picker at "${path}" must be on a top-level text field`)
+    }
+  }
+}
+
+/** Checks the sorts and list columns against the type's own fields. */
+function checkListShape(
+  definition: RecordTypeDefinition,
+  schema: z.core.JSONSchema.BaseSchema,
+  problem: (message: string) => InvalidRecordTypeError,
+): void {
+  const fields = topLevelFields(schema)
+  const sortable = definition.sortableDateFields ?? []
+  const columns = definition.listColumns ?? []
+
+  if (new Set(sortable).size !== sortable.length || new Set(columns).size !== columns.length) {
+    throw problem('the sortable date fields and the list columns may not repeat a field')
+  }
+
+  for (const key of sortable) {
+    const field = fields.get(key)
+
+    if (field?.type !== 'string' || field.format !== 'date') {
+      throw problem(`"${key}" is sortable but is not a top-level date field`)
+    }
+  }
+
+  for (const key of columns) {
+    const field = fields.get(key)
+
+    if (field?.type === undefined || !COLUMN_FIELD_TYPES.has(field.type)) {
+      throw problem(`"${key}" is a list column but is not a top-level field with one value`)
+    }
+  }
+
+  const sort = definition.defaultSort
+
+  if (sort !== undefined && !isBuiltInRecordSort(sort)) {
+    const key = fieldSortKey(sort)
+
+    if (key === null || !sortable.includes(key)) {
+      throw problem(`the default sort "${sort}" is not a built-in sort or one of the sortable date fields`)
+    }
+  }
+}
+
+/** Each hidden status must be one of the type's, once, and at least one status must stay in the list. */
+function checkHiddenStatuses(definition: RecordTypeDefinition, problem: (message: string) => InvalidRecordTypeError): void {
+  const hidden = definition.hiddenStatuses ?? []
+
+  if (new Set(hidden).size !== hidden.length) {
+    throw problem('the hidden statuses may not repeat a status')
+  }
+
+  if (!hidden.every((status) => definition.statuses.includes(status))) {
+    throw problem('each hidden status must be one of the type’s statuses')
+  }
+
+  if (hidden.length === definition.statuses.length) {
+    throw problem('at least one status must stay in the list')
+  }
+}
+
 function checkDefinition(definition: RecordTypeDefinition): void {
   const problem = (message: string) => new InvalidRecordTypeError(`Record type "${definition.name}": ${message}`)
 
@@ -159,9 +297,12 @@ function checkDefinition(definition: RecordTypeDefinition): void {
   }
 
   checkLinks(definition.links, problem)
+  checkHiddenStatuses(definition, problem)
+
+  let schema: z.core.JSONSchema.BaseSchema
 
   try {
-    fieldsJsonSchema(definition)
+    schema = fieldsJsonSchema(definition)
   } catch (error) {
     if (!(error instanceof Error)) {
       throw error
@@ -171,6 +312,9 @@ function checkDefinition(definition: RecordTypeDefinition): void {
       cause: error,
     })
   }
+
+  checkListShape(definition, schema, problem)
+  checkPersonPickers(schema, problem)
 }
 
 /**
@@ -203,6 +347,10 @@ function summarise(definition: RecordTypeDefinition): RecordTypeSummary {
     fixedClassification: definition.fixedClassification ?? null,
     ownerRequired: definition.ownerRequired,
     links: definition.links.map((link) => ({ ...link })),
+    sortableDateFields: [...(definition.sortableDateFields ?? [])],
+    defaultSort: definition.defaultSort ?? 'updated',
+    listColumns: [...(definition.listColumns ?? [])],
+    hiddenStatuses: [...(definition.hiddenStatuses ?? [])],
   }
 }
 

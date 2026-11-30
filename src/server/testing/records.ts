@@ -6,8 +6,10 @@ import { z } from 'zod'
 import type { AuditSurface } from '../audit/events.ts'
 import type { Database, DatabaseExecutor, DatabaseTransaction } from '../db/connection.ts'
 import { user } from '../db/schema/index.ts'
+import { PERSON_PICKER } from '../records/fieldWidgets.ts'
 import { createRecordTypeRegistry, PERSON_RECORD_TYPE } from '../records/recordTypes.ts'
 import type { RecordTypeDefinition } from '../records/recordTypes.ts'
+import { storableDateSchema } from '../records/textRules.ts'
 import { createLinkService } from '../services/links.ts'
 import type { LinkOutcome, LinkService } from '../services/links.ts'
 import { createRecordService } from '../services/records.ts'
@@ -53,7 +55,31 @@ export const TEST_PERSON_TYPE: RecordTypeDefinition = {
   links: [],
 }
 
-export const testRecordTypes = createRecordTypeRegistry([TEST_NOTE_TYPE, TEST_PERSON_TYPE])
+/**
+ * A type with a sortable date field, a default sort on it, list columns, a
+ * hidden status, and a field holding a Person's id. No classification, no owner, no links.
+ */
+export const TEST_EVENT_TYPE: RecordTypeDefinition = {
+  name: 'test_event',
+  fields: z
+    .object({
+      startsOn: storableDateSchema.optional(),
+      endsOn: storableDateSchema.optional(),
+      host: z.string().min(1).optional().meta(PERSON_PICKER),
+    })
+    .strict(),
+  statuses: ['planned', 'held'],
+  reviewIntervalMonths: 12,
+  hasClassification: false,
+  ownerRequired: false,
+  links: [],
+  sortableDateFields: ['startsOn', 'endsOn'],
+  defaultSort: 'field:startsOn',
+  listColumns: ['startsOn', 'host'],
+  hiddenStatuses: ['held'],
+}
+
+export const testRecordTypes = createRecordTypeRegistry([TEST_NOTE_TYPE, TEST_PERSON_TYPE, TEST_EVENT_TYPE])
 
 /** An account written straight into the table, as a caller on the API surface. */
 export async function recordCaller(db: Database, label: string, surface: AuditSurface = 'api'): Promise<RecordCaller> {

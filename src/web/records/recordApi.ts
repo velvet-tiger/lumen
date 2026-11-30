@@ -18,6 +18,14 @@ const recordTypeSchema = z.object({
   fixedClassification: z.string().min(1).nullable(),
   ownerRequired: z.boolean(),
   links: z.array(z.object({ kind: z.string(), targetType: z.string(), label: z.string().min(1), inverseLabel: z.string().min(1) })).readonly(),
+  // Date fields a list may sort on, as `field:<key>`.
+  sortableDateFields: z.array(z.string().min(1)).readonly(),
+  // The order the list opens in when the person has saved none.
+  defaultSort: z.string().refine(isRecordSort),
+  // Fields the list shows as columns, in order.
+  listColumns: z.array(z.string().min(1)).readonly(),
+  // Statuses the list leaves out unless asked, such as an ended vendor.
+  hiddenStatuses: z.array(z.string().min(1)).readonly(),
   // Read into controls by fieldControls.ts, which refuses what it cannot show.
   fieldsSchema: z.record(z.string(), z.unknown()),
 })
@@ -94,9 +102,46 @@ export type RecordIssue = Readonly<z.infer<typeof issueSchema>>
 const issuesBodySchema = z.object({ issues: z.array(issueSchema).readonly() })
 const staleBodySchema = z.object({ error: z.literal('stale'), record: recordSchema })
 
-/** The sorts the list route takes. */
+/**
+ * The built-in sorts the list route takes, for every type. A type adds a
+ * sort for each of its sortable date fields, as `field:<key>`
+ * (`src/server/records/recordSorts.ts`, kept in step by a test).
+ */
 export const RECORD_SORTS = ['updated', 'title', 'review_by'] as const
-export type RecordSort = (typeof RECORD_SORTS)[number]
+export type BuiltInRecordSort = (typeof RECORD_SORTS)[number]
+export type RecordSort = BuiltInRecordSort | `field:${string}`
+
+const FIELD_SORT_PREFIX = 'field:'
+const FIELD_KEY_PATTERN = /^[A-Za-z][A-Za-z0-9_]{0,99}$/u
+
+export function isBuiltInRecordSort(value: string): value is BuiltInRecordSort {
+  return RECORD_SORTS.some((sort) => sort === value)
+}
+
+/** The field a `field:<key>` sort names, or null for a built-in sort or anything malformed. */
+export function fieldSortKey(value: string): string | null {
+  if (!value.startsWith(FIELD_SORT_PREFIX)) {
+    return null
+  }
+
+  const key = value.slice(FIELD_SORT_PREFIX.length)
+
+  return FIELD_KEY_PATTERN.test(key) ? key : null
+}
+
+export function isRecordSort(value: string): value is RecordSort {
+  return isBuiltInRecordSort(value) || fieldSortKey(value) !== null
+}
+
+/** The sort by a date field. */
+export function fieldSort(key: string): RecordSort {
+  return `${FIELD_SORT_PREFIX}${key}`
+}
+
+/** Every sort a type's list offers: the built-in ones, then one for each sortable date field. */
+export function sortsFor(type: Pick<RecordType, 'sortableDateFields'>): readonly RecordSort[] {
+  return [...RECORD_SORTS, ...type.sortableDateFields.map(fieldSort)]
+}
 
 export interface RecordListQuery {
   readonly type: string
@@ -108,6 +153,8 @@ export interface RecordListQuery {
   readonly fields: Readonly<Record<string, string>>
   readonly sort: RecordSort
   readonly includeArchived: boolean
+  /** Show the type's hidden statuses too. A status filter shows its status either way. */
+  readonly includeHidden: boolean
   readonly cursor: string | null
 }
 
@@ -148,6 +195,10 @@ export function listQueryString(query: RecordListQuery): string {
 
   if (query.includeArchived) {
     params.set('archived', 'true')
+  }
+
+  if (query.includeHidden) {
+    params.set('includeHidden', 'true')
   }
 
   if (query.cursor !== null) {

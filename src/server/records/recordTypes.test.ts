@@ -2,9 +2,11 @@ import { describe, expect, it } from 'vitest'
 import { z } from 'zod'
 
 import { TEST_NOTE_TYPE, TEST_PERSON_TYPE, testRecordTypes } from '../testing/records.ts'
+import { PERSON_PICKER } from './fieldWidgets.ts'
 import { addMonths, calendarDate } from './reviewDate.ts'
 import { RECORD_TYPES } from './registry.ts'
 import { createRecordTypeRegistry, describeRecordType, InvalidRecordTypeError, listRecordTypes } from './recordTypes.ts'
+import type { RecordTypeDefinition } from './recordTypes.ts'
 import { slugFromTitle } from './slug.ts'
 
 describe('the record type registry', () => {
@@ -39,12 +41,47 @@ describe('the record type registry', () => {
   it('lists every type in the order declared, without their fields', () => {
     const listed = listRecordTypes(testRecordTypes)
 
-    expect(listed.map((type) => type.name)).toEqual(['test_note', 'person'])
+    expect(listed.map((type) => type.name)).toEqual(['test_note', 'person', 'test_event'])
     expect(listed[0]).not.toHaveProperty('fields')
   })
 
-  it('runs in production with Project and the placeholder Person (LIT-29, LIT-31)', () => {
-    expect(listRecordTypes(RECORD_TYPES).map((type) => type.name)).toEqual(['project', 'person'])
+  it('runs in production with Project, Person and Vendor (LIT-29, LIT-31, LIT-28)', () => {
+    expect(listRecordTypes(RECORD_TYPES).map((type) => type.name)).toEqual(['project', 'person', 'vendor'])
+  })
+
+  it('gives a type with no sorts or columns of its own the built-in order and no columns', () => {
+    expect(listRecordTypes(testRecordTypes)[0]).toMatchObject({ sortableDateFields: [], defaultSort: 'updated', listColumns: [], hiddenStatuses: [] })
+  })
+
+  it('accepts date fields to sort on, a default sort and list columns that name the type’s own fields', () => {
+    const dated: RecordTypeDefinition = {
+      ...TEST_PERSON_TYPE,
+      fields: z.object({ role: z.string(), due: z.iso.date().optional(), count: z.number().optional() }).strict(),
+      sortableDateFields: ['due'],
+      defaultSort: 'field:due',
+      listColumns: ['role', 'due', 'count'],
+    }
+
+    expect(listRecordTypes(createRecordTypeRegistry([dated]))[0]).toMatchObject({
+      sortableDateFields: ['due'],
+      defaultSort: 'field:due',
+      listColumns: ['role', 'due', 'count'],
+    })
+  })
+
+  it('refuses a sort on a field that is not a top-level date, a default sort it does not offer, and a column with more than one value', () => {
+    const fields = z.object({ role: z.string(), due: z.iso.date().optional(), tags: z.array(z.string()).optional() }).strict()
+    const build = (extra: Partial<RecordTypeDefinition>) => () => createRecordTypeRegistry([{ ...TEST_PERSON_TYPE, fields, ...extra }])
+
+    expect(build({ sortableDateFields: ['role'] })).toThrow(InvalidRecordTypeError)
+    expect(build({ sortableDateFields: ['missing'] })).toThrow(InvalidRecordTypeError)
+    expect(build({ sortableDateFields: ['due', 'due'] })).toThrow(InvalidRecordTypeError)
+    expect(build({ defaultSort: 'field:due' })).toThrow(InvalidRecordTypeError)
+    expect(build({ listColumns: ['tags'] })).toThrow(InvalidRecordTypeError)
+    expect(build({ listColumns: ['missing'] })).toThrow(InvalidRecordTypeError)
+    expect(build({ listColumns: ['role', 'role'] })).toThrow(InvalidRecordTypeError)
+    expect(build({ sortableDateFields: ['due'], defaultSort: 'field:due', listColumns: ['role'] })).not.toThrow()
+    expect(build({ defaultSort: 'title' })).not.toThrow()
   })
 
   it('refuses a malformed definition when it is built, not on the first write', () => {
@@ -69,6 +106,26 @@ describe('the record type registry', () => {
     expect(withLinks([{ ...link, kind: 'owned_by' }])).toThrow(InvalidRecordTypeError)
     // The same kind to another type is a different link.
     expect(withLinks([link, { ...link, targetType: 'test_note' }])).not.toThrow()
+  })
+
+  it('accepts hidden statuses the type declares, and refuses an unknown one, a repeat, or hiding every status', () => {
+    const build = (hiddenStatuses: readonly string[]) => () => createRecordTypeRegistry([{ ...TEST_PERSON_TYPE, hiddenStatuses }])
+
+    expect(listRecordTypes(createRecordTypeRegistry([{ ...TEST_PERSON_TYPE, hiddenStatuses: ['former'] }]))[0]?.hiddenStatuses).toEqual(['former'])
+    expect(build(['gone'])).toThrow(InvalidRecordTypeError)
+    expect(build(['former', 'former'])).toThrow(InvalidRecordTypeError)
+    expect(build(['current', 'former'])).toThrow(InvalidRecordTypeError)
+    expect(build([])).not.toThrow()
+  })
+
+  it('refuses the Person picker anywhere but on a top-level text field', () => {
+    const build = (fields: RecordTypeDefinition['fields']) => () => createRecordTypeRegistry([{ ...TEST_PERSON_TYPE, name: 'test_meeting', fields }])
+
+    expect(build(z.object({ chair: z.string().optional().meta(PERSON_PICKER) }).strict())).not.toThrow()
+    expect(build(z.object({ chair: z.number().optional().meta(PERSON_PICKER) }).strict())).toThrow(InvalidRecordTypeError)
+    expect(build(z.object({ chairs: z.array(z.string().meta(PERSON_PICKER)).optional() }).strict())).toThrow(InvalidRecordTypeError)
+    expect(build(z.object({ rows: z.array(z.object({ who: z.string().meta(PERSON_PICKER) })).optional() }).strict())).toThrow(InvalidRecordTypeError)
+    expect(build(z.object({ chair: z.string() }).strict().meta(PERSON_PICKER))).toThrow(InvalidRecordTypeError)
   })
 
   it('refuses a fields schema JSON Schema cannot describe', () => {

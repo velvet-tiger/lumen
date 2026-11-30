@@ -2,7 +2,7 @@
 title: Architectural decision records
 description: The log of decisions that shape Lumen's architecture.
 status: active
-updated: 2026-11-29
+updated: 2026-11-30
 type: Index
 ---
 
@@ -21,6 +21,7 @@ Write an ADR for a decision that shapes the architecture and would be costly to 
 | [0007](0007-people-directory-in-company.md) | The people directory lives in Company, with names visible to every member | Accepted | 2026-11-29 |
 | [0008](0008-links-table-and-restricted-references.md) | A links table with foreign keys, and restricted references across workspaces | Accepted | 2026-11-29 |
 | [0009](0009-tags-per-workspace-with-a-join-table.md) | Tags in a per-workspace table, joined to records with composite keys | Accepted | 2026-11-29 |
+| [0010](0010-type-declared-list-sorts-and-columns.md) | Record types declare their list sorts and columns | Accepted | 2026-11-30 |
 
 ## Expected next
 

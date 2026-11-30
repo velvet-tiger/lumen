@@ -3,8 +3,8 @@ import { Hono } from 'hono'
 import { bodyLimit } from 'hono/body-limit'
 import { z } from 'zod'
 
-import { RECORD_SORTS } from '../db/recordReads.ts'
 import { CLASSIFICATIONS } from '../records/classification.ts'
+import { isRecordSort } from '../records/recordSorts.ts'
 import type { RecordIssue } from '../records/recordRules.ts'
 import { describeRecordType, listRecordTypes } from '../records/recordTypes.ts'
 import type { RecordTypeRegistry } from '../records/recordTypes.ts'
@@ -23,7 +23,9 @@ import { WORKSPACES_PATH } from './workspaces.ts'
  *   GET   /v1/record-types/:name                           one type, with the JSON Schema of its fields
  *   GET   /v1/owner-candidates                             Persons the caller may choose as an owner
  *   GET   /v1/people/:id                                   a Person, what they own and whether an account matches
- *   GET   /v1/workspaces/:slug/records                     a page of records; `tag=<id>` keeps those with that tag
+ *   GET   /v1/workspaces/:slug/records                     a page of records; `tag=<id>` keeps those with that tag;
+ *                                                          `sort=field:<name>` sorts on a type's sortable date field;
+ *                                                          `includeHidden=true` shows a type's hidden statuses
  *   POST  /v1/workspaces/:slug/records                     create one
  *   GET   /v1/workspaces/:slug/records/:id                 one record, with its revision as the ETag
  *   PATCH /v1/workspaces/:slug/records/:id                 change it; needs If-Match
@@ -92,6 +94,8 @@ export const RECORD_REFUSAL_STATUSES = {
   manager_cycle: 422,
   // Hard delete only, which has no route here.
   manager_in_use: 409,
+  // Hard delete only, which has no route here.
+  person_field_in_use: 409,
   classification_fixed: 422,
   too_large: 413,
   invalid_fields: 422,
@@ -149,10 +153,12 @@ const listQuerySchema = z
     status: z.string().max(100).optional(),
     owner: z.string().max(200).optional(),
     tag: z.string().max(200).optional(),
-    sort: z.enum(RECORD_SORTS).optional(),
+    // A built-in sort or `field:<name>`. The service checks the type allows the field.
+    sort: z.string().max(120).refine(isRecordSort).optional(),
     cursor: z.string().min(1).max(RECORD_CURSOR_MAX_CHARACTERS).optional(),
     limit: z.string().regex(/^[0-9]{1,3}$/u).transform(Number).optional(),
     archived: z.enum(['true', 'false']).optional(),
+    includeHidden: z.enum(['true', 'false']).optional(),
   })
   .strict()
 
@@ -295,6 +301,7 @@ export function listInputFromQuery(pairs: Iterable<readonly [string, string]>): 
     ...(query.cursor === undefined ? {} : { cursor: query.cursor }),
     ...(query.limit === undefined ? {} : { limit: query.limit }),
     ...(query.archived === undefined ? {} : { includeArchived: query.archived === 'true' }),
+    ...(query.includeHidden === undefined ? {} : { includeHidden: query.includeHidden === 'true' }),
     ...(fields.size === 0 ? {} : { fields: Object.fromEntries(fields) }),
   }
 }

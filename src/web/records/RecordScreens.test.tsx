@@ -41,6 +41,10 @@ const widgetType = {
     fixedClassification: null,
     ownerRequired: true,
     links: [{ kind: 'relates_to', targetType: 'test_widget', label: 'Relates to', inverseLabel: 'Related from' }],
+    sortableDateFields: [],
+    defaultSort: 'updated',
+    listColumns: [],
+    hiddenStatuses: [],
     fieldsSchema: {
       $schema: 'https://json-schema.org/draft/2020-12/schema',
       type: 'object',
@@ -273,6 +277,119 @@ describe('saved defaults the list can no longer use', () => {
     renderApp(fakeSessionSource({ session }), '/w/alpha/projects')
 
     expect(await screen.findByRole('alert')).toHaveTextContent('Lumen could not use part of that. Check the form and try again. If you saved a default for this list, Reset may help.')
+  })
+})
+
+describe('a type with its own sorts and list columns', () => {
+  const datedType = { ...widgetType, type: { ...widgetType.type, sortableDateFields: ['due'], defaultSort: 'field:due', listColumns: ['due', 'colour'] } }
+
+  function datedApi(): FakeApi {
+    const api = widgetApi()
+    api.on('GET', '/v1/record-types/test_widget', () => Response.json(datedType))
+    api.on('GET', '/v1/workspaces/alpha/records', () => page([widget({ fields: { colour: 'sea_green', due: '2027-07-01' } })]))
+    return api
+  }
+
+  it('opens in the type’s default order and shows the type’s columns', async () => {
+    const api = datedApi()
+    renderApp(fakeSessionSource({ session }), '/w/alpha/projects')
+
+    const row = (await screen.findByRole('link', { name: 'First widget' })).closest('tr') as HTMLElement
+    expect(lastListQuery(api).get('sort')).toBe('field:due')
+    expect(screen.getByRole('columnheader', { name: 'Due' })).toBeInTheDocument()
+    expect(screen.getByRole('columnheader', { name: 'Colour' })).toBeInTheDocument()
+    expect(within(row).getByText(formatCalendarDate('2027-07-01'))).toBeInTheDocument()
+    expect(within(row).getByText('Sea green')).toBeInTheDocument()
+
+    const sort = within(screen.getByRole('form', { name: 'Filter and sort' })).getByRole('combobox', { name: 'Sort' })
+    expect(sort).toHaveValue('field:due')
+    expect(within(sort).getByRole('option', { name: 'Due, soonest first' })).toBeInTheDocument()
+  })
+
+  it('replaces a saved sort the type no longer offers with its default, and resets to that default', async () => {
+    window.localStorage.setItem(
+      'lumen:record-list:test_widget',
+      JSON.stringify({ status: null, ownerId: null, tagId: null, fields: {}, sort: 'field:gone', includeArchived: false }),
+    )
+    const api = datedApi()
+    const { user } = renderApp(fakeSessionSource({ session }), '/w/alpha/projects')
+
+    await screen.findByRole('link', { name: 'First widget' })
+    expect(lastListQuery(api).get('sort')).toBe('field:due')
+
+    await user.selectOptions(within(screen.getByRole('form', { name: 'Filter and sort' })).getByRole('combobox', { name: 'Sort' }), 'title')
+    await waitFor(() => expect(lastListQuery(api).get('sort')).toBe('title'))
+    await user.click(screen.getByRole('button', { name: 'Reset' }))
+    await waitFor(() => expect(lastListQuery(api).get('sort')).toBe('field:due'))
+  })
+})
+
+describe('a type that hides some statuses from its list', () => {
+  const hidingType = { ...widgetType, type: { ...widgetType.type, hiddenStatuses: ['closed'] } }
+
+  it('offers a toggle named for the hidden statuses, sends it, saves it, and lets a status filter show them anyway', async () => {
+    const api = widgetApi()
+    api.on('GET', '/v1/record-types/test_widget', () => Response.json(hidingType))
+    const { user } = renderApp(fakeSessionSource({ session }), '/w/alpha/projects')
+    const filters = within(await screen.findByRole('form', { name: 'Filter and sort' }))
+
+    await screen.findByRole('link', { name: 'First widget' })
+    expect(lastListQuery(api).get('includeHidden')).toBeNull()
+
+    const toggle = filters.getByRole('checkbox', { name: 'Show closed' })
+    expect(toggle).not.toBeChecked()
+    await user.click(toggle)
+    await waitFor(() => expect(lastListQuery(api).get('includeHidden')).toBe('true'))
+
+    await user.click(filters.getByRole('button', { name: 'Save as my default' }))
+    expect(JSON.parse(window.localStorage.getItem('lumen:record-list:test_widget') ?? '{}')).toMatchObject({ includeHidden: true })
+
+    await user.click(toggle)
+    await user.selectOptions(filters.getByRole('combobox', { name: 'Status' }), 'closed')
+    await waitFor(() => expect(lastListQuery(api).get('status')).toBe('closed'))
+    expect(lastListQuery(api).get('includeHidden')).toBeNull()
+  })
+
+  it('disables the toggle, with a hint, while the status filter is a hidden status', async () => {
+    const api = widgetApi()
+    api.on('GET', '/v1/record-types/test_widget', () => Response.json(hidingType))
+    const { user } = renderApp(fakeSessionSource({ session }), '/w/alpha/projects')
+    const filters = within(await screen.findByRole('form', { name: 'Filter and sort' }))
+    const toggle = filters.getByRole('checkbox', { name: 'Show closed' })
+
+    expect(toggle).toBeEnabled()
+    await user.selectOptions(filters.getByRole('combobox', { name: 'Status' }), 'closed')
+    await waitFor(() => expect(lastListQuery(api).get('status')).toBe('closed'))
+    expect(toggle).toBeDisabled()
+    expect(toggle).toHaveAccessibleDescription('The status filter shows these already.')
+
+    await user.selectOptions(filters.getByRole('combobox', { name: 'Status' }), 'open')
+    expect(toggle).toBeEnabled()
+  })
+
+  it('says on an empty list which statuses are hidden and how to show them', async () => {
+    const api = widgetApi()
+    api.on('GET', '/v1/record-types/test_widget', () => Response.json(hidingType))
+    api.on('GET', '/v1/workspaces/alpha/records', () => page([]))
+    const { user } = renderApp(fakeSessionSource({ session }), '/w/alpha/projects')
+
+    expect(await screen.findByText(/No records match\./u)).toHaveTextContent('No records match. Closed records are hidden. Tick Show closed to see them.')
+
+    await user.click(within(screen.getByRole('form', { name: 'Filter and sort' })).getByRole('checkbox', { name: 'Show closed' }))
+    await waitFor(() => expect(screen.getByText(/No records match\./u)).toHaveTextContent(/^No records match\.$/u))
+  })
+
+  it('shows no toggle for a type that hides nothing, and reads an old saved default as not showing them', async () => {
+    window.localStorage.setItem(
+      'lumen:record-list:test_widget',
+      JSON.stringify({ status: null, ownerId: null, tagId: null, fields: {}, sort: 'title', includeArchived: false }),
+    )
+    const api = widgetApi()
+    renderApp(fakeSessionSource({ session }), '/w/alpha/projects')
+
+    await screen.findByRole('link', { name: 'First widget' })
+    expect(lastListQuery(api).get('sort')).toBe('title')
+    expect(screen.queryByRole('checkbox', { name: /^Show (?!archived)/u })).toBeNull()
   })
 })
 
@@ -673,6 +790,10 @@ describe('the people directory', () => {
       fixedClassification: 'personal_information',
       ownerRequired: false,
       links: [],
+      sortableDateFields: [],
+      defaultSort: 'updated',
+      listColumns: [],
+      hiddenStatuses: [],
       fieldsSchema: {
         type: 'object',
         properties: {
