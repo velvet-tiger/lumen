@@ -170,7 +170,8 @@ describe('the audit_entry table', () => {
 
     expect(rows.map((row) => row.proname).sort()).toEqual([...functions].sort())
     for (const row of rows) {
-      expect(row.proconfig, row.proname).toContain('search_path=public')
+      // pg_temp named last, so a temporary table can never come first (migration 0017).
+      expect(row.proconfig, row.proname).toEqual(['search_path=public, pg_temp'])
     }
   })
 
