@@ -43,6 +43,8 @@ const RECORD_MESSAGE_TABLE: Readonly<Record<string, string>> = {
   body_required: 'Write the page’s text. A page cannot be empty.',
   invalid_parent: 'The parent must be a current page in this workspace. Choose another, or none.',
   page_has_children: 'Other pages sit under this page. Move them first.',
+  provenance_required: 'Say what this change does, and cite at least one source.',
+  no_change: 'The record is at that revision now, so there is nothing to revert.',
   stale: 'Someone else saved this record first. Nothing of yours was saved.',
   if_match_required: 'Lumen did not say which version you changed. Reload and try again.',
   invalid_if_match: 'Lumen did not say which version you changed. Reload and try again.',
@@ -138,4 +140,37 @@ export const KNOWN_HANDBOOK_REFUSAL_CODES: readonly string[] = [...HANDBOOK_MESS
 /** A readable message for a refusal from a handbook route. */
 export function handbookRefusalMessage(code: string): string {
   return HANDBOOK_MESSAGES.get(code) ?? recordRefusalMessage(code)
+}
+
+/**
+ * What to tell a person when a revert from the History panel is refused.
+ * A revert sends no form, so the record messages that point at the form
+ * have their own wording here. Any other code falls back to the record
+ * messages.
+ */
+const REVERT_MESSAGE_TABLE: Readonly<Record<string, string>> = {
+  invalid_input: 'That revision no longer fits this kind of record, so it cannot be restored. Edit the record instead.',
+  slug_taken: 'Another record of this kind now has that revision’s short name, so it cannot be restored. Edit the record instead.',
+  not_found: 'Lumen could not find that revision, or the record. It may have been removed, or you may no longer have access.',
+  no_change: 'The record is at that revision now, so there is nothing to revert.',
+}
+
+const REVERT_MESSAGES: ReadonlyMap<string, string> = new Map(Object.entries(REVERT_MESSAGE_TABLE))
+
+/** Where a revert's issue is about the revision as a whole. The message for the code already says it. */
+const WHOLE_REVISION_PATH = 'toRevision'
+
+/**
+ * A readable message for a refused revert, saying each thing once: the
+ * message for the code, then what the server found wrong with particular
+ * values, such as a field the type no longer allows. An issue about the
+ * revision as a whole repeats the message, so it is left out. A field's
+ * issue is named by the field, as the edit form's notice names it.
+ */
+export function revertRefusalMessage(code: string, issues: readonly { readonly path: string; readonly message: string }[]): string {
+  const details = issues
+    .filter((issue) => issue.path !== WHOLE_REVISION_PATH)
+    .map((issue) => (issue.path.startsWith('fields.') ? `${issue.path.slice('fields.'.length)}: ${issue.message}.` : `${issue.message}.`))
+
+  return [REVERT_MESSAGES.get(code) ?? recordRefusalMessage(code), ...details].join(' ')
 }

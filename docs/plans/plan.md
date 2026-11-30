@@ -512,6 +512,14 @@ L1 and L2 can overlap: an early read-only MCP server helps seed content.
 | 53 | **Drafts are seen by editors and owners only.** A type may declare editor-only statuses; to a viewer, a record in one is out of reach on every read. A link to or from a draft the caller cannot see, in a workspace the caller reaches, is left out of their link lists, both ways and on a Person's owner links. Link ends in workspaces the caller cannot reach stay restricted. A published child of a hidden draft shows at the top with no parent. A platform admin gets no other view (LIT-27, §3, §5.4, ADR-0011) |
 | 54 | **Page links**: `related` Page to Page ("Related pages" both ways), and `about` Page to Project, System and Vendor ("About", inverse "Handbook pages"). A System's `runbook` link to a Page now works (LIT-27, §5.3, §5.4) |
 | 55 | **Pages move by drag and drop** (dnd-kit) **and by keyboard buttons**: up, down, indent (last child of the page above) and outdent (next sibling of the parent). Editors and owners only. A move needs `If-Match`; a stale move reloads the tree (LIT-27, §5.3, §7.1) |
+| 56 | **Revisions are full copies in their own table**, `record_revision`: one row per revision with the whole record after the change, and its provenance: the actor (account, API key or OAuth client), the surface, a summary and sources. Every write that raises a record's revision makes exactly one, in the same transaction. The database keeps rows as written (LIT-21, §9.1, ADR-0013) |
+| 57 | **Viewers do not see draft-era revisions.** In a workspace where the caller is a viewer, a revision made while the record was in an editor-only status is left out; the history says how many are hidden (LIT-21, ADR-0011, ADR-0013) |
+| 58 | **A hard delete removes the record's revisions.** The audit entry of the delete stays (LIT-21, ADR-0013) |
+| 59 | **A revert restores** the title, slug, status, owner, body, fields, classification, review date and tags of an earlier revision, as a new revision. It does not change the archive state, links or a Page's place in the tree. It runs through the update checks and refuses an archived record (LIT-21, ADR-0013) |
+| 60 | **Each revision stores its tags with their names at the time**, so a later rename does not change history (LIT-21, LIT-23, ADR-0013) |
+| 61 | **Editors and owners revert.** Viewers see history only (LIT-21) |
+| 62 | **A summary is at most 500 characters, and a write cites at most 20 sources of at most 2,000 characters each.** The owner approved these limits (LIT-21) |
+| 63 | **MCP writes need a summary and at least one source**, refused as `provenance_required` otherwise. The UI and REST API may leave them out (LIT-21, §9.1) |
 
 ### To decide
 

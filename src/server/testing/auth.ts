@@ -361,6 +361,9 @@ export const noRecords: RecordService = {
   update: () => Promise.resolve(notFound),
   archive: () => Promise.resolve(notFound),
   restore: () => Promise.resolve(notFound),
+  revert: () => Promise.resolve(notFound),
+  listRevisions: () => Promise.resolve(notFound),
+  getRevision: () => Promise.resolve(notFound),
   hardDelete: () => Promise.resolve(notFound),
 }
 

@@ -791,8 +791,9 @@ describe('record writes through the service (LIT-20)', () => {
     okValue(await records.update(t.editor, t.workspace.slug, created.id, { expectedRevision: 1, changes: { body: 'v2' } }))
     okValue(await records.archive(t.editor, t.workspace.slug, created.id, { expectedRevision: 2 }))
     okValue(await records.restore(t.editor, t.workspace.slug, created.id, { expectedRevision: 3 }))
-    okValue(await records.archive(t.editor, t.workspace.slug, created.id, { expectedRevision: 4 }))
-    expect(await records.hardDelete(admin, created.id, { expectedRevision: 5 })).toEqual({ kind: 'ok', value: null })
+    okValue(await records.revert(t.editor, t.workspace.slug, created.id, { expectedRevision: 4, toRevision: 1 }))
+    okValue(await records.archive(t.editor, t.workspace.slug, created.id, { expectedRevision: 5 }))
+    expect(await records.hardDelete(admin, created.id, { expectedRevision: 6 })).toEqual({ kind: 'ok', value: null })
 
     const entries = await auditEntriesAbout(database.db, created.id)
 
@@ -801,16 +802,19 @@ describe('record writes through the service (LIT-20)', () => {
       ['record.updated', 2],
       ['record.archived', 3],
       ['record.restored', 4],
-      ['record.archived', 5],
-      ['record.deleted', 5],
+      ['record.reverted', 5],
+      ['record.archived', 6],
+      ['record.deleted', 6],
     ])
 
     for (const entry of entries) {
       expect(entry).toMatchObject({ targetType: 'record', workspaceId: t.workspace.id, surface: 'api', actorKind: 'account' })
       // No title and no slug, which is made from the title (services/records.ts, auditEntryFor).
       // A hard delete also counts the links it removed: this record had none (ADR-0008).
+      // A revert names the revision it restored (ADR-0013).
       const links = entry.action === 'record.deleted' ? { links: 0 } : {}
-      expect(entry.details).toEqual({ type: 'test_note', revision: expect.any(Number), ...links })
+      const revertedFrom = entry.action === 'record.reverted' ? { revertedFrom: 1 } : {}
+      expect(entry.details).toEqual({ type: 'test_note', revision: expect.any(Number), ...links, ...revertedFrom })
     }
 
     expect(entries.at(-1)?.actorAccountId).toBe(admin.account.id)
@@ -851,6 +855,11 @@ describe('record writes through the service (LIT-20)', () => {
     await failingFor('record.restored', t.workspace.id, () => records.restore(t.editor, t.workspace.slug, created.id, { expectedRevision: 2 }))
     expect((await storedRow(created.id))?.revision).toBe(2)
     expect((await storedRow(created.id))?.archivedAt).toBeInstanceOf(Date)
+
+    const reverting = okValue(await records.create(t.editor, t.workspace.slug, testNote(t, { title: 'Reverting' })))
+    okValue(await records.update(t.editor, t.workspace.slug, reverting.id, { expectedRevision: 1, changes: { body: 'v2' } }))
+    await failingFor('record.reverted', t.workspace.id, () => records.revert(t.editor, t.workspace.slug, reverting.id, { expectedRevision: 2, toRevision: 1 }))
+    expect(await storedRow(reverting.id)).toMatchObject({ revision: 2, body: 'v2' })
 
     await failingFor('record.deleted', t.workspace.id, () => records.hardDelete(admin, created.id, { expectedRevision: 2 }))
     expect(await storedRow(created.id)).toBeDefined()

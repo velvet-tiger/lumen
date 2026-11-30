@@ -24,6 +24,7 @@ Write an ADR for a decision that shapes the architecture and would be costly to 
 | [0010](0010-type-declared-list-sorts-and-columns.md) | Record types declare their list sorts and columns | Accepted | 2026-11-30 |
 | [0011](0011-statuses-only-editors-see.md) | Statuses only editors see | Accepted | 2026-11-30 |
 | [0012](0012-handbook-tree-in-its-own-table.md) | Handbook tree in its own table | Accepted | 2026-11-30 |
+| [0013](0013-revisions-as-full-copies.md) | Revisions as full copies, in their own table | Accepted | 2026-11-30 |
 
 ## Expected next
 

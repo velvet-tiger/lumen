@@ -48,8 +48,8 @@ import type { RecordCaller } from './records.ts'
  * the record, its owner, and on a Person, what they own. A derived link has no
  * id and cannot be removed here. The owner changes with the record.
  *
- * Adding or removing a link changes neither record's revision. Revision
- * history (LIT-21) will decide whether links appear in it. Archiving a
+ * Adding or removing a link changes neither record's revision, and links are
+ * not part of a revision (ADR-0013): the audit log records each one. Archiving a
  * record keeps its links, which then show the far end as archived to anyone
  * who can see it. An archived record can gain no link, and loses none, until
  * it is restored. The one exception: removing a link whose target is in a

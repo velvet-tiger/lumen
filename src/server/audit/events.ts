@@ -119,6 +119,9 @@ export const AUDIT_EVENTS = {
   'record.updated': { target: 'record', details: recordDetails },
   'record.archived': { target: 'record', details: recordDetails },
   'record.restored': { target: 'record', details: recordDetails },
+  // A revert (LIT-21, ADR-0013): `revision` is the new revision the revert
+  // made, `revertedFrom` the earlier one whose content it restored.
+  'record.reverted': { target: 'record', details: recordDetails.extend({ revertedFrom: z.number().int().positive() }).strict() },
   // `links`: how many links touching the record the delete removed (ADR-0008).
   'record.deleted': { target: 'record', details: recordDetails.extend({ links: z.number().int().nonnegative() }).strict() },
 

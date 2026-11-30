@@ -23,7 +23,8 @@ import { fieldsFromValues, formFieldPath, itemsOf, rowsOf, sentRowIndexes, value
 import type { ControlValue, FieldControl, FieldValues } from './fieldControls.ts'
 import { FieldValue } from './FieldValue.tsx'
 import { Markdown } from './Markdown.tsx'
-import { createRecord, fetchRecord, updateRecord } from './recordApi.ts'
+import { actorLabel, surfaceLabel } from './historyLabels.ts'
+import { createRecord, fetchRecord, fetchRevisions, updateRecord } from './recordApi.ts'
 import type { LumenRecord, OwnerCandidate, RecordDraft, RecordIssue, WriteResult } from './recordApi.ts'
 import { classificationLabel, editorOnlyStatusLabel, formatTime, statusLabel } from './recordLabels.ts'
 import { recordRefusalMessage } from './recordMessages.ts'
@@ -48,8 +49,11 @@ const TEXTAREA_CLASS =
  * Schema of its fields.
  *
  * A save names the revision it was based on. If someone else saved first,
- * nothing is overwritten: the newer version is shown, and the person chooses
- * to load it or keep editing.
+ * nothing is overwritten: the newer version is shown, with who saved it, and
+ * the person chooses to load it or keep editing.
+ *
+ * A save may say what it changes and cite its sources, for the revision it
+ * makes (ADR-0013). Both are optional here.
  */
 export function RecordEditPage({ workspace, section, typeName, recordId }: EditProps) {
   const type = useRecordType(typeName)
@@ -118,6 +122,10 @@ interface FormState {
   readonly tagIds: readonly string[]
   /** A new page's parent; empty for the top. Not used for any other type, nor on edit. */
   readonly parentId: string
+  /** What this save changes. Empty for none. */
+  readonly summary: string
+  /** One source per line. Blank lines are left out. */
+  readonly sources: string
 }
 
 function formFrom(type: LoadedType, record: LumenRecord | null, parentId = ''): FormState {
@@ -131,7 +139,17 @@ function formFrom(type: LoadedType, record: LumenRecord | null, parentId = ''): 
     values: valuesFromFields(type.controls, record?.fields ?? {}),
     tagIds: record?.tags.map((tag) => tag.id) ?? [],
     parentId,
+    summary: '',
+    sources: '',
   }
+}
+
+/** The sources a form holds, one per line, without blank lines. Pure. */
+function sourcesFrom(text: string): readonly string[] {
+  return text
+    .split('\n')
+    .map((line) => line.trim())
+    .filter((line) => line !== '')
 }
 
 /** True when a create of this type places the record in the handbook tree. */
@@ -153,6 +171,8 @@ function draftFrom(type: LoadedType, form: FormState, base: LumenRecord | null):
   const creating = base === null
   const reviewBy = form.reviewBy === '' ? null : form.reviewBy
   const tagsChanged = !sameIds(form.tagIds, base?.tags.map((tag) => tag.id) ?? [])
+  const summary = form.summary.trim()
+  const sources = sourcesFrom(form.sources)
 
   return {
     title: form.title,
@@ -164,6 +184,8 @@ function draftFrom(type: LoadedType, form: FormState, base: LumenRecord | null):
     fields: fieldsFromValues(type.controls, form.values),
     ...(tagsChanged ? { tagIds: form.tagIds } : {}),
     ...(placesInTree(type, base) ? { parentId: form.parentId === '' ? null : form.parentId } : {}),
+    ...(summary === '' ? {} : { summary }),
+    ...(sources.length === 0 ? {} : { sources }),
   }
 }
 
@@ -182,7 +204,7 @@ function fieldProblems(issues: readonly RecordIssue[]): FieldProblems {
 }
 
 /** Envelope paths shown under their own input. Every other issue not under `fields.` goes in the notice. */
-const INPUT_PATHS: ReadonlySet<string> = new Set(['title', 'body'])
+const INPUT_PATHS: ReadonlySet<string> = new Set(['title', 'body', 'summary', 'sources'])
 
 /** The messages for one envelope input, such as `title`. */
 function messagesFor(issues: readonly RecordIssue[], path: string): readonly string[] {
@@ -388,7 +410,8 @@ function RecordForm({ workspace, section, type, candidates, tags, base: initialB
     // Everything they typed stays on screen to copy back in; the form now edits the newer version.
     setKept({ body: form.body === newer.body ? null : form.body, changes: unsavedChanges(type, candidates, tagNames, formFrom(type, base), form) })
     setBase(newer)
-    setForm(formFrom(type, newer))
+    // The summary and sources describe the person's change, which they are about to make again.
+    setForm({ ...formFrom(type, newer), summary: form.summary, sources: form.sources })
     setConflict(null)
     setNotice({ tone: 'success', text: 'Loaded the newer version. Make your changes again, then save.' })
   }
@@ -484,6 +507,8 @@ function RecordForm({ workspace, section, type, candidates, tags, base: initialB
 
       <BodyEditor body={form.body} required={bodyRequired} tab={tab} onTab={setTab} onChange={(next) => set({ body: next })} problems={messagesFor(issues, 'body')} />
 
+      <ChangeNotes summary={form.summary} sources={form.sources} issues={issues} onChange={set} />
+
       {kept === null ? null : <KeptWorkPanel kept={kept} />}
 
       <div className="flex gap-3">
@@ -501,8 +526,56 @@ function RecordForm({ workspace, section, type, candidates, tags, base: initialB
         </Button>
       </div>
 
-      <ConflictDialog type={type} candidates={candidates} newer={conflict} onLoad={loadNewer} onClose={() => setConflict(null)} />
+      <ConflictDialog workspaceSlug={workspace.slug} type={type} candidates={candidates} newer={conflict} onLoad={loadNewer} onClose={() => setConflict(null)} />
     </form>
+  )
+}
+
+/** The change summary and sources for the revision a save makes. Issues show under the input they are about, whatever the source's index. */
+function ChangeNotes({
+  summary,
+  sources,
+  issues,
+  onChange,
+}: {
+  readonly summary: string
+  readonly sources: string
+  readonly issues: readonly RecordIssue[]
+  readonly onChange: (changes: Partial<FormState>) => void
+}) {
+  const summaryProblems = messagesFor(issues, 'summary')
+  const sourceProblems = issues.filter((issue) => issue.path === 'sources' || issue.path.startsWith('sources.')).map((issue) => issue.message)
+
+  return (
+    <fieldset className="flex flex-col gap-3">
+      <legend className="text-sm font-medium text-ink">About this change (optional)</legend>
+      <div className="flex flex-col gap-1">
+        <Label>
+          Summary
+          <Input
+            value={summary}
+            maxLength={500}
+            onChange={(event) => onChange({ summary: event.target.value })}
+            {...(summaryProblems.length === 0 ? {} : { 'aria-invalid': true, 'aria-describedby': 'problem-summary' })}
+          />
+        </Label>
+        <span className="text-sm text-ink-muted">What this change does, in a sentence. It shows in the history.</span>
+        <InputProblems id="problem-summary" messages={summaryProblems} />
+      </div>
+      <div className="flex flex-col gap-1">
+        <Label>
+          Sources
+          <textarea
+            className={`${TEXTAREA_CLASS} min-h-20`}
+            value={sources}
+            onChange={(event) => onChange({ sources: event.target.value })}
+            {...(sourceProblems.length === 0 ? {} : { 'aria-invalid': true, 'aria-describedby': 'problem-sources' })}
+          />
+        </Label>
+        <span className="text-sm text-ink-muted">One per line: web addresses, file paths or ticket ids. At most 20.</span>
+        <InputProblems id="problem-sources" messages={sourceProblems} />
+      </div>
+    </fieldset>
   )
 }
 
@@ -641,12 +714,14 @@ function KeptWorkPanel({ kept }: { readonly kept: KeptWork }) {
  * closing leaves the form as it was, and a save from it is refused again.
  */
 function ConflictDialog({
+  workspaceSlug,
   type,
   candidates,
   newer,
   onLoad,
   onClose,
 }: {
+  readonly workspaceSlug: string
   readonly type: LoadedType
   readonly candidates: readonly OwnerCandidate[]
   readonly newer: LumenRecord | null
@@ -660,8 +735,8 @@ function ConflictDialog({
           title="Someone else saved this record first"
           description={`Nothing of yours was saved. The newer version was saved ${formatTime(newer.updatedAt)}, as revision ${newer.revision}. To save, load the newer version. Your unsaved changes will stay on screen to copy back in.`}
         >
-          {/* TODO(LIT-21): name who saved it, from the revision history. */}
           <div className="flex max-h-[50vh] flex-col gap-3 overflow-y-auto text-sm">
+            <SavedBy workspaceSlug={workspaceSlug} newer={newer} />
             <dl className="flex flex-col gap-2">
               <div>
                 <dt className="font-medium text-ink-muted">Title</dt>
@@ -703,5 +778,28 @@ function ConflictDialog({
         </DialogContent>
       )}
     </Dialog>
+  )
+}
+
+/**
+ * Who saved the newer version, from the record's newest revision. Says
+ * nothing when the history cannot be read, or has moved on again: the rest
+ * of the notice still holds.
+ */
+function SavedBy({ workspaceSlug, newer }: { readonly workspaceSlug: string; readonly newer: LumenRecord }) {
+  const { state } = useApiRead(
+    (signal) => fetchRevisions(workspaceSlug, newer.id, { cursor: null, limit: 1 }, signal),
+    `${workspaceSlug}:${newer.id}:saved-by:${newer.revision}`,
+  )
+  const [latest] = state.kind === 'loaded' ? state.value.revisions : []
+
+  if (latest?.revision !== newer.revision) {
+    return null
+  }
+
+  return (
+    <p className="text-ink">
+      Saved by {actorLabel(latest.actor)} via {surfaceLabel(latest.surface)}.
+    </p>
   )
 }

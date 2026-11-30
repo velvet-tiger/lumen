@@ -9,6 +9,14 @@ export { account, invitation, session, user, verification } from './auth.ts'
 export { RECORD_LINK_KIND_PATTERN, RECORD_LINK_NOTE_MAX_CHARACTERS, recordLink } from './links.ts'
 export { pageTree } from './pageTree.ts'
 export { RECORD_CLASSIFICATIONS, RECORD_SLUG_PATTERN, record } from './records.ts'
+export {
+  recordRevision,
+  REVISION_ACTOR_KINDS,
+  REVISION_SOURCE_MAX_CHARACTERS,
+  REVISION_SOURCES_MAX,
+  REVISION_SUMMARY_MAX_CHARACTERS,
+  REVISION_SURFACES,
+} from './revisions.ts'
 export { recordTag, tag, TAG_NAME_MAX_CHARACTERS } from './tags.ts'
 export {
   platformAdmin,

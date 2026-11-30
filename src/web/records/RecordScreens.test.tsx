@@ -115,6 +115,40 @@ function page(records: readonly unknown[], nextCursor: string | null = null) {
 
 const noLinks = { outgoing: [], incoming: [], truncated: false }
 
+/** A revision as the history route lists it. */
+function revisionSummary(revision: number, overrides: Record<string, unknown> = {}) {
+  return {
+    revision,
+    createdAt: `2026-11-${String(10 + revision).padStart(2, '0')}T00:00:00.000Z`,
+    actor: { kind: 'account', accountId: 'account-1', name: 'Editor Person' },
+    surface: 'ui',
+    summary: null,
+    sources: [],
+    revertedFrom: null,
+    title: 'First widget',
+    status: 'open',
+    archived: false,
+    ...overrides,
+  }
+}
+
+/** One revision in full, as the history route reads it. */
+function fullRevision(revision: number, overrides: Record<string, unknown> = {}) {
+  return {
+    ...revisionSummary(revision),
+    slug: 'first-widget',
+    owner: { id: 'person-1', name: 'Alex Example' },
+    body: 'Line one\nLine two',
+    fields: { colour: 'red' },
+    classification: 'internal',
+    reviewBy: '2027-01-15',
+    tags: [],
+    ...overrides,
+  }
+}
+
+const widgetHistory = { revisions: [revisionSummary(3), revisionSummary(2), revisionSummary(1)], nextCursor: null, hiddenCount: 0 }
+
 function widgetApi(slug = 'alpha'): FakeApi {
   return stubApi({
     'GET /v1/record-types/test_widget': () => Response.json(widgetType),
@@ -123,6 +157,7 @@ function widgetApi(slug = 'alpha'): FakeApi {
     [`GET /v1/workspaces/${slug}/records`]: () => page([widget()]),
     [`GET /v1/workspaces/${slug}/records/w-1`]: () => Response.json({ record: widget() }),
     [`GET /v1/workspaces/${slug}/records/w-1/links`]: () => Response.json(noLinks),
+    [`GET /v1/workspaces/${slug}/records/w-1/revisions`]: () => Response.json(widgetHistory),
     'GET /v1/link-targets': () => Response.json({ targets: [], truncated: false }),
     [`GET /v1/workspaces/${slug}/tags`]: () => Response.json({ tags: alphaTags }),
   })
@@ -396,7 +431,7 @@ describe('a type that hides some statuses from its list', () => {
 })
 
 describe('the record detail', () => {
-  it('shows the body as markdown, without raw HTML or unsafe links, the fields, the links and a placeholder for history', async () => {
+  it('shows the body as markdown, without raw HTML or unsafe links, the fields, the links and the history', async () => {
     widgetApi()
     renderApp(fakeSessionSource({ session }), '/w/alpha/projects/w-1')
 
@@ -434,7 +469,7 @@ describe('the record detail', () => {
     expect(fields.getByText('Tags').nextElementSibling).toHaveTextContent('None')
 
     expect(await within(screen.getByRole('region', { name: 'Links' })).findByText('No links yet.')).toBeInTheDocument()
-    expect(within(screen.getByRole('region', { name: 'History' })).getByText(/not built yet/u)).toBeInTheDocument()
+    expect(await within(screen.getByRole('region', { name: 'History' })).findByRole('listitem', { name: 'Revision 3' })).toBeInTheDocument()
   })
 
   it('shows the record’s tags, marking an archived one', async () => {
@@ -754,6 +789,238 @@ describe('creating and editing', () => {
   })
 })
 
+describe('the history', () => {
+  it('shows each revision with its time, who made it, where from, the summary and the sources, and loads more', async () => {
+    const api = widgetApi()
+    api.on('GET', '/v1/workspaces/alpha/records/w-1/revisions', (request) =>
+      new URLSearchParams(request.query).get('cursor') === '2'
+        ? Response.json({ revisions: [revisionSummary(1, { actor: { kind: 'system', accountId: null, name: null }, surface: 'migration' })], nextCursor: null, hiddenCount: 0 })
+        : Response.json({
+            revisions: [
+              revisionSummary(3, { revertedFrom: 1, summary: 'Back to the first colour' }),
+              revisionSummary(2, { surface: 'mcp', summary: 'Adds the docs link', sources: ['https://example.com/ticket', 'javascript:alert(1)', 'docs/plans/plan.md'] }),
+            ],
+            nextCursor: '2',
+            hiddenCount: 0,
+          }),
+    )
+    const { user } = renderApp(fakeSessionSource({ session }), '/w/alpha/projects/w-1')
+
+    const history = within(await screen.findByRole('region', { name: 'History' }))
+    const third = within(await history.findByRole('listitem', { name: 'Revision 3' }))
+    expect(third.getByText('Revision 3 (current)')).toBeInTheDocument()
+    expect(third.getByText('Reverted to revision 1.')).toBeInTheDocument()
+    expect(third.getByText('Back to the first colour')).toBeInTheDocument()
+    expect(third.getByText('Editor Person')).toBeInTheDocument()
+
+    const second = within(history.getByRole('listitem', { name: 'Revision 2' }))
+    expect(second.getByText('via MCP')).toBeInTheDocument()
+    const sources = within(second.getByRole('list', { name: 'Sources' }))
+    expect(sources.getByRole('link', { name: 'https://example.com/ticket' })).toHaveAttribute('target', '_blank')
+    expect(sources.getByRole('link', { name: 'https://example.com/ticket' })).toHaveAttribute('rel', 'noopener noreferrer')
+    // Only a web address is a link. Anything else, however it starts, is text.
+    expect(sources.getByText('javascript:alert(1)').closest('a')).toBeNull()
+    expect(sources.getByText('docs/plans/plan.md').closest('a')).toBeNull()
+
+    await user.click(history.getByRole('button', { name: 'Load more' }))
+    const first = within(await history.findByRole('listitem', { name: 'Revision 1' }))
+    expect(first.getByText('Lumen')).toBeInTheDocument()
+    expect(first.getByText('via Migration')).toBeInTheDocument()
+    expect(history.queryByRole('button', { name: 'Load more' })).toBeNull()
+  })
+
+  it('compares two revisions: each changed value side by side, and the body line by line', async () => {
+    const api = widgetApi()
+    api.on('GET', '/v1/workspaces/alpha/records/w-1/revisions/1', () => Response.json({ revision: fullRevision(1) }))
+    api.on('GET', '/v1/workspaces/alpha/records/w-1/revisions/3', () =>
+      Response.json({ revision: fullRevision(3, { title: 'Renamed widget', body: 'Line one\nLine 2', fields: { colour: 'sea_green', retired: 'x' }, tags: [{ id: 'tag-hr', name: 'HR' }] }) }),
+    )
+    const { user } = renderApp(fakeSessionSource({ session }), '/w/alpha/projects/w-1')
+
+    const history = within(await screen.findByRole('region', { name: 'History' }))
+    await user.click(within(await history.findByRole('listitem', { name: 'Revision 3' })).getByRole('checkbox', { name: 'Compare' }))
+    await user.click(within(history.getByRole('listitem', { name: 'Revision 1' })).getByRole('checkbox', { name: 'Compare' }))
+
+    const compare = within(await screen.findByRole('region', { name: 'Changes from revision 1 to revision 3' }))
+    const titleRow = (await compare.findByRole('rowheader', { name: 'Title' })).closest('tr') as HTMLElement
+    expect(within(titleRow).getByText('First widget')).toBeInTheDocument()
+    expect(within(titleRow).getByText('Renamed widget')).toBeInTheDocument()
+    const colourRow = compare.getByRole('rowheader', { name: 'Colour' }).closest('tr') as HTMLElement
+    expect(within(colourRow).getByText('Red')).toBeInTheDocument()
+    expect(within(colourRow).getByText('Sea green')).toBeInTheDocument()
+    expect(compare.getByRole('rowheader', { name: 'Tags' })).toBeInTheDocument()
+    // A field the type no longer has still shows, by name.
+    expect(compare.getByRole('rowheader', { name: 'Retired' })).toBeInTheDocument()
+    // Values that did not change are not listed.
+    expect(compare.queryByRole('rowheader', { name: 'Status' })).toBeNull()
+
+    const body = compare.getByLabelText('Body changes')
+    expect(body.querySelector('del')).toHaveTextContent('Line two')
+    expect(body.querySelector('ins')).toHaveTextContent('Line 2')
+  })
+
+  it('reverts after confirming, sending the current revision, and reloads the record', async () => {
+    const api = widgetApi()
+    let current = widget()
+    api.on('GET', '/v1/workspaces/alpha/records/w-1', () => Response.json({ record: current }))
+    api.on('POST', '/v1/workspaces/alpha/records/w-1/revert', () => {
+      current = widget({ revision: 4, title: 'Old title' })
+      return Response.json({ record: current })
+    })
+    const { user } = renderApp(fakeSessionSource({ session }), '/w/alpha/projects/w-1')
+
+    const history = within(await screen.findByRole('region', { name: 'History' }))
+    // The current revision has nothing to revert to.
+    expect(within(await history.findByRole('listitem', { name: 'Revision 3' })).queryByRole('button', { name: 'Revert to this revision' })).toBeNull()
+    await user.click(within(history.getByRole('listitem', { name: 'Revision 1' })).getByRole('button', { name: 'Revert to this revision' }))
+    const dialog = within(await screen.findByRole('dialog', { name: 'Revert to revision 1?' }))
+    expect(api.sent('POST', '/v1/workspaces/alpha/records/w-1/revert')).toHaveLength(0)
+    await user.click(dialog.getByRole('button', { name: 'Revert' }))
+
+    expect(await screen.findByText('Reverted to revision 1. This is now revision 4.')).toBeInTheDocument()
+    const sent = api.sent('POST', '/v1/workspaces/alpha/records/w-1/revert')
+    expect(sent.map((request) => [request.headers['if-match'], request.body])).toEqual([['"3"', { toRevision: 1 }]])
+    expect(await screen.findByRole('heading', { level: 1, name: 'Old title' })).toBeInTheDocument()
+  })
+
+  it('reloads the record when a revert finds it stale, and shows a refusal in words', async () => {
+    const api = widgetApi()
+    let current = widget()
+    api.on('GET', '/v1/workspaces/alpha/records/w-1', () => Response.json({ record: current }))
+    api.on('POST', '/v1/workspaces/alpha/records/w-1/revert', () => {
+      current = widget({ revision: 5, title: 'Saved elsewhere' })
+      return Response.json({ error: 'stale', record: current }, { status: 409 })
+    })
+    const { user } = renderApp(fakeSessionSource({ session }), '/w/alpha/projects/w-1')
+
+    const history = within(await screen.findByRole('region', { name: 'History' }))
+    await user.click(within(await history.findByRole('listitem', { name: 'Revision 2' })).getByRole('button', { name: 'Revert to this revision' }))
+    await user.click(within(await screen.findByRole('dialog', { name: 'Revert to revision 2?' })).getByRole('button', { name: 'Revert' }))
+
+    expect(await screen.findByRole('alert')).toHaveTextContent('Someone else saved this record first.')
+    expect(await screen.findByRole('heading', { level: 1, name: 'Saved elsewhere' })).toBeInTheDocument()
+
+    api.on('POST', '/v1/workspaces/alpha/records/w-1/revert', () => refusal(422, 'tag_invalid'))
+    await user.click(within(await history.findByRole('listitem', { name: 'Revision 1' })).getByRole('button', { name: 'Revert to this revision' }))
+    await user.click(within(await screen.findByRole('dialog', { name: 'Revert to revision 1?' })).getByRole('button', { name: 'Revert' }))
+    expect(await screen.findByRole('alert')).toHaveTextContent('One of the tags is not in this workspace’s list, or is archived.')
+  })
+
+  it('says why a revert was refused in the History panel’s own words, with what the server found', async () => {
+    const api = widgetApi()
+    api.on('POST', '/v1/workspaces/alpha/records/w-1/revert', () =>
+      Response.json(
+        {
+          error: 'invalid_input',
+          issues: [
+            { path: 'toRevision', message: 'Revision 1 no longer fits this kind of record' },
+            { path: 'fields.colour', message: 'Choose one of the colours offered' },
+          ],
+        },
+        { status: 400 },
+      ),
+    )
+    const { user } = renderApp(fakeSessionSource({ session }), '/w/alpha/projects/w-1')
+
+    const history = within(await screen.findByRole('region', { name: 'History' }))
+    await user.click(within(await history.findByRole('listitem', { name: 'Revision 1' })).getByRole('button', { name: 'Revert to this revision' }))
+    await user.click(within(await screen.findByRole('dialog', { name: 'Revert to revision 1?' })).getByRole('button', { name: 'Revert' }))
+
+    const alert = await screen.findByRole('alert')
+    // Each thing once, with the field named, and no internal code.
+    expect(alert).toHaveTextContent(
+      'That revision no longer fits this kind of record, so it cannot be restored. Edit the record instead. colour: Choose one of the colours offered.',
+    )
+    expect(alert.textContent?.match(/Edit the record instead/gu)).toHaveLength(1)
+    expect(alert).not.toHaveTextContent('invalid_fields')
+    expect(alert).not.toHaveTextContent('Check the form')
+
+    api.on('POST', '/v1/workspaces/alpha/records/w-1/revert', () => refusal(409, 'slug_taken'))
+    await user.click(within(history.getByRole('listitem', { name: 'Revision 2' })).getByRole('button', { name: 'Revert to this revision' }))
+    await user.click(within(await screen.findByRole('dialog', { name: 'Revert to revision 2?' })).getByRole('button', { name: 'Revert' }))
+    expect(await screen.findByText(/now has that revision’s short name/u)).toBeInTheDocument()
+    expect(screen.getByRole('alert')).not.toHaveTextContent('Change the title')
+
+    api.on('POST', '/v1/workspaces/alpha/records/w-1/revert', () =>
+      Response.json({ error: 'no_change', issues: [{ path: 'toRevision', message: 'The record is at revision 2 now' }] }, { status: 409 }),
+    )
+    await user.click(within(history.getByRole('listitem', { name: 'Revision 2' })).getByRole('button', { name: 'Revert to this revision' }))
+    await user.click(within(await screen.findByRole('dialog', { name: 'Revert to revision 2?' })).getByRole('button', { name: 'Revert' }))
+    await waitFor(() => expect(screen.getByRole('alert')).toHaveTextContent('The record is at that revision now, so there is nothing to revert.'))
+    expect(screen.getByRole('alert')).not.toHaveTextContent('The record is at revision 2 now')
+  })
+
+  it('says a body changed too much to show line by line, rather than freezing', async () => {
+    const api = widgetApi()
+    const lines = (prefix: string) => Array.from({ length: 2_000 }, (_, index) => `${prefix} ${index}`).join('\n')
+    api.on('GET', '/v1/workspaces/alpha/records/w-1/revisions/1', () => Response.json({ revision: fullRevision(1, { body: lines('old') }) }))
+    api.on('GET', '/v1/workspaces/alpha/records/w-1/revisions/2', () => Response.json({ revision: fullRevision(2, { body: lines('new') }) }))
+    const { user } = renderApp(fakeSessionSource({ session }), '/w/alpha/projects/w-1')
+
+    const history = within(await screen.findByRole('region', { name: 'History' }))
+    await user.click(within(await history.findByRole('listitem', { name: 'Revision 2' })).getByRole('checkbox', { name: 'Compare' }))
+    await user.click(within(history.getByRole('listitem', { name: 'Revision 1' })).getByRole('checkbox', { name: 'Compare' }))
+
+    const compare = within(await screen.findByRole('region', { name: 'Changes from revision 1 to revision 2' }))
+    expect(await compare.findByText(/The body changed too much to show line by line/u)).toBeInTheDocument()
+    expect(compare.queryByLabelText('Body changes')).toBeNull()
+  })
+
+  it('offers no revert on an archived record', async () => {
+    const api = widgetApi()
+    api.on('GET', '/v1/workspaces/alpha/records/w-1', () => Response.json({ record: widget({ archivedAt: '2026-11-25T00:00:00.000Z' }) }))
+    renderApp(fakeSessionSource({ session }), '/w/alpha/projects/w-1')
+
+    const history = within(await screen.findByRole('region', { name: 'History' }))
+    expect(await history.findByRole('listitem', { name: 'Revision 1' })).toBeInTheDocument()
+    expect(history.queryByRole('button', { name: 'Revert to this revision' })).toBeNull()
+  })
+
+  it('sends a summary and sources with a save, one source per line', async () => {
+    const api = widgetApi()
+    api.on('PATCH', '/v1/workspaces/alpha/records/w-1', () => Response.json({ record: widget({ revision: 4 }) }))
+    const { user } = renderApp(fakeSessionSource({ session }), '/w/alpha/projects/w-1/edit')
+
+    const notes = within(await screen.findByRole('group', { name: 'About this change (optional)' }))
+    await user.type(notes.getByRole('textbox', { name: 'Summary' }), 'Fixes the colour')
+    await user.type(notes.getByRole('textbox', { name: 'Sources' }), 'https://example.com/a{Enter}{Enter}  LIT-21  ')
+    await user.click(screen.getByRole('button', { name: 'Save' }))
+
+    await waitFor(() => expect(api.sent('PATCH', '/v1/workspaces/alpha/records/w-1')).toHaveLength(1))
+    expect(api.sent('PATCH', '/v1/workspaces/alpha/records/w-1')[0]?.body).toMatchObject({ summary: 'Fixes the colour', sources: ['https://example.com/a', 'LIT-21'] })
+  })
+
+  it('sends no summary or sources when they are left empty', async () => {
+    const api = widgetApi()
+    api.on('PATCH', '/v1/workspaces/alpha/records/w-1', () => Response.json({ record: widget({ revision: 4 }) }))
+    const { user } = renderApp(fakeSessionSource({ session }), '/w/alpha/projects/w-1/edit')
+
+    await user.type(await screen.findByRole('textbox', { name: 'Title' }), ' again')
+    await user.click(screen.getByRole('button', { name: 'Save' }))
+
+    await waitFor(() => expect(api.sent('PATCH', '/v1/workspaces/alpha/records/w-1')).toHaveLength(1))
+    expect(api.sent('PATCH', '/v1/workspaces/alpha/records/w-1')[0]?.body).not.toHaveProperty('summary')
+    expect(api.sent('PATCH', '/v1/workspaces/alpha/records/w-1')[0]?.body).not.toHaveProperty('sources')
+  })
+
+  it('names who saved the newer version in the conflict notice', async () => {
+    const api = widgetApi()
+    const newer = widget({ title: 'Changed elsewhere', revision: 4 })
+    api.on('PATCH', '/v1/workspaces/alpha/records/w-1', () => Response.json({ error: 'stale', record: newer }, { status: 409 }))
+    api.on('GET', '/v1/workspaces/alpha/records/w-1/revisions', () =>
+      Response.json({ revisions: [revisionSummary(4, { actor: { kind: 'account', accountId: 'account-2', name: 'Robin Other' }, surface: 'api' })], nextCursor: '4', hiddenCount: 0 }),
+    )
+    const { user } = renderApp(fakeSessionSource({ session }), '/w/alpha/projects/w-1/edit')
+
+    await user.type(await screen.findByRole('textbox', { name: 'Title' }), ' again')
+    await user.click(screen.getByRole('button', { name: 'Save' }))
+
+    const dialog = within(await screen.findByRole('dialog', { name: 'Someone else saved this record first' }))
+    expect(await dialog.findByText('Saved by Robin Other via API.')).toBeInTheDocument()
+    expect(new URLSearchParams(api.sent('GET', '/v1/workspaces/alpha/records/w-1/revisions').at(-1)?.query ?? '').get('limit')).toBe('1')
+  })
+})
+
 describe('a viewer', () => {
   it('sees no controls that change records', async () => {
     widgetApi('beta')
@@ -763,13 +1030,20 @@ describe('a viewer', () => {
     expect(screen.queryByRole('link', { name: 'New' })).toBeNull()
   })
 
-  it('sees a record without Edit, Archive or Restore, and cannot open the edit form', async () => {
-    widgetApi('beta')
+  it('sees a record without Edit, Archive, Restore or Revert, and cannot open the edit form', async () => {
+    const api = widgetApi('beta')
+    api.on('GET', '/v1/workspaces/beta/records/w-1/revisions', () => Response.json({ ...widgetHistory, hiddenCount: 2 }))
     const { router } = renderApp(fakeSessionSource({ session }), '/w/beta/projects/w-1')
 
     expect(await screen.findByRole('heading', { level: 1, name: 'First widget' })).toBeInTheDocument()
     expect(screen.queryByRole('link', { name: 'Edit' })).toBeNull()
     expect(screen.queryByRole('button', { name: /Archive|Restore/u })).toBeNull()
+
+    // History shows, with no way to revert, and says how many revisions are hidden.
+    const history = within(screen.getByRole('region', { name: 'History' }))
+    expect(await history.findByRole('listitem', { name: 'Revision 1' })).toBeInTheDocument()
+    expect(history.queryByRole('button', { name: 'Revert to this revision' })).toBeNull()
+    expect(history.getByText('2 revisions are hidden. Only editors and owners see them.')).toBeInTheDocument()
 
     await router.navigate('/w/beta/projects/w-1/edit')
     expect(await screen.findByText(/only its editors and owners can change them/u)).toBeInTheDocument()
