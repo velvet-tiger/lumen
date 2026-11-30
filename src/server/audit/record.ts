@@ -68,7 +68,7 @@ export function toAuditRow(entry: AuditEntry): AuditRow {
     id: randomUUID(),
     action: entry.action,
     actorKind: actor.kind,
-    actorAccountId: actor.kind === 'account' ? actor.accountId : null,
+    actorAccountId: actor.kind === 'account' || actor.kind === 'api_key' ? actor.accountId : null,
     actorCredentialId: actor.kind === 'api_key' ? actor.keyId : null,
     actorEmail: actor.kind === 'account' || actor.kind === 'anonymous' ? actor.email : null,
     surface: entry.surface,

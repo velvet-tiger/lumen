@@ -79,7 +79,7 @@ These issues have nothing left blocking them:
 
 ## L2: Agent surface
 
-- [~] LIT-36 Workspace API keys. Built on Better Auth's API key plugin (ADR-0014, decisions 64 to 70). Owners create, list and revoke keys in each workspace's Settings. A key acts as an editor or viewer on the record, link, tag and handbook routes of its workspace, and on no other route. The secret is shown once and stored as a hash. Revoking disables the key at its next request. Creating, first use and revoking are audited. The server suite passes (961 tests). Missing: a walk-through in a real browser; keys on `/mcp` (LIT-37)
+- [~] LIT-36 API keys. Built on Better Auth's API key plugin (ADR-0014, decisions 64 to 70, and ADR-0015, decisions 71 to 74). A key belongs to a person. The person makes and revokes their keys on the API keys page, from the account menu. A key acts for its person in every workspace they are in, at the lower of its editor or viewer role and their role there. Owners see and revoke their members' keys in each workspace's Settings. A key reaches the record, link, tag and handbook routes only. The secret is shown once and stored as a hash. Revoking disables the key at its next request. Creating, first use and revoking are audited. The server suite passes (961 tests). Missing: a walk-through in a real browser; keys on `/mcp` (LIT-37)
 - [ ] LIT-37 MCP server foundation
 - [ ] LIT-38 MCP read tools
 - [ ] LIT-39 MCP write tools, with provenance required

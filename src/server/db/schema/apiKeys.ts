@@ -1,11 +1,12 @@
 import { sql } from 'drizzle-orm'
 import { boolean, check, index, integer, pgTable, text, timestamp, uniqueIndex } from 'drizzle-orm/pg-core'
 
-import { workspace } from './workspaces.ts'
+import { user } from './auth.ts'
 
 /**
- * The roles a workspace API key may hold (LIT-36). Owners do not hold keys:
- * owners manage them, and a key cannot manage keys.
+ * The roles a key may hold. A key's role is a ceiling: it never grants more
+ * than the person's own role in a workspace (LIT-36, ADR-0015). Owners do not
+ * hold a key role, and a key cannot manage keys.
  */
 export const API_KEY_ROLES = ['editor', 'viewer'] as const
 
@@ -17,34 +18,33 @@ export const API_KEY_LAST_FOUR_LENGTH = 4
 const oneOfApiKeyRoles = sql.raw(`role in (${API_KEY_ROLES.map((role) => `'${role}'`).join(', ')})`)
 
 /**
- * Workspace API keys (LIT-36), stored by Better Auth's API key plugin, with
- * Lumen's own columns for the workspace role, the last four characters, and
- * the first use.
+ * A person's API keys (LIT-36, ADR-0015), stored by Better Auth's API key
+ * plugin, with Lumen's own columns for the person, the key's role ceiling, the
+ * last four characters, and the first use.
  *
  * The plugin calls its table `apikey` and its owner column `referenceId`.
- * `src/server/auth/apiKeyPlugin.ts` renames them to `workspaceApiKey` and
- * `workspaceId`, so every workspace-owned row carries a `workspace_id`
- * (AGENTS.md). The plugin's columns match its schema in 1.7.28
+ * `src/server/auth/apiKeyPlugin.ts` renames them to `apiKey` and `accountId`.
+ * The plugin's columns match its schema in 1.7.28
  * (`@better-auth/api-key/dist/index.mjs`, `apiKeySchema`). When the pinned
  * version changes, compare again before migrating.
  *
  * `key` holds the hash of the secret. The secret itself is never stored.
  * Revoking a key sets `enabled` to false and keeps the row.
  */
-export const workspaceApiKey = pgTable(
-  'workspace_api_key',
+export const apiKeyTable = pgTable(
+  'api_key',
   {
     id: text().primaryKey(),
     configId: text().notNull().default('default'),
     name: text(),
     // The first few characters of the key, as the plugin stores them.
     start: text(),
-    workspaceId: text()
-      .notNull()
-      .references(() => workspace.id, { onDelete: 'cascade' }),
-    // The workspace role the key acts with. Lumen's checks read this, not the plugin's permissions.
-    // Nullable in the database because migration 0018 was applied before the service began
-    // writing it. The service always writes it, and a row without a role reaches nothing.
+    // The person the key acts for. Null only for a key made before migration 0019,
+    // which was made for a workspace and has no person. Such a key reaches nothing.
+    accountId: text().references(() => user.id, { onDelete: 'cascade' }),
+    // The ceiling on the key's rights. Nullable in the database because migration 0018
+    // was applied before the service began writing it. The service always writes it,
+    // and a row without a role reaches nothing.
     role: text(),
     // The last four characters of the key, shown in lists so a person can tell keys apart.
     // Nullable for the same reason as `role`; the service always writes it.
@@ -71,9 +71,9 @@ export const workspaceApiKey = pgTable(
     metadata: text(),
   },
   (table) => [
-    uniqueIndex('workspace_api_key_key_idx').on(table.key),
-    index('workspace_api_key_workspace_id_idx').on(table.workspaceId),
-    check('workspace_api_key_role_check', oneOfApiKeyRoles),
-    check('workspace_api_key_last_four_check', sql.raw(`length(last_four) = ${API_KEY_LAST_FOUR_LENGTH}`)),
+    uniqueIndex('api_key_key_idx').on(table.key),
+    index('api_key_account_id_idx').on(table.accountId),
+    check('api_key_role_check', oneOfApiKeyRoles),
+    check('api_key_last_four_check', sql.raw(`length(last_four) = ${API_KEY_LAST_FOUR_LENGTH}`)),
   ],
 )

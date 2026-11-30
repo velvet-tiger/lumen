@@ -1,10 +1,10 @@
 ---
 title: "ADR-0014: Workspace API keys on Better Auth's API key plugin"
-status: accepted
+status: accepted (ownership superseded by ADR-0015)
 date: 2026-11-30
 type: ADR
 supersedes: ~
-superseded-by: ~
+superseded-by: 0015-api-keys-belong-to-a-person.md (the ownership model only)
 related:
   - 0003-workspaces-on-better-auth-organization-plugin.md
   - 0004-append-only-audit-log-in-the-same-transaction.md
@@ -14,6 +14,8 @@ related:
 # ADR-0014: Workspace API keys on Better Auth's API key plugin
 
 ## Status
+
+The ownership model here is superseded by ADR-0015: a key now belongs to a person, not a workspace. The plugin choice and the creation rule below still stand.
 
 Accepted on 2026-11-30 with the recommended answers to the open questions (LIT-36).
 

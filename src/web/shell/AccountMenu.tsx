@@ -1,4 +1,4 @@
-import { ActivityIcon, LogOutIcon, MailIcon, ScrollTextIcon, ShieldIcon } from 'lucide-react'
+import { ActivityIcon, KeyRoundIcon, LogOutIcon, MailIcon, ScrollTextIcon, ShieldIcon } from 'lucide-react'
 import { Link, useLocation } from 'react-router'
 
 import { ADMIN_PAGE_PATH } from '../admin/adminPaths.ts'
@@ -12,6 +12,7 @@ import {
   DropdownMenuSeparator,
   DropdownMenuTrigger,
 } from '../components/ui/dropdown-menu.tsx'
+import { API_KEYS_PAGE_PATH } from '../keys/ApiKeysPage.tsx'
 import { INVITATIONS_PAGE_PATH } from '../invitations/InvitationsPage.tsx'
 import { initialsOf } from '../lib/initials.ts'
 import { statusPageState } from '../pages/statusPageState.ts'
@@ -27,8 +28,8 @@ export type AccountMenuProps = {
 }
 
 /**
- * The signed-in person, with their email, their invitations, the service
- * status, the audit log and admin screens if allowed, and sign-out.
+ * The signed-in person, with their email, their invitations, their API keys,
+ * the service status, the audit log and admin screens if allowed, and sign-out.
  */
 export function AccountMenu({ account, canViewAuditLog, platformAdmin, onSignOut }: AccountMenuProps) {
   const { pathname } = useLocation()
@@ -54,6 +55,12 @@ export function AccountMenu({ account, canViewAuditLog, platformAdmin, onSignOut
           <Link to={INVITATIONS_PAGE_PATH} state={statusPageState(pathname)}>
             <MailIcon aria-hidden="true" />
             Your invitations
+          </Link>
+        </DropdownMenuItem>
+        <DropdownMenuItem asChild>
+          <Link to={API_KEYS_PAGE_PATH} state={statusPageState(pathname)}>
+            <KeyRoundIcon aria-hidden="true" />
+            API keys
           </Link>
         </DropdownMenuItem>
         <DropdownMenuItem asChild>

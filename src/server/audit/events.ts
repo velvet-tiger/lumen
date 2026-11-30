@@ -187,8 +187,8 @@ export type AuditDetails<Action extends AuditAction> = z.input<(typeof AUDIT_EVE
  */
 export type AuditActor =
   | { readonly kind: 'account'; readonly accountId: string; readonly email: string }
-  /** A workspace API key acting on its own (LIT-36). It has no account, so no address. */
-  | { readonly kind: 'api_key'; readonly keyId: string }
+  /** A person's API key (LIT-36, ADR-0015). It acts for its person, whose id is recorded; the key's address is not. */
+  | { readonly kind: 'api_key'; readonly keyId: string; readonly accountId: string }
   /** Someone at the command line. The `make` commands have no account. */
   | { readonly kind: 'operator' }
   /** Nobody signed in, such as a refused sign-in. The email is the address tried, if any. */

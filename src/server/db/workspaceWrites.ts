@@ -1,10 +1,15 @@
 import { and, eq } from 'drizzle-orm'
 
 import type { Actor } from '../actor.ts'
+import { z } from 'zod'
+
 import { workspaceRoleSchema } from '../workspaceRole.ts'
 import type { WorkspaceRole } from '../workspaceRole.ts'
 import type { DatabaseExecutor } from './connection.ts'
-import { workspaceApiKey, workspaceMember } from './schema/index.ts'
+import { API_KEY_ROLES, apiKeyTable, workspaceMember } from './schema/index.ts'
+import { roleWithinKey } from './workspaceScope.ts'
+
+const apiKeyRoleSchema = z.enum(API_KEY_ROLES)
 
 /**
  * Locks one membership row until the transaction ends, and reads its role.
@@ -43,25 +48,28 @@ export async function lockMembershipForShare(
 
 /**
  * The role an actor holds in a workspace, locked for share until the transaction
- * ends (LIT-36). For a key, the lock is on the key's row, and a revoked key
- * (`enabled` false) holds no role. A key holds a role in its own workspace only.
+ * ends (LIT-36, ADR-0015). For a key, its row is locked first and then its person's
+ * membership, so a revoke, a removal or a demotion waits for the write. A key
+ * that is disabled, or whose person is not in the workspace, holds no role.
  */
 export async function lockActorForShare(tx: DatabaseExecutor, workspaceId: string, actor: Actor): Promise<WorkspaceRole | null> {
   if (actor.kind === 'account') {
     return lockMembershipForShare(tx, workspaceId, actor.account.id)
   }
 
-  if (actor.key.workspaceId !== workspaceId) {
+  const [keyRow] = await tx
+    .select({ role: apiKeyTable.role })
+    .from(apiKeyTable)
+    .where(and(eq(apiKeyTable.id, actor.key.keyId), eq(apiKeyTable.accountId, actor.key.accountId), eq(apiKeyTable.enabled, true)))
+    .for('share')
+
+  if (keyRow === undefined || keyRow.role === null) {
     return null
   }
 
-  const [row] = await tx
-    .select({ role: workspaceApiKey.role })
-    .from(workspaceApiKey)
-    .where(and(eq(workspaceApiKey.id, actor.key.keyId), eq(workspaceApiKey.workspaceId, workspaceId), eq(workspaceApiKey.enabled, true)))
-    .for('share')
+  const memberRole = await lockMembershipForShare(tx, workspaceId, actor.key.accountId)
 
-  return row === undefined ? null : workspaceRoleSchema.parse(row.role)
+  return memberRole === null ? null : roleWithinKey(memberRole, apiKeyRoleSchema.parse(keyRow.role))
 }
 
 /**

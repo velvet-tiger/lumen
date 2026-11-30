@@ -5,6 +5,7 @@ import { ADMIN_PAGE_PATH } from './admin/adminPaths.ts'
 import { AdminWorkspacePage } from './admin/AdminWorkspacePage.tsx'
 import { AuditLogPage } from './audit/AuditLogPage.tsx'
 import { AUDIT_LOG_PATH } from './audit/auditLog.ts'
+import { API_KEYS_PAGE_PATH, ApiKeysPage } from './keys/ApiKeysPage.tsx'
 import { INVITATIONS_PAGE_PATH, InvitationsPage } from './invitations/InvitationsPage.tsx'
 import { NotFoundPage } from './pages/NotFoundPage.tsx'
 import { StatusPage } from './pages/StatusPage.tsx'
@@ -28,6 +29,7 @@ export function createRoutes(): RouteObject[] {
         { path: ADMIN_PAGE_PATH.slice(1), element: <AdminPage /> },
         { path: `${ADMIN_PAGE_PATH.slice(1)}/workspaces/:workspaceSlug`, element: <AdminWorkspacePage /> },
         { path: INVITATIONS_PAGE_PATH.slice(1), element: <InvitationsPage /> },
+        { path: API_KEYS_PAGE_PATH.slice(1), element: <ApiKeysPage /> },
         { path: 'w/:workspaceSlug', element: <WorkspaceRedirect /> },
         { path: 'w/:workspaceSlug/:sectionSlug', element: <WorkspaceSectionScreen /> },
         { path: `w/:workspaceSlug/:sectionSlug/${NEW_RECORD_SEGMENT}`, element: <WorkspaceRecordScreen mode="create" /> },

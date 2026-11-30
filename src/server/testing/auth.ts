@@ -389,15 +389,17 @@ export const noTags: TagService = {
   remove: () => Promise.resolve(notFound),
 }
 
-/** A handbook service for tests that never reach a page: every call is not_found. */
 /** A key service for tests that never reach a key: every call answers as a stranger would. */
 export const noApiKeys: ApiKeyService = {
-  list: () => Promise.resolve(notFound),
-  create: () => Promise.resolve(notFound),
-  revoke: () => Promise.resolve(notFound),
+  listMine: () => Promise.resolve(notFound),
+  createMine: () => Promise.resolve(notFound),
+  revokeMine: () => Promise.resolve(notFound),
+  listForWorkspace: () => Promise.resolve(notFound),
+  revokeInWorkspace: () => Promise.resolve(notFound),
   authenticate: () => Promise.resolve({ kind: 'refused' }),
 }
 
+/** A handbook service for tests that never reach a page: every call is not_found. */
 export const noHandbook: HandbookService = {
   readTree: () => Promise.resolve(notFound),
   move: () => Promise.resolve(notFound),
