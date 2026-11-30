@@ -5,7 +5,7 @@ import { AUDIT_POSITION_TIME_PATTERN, listAuditEntries } from '../db/auditReads.
 import type { AuditEntryRow, AuditPosition, AuditReadScope } from '../db/auditReads.ts'
 import type { Database } from '../db/connection.ts'
 import { findWorkspaceBySlug } from '../db/workspaceReads.ts'
-import { findReachableWorkspace, loadWorkspaceScope } from '../db/workspaceScope.ts'
+import { findReachableWorkspace, loadAccountWorkspaceScope } from '../db/workspaceScope.ts'
 import type { WorkspaceScope } from '../db/workspaceScope.ts'
 
 /**
@@ -126,7 +126,7 @@ async function readScope(
     return found === null ? refused('not_found') : { kind: 'ok', value: { scope: { kind: 'all' }, workspaceId: found.id } }
   }
 
-  const owned = ownedScope(await loadWorkspaceScope(db, accountId))
+  const owned = ownedScope(await loadAccountWorkspaceScope(db, accountId))
 
   if (owned.workspaces.length === 0) {
     return refused('not_found')
@@ -178,7 +178,7 @@ export function createAuditService(dependencies: { readonly db: Database }): Aud
         return true
       }
 
-      return ownedScope(await loadWorkspaceScope(db, accountId)).workspaces.length > 0
+      return ownedScope(await loadAccountWorkspaceScope(db, accountId)).workspaces.length > 0
     },
   }
 }

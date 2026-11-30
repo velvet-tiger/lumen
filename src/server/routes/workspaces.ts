@@ -4,7 +4,7 @@ import { z } from 'zod'
 
 import type { InvitationView, ReceivedInvitationView, WorkspaceCaller, WorkspaceService, WorkspaceServiceRefusal } from '../services/workspaces.ts'
 import { workspaceRoleSchema } from '../workspaceRole.ts'
-import { requireSession, surfaceOf } from './requireSession.ts'
+import { accountOf, requireSession, surfaceOf } from './requireSession.ts'
 import type { SessionCheckDependencies, SessionVariables } from './requireSession.ts'
 import { idSchema, invalidRequest, noStore, readBody, requireSameOriginForCookies, slugSchema } from './requestRules.ts'
 
@@ -20,6 +20,23 @@ import { idSchema, invalidRequest, noStore, readBody, requireSameOriginForCookie
 
 export const WORKSPACES_PATH = '/v1/workspaces'
 export const INVITATIONS_PATH = '/v1/invitations'
+
+/**
+ * The paths only a signed-in person reaches: a workspace, its members and
+ * invitations, and the invitations a person receives. Listed one by one, since
+ * the record routes sit under the same prefix and take workspace API keys (LIT-36).
+ */
+const WORKSPACE_PERSON_PATHS = [
+  `${WORKSPACES_PATH}/:slug`,
+  `${WORKSPACES_PATH}/:slug/members`,
+  `${WORKSPACES_PATH}/:slug/members/:accountId`,
+  `${WORKSPACES_PATH}/:slug/invitations`,
+  `${WORKSPACES_PATH}/:slug/invitations/:id`,
+  `${WORKSPACES_PATH}/:slug/invitations/:id/resend`,
+  INVITATIONS_PATH,
+  `${INVITATIONS_PATH}/:id/accept`,
+  `${INVITATIONS_PATH}/:id/decline`,
+] as const
 
 export interface WorkspaceRouteDependencies extends SessionCheckDependencies {
   readonly workspaces: WorkspaceService
@@ -60,7 +77,7 @@ function notFound(c: Context): Response {
 }
 
 function caller(c: Context<Env>): WorkspaceCaller {
-  return { account: c.get('account'), credentials: { headers: c.req.raw.headers }, surface: surfaceOf(c.get('credential')) }
+  return { account: accountOf(c), credentials: { headers: c.req.raw.headers }, surface: surfaceOf(c.get('credential')) }
 }
 
 interface InvitationJson {
@@ -82,9 +99,11 @@ export function workspaceRoutes(dependencies: WorkspaceRouteDependencies): Hono<
   const routes = new Hono<Env>()
   const { workspaces } = dependencies
 
-  // `/*` also matches the bare path in Hono, so each prefix is registered
-  // once and the middleware runs once per request.
-  for (const path of [`${WORKSPACES_PATH}/*`, `${INVITATIONS_PATH}/*`]) {
+  // Every path here is a signed-in person's own, so each one takes a session
+  // cookie and nothing else. The paths are listed one by one, not with `/*`:
+  // the record routes sit under /v1/workspaces too, and a workspace API key
+  // must reach them (LIT-36). A test checks every route here refuses a key.
+  for (const path of WORKSPACE_PERSON_PATHS) {
     routes.use(path, noStore, requireSession(dependencies), requireSameOriginForCookies(dependencies.publicOrigin))
   }
 

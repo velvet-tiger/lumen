@@ -786,7 +786,7 @@ describe('record writes through the service (LIT-20)', () => {
     const t = await createRecordTeam(database.db, 'audit')
     const records = testRecordService(database.db)
     const admin = await recordCaller(database.db, 'audit-admin')
-    await grantPlatformAdmin(database.db, admin.account.id)
+    await grantPlatformAdmin(database.db, admin.actor.account.id)
     const created = okValue(await records.create(t.editor, t.workspace.slug, testNote(t, { title: 'Audited title' })))
     okValue(await records.update(t.editor, t.workspace.slug, created.id, { expectedRevision: 1, changes: { body: 'v2' } }))
     okValue(await records.archive(t.editor, t.workspace.slug, created.id, { expectedRevision: 2 }))
@@ -817,8 +817,8 @@ describe('record writes through the service (LIT-20)', () => {
       expect(entry.details).toEqual({ type: 'test_note', revision: expect.any(Number), ...links, ...revertedFrom })
     }
 
-    expect(entries.at(-1)?.actorAccountId).toBe(admin.account.id)
-    expect(entries[0]?.actorAccountId).toBe(t.editor.account.id)
+    expect(entries.at(-1)?.actorAccountId).toBe(admin.actor.account.id)
+    expect(entries[0]?.actorAccountId).toBe(t.editor.actor.account.id)
   })
 
   async function failingFor(action: string, workspaceId: string, write: () => Promise<unknown>): Promise<void> {
@@ -836,7 +836,7 @@ describe('record writes through the service (LIT-20)', () => {
     const t = await createRecordTeam(database.db, 'audit-rollback')
     const records = testRecordService(database.db)
     const admin = await recordCaller(database.db, 'rollback-admin')
-    await grantPlatformAdmin(database.db, admin.account.id)
+    await grantPlatformAdmin(database.db, admin.actor.account.id)
 
     await failingFor('record.created', t.workspace.id, () => records.create(t.editor, t.workspace.slug, testNote(t, { slug: 'rolled-back' })))
     expect(okValue(await records.list(t.viewer, t.workspace.slug, { type: 'test_note' })).records).toEqual([])

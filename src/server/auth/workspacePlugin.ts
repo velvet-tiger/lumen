@@ -15,14 +15,15 @@ import { classifyWorkspaceConstraint } from '../db/workspaceConstraints.ts'
  */
 
 /**
- * What each role may do through the plugin. Only an owner manages members
- * and invitations. Editors and viewers differ in what they may do to records,
- * which is Lumen's own code (LIT-20), not the plugin's.
+ * What each role may do through the plugin. Only an owner manages members,
+ * invitations and API keys (LIT-36). Editors and viewers differ in what they
+ * may do to records, which is Lumen's own code (LIT-20), not the plugin's.
  */
 const statements = {
   organization: ['update', 'delete'],
   member: ['create', 'update', 'delete'],
   invitation: ['create', 'cancel'],
+  apiKey: ['create', 'read', 'update', 'delete'],
 } as const
 
 const workspaceAccess = createAccessControl(statements)
@@ -32,9 +33,10 @@ const workspaceRolePermissions = {
     organization: ['update', 'delete'],
     member: ['create', 'update', 'delete'],
     invitation: ['create', 'cancel'],
+    apiKey: ['create', 'read', 'update', 'delete'],
   }),
-  editor: workspaceAccess.newRole({ organization: [], member: [], invitation: [] }),
-  viewer: workspaceAccess.newRole({ organization: [], member: [], invitation: [] }),
+  editor: workspaceAccess.newRole({ organization: [], member: [], invitation: [], apiKey: [] }),
+  viewer: workspaceAccess.newRole({ organization: [], member: [], invitation: [], apiKey: [] }),
 }
 
 /**

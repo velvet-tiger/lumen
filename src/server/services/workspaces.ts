@@ -25,7 +25,7 @@ import {
 import type { InvitationRow, MemberRow } from '../db/workspaceReads.ts'
 import { classifyWorkspaceConstraint } from '../db/workspaceConstraints.ts'
 import { lockMemberRole, setMemberRole } from '../db/workspaceWrites.ts'
-import { findReachableWorkspace, loadWorkspaceScope } from '../db/workspaceScope.ts'
+import { findReachableWorkspace, loadAccountWorkspaceScope } from '../db/workspaceScope.ts'
 import type { ScopedWorkspace, WorkspaceScope } from '../db/workspaceScope.ts'
 import type { Logger } from '../logger.ts'
 import type { WorkspaceRole } from '../workspaceRole.ts'
@@ -177,7 +177,7 @@ async function reach(
   slug: string,
   requireOwner: boolean,
 ): Promise<WorkspaceOutcome<{ readonly workspace: ScopedWorkspace; readonly scope: WorkspaceScope }>> {
-  const scope = await loadWorkspaceScope(db, caller.account.id)
+  const scope = await loadAccountWorkspaceScope(db, caller.account.id)
   const reached = findReachableWorkspace(scope, slug)
 
   if (reached === null) {
@@ -197,7 +197,7 @@ export function createWorkspaceService(dependencies: WorkspaceServiceDependencie
 
   return {
     listForAccount: async (accountId) => {
-      const scope = await loadWorkspaceScope(db, accountId)
+      const scope = await loadAccountWorkspaceScope(db, accountId)
 
       return scope.workspaces.map(({ id, slug, name, role }) => ({ id, slug, name, role }))
     },
@@ -327,7 +327,7 @@ export function createWorkspaceService(dependencies: WorkspaceServiceDependencie
       const email = normaliseEmail(caller.account.email)
       const [invitations, scope] = await Promise.all([
         listLiveInvitationsForRecipient(db, email, dependencies.now()),
-        loadWorkspaceScope(db, caller.account.id),
+        loadAccountWorkspaceScope(db, caller.account.id),
       ])
 
       // One the caller cannot accept, because they are already a member, would only confuse.
@@ -412,7 +412,7 @@ export function createWorkspaceService(dependencies: WorkspaceServiceDependencie
       // transaction and hides that refusal. Checking first gives the clear
       // answer. A membership added between this read and the change still
       // rolls everything back, but answers as an unexpected error.
-      if (findReachableWorkspace(await loadWorkspaceScope(db, caller.account.id), invitation.workspaceSlug) !== null) {
+      if (findReachableWorkspace(await loadAccountWorkspaceScope(db, caller.account.id), invitation.workspaceSlug) !== null) {
         return refused('already_member')
       }
 
@@ -694,7 +694,7 @@ async function removeUnusedSignInInvitation(
 
   const [account] = await db.select({ id: user.id }).from(user).where(eq(user.email, email)).limit(1)
 
-  if (account !== undefined && (await loadWorkspaceScope(db, account.id)).workspaces.length > 0) {
+  if (account !== undefined && (await loadAccountWorkspaceScope(db, account.id)).workspaces.length > 0) {
     return
   }
 
@@ -814,7 +814,7 @@ async function grantRole(dependencies: WorkspaceServiceDependencies, input: Gran
     return { kind: 'no_workspace', workspace: input.workspaceSlug }
   }
 
-  const scope = await loadWorkspaceScope(db, account.id)
+  const scope = await loadAccountWorkspaceScope(db, account.id)
   const current = findReachableWorkspace(scope, target.slug)
 
   if (current !== null) {

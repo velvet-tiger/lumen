@@ -1,5 +1,6 @@
 import { z } from 'zod'
 
+import { revisionActorOf } from '../actor.ts'
 import type { DatabaseExecutor } from '../db/connection.ts'
 import { listDirectoryPersonNamesById } from '../db/personReads.ts'
 import { countHiddenRevisions, findRevision, listRevisions } from '../db/revisionReads.ts'
@@ -95,9 +96,7 @@ export function decodeRevisionCursor(cursor: string): number | null {
 /** The provenance of a write by `caller`, as its revision records it. Pure. */
 export function revisionProvenance(caller: RecordCaller, provenance: Provenance, revertedFrom: number | null = null): RevisionProvenance {
   return {
-    actorKind: 'account',
-    actorAccountId: caller.account.id,
-    actorCredentialId: null,
+    ...revisionActorOf(caller.actor),
     surface: caller.surface,
     summary: provenance.summary ?? null,
     sources: provenance.sources ?? [],

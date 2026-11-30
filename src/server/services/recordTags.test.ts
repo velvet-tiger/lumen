@@ -133,8 +133,8 @@ describe('tags on records', () => {
     const theirs = await newTag(other, 'HR')
     // The caller can reach both workspaces: the tag must still be the record's own workspace's.
     const both = await recordCaller(database.db, 'rtags-both')
-    await addMembership(database.db, t.workspace.id, both.account.id, 'editor')
-    await addMembership(database.db, other.workspace.id, both.account.id, 'editor')
+    await addMembership(database.db, t.workspace.id, both.actor.account.id, 'editor')
+    await addMembership(database.db, other.workspace.id, both.actor.account.id, 'editor')
 
     expect(refusalOf(await records().create(both, t.workspace.slug, testNote(t, { tagIds: [theirs.id] })))).toBe('tag_invalid')
     expect(refusalOf(await records().create(t.editor, t.workspace.slug, testNote(t, { tagIds: ['no-such-tag'] })))).toBe('tag_invalid')
@@ -225,7 +225,7 @@ describe('tags on records', () => {
     const t = await createRecordTeam(database.db, 'rtags-delete')
     const hr = await newTag(t, 'HR')
     const admin = await recordCaller(database.db, 'rtags-admin')
-    await grantPlatformAdmin(database.db, admin.account.id)
+    await grantPlatformAdmin(database.db, admin.actor.account.id)
     const note = okValue(await records().create(t.editor, t.workspace.slug, testNote(t, { tagIds: [hr.id] })))
     const archived = okValue(await records().archive(t.editor, t.workspace.slug, note.id, { expectedRevision: note.revision }))
 

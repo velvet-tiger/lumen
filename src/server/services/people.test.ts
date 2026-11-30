@@ -16,7 +16,8 @@ import { OWNED_RECORDS_MAX } from './records.ts'
 import { addMembership, createTestWorkspace, ensureDirectoryWorkspace } from '../testing/workspaces.ts'
 import type { TestWorkspace } from '../testing/workspaces.ts'
 import { createRecordService } from './records.ts'
-import type { CreateRecordInput, RecordCaller, RecordService } from './records.ts'
+import type { CreateRecordInput, RecordService } from './records.ts'
+import type { AccountRecordCaller } from '../testing/records.ts'
 
 /** The Person rules (plan §3, §5.3), through the service, with the production types. */
 
@@ -37,14 +38,14 @@ function service(): RecordService {
 interface Directory {
   readonly company: TestWorkspace
   /** An editor of Company. */
-  readonly editor: RecordCaller
+  readonly editor: AccountRecordCaller
 }
 
 async function directory(label: string): Promise<Directory> {
   const company = await ensureDirectoryWorkspace(database.db)
   const editor = await recordCaller(database.db, `${label}-company-editor`)
   // An owner, because a workspace's first member must be one. Owners may write, like editors.
-  await addMembership(database.db, company.id, editor.account.id, 'owner')
+  await addMembership(database.db, company.id, editor.actor.account.id, 'owner')
   return { company, editor }
 }
 
@@ -70,7 +71,7 @@ describe('where Persons live', () => {
     const records = service()
     const elsewhere = await createTestWorkspace(database.db, 'people-elsewhere')
     const editor = await recordCaller(database.db, 'people-elsewhere-editor')
-    await addMembership(database.db, elsewhere.id, editor.account.id, 'owner')
+    await addMembership(database.db, elsewhere.id, editor.actor.account.id, 'owner')
 
     expect(refusalOf(await records.create(editor, elsewhere.slug, personInput('elsewhere')))).toBe('person_outside_company')
   })
@@ -107,7 +108,7 @@ describe('where Persons live', () => {
 
     // It can still be archived where it is, so a platform admin can remove it.
     const strayOwner = await recordCaller(database.db, 'people-stray-owner')
-    await addMembership(database.db, elsewhere.id, strayOwner.account.id, 'owner')
+    await addMembership(database.db, elsewhere.id, strayOwner.actor.account.id, 'owner')
     expect(okValue(await records.archive(strayOwner, elsewhere.slug, stray, { expectedRevision: 1 })).archivedAt).not.toBeNull()
   })
 
@@ -210,7 +211,7 @@ describe('manager', () => {
     const records = service()
     const d = await directory('people-manager-delete')
     const admin = await recordCaller(database.db, 'people-manager-delete-admin')
-    await grantPlatformAdmin(database.db, admin.account.id)
+    await grantPlatformAdmin(database.db, admin.actor.account.id)
     const lead = okValue(await records.create(d.editor, d.company.slug, personInput('delete-lead')))
     okValue(await records.create(d.editor, d.company.slug, personInput('delete-dev', { manager: lead.id })))
     okValue(await records.archive(d.editor, d.company.slug, lead.id, { expectedRevision: 1 }))
@@ -227,11 +228,11 @@ describe('a Person page', () => {
     const seen = await createTestWorkspace(database.db, 'people-page-seen')
     const hidden = await createTestWorkspace(database.db, 'people-page-hidden')
     const hiddenEditor = await recordCaller(database.db, 'people-page-hidden-editor')
-    await addMembership(database.db, seen.id, d.editor.account.id, 'owner')
-    await addMembership(database.db, hidden.id, hiddenEditor.account.id, 'owner')
+    await addMembership(database.db, seen.id, d.editor.actor.account.id, 'owner')
+    await addMembership(database.db, hidden.id, hiddenEditor.actor.account.id, 'owner')
 
     // The editor's own address, so a platform account matches.
-    const person = okValue(await records.create(d.editor, d.company.slug, personInput('page', { email: d.editor.account.email })))
+    const person = okValue(await records.create(d.editor, d.company.slug, personInput('page', { email: d.editor.actor.account.email })))
     const nobody = okValue(await records.create(d.editor, d.company.slug, personInput('page-no-account')))
     const project = (title: string) => ({ type: 'project', title, slug: `p-${randomUUID()}`, status: 'active', body: '', fields: {}, ownerId: person.id }) as const
     const inSeen = okValue(await records.create(d.editor, seen.slug, project('Seen project')))
@@ -281,7 +282,7 @@ describe('a Person page', () => {
     const person = okValue(await records.create(d.editor, d.company.slug, personInput('page-refused')))
     const elsewhere = await createTestWorkspace(database.db, 'people-page-outside')
     const outsider = await recordCaller(database.db, 'people-page-outsider')
-    await addMembership(database.db, elsewhere.id, outsider.account.id, 'owner')
+    await addMembership(database.db, elsewhere.id, outsider.actor.account.id, 'owner')
     const project = okValue(
       await records.create(d.editor, d.company.slug, { type: 'project', title: 'Not a person', slug: `p-${randomUUID()}`, status: 'idea', body: '', fields: {}, ownerId: person.id }),
     )

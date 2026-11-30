@@ -520,6 +520,13 @@ L1 and L2 can overlap: an early read-only MCP server helps seed content.
 | 61 | **Editors and owners revert.** Viewers see history only (LIT-21) |
 | 62 | **A summary is at most 500 characters, and a write cites at most 20 sources of at most 2,000 characters each.** The owner approved these limits (LIT-21) |
 | 63 | **MCP writes need a summary and at least one source**, refused as `provenance_required` otherwise. The UI and REST API may leave them out (LIT-21, §9.1) |
+| 64 | **Workspace API keys belong to a workspace and act with an editor or viewer role there.** Owners create, list and revoke them. A key cannot manage keys (LIT-36, ADR-0014) |
+| 65 | **Revoking a key disables it and keeps its row, last use and audit trail.** A disabled key is refused on its next request. The access review (LIT-46) reads it (LIT-36, ADR-0014) |
+| 66 | **A key's rights are its role's rights in its workspace.** Scopes, which plan §3 mentions, are not built (LIT-36, ADR-0014) |
+| 67 | **Keys reach the record, link, tag and handbook routes, and the type list, owner candidates and link targets those routes need.** Every other route keeps the session cookie (LIT-36, ADR-0014) |
+| 68 | **A key's secret is stored as a hash only.** Lumen keeps the last four characters for lists. A hash is not the credential, so AGENTS.md's rule against holding credentials allows it (LIT-36, ADR-0014) |
+| 69 | **No per-key request limit until LIT-43.** The plugin's default limit of 10 requests a day is off (LIT-36, ADR-0014) |
+| 70 | **LIT-7 and LIT-25 do not block LIT-36.** The API key part of LIT-7 is covered by the spike, and keys need neither the OpenAPI document nor idempotency keys (LIT-36) |
 
 ### To decide
 

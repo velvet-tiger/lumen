@@ -1,8 +1,8 @@
-import { and, count, desc, eq, lt, not } from 'drizzle-orm'
+import { and, count, desc, eq, lt, not, sql } from 'drizzle-orm'
 import type { SQL } from 'drizzle-orm'
 
 import type { DatabaseExecutor } from './connection.ts'
-import { record, recordRevision, user } from './schema/index.ts'
+import { record, recordRevision, user, workspaceApiKey } from './schema/index.ts'
 import { revisionEditorOnlyForViewer, withinScope } from './workspaceScope.ts'
 import type { WorkspaceScope } from './workspaceScope.ts'
 
@@ -43,16 +43,23 @@ function visibleRevisionsOf(scope: WorkspaceScope, workspaceId: string, recordId
   )
 }
 
+/**
+ * The name shown for a revision's actor: the account's name now, or the key's
+ * name when a workspace API key made the change (LIT-36). Null for neither.
+ */
+const actorNameOf = sql<string | null>`coalesce(${user.name}, ${workspaceApiKey.name})`
+
 /** The revision joined to its record, so the scope's record rules apply to it. */
 const onItsRecord = and(eq(record.id, recordRevision.recordId), eq(record.workspaceId, recordRevision.workspaceId))
 
 /** A page of a record's revisions the caller may see, newest first. */
 export async function listRevisions(db: DatabaseExecutor, scope: WorkspaceScope, query: RevisionPageQuery): Promise<readonly RevisionWithActorRow[]> {
   return db
-    .select({ revision: recordRevision, actorName: user.name })
+    .select({ revision: recordRevision, actorName: actorNameOf })
     .from(recordRevision)
     .innerJoin(record, onItsRecord)
     .leftJoin(user, eq(user.id, recordRevision.actorAccountId))
+    .leftJoin(workspaceApiKey, eq(workspaceApiKey.id, recordRevision.actorCredentialId))
     .where(and(visibleRevisionsOf(scope, query.workspaceId, query.recordId), query.before === null ? undefined : lt(recordRevision.revision, query.before)))
     .orderBy(desc(recordRevision.revision))
     .limit(query.limit)
@@ -86,10 +93,11 @@ export async function findRevision(
   target: { readonly workspaceId: string; readonly recordId: string; readonly revision: number },
 ): Promise<RevisionWithActorRow | null> {
   const [row] = await db
-    .select({ revision: recordRevision, actorName: user.name })
+    .select({ revision: recordRevision, actorName: actorNameOf })
     .from(recordRevision)
     .innerJoin(record, onItsRecord)
     .leftJoin(user, eq(user.id, recordRevision.actorAccountId))
+    .leftJoin(workspaceApiKey, eq(workspaceApiKey.id, recordRevision.actorCredentialId))
     .where(and(visibleRevisionsOf(scope, target.workspaceId, target.recordId), eq(recordRevision.revision, target.revision)))
     .limit(1)
 

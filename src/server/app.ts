@@ -5,6 +5,7 @@ import type { Authenticator } from './auth/createAuth.ts'
 import type { Logger } from './logger.ts'
 import type { RecordTypeRegistry } from './records/recordTypes.ts'
 import { adminRoutes } from './routes/admin.ts'
+import { apiKeyRoutes } from './routes/apiKeys.ts'
 import { auditRoutes } from './routes/audit.ts'
 import { handbookRoutes } from './routes/handbook.ts'
 import { healthRoutes } from './routes/health.ts'
@@ -15,6 +16,7 @@ import { sessionRoutes } from './routes/session.ts'
 import { tagRoutes } from './routes/tags.ts'
 import { workspaceRoutes } from './routes/workspaces.ts'
 import { safeErrorMessage } from './safeErrorMessage.ts'
+import type { ApiKeyService } from './services/apiKeys.ts'
 import type { AuditService } from './services/audit.ts'
 import type { HandbookService } from './services/handbook.ts'
 import type { DatabaseProbe } from './services/health.ts'
@@ -38,6 +40,8 @@ export interface AppDependencies {
   readonly sessionAccess: SessionAccessRules
   /** Workspaces, members and workspace invitations. */
   readonly workspaces: WorkspaceService
+  /** Workspace API keys: created by owners, checked on each request that carries one (LIT-36). */
+  readonly apiKeys: ApiKeyService
   /** Reading the audit log. Writing it is part of each change, never a route. */
   readonly audit: AuditService
   /** What a platform admin does from the admin screens. */
@@ -76,11 +80,12 @@ export function createApp(dependencies: AppDependencies): Hono {
   })
 
   app.route('/', healthRoutes({ probe: dependencies.probe, logger: dependencies.logger, timeoutMs: HEALTH_TIMEOUT_MS }))
-  const sessionChecks = { auth: dependencies.auth, access: dependencies.sessionAccess, logger: dependencies.logger }
+  const sessionChecks = { auth: dependencies.auth, access: dependencies.sessionAccess, logger: dependencies.logger, apiKeys: dependencies.apiKeys }
 
   app.route('/', sessionRoutes({ ...sessionChecks, workspaces: dependencies.workspaces, audit: dependencies.audit, admin: dependencies.admin }))
   app.route('/', auditRoutes({ ...sessionChecks, audit: dependencies.audit }))
   app.route('/', workspaceRoutes({ ...sessionChecks, workspaces: dependencies.workspaces, publicOrigin: dependencies.publicOrigin }))
+  app.route('/', apiKeyRoutes({ ...sessionChecks, apiKeys: dependencies.apiKeys, publicOrigin: dependencies.publicOrigin }))
   app.route('/', adminRoutes({ ...sessionChecks, admin: dependencies.admin, publicOrigin: dependencies.publicOrigin }))
   app.route(
     '/',

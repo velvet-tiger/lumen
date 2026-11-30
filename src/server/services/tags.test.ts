@@ -9,9 +9,10 @@ import { createRecordingLogger, silentLogger } from '../testing/logger.ts'
 import { createRecordTeam, okValue, recordCaller, testNote, testRecordService, testRecordTypes, withStepBeforeTransaction } from '../testing/records.ts'
 import type { RecordTeam } from '../testing/records.ts'
 import { createTestWorkspace } from '../testing/workspaces.ts'
-import type { RecordCaller } from './records.ts'
+import type {} from './records.ts'
 import { createTagService, TAGS_PER_WORKSPACE_MAX } from './tags.ts'
 import type { TagOutcome, TagService, TagView } from './tags.ts'
+import type { AccountRecordCaller } from '../testing/records.ts'
 
 let database: TestDatabase
 
@@ -38,7 +39,7 @@ function refusalOf(outcome: TagOutcome<unknown>): string | undefined {
   return outcome.kind === 'refused' ? outcome.refusal : undefined
 }
 
-async function create(team: RecordTeam, name: string, as: RecordCaller = team.editor): Promise<TagView> {
+async function create(team: RecordTeam, name: string, as: AccountRecordCaller = team.editor): Promise<TagView> {
   return tagValue(await tags().create(as, team.workspace.slug, { name }))
 }
 
@@ -250,7 +251,7 @@ describe('managing a workspace’s tags', () => {
       await database.db
         .update(workspaceMember)
         .set({ role: 'viewer' })
-        .where(and(eq(workspaceMember.workspaceId, t.workspace.id), eq(workspaceMember.userId, t.editor.account.id)))
+        .where(and(eq(workspaceMember.workspaceId, t.workspace.id), eq(workspaceMember.userId, t.editor.actor.account.id)))
     }
     const service = createTagService({ db: withStepBeforeTransaction(database.db, demote), registry: testRecordTypes, logger: silentLogger, now: () => new Date() })
 

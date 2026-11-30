@@ -13,7 +13,8 @@ import { addMembership, createTestWorkspace, ensureDirectoryWorkspace } from '..
 import type { TestWorkspace } from '../testing/workspaces.ts'
 import { createLinkService } from './links.ts'
 import { createRecordService } from './records.ts'
-import type { CreateRecordInput, RecordCaller, RecordService, RecordView } from './records.ts'
+import type { CreateRecordInput, RecordService, RecordView } from './records.ts'
+import type { AccountRecordCaller } from '../testing/records.ts'
 
 /**
  * The Vendor type end to end, with the production registry against real
@@ -33,10 +34,10 @@ afterAll(async () => {
 })
 
 /** An account given `role` in a workspace. A workspace with members keeps an owner, so the first member of each is one. */
-async function member(workspace: TestWorkspace, label: string, role: 'owner' | 'editor'): Promise<RecordCaller> {
+async function member(workspace: TestWorkspace, label: string, role: 'owner' | 'editor'): Promise<AccountRecordCaller> {
   const caller = await recordCaller(database.db, label)
 
-  await addMembership(database.db, workspace.id, caller.account.id, role)
+  await addMembership(database.db, workspace.id, caller.actor.account.id, role)
   return caller
 }
 
@@ -47,9 +48,9 @@ function records(): RecordService {
 interface VendorWorld {
   /** A Nextrad-like workspace, not Company. */
   readonly workspace: TestWorkspace
-  readonly editor: RecordCaller
+  readonly editor: AccountRecordCaller
   readonly directory: TestWorkspace
-  readonly directoryOwner: RecordCaller
+  readonly directoryOwner: AccountRecordCaller
   /** A current Person in Company. */
   readonly person: RecordView
 }
@@ -164,7 +165,7 @@ describe('vendors with the production types', () => {
     const w = await world('vendor-reviewer-delete')
     const service = records()
     const admin = await recordCaller(database.db, 'vendor-reviewer-delete-admin')
-    await grantPlatformAdmin(database.db, admin.account.id)
+    await grantPlatformAdmin(database.db, admin.actor.account.id)
     // Another Person owns the vendor, so only the reviewer field names this one.
     const owner = okValue(
       await service.create(w.directoryOwner, w.directory.slug, {

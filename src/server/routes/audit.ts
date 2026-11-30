@@ -6,7 +6,7 @@ import { z } from 'zod'
 import type { AuditEntryRow } from '../db/auditReads.ts'
 import { AUDIT_PAGE_LIMIT_MAX } from '../services/audit.ts'
 import type { AuditRefusal, AuditService } from '../services/audit.ts'
-import { requireSession } from './requireSession.ts'
+import { accountOf, requireSession } from './requireSession.ts'
 import type { SessionCheckDependencies, SessionVariables } from './requireSession.ts'
 
 /**
@@ -85,7 +85,7 @@ export function auditRoutes(dependencies: SessionCheckDependencies & { readonly 
       return invalidRequest(c)
     }
 
-    const outcome = await dependencies.audit.listEntries(c.get('account').id, {
+    const outcome = await dependencies.audit.listEntries(accountOf(c).id, {
       workspaceSlug: query.data.workspace ?? null,
       cursor: query.data.cursor ?? null,
       limit: query.data.limit ?? AUDIT_PAGE_LIMIT_DEFAULT,

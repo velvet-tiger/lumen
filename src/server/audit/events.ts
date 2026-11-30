@@ -1,8 +1,11 @@
 import { z } from 'zod'
 
 import { SIGN_IN_REFUSALS } from '../auth/signInPolicy.ts'
+import { API_KEY_ROLES } from '../db/schema/apiKeys.ts'
 import { AUDIT_ACTOR_KINDS, AUDIT_SURFACES } from '../db/schema/audit.ts'
 import { workspaceRoleSchema } from '../workspaceRole.ts'
+
+const apiKeyRoleSchema = z.enum(API_KEY_ROLES)
 
 /**
  * Every event the audit log records, and the shape of its details.
@@ -34,6 +37,7 @@ export const AUDIT_TARGET_TYPES = [
   'record',
   'record_link',
   'tag',
+  'api_key',
 ] as const
 
 export type AuditTargetType = (typeof AUDIT_TARGET_TYPES)[number]
@@ -149,6 +153,15 @@ export const AUDIT_EVENTS = {
   'tag.archived': { target: 'tag', details: z.object({}).strict() },
   'tag.restored': { target: 'tag', details: z.object({}).strict() },
   'tag.deleted': { target: 'tag', details: z.object({}).strict() },
+
+  // Workspace API keys (LIT-36). The target id is the key's id. The log never
+  // holds the secret, the key's name or its hash, only the role, which is what
+  // a reader needs to tell what the key could do.
+  'api_key.created': { target: 'api_key', details: z.object({ role: apiKeyRoleSchema }).strict() },
+  'api_key.revoked': { target: 'api_key', details: z.object({}).strict() },
+  // The first request that a key authenticates. Written once per key, in the
+  // same statement that sets `first_used_at` (services/apiKeys.ts).
+  'api_key.first_used': { target: 'api_key', details: z.object({}).strict() },
 } as const satisfies Readonly<
   Record<string, { readonly target: AuditTargetType | null; readonly details: z.ZodObject<Record<string, z.ZodType<AuditDetailValue>>> }>
 >
@@ -174,6 +187,8 @@ export type AuditDetails<Action extends AuditAction> = z.input<(typeof AUDIT_EVE
  */
 export type AuditActor =
   | { readonly kind: 'account'; readonly accountId: string; readonly email: string }
+  /** A workspace API key acting on its own (LIT-36). It has no account, so no address. */
+  | { readonly kind: 'api_key'; readonly keyId: string }
   /** Someone at the command line. The `make` commands have no account. */
   | { readonly kind: 'operator' }
   /** Nobody signed in, such as a refused sign-in. The email is the address tried, if any. */

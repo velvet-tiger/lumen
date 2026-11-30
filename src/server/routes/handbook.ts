@@ -7,7 +7,7 @@ import type { RecordIssue } from '../records/recordRules.ts'
 import type { HandbookPage, HandbookRefusal, HandbookService } from '../services/handbook.ts'
 import type { RecordCaller } from '../services/records.ts'
 import { expectedRevision } from './records.ts'
-import { requireSession, surfaceOf } from './requireSession.ts'
+import { requireCaller, surfaceOf } from './requireSession.ts'
 import type { SessionCheckDependencies, SessionVariables } from './requireSession.ts'
 import { idSchema, invalidRequest, noStore, readBody, requireSameOriginForCookies, slugSchema } from './requestRules.ts'
 import { WORKSPACES_PATH } from './workspaces.ts'
@@ -80,7 +80,7 @@ function refusal(c: Context, reason: HandbookRefusal, issues: readonly RecordIss
 }
 
 function caller(c: Context<Env>): RecordCaller {
-  return { account: c.get('account'), surface: surfaceOf(c.get('credential')) }
+  return { actor: c.get('actor'), surface: surfaceOf(c.get('credential')) }
 }
 
 function pageJson(page: HandbookPage) {
@@ -103,8 +103,8 @@ export function handbookRoutes(dependencies: HandbookRouteDependencies): Hono<En
   const { handbook } = dependencies
   const limitBody = bodyLimit({ maxSize: HANDBOOK_REQUEST_MAX_BYTES, onError: (c) => c.json({ error: 'too_large' }, 413) })
 
-  // `/*` also matches the bare path in Hono. requireSession runs once per request.
-  routes.use(`${HANDBOOK_PATH}/*`, noStore, requireSession(dependencies), requireSameOriginForCookies(dependencies.publicOrigin), limitBody)
+  // `/*` also matches the bare path in Hono. requireCaller runs once per request.
+  routes.use(`${HANDBOOK_PATH}/*`, noStore, requireCaller(dependencies), requireSameOriginForCookies(dependencies.publicOrigin), limitBody)
 
   routes.get(HANDBOOK_PATH, async (c) => {
     const slug = slugSchema.safeParse(c.req.param('slug'))

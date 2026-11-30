@@ -1,11 +1,12 @@
 import { and, eq, inArray, not, or, sql } from 'drizzle-orm'
 import type { SQL } from 'drizzle-orm'
 
+import type { Actor, ApiKeyPrincipal } from '../actor.ts'
 import type { EditorOnlyStatus } from '../records/recordTypes.ts'
 import type { WorkspaceRole } from '../workspaceRole.ts'
 import { workspaceRoleSchema } from '../workspaceRole.ts'
 import type { DatabaseExecutor } from './connection.ts'
-import { auditEntry, pageTree, record, recordLink, recordRevision, recordTag, tag, workspace, workspaceInvitation, workspaceMember } from './schema/index.ts'
+import { auditEntry, pageTree, record, recordLink, recordRevision, recordTag, tag, workspace, workspaceApiKey, workspaceInvitation, workspaceMember } from './schema/index.ts'
 
 /**
  * Workspace isolation, in one place (plan §3).
@@ -35,7 +36,7 @@ import { auditEntry, pageTree, record, recordLink, recordRevision, recordTag, ta
  * equals, so those entries are outside every scope. Only a platform admin
  * reads them (services/audit.ts).
  */
-export const WORKSPACE_OWNED_TABLES = [workspaceMember, workspaceInvitation, auditEntry, record, recordLink, tag, recordTag, pageTree, recordRevision] as const
+export const WORKSPACE_OWNED_TABLES = [workspaceMember, workspaceInvitation, workspaceApiKey, auditEntry, record, recordLink, tag, recordTag, pageTree, recordRevision] as const
 
 export type WorkspaceOwnedTable = (typeof WORKSPACE_OWNED_TABLES)[number]
 
@@ -47,8 +48,7 @@ export interface ScopedWorkspace {
 }
 
 export interface WorkspaceScope {
-  readonly accountId: string
-  /** In name order. */
+  /** In name order. A key's scope holds its own workspace alone, or nothing once it is revoked (LIT-36). */
   readonly workspaces: readonly ScopedWorkspace[]
   /**
    * The statuses only editors and owners see, from the type registry
@@ -60,27 +60,65 @@ export interface WorkspaceScope {
 }
 
 /**
- * Reads the caller's memberships. Changes nothing. A service that reads
- * records passes the registry's editor-only statuses; one that never does
- * leaves them out.
+ * Reads what the actor reaches. Changes nothing. A person reaches each workspace
+ * they are a member of. A key reaches its own workspace, with its role, while
+ * it is enabled, and reads that from its row here, so a revoked key reaches
+ * nothing on its next read. A service that reads records passes the registry's
+ * editor-only statuses; one that never does leaves them out.
  */
 export async function loadWorkspaceScope(
+  db: DatabaseExecutor,
+  actor: Actor,
+  editorOnlyStatuses: readonly EditorOnlyStatus[] | null = null,
+): Promise<WorkspaceScope> {
+  const rows = actor.kind === 'account' ? await memberWorkspaceRows(db, actor.account.id) : await keyWorkspaceRows(db, actor.key)
+
+  return scopeOf(rows, editorOnlyStatuses)
+}
+
+/**
+ * The workspaces a person is a member of, for services that only ask which
+ * workspaces an account reaches (the audit log's reach).
+ */
+export async function loadAccountWorkspaceScope(
   db: DatabaseExecutor,
   accountId: string,
   editorOnlyStatuses: readonly EditorOnlyStatus[] | null = null,
 ): Promise<WorkspaceScope> {
-  const rows = await db
+  return scopeOf(await memberWorkspaceRows(db, accountId), editorOnlyStatuses)
+}
+
+interface ScopeRow {
+  readonly id: string
+  readonly slug: string
+  readonly name: string
+  /** Null only for a key whose creating transaction has not committed (LIT-36). Such a row reaches nothing. */
+  readonly role: string | null
+}
+
+function memberWorkspaceRows(db: DatabaseExecutor, accountId: string): Promise<readonly ScopeRow[]> {
+  return db
     .select({ id: workspace.id, slug: workspace.slug, name: workspace.name, role: workspaceMember.role })
     .from(workspaceMember)
     .innerJoin(workspace, eq(workspace.id, workspaceMember.workspaceId))
     .where(eq(workspaceMember.userId, accountId))
     .orderBy(workspace.name)
+}
 
+function keyWorkspaceRows(db: DatabaseExecutor, key: ApiKeyPrincipal): Promise<readonly ScopeRow[]> {
+  return db
+    .select({ id: workspace.id, slug: workspace.slug, name: workspace.name, role: workspaceApiKey.role })
+    .from(workspaceApiKey)
+    .innerJoin(workspace, eq(workspace.id, workspaceApiKey.workspaceId))
+    .where(and(eq(workspaceApiKey.id, key.keyId), eq(workspaceApiKey.workspaceId, key.workspaceId), eq(workspaceApiKey.enabled, true)))
+    .orderBy(workspace.name)
+}
+
+function scopeOf(rows: readonly ScopeRow[], editorOnlyStatuses: readonly EditorOnlyStatus[] | null): WorkspaceScope {
   return {
-    accountId,
     // The database allows only Lumen's roles, so a parse failure here means
     // the constraint is missing: fail loudly rather than guess a role.
-    workspaces: rows.map((row) => ({ ...row, role: workspaceRoleSchema.parse(row.role) })),
+    workspaces: rows.flatMap((row) => (row.role === null ? [] : [{ ...row, role: workspaceRoleSchema.parse(row.role) }])),
     editorOnlyStatuses,
   }
 }

@@ -28,7 +28,8 @@ import { addMembership, createTestWorkspace } from '../testing/workspaces.ts'
 import type { TestWorkspace } from '../testing/workspaces.ts'
 import { createLinkService, LINK_TARGETS_MAX, OWNED_BY_LABEL, OWNS_LABEL } from './links.ts'
 import type { LinkOutcome, LinkView, RecordLinks } from './links.ts'
-import type { RecordCaller, RecordView } from './records.ts'
+import type { RecordView } from './records.ts'
+import type { AccountRecordCaller } from '../testing/records.ts'
 
 let database: TestDatabase
 
@@ -56,8 +57,8 @@ function refusalOf(outcome: LinkOutcome<unknown>): string | undefined {
 interface LinkWorld {
   readonly t: RecordTeam
   readonly other: TestWorkspace
-  readonly otherOwner: RecordCaller
-  readonly crossEditor: RecordCaller
+  readonly otherOwner: AccountRecordCaller
+  readonly crossEditor: AccountRecordCaller
   readonly noteA: RecordView
   readonly secondA: RecordView
   /** In B. Its title, topic and status are what must never leak. */
@@ -72,9 +73,9 @@ async function linkWorld(label: string): Promise<LinkWorld> {
   const other = await createTestWorkspace(database.db, `${label}-other`)
   const otherOwner = await recordCaller(database.db, `${label}-other-owner`)
   const crossEditor = await recordCaller(database.db, `${label}-cross`)
-  await addMembership(database.db, other.id, otherOwner.account.id, 'owner')
-  await addMembership(database.db, t.workspace.id, crossEditor.account.id, 'editor')
-  await addMembership(database.db, other.id, crossEditor.account.id, 'viewer')
+  await addMembership(database.db, other.id, otherOwner.actor.account.id, 'owner')
+  await addMembership(database.db, t.workspace.id, crossEditor.actor.account.id, 'editor')
+  await addMembership(database.db, other.id, crossEditor.actor.account.id, 'viewer')
 
   const noteA = okValue(await records().create(t.editor, t.workspace.slug, testNote(t, { title: 'Note in A' })))
   const secondA = okValue(await records().create(t.editor, t.workspace.slug, testNote(t, { title: 'Second note in A' })))
@@ -96,8 +97,8 @@ async function linkRows(recordId: string) {
     .where(or(eq(recordLink.sourceId, recordId), eq(recordLink.targetId, recordId)))
 }
 
-function membershipOf(caller: RecordCaller, workspaceId: string) {
-  return and(eq(workspaceMember.workspaceId, workspaceId), eq(workspaceMember.userId, caller.account.id))
+function membershipOf(caller: AccountRecordCaller, workspaceId: string) {
+  return and(eq(workspaceMember.workspaceId, workspaceId), eq(workspaceMember.userId, caller.actor.account.id))
 }
 
 describe('making, reading and removing links', () => {
@@ -137,7 +138,7 @@ describe('making, reading and removing links', () => {
       expect(entry).toMatchObject({
         targetType: 'record_link',
         workspaceId: w.t.workspace.id,
-        actorAccountId: w.t.editor.account.id,
+        actorAccountId: w.t.editor.actor.account.id,
         details: { kind: 'relates_to', sourceId: w.noteA.id, targetId: w.secondA.id },
       })
       expect(JSON.stringify(entry.details)).not.toContain('Same backups')
@@ -167,7 +168,7 @@ describe('making, reading and removing links', () => {
       expect(line).toContain(created.id ?? '')
       expect(line).not.toContain('Note in A')
       expect(line).not.toContain('A noted thing')
-      expect(line).not.toContain(w.t.editor.account.email)
+      expect(line).not.toContain(w.t.editor.actor.account.email)
     }
   })
 
@@ -432,9 +433,9 @@ describe('archiving and deleting a linked record', () => {
   it('removes a hard-deleted record’s links, both ways, and counts them in the audit entry', async () => {
     const w = await linkWorld('links-hard-delete')
     const admin = await recordCaller(database.db, 'links-hard-delete-admin')
-    await grantPlatformAdmin(database.db, admin.account.id)
+    await grantPlatformAdmin(database.db, admin.actor.account.id)
     // A Person in Company is a target only for someone who can see Company.
-    await addMembership(database.db, w.t.directory.id, w.otherOwner.account.id, 'viewer')
+    await addMembership(database.db, w.t.directory.id, w.otherOwner.actor.account.id, 'viewer')
     okValue(await links().create(w.crossEditor, w.t.workspace.slug, w.noteA.id, { targetId: w.noteB.id, kind: 'relates_to' }))
     okValue(await links().create(w.otherOwner, w.other.slug, w.noteB.id, { targetId: w.t.person.id, kind: 'about' }))
     okValue(await records().archive(w.otherOwner, w.other.slug, w.noteB.id, { expectedRevision: 1 }))
@@ -450,7 +451,7 @@ describe('archiving and deleting a linked record', () => {
   it('makes a link insert that starts during a hard delete wait, then fail on the deleted target', async () => {
     const w = await linkWorld('links-hard-delete-lock')
     const admin = await recordCaller(database.db, 'links-hard-delete-lock-admin')
-    await grantPlatformAdmin(database.db, admin.account.id)
+    await grantPlatformAdmin(database.db, admin.actor.account.id)
     okValue(await links().create(w.t.editor, w.t.workspace.slug, w.noteA.id, { targetId: w.secondA.id, kind: 'relates_to' }))
     okValue(await records().archive(w.t.editor, w.t.workspace.slug, w.secondA.id, { expectedRevision: 1 }))
     const inserts: BlockedTransaction[] = []
@@ -478,7 +479,7 @@ describe('archiving and deleting a linked record', () => {
   it('counts a link removed while the delete waits for its lock, so the count matches what the delete removed', async () => {
     const w = await linkWorld('links-hard-delete-count-race')
     const admin = await recordCaller(database.db, 'links-hard-delete-count-race-admin')
-    await grantPlatformAdmin(database.db, admin.account.id)
+    await grantPlatformAdmin(database.db, admin.actor.account.id)
     const link = okValue(await links().create(w.t.editor, w.t.workspace.slug, w.noteA.id, { targetId: w.secondA.id, kind: 'relates_to' }))
     okValue(await records().archive(w.t.editor, w.t.workspace.slug, w.secondA.id, { expectedRevision: 1 }))
 
@@ -532,7 +533,7 @@ describe('archiving and deleting a linked record', () => {
   it('counts no links for a record with none', async () => {
     const w = await linkWorld('links-hard-delete-none')
     const admin = await recordCaller(database.db, 'links-hard-delete-none-admin')
-    await grantPlatformAdmin(database.db, admin.account.id)
+    await grantPlatformAdmin(database.db, admin.actor.account.id)
     okValue(await records().archive(w.t.editor, w.t.workspace.slug, w.secondA.id, { expectedRevision: 1 }))
     expect(await records().hardDelete(admin, w.secondA.id, { expectedRevision: 2 })).toEqual({ kind: 'ok', value: null })
 
@@ -545,7 +546,7 @@ describe('owner links', () => {
   it('shows a record’s owner as a derived owned_by link, and a Person’s records as derived links back', async () => {
     const w = await linkWorld('links-owner')
     // A Company viewer who is also in A sees the owner by name.
-    await addMembership(database.db, w.t.directory.id, w.t.editor.account.id, 'viewer')
+    await addMembership(database.db, w.t.directory.id, w.t.editor.actor.account.id, 'viewer')
 
     const fromNote = okValue(await links().listForRecord(w.t.editor, w.t.workspace.slug, w.noteA.id))
     expect(fromNote.outgoing[0]).toEqual({
@@ -578,7 +579,7 @@ describe('owner links', () => {
   it('shows an archived owner by name and marked archived, to those who can see them', async () => {
     const w = await linkWorld('links-archived-owner')
     okValue(await records().archive(w.t.directoryOwner, w.t.directory.slug, w.t.person.id, { expectedRevision: 1 }))
-    await addMembership(database.db, w.t.directory.id, w.t.editor.account.id, 'viewer')
+    await addMembership(database.db, w.t.directory.id, w.t.editor.actor.account.id, 'viewer')
 
     expect(okValue(await links().listForRecord(w.t.editor, w.t.workspace.slug, w.noteA.id)).outgoing[0]?.far).toMatchObject({
       restricted: false,
@@ -600,8 +601,8 @@ describe('a far end the caller cannot see', () => {
     const w = await linkWorld(label)
     // B to A, written by someone who edits B and can see A.
     const otherEditor = await recordCaller(database.db, `${label}-other-editor`)
-    await addMembership(database.db, w.other.id, otherEditor.account.id, 'editor')
-    await addMembership(database.db, w.t.workspace.id, otherEditor.account.id, 'viewer')
+    await addMembership(database.db, w.other.id, otherEditor.actor.account.id, 'editor')
+    await addMembership(database.db, w.t.workspace.id, otherEditor.actor.account.id, 'viewer')
 
     okValue(await links().create(w.crossEditor, w.t.workspace.slug, w.noteA.id, { targetId: w.noteB.id, kind: 'relates_to', note: 'Visible note on A' }))
     const incoming = okValue(await links().create(otherEditor, w.other.slug, w.noteB.id, { targetId: w.noteA.id, kind: 'relates_to', note: 'Secret note on B' }))
@@ -650,7 +651,7 @@ describe('a far end the caller cannot see', () => {
     const w = await linkWorld('links-leak-company-note')
     // A Company owner who can see A links a Company note to A's note, so A's viewer sees it come in.
     // Company is shared by every test, so the note needs its own slug.
-    await addMembership(database.db, w.t.workspace.id, w.t.directoryOwner.account.id, 'viewer')
+    await addMembership(database.db, w.t.workspace.id, w.t.directoryOwner.actor.account.id, 'viewer')
     const companyNote = okValue(await records().create(w.t.directoryOwner, w.t.directory.slug, testNote(w.t, { title: 'Company-only note', slug: `company-note-${randomUUID()}` })))
     okValue(await links().create(w.t.directoryOwner, w.t.directory.slug, companyNote.id, { targetId: w.noteA.id, kind: 'relates_to' }))
     const { json, value } = await serialisedLinks(w, w.noteA.id)

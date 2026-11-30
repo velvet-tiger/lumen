@@ -2,7 +2,8 @@ import { randomUUID } from 'node:crypto'
 
 import { z } from 'zod'
 
-import type { AuditActor, AuditSurface } from '../audit/events.ts'
+import { actorId, auditActorOf } from '../actor.ts'
+import type { Caller } from '../actor.ts'
 import { recordAuditEntry } from '../audit/record.ts'
 import { isPlatformAdmin, lockPlatformAdminForShare } from '../auth/platformAdmins.ts'
 import { drizzleAuditWriter } from '../db/auditWrites.ts'
@@ -33,7 +34,7 @@ import { lockPersonDirectory } from '../db/personWrites.ts'
 import { classifyTagConstraint } from '../db/tagConstraints.ts'
 import { listTagsOnRecords } from '../db/tagReads.ts'
 import { lockTagsForShare, replaceRecordTags } from '../db/tagWrites.ts'
-import { lockMembershipForShare } from '../db/workspaceWrites.ts'
+import { lockActorForShare } from '../db/workspaceWrites.ts'
 import { findReachableWorkspace, loadWorkspaceScope } from '../db/workspaceScope.ts'
 import type { ScopedWorkspace, WorkspaceScope } from '../db/workspaceScope.ts'
 import type { Logger } from '../logger.ts'
@@ -68,7 +69,6 @@ import {
   revisionProvenance,
 } from './revisionHistory.ts'
 import type { ListRevisionsInput, RevisionPage, RevisionView } from './revisionHistory.ts'
-import type { SignedInAccount } from './session.ts'
 
 /**
  * The record engine (LIT-20): create, read, list, update, archive, restore
@@ -131,12 +131,11 @@ import type { SignedInAccount } from './session.ts'
  * state, links and a Page's place in the tree as they are.
  */
 
-/** Someone signed in, acting on their own behalf. `WorkspaceCaller` fits this shape. */
-export interface RecordCaller {
-  readonly account: SignedInAccount
-  /** Where the request came from, for the audit log. */
-  readonly surface: AuditSurface
-}
+/**
+ * Who is acting, and from which surface. A signed-in person, or a workspace API
+ * key (LIT-36). A key reaches only its own workspace, through the scope.
+ */
+export type RecordCaller = Caller
 
 export type RecordRefusal =
   /** No such workspace or record, or one the caller cannot reach. Hard delete: also a caller who is not a platform admin. */
@@ -575,10 +574,6 @@ function provenanceRefusal(caller: RecordCaller, provenance: Provenance): Refuse
   return issues.length === 0 ? null : refused('provenance_required', issues)
 }
 
-function actorOf(caller: RecordCaller): AuditActor {
-  return { kind: 'account', accountId: caller.account.id, email: caller.account.email }
-}
-
 function canWrite(role: WorkspaceRole): boolean {
   return role === 'owner' || role === 'editor'
 }
@@ -595,7 +590,7 @@ async function reach(
   workspaceSlug: string,
   access: 'read' | 'write',
 ): Promise<RecordOutcome<Reached>> {
-  const scope = await loadWorkspaceScope(dependencies.db, caller.account.id, editorOnlyStatusesOf(dependencies.registry))
+  const scope = await loadWorkspaceScope(dependencies.db, caller.actor, editorOnlyStatusesOf(dependencies.registry))
   const workspace = findReachableWorkspace(scope, workspaceSlug)
 
   if (workspace === null) {
@@ -890,7 +885,7 @@ async function refusingOnConstraint<Value>(context: RecordConstraintContext, wri
  * Null when the write may go ahead.
  */
 async function writeAccessRefusal(tx: DatabaseExecutor, caller: RecordCaller, workspaceId: string): Promise<RecordRefusal | null> {
-  const role = await lockMembershipForShare(tx, workspaceId, caller.account.id)
+  const role = await lockActorForShare(tx, workspaceId, caller.actor)
 
   if (role === null) {
     return 'not_found'
@@ -1110,7 +1105,7 @@ type RecordAction = 'record.created' | 'record.updated' | 'record.archived' | 'r
 function auditEntryFor(caller: RecordCaller, action: RecordAction, row: RecordRow) {
   return {
     action,
-    actor: actorOf(caller),
+    actor: auditActorOf(caller.actor),
     surface: caller.surface,
     workspaceId: row.workspaceId,
     targetId: row.id,
@@ -1122,7 +1117,7 @@ function auditEntryFor(caller: RecordCaller, action: RecordAction, row: RecordRo
 function revertAuditEntryFor(caller: RecordCaller, row: RecordRow, revertedFrom: number) {
   return {
     action: 'record.reverted' as const,
-    actor: actorOf(caller),
+    actor: auditActorOf(caller.actor),
     surface: caller.surface,
     workspaceId: row.workspaceId,
     targetId: row.id,
@@ -1134,7 +1129,7 @@ function revertAuditEntryFor(caller: RecordCaller, row: RecordRow, revertedFrom:
 function deleteAuditEntryFor(caller: RecordCaller, row: RecordRow, links: number) {
   return {
     action: 'record.deleted' as const,
-    actor: actorOf(caller),
+    actor: auditActorOf(caller.actor),
     surface: caller.surface,
     workspaceId: row.workspaceId,
     targetId: row.id,
@@ -1144,7 +1139,7 @@ function deleteAuditEntryFor(caller: RecordCaller, row: RecordRow, links: number
 
 /** What the log stream gets about a write: ids, the type and the revision. */
 function logFields(caller: RecordCaller, row: Pick<RecordRow, 'workspaceId' | 'id' | 'type' | 'revision'>): Readonly<Record<string, string | number>> {
-  return { workspaceId: row.workspaceId, recordId: row.id, type: row.type, revision: row.revision, by: caller.account.id }
+  return { workspaceId: row.workspaceId, recordId: row.id, type: row.type, revision: row.revision, by: actorId(caller.actor) }
 }
 
 async function getRecord(
@@ -1371,7 +1366,7 @@ async function listRecordPage(
 }
 
 async function listOwnerCandidates(dependencies: RecordServiceDependencies, caller: RecordCaller): Promise<readonly OwnerCandidateView[]> {
-  const scope = await loadWorkspaceScope(dependencies.db, caller.account.id, editorOnlyStatusesOf(dependencies.registry))
+  const scope = await loadWorkspaceScope(dependencies.db, caller.actor, editorOnlyStatusesOf(dependencies.registry))
   const persons = await listDirectoryPersonNames(dependencies.db, scope, OWNER_CANDIDATES_MAX)
 
   return persons.map((person) => ({
@@ -1932,8 +1927,10 @@ async function hardDeleteRecord(
   input: RevisionInput,
 ): Promise<RecordDeleteOutcome> {
   const { db, registry, logger } = dependencies
+  // Only a platform admin's account can delete. A key has no platform role.
+  const adminId = caller.actor.kind === 'account' ? caller.actor.account.id : null
 
-  if (!(await isPlatformAdmin(db, caller.account.id))) {
+  if (adminId === null || !(await isPlatformAdmin(db, adminId))) {
     return refused('not_found')
   }
 
@@ -1954,7 +1951,7 @@ async function hardDeleteRecord(
     db.transaction(async (tx): Promise<Committed<RecordRow | null>> => {
       // The check above may be stale. An admin removed since then gets the
       // same answer as anyone else.
-      if (!(await lockPlatformAdminForShare(tx, caller.account.id))) {
+      if (!(await lockPlatformAdminForShare(tx, adminId))) {
         return { kind: 'refused', refusal: 'not_found' }
       }
 

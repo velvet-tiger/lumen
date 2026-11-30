@@ -2,7 +2,7 @@ import { randomUUID } from 'node:crypto'
 
 import { z } from 'zod'
 
-import type { AuditActor } from '../audit/events.ts'
+import { actorId, auditActorOf } from '../actor.ts'
 import { recordAuditEntry } from '../audit/record.ts'
 import { drizzleAuditWriter } from '../db/auditWrites.ts'
 import type { Database, DatabaseExecutor } from '../db/connection.ts'
@@ -12,7 +12,7 @@ import { countTagUses, countVisibleTagUses, countWorkspaceTags, findTag, listTag
 import type { TagRow } from '../db/tagReads.ts'
 import { deleteTag, insertTag, lockTagCreation, lockTagForUpdate, renameTag, setTagArchived } from '../db/tagWrites.ts'
 import type { TagTarget } from '../db/tagWrites.ts'
-import { lockMembershipForShare } from '../db/workspaceWrites.ts'
+import { lockActorForShare } from '../db/workspaceWrites.ts'
 import { findReachableWorkspace, loadWorkspaceScope } from '../db/workspaceScope.ts'
 import type { ScopedWorkspace, WorkspaceScope } from '../db/workspaceScope.ts'
 import type { Logger } from '../logger.ts'
@@ -144,10 +144,6 @@ function canWrite(role: WorkspaceRole): boolean {
   return role === 'owner' || role === 'editor'
 }
 
-function actorOf(caller: RecordCaller): AuditActor {
-  return { kind: 'account', accountId: caller.account.id, email: caller.account.email }
-}
-
 function toView(row: TagRow, records: number): TagView {
   return { id: row.id, workspaceId: row.workspaceId, name: row.name, archived: row.archivedAt !== null, records, createdAt: row.createdAt, updatedAt: row.updatedAt }
 }
@@ -164,7 +160,7 @@ async function reach(
   workspaceSlug: string,
   access: 'read' | 'write',
 ): Promise<TagOutcome<Reached>> {
-  const scope = await loadWorkspaceScope(dependencies.db, caller.account.id, editorOnlyStatusesOf(dependencies.registry))
+  const scope = await loadWorkspaceScope(dependencies.db, caller.actor, editorOnlyStatusesOf(dependencies.registry))
   const workspace = findReachableWorkspace(scope, workspaceSlug)
 
   if (workspace === null) {
@@ -204,7 +200,7 @@ async function refusingOnConstraint<Value>(write: () => Promise<Committed<Value>
  * stops it. Null when the write may go ahead.
  */
 async function writeAccessRefusal(tx: DatabaseExecutor, caller: RecordCaller, workspaceId: string): Promise<TagRefusal | null> {
-  const role = await lockMembershipForShare(tx, workspaceId, caller.account.id)
+  const role = await lockActorForShare(tx, workspaceId, caller.actor)
 
   if (role === null) {
     return 'not_found'
@@ -217,11 +213,11 @@ type TagAction = 'tag.created' | 'tag.renamed' | 'tag.archived' | 'tag.restored'
 
 /** The audit entry for a tag write: the tag's id and nothing else. */
 function auditEntryFor(caller: RecordCaller, action: TagAction, row: TagRow) {
-  return { action, actor: actorOf(caller), surface: caller.surface, workspaceId: row.workspaceId, targetId: row.id, details: {} }
+  return { action, actor: auditActorOf(caller.actor), surface: caller.surface, workspaceId: row.workspaceId, targetId: row.id, details: {} }
 }
 
 function logFields(caller: RecordCaller, row: TagRow): Readonly<Record<string, string>> {
-  return { workspaceId: row.workspaceId, tagId: row.id, by: caller.account.id }
+  return { workspaceId: row.workspaceId, tagId: row.id, by: actorId(caller.actor) }
 }
 
 /** Builds the service. Everything it touches arrives in `dependencies`. */
@@ -372,7 +368,7 @@ async function changeTag(
     return ok(written.value)
   }
 
-  logger.info(`tags: ${action.slice('tag.'.length)}`, { workspaceId: written.value.workspaceId, tagId: written.value.id, by: caller.account.id })
+  logger.info(`tags: ${action.slice('tag.'.length)}`, { workspaceId: written.value.workspaceId, tagId: written.value.id, by: actorId(caller.actor) })
   return ok(written.value)
 }
 
