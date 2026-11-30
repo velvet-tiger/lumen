@@ -12,7 +12,7 @@ import { uniqueEmail } from '../testing/auth.ts'
 import { connectTestDatabase } from '../testing/database.ts'
 import type { TestDatabase } from '../testing/database.ts'
 import { createRecordingLogger, silentLogger } from '../testing/logger.ts'
-import { okValue, recordCaller } from '../testing/records.ts'
+import { okValue, recordCaller, withStepBeforeTransaction } from '../testing/records.ts'
 import { addMembership, createTestWorkspace, ensureDirectoryWorkspace } from '../testing/workspaces.ts'
 import type { TestWorkspace } from '../testing/workspaces.ts'
 import type { WorkspaceRole } from '../workspaceRole.ts'
@@ -380,6 +380,54 @@ describe('moving a page', () => {
 
     const stale = await handbook().move(w.editor, w.workspace.slug, first.id, { expectedRevision: first.revision + 9, parentId: parent.id })
     expect(stale.kind === 'stale' ? [stale.current.parentId, stale.current.detached] : null).toEqual([null, true])
+  })
+
+  it('changes no row and answers stale when another move lands between its checks and its transaction', async () => {
+    const w = await world('hb-stale-interleave')
+    const a = await createPage(w, 'A')
+    const other = await createPage(w, 'Other')
+    const before = await database.db.select().from(pageTree).where(eq(pageTree.recordId, a.id))
+    let interleaved: readonly (typeof pageTree.$inferSelect)[] = []
+    const service = createHandbookService({
+      db: withStepBeforeTransaction(database.db, async () => {
+        okValue(await move(w, a.id, other.id))
+        interleaved = await database.db.select().from(pageTree).where(eq(pageTree.recordId, a.id))
+      }),
+      registry: RECORD_TYPES,
+      logger: silentLogger,
+      now: () => new Date(),
+    })
+
+    const stale = await service.move(w.editor, w.workspace.slug, a.id, { expectedRevision: a.revision, parentId: null, beforeId: other.id })
+
+    expect(stale.kind === 'stale' ? [stale.current.revision, stale.current.parentId] : stale).toEqual([a.revision + 1, other.id])
+    expect(interleaved.map((row) => row.parentId)).toEqual([other.id])
+    expect(await database.db.select().from(pageTree).where(eq(pageTree.recordId, a.id))).toEqual(interleaved)
+    expect(before.map((row) => row.parentId)).toEqual([null])
+    expect((await auditEntriesAbout(database.db, a.id)).filter((entry) => entry.action === 'page.moved')).toHaveLength(1)
+  })
+
+  it('leaves every key as it was when a stale move would have renumbered the siblings', async () => {
+    const w = await world('hb-stale-renumber')
+    const parent = await createPage(w, 'Parent')
+    const [a, b, p] = [await createPage(w, 'A', { parentId: parent.id }), await createPage(w, 'B', { parentId: parent.id }), await createPage(w, 'P', { parentId: parent.id })]
+    const nearCap = (last: string) => `${'0'.repeat(SORT_KEY_MAX_CHARACTERS - 1)}${last}`
+    await database.db.update(pageTree).set({ sortKey: nearCap('1') }).where(eq(pageTree.recordId, a.id))
+    await database.db.update(pageTree).set({ sortKey: nearCap('2') }).where(eq(pageTree.recordId, b.id))
+    const keysBefore = await keysUnder(parent.id)
+    const service = createHandbookService({
+      db: withStepBeforeTransaction(database.db, async () => {
+        okValue(await records().update(w.editor, w.workspace.slug, p.id, { expectedRevision: p.revision, changes: { title: 'P, renamed' } }))
+      }),
+      registry: RECORD_TYPES,
+      logger: silentLogger,
+      now: () => new Date(),
+    })
+
+    const stale = await service.move(w.editor, w.workspace.slug, p.id, { expectedRevision: p.revision, parentId: parent.id, beforeId: a.id })
+
+    expect(stale.kind).toBe('stale')
+    expect(await keysUnder(parent.id)).toEqual(keysBefore)
   })
 
   it('renumbers past the cap when a fresh key equals the moved page’s old key', async () => {

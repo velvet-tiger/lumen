@@ -6,7 +6,7 @@ import { drizzleAuditWriter } from '../db/auditWrites.ts'
 import type { Database, DatabaseExecutor } from '../db/connection.ts'
 import { findPagePlacement, listPageTree } from '../db/pageTreeReads.ts'
 import type { PagePlacementRow, PageTreeRow } from '../db/pageTreeReads.ts'
-import { updatePagePlacement } from '../db/pageTreeWrites.ts'
+import { lockPageForUpdate, lockPageTree, updatePagePlacement } from '../db/pageTreeWrites.ts'
 import { findPostgresError } from '../db/workspaceConstraints.ts'
 import { findRecord } from '../db/recordReads.ts'
 import type { RecordRow } from '../db/recordReads.ts'
@@ -374,7 +374,7 @@ const MOVE_PLACEMENT_REFUSALS: Readonly<Record<PlacementRefusal, HandbookRefusal
   not_a_sibling: 'invalid_input',
 }
 
-type Committed = { readonly kind: 'written'; readonly value: HandbookPage | null } | { readonly kind: 'refused'; readonly refusal: HandbookRefusal }
+type Committed = { readonly kind: 'written'; readonly value: HandbookPage } | { readonly kind: 'refused'; readonly refusal: HandbookRefusal }
 
 /**
  * Checks, inside the move's transaction, that the caller may still write in
@@ -412,18 +412,35 @@ async function movePage(
 
   const { target } = found
   const move = { parentId: parsed.value.parentId, beforeId: parsed.value.beforeId ?? null }
-  const written = await withSiblingKeyClashExplained(target.row.id, () => dependencies.db.transaction((tx) => applyMove(dependencies, caller, tx, target, move)))
+  let written: Committed
+
+  try {
+    written = await withSiblingKeyClashExplained(target.row.id, () => dependencies.db.transaction((tx) => applyMove(dependencies, caller, tx, target, move)))
+  } catch (error: unknown) {
+    // The Page moved on before the move took its lock. The transaction rolled back, so nothing was written.
+    if (!(error instanceof LostMoveError)) {
+      throw error
+    }
+
+    return afterLostMove(dependencies, target)
+  }
 
   if (written.kind === 'refused') {
     return refused(written.refusal, written.refusal === 'invalid_input' ? [{ path: 'beforeId', message: 'Choose a page directly under the new parent' }] : [])
   }
 
-  if (written.value === null) {
-    return afterLostMove(dependencies, target)
-  }
-
   dependencies.logger.info('handbook: moved', { workspaceId: target.row.workspaceId, recordId: target.row.id, revision: written.value.revision, by: caller.account.id })
   return ok(written.value)
+}
+
+/**
+ * Thrown inside a move's transaction when the Page is no longer at the
+ * revision the move was based on, is archived, or is gone. Throwing rolls the
+ * transaction back, so a renumber already written goes too. `movePage` catches
+ * it and answers for the Page as it is now.
+ */
+class LostMoveError extends Error {
+  override readonly name = 'LostMoveError'
 }
 
 /** Thrown when two siblings would share a sort key. Under the tree lock that cannot happen, so it is a bug in the placement. */
@@ -459,7 +476,17 @@ async function applyMove(
     return { kind: 'refused', refusal: denied }
   }
 
-  const placed = await placePage(tx, scope, { workspaceId: workspace.id, pageId: target.row.id, currentParentId: target.placement.parentId, ...move })
+  // The Page is checked and its place read under the tree lock, before anything is written, so the
+  // placement below works from where the Page sits now, not where it sat when the move was asked for.
+  await lockPageTree(tx, workspace.id)
+  const locked = await lockPageForUpdate(tx, scope, workspace.id, target.row.id)
+  const current = locked === null ? null : await findPagePlacement(tx, scope, workspace.id, target.row.id)
+
+  if (locked === null || current === null || locked.revision !== target.row.revision || locked.archivedAt !== null) {
+    throw new LostMoveError(`Page ${target.row.id} moved on before its move`)
+  }
+
+  const placed = await placePage(tx, scope, { workspaceId: workspace.id, pageId: target.row.id, currentParentId: current.parentId, ...move })
 
   if (placed.kind === 'refused') {
     return { kind: 'refused', refusal: MOVE_PLACEMENT_REFUSALS[placed.refusal] }
@@ -468,8 +495,9 @@ async function applyMove(
   const revisionTarget = { workspaceId: workspace.id, recordId: target.row.id, revision: target.row.revision, state: 'active' as const }
   const updated = await updateRecordAtRevision(tx, scope, revisionTarget, { updatedAt: dependencies.now() })
 
+  // The row is locked at this revision, so this means a bug; rolling back keeps the tree as it was.
   if (updated === null) {
-    return { kind: 'written', value: null }
+    throw new LostMoveError(`Page ${target.row.id} changed while locked`)
   }
 
   const placement = { workspaceId: workspace.id, pageId: updated.id, parentId: move.parentId, sortKey: placed.sortKey }
@@ -484,7 +512,7 @@ async function applyMove(
     surface: caller.surface,
     workspaceId: workspace.id,
     targetId: updated.id,
-    details: { revision: updated.revision, fromParentId: target.placement.parentId, toParentId: move.parentId },
+    details: { revision: updated.revision, fromParentId: current.parentId, toParentId: move.parentId },
   })
 
   return { kind: 'written', value: await pageOf(tx, scope, updated, { parentId: move.parentId, sortKey: placed.sortKey }) }

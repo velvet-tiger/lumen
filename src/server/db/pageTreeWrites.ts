@@ -1,5 +1,6 @@
 import { and, eq, sql } from 'drizzle-orm'
 
+import { PAGE_RECORD_TYPE } from '../records/pageType.ts'
 import type { DatabaseExecutor } from './connection.ts'
 import { pageTree, record } from './schema/index.ts'
 import { withinScope } from './workspaceScope.ts'
@@ -18,6 +19,28 @@ import type { WorkspaceScope } from './workspaceScope.ts'
  */
 export async function lockPageTree(tx: DatabaseExecutor, workspaceId: string): Promise<void> {
   await tx.execute(sql`select pg_advisory_xact_lock(hashtextextended(${`lumen.page_tree:${workspaceId}`}, 0))`)
+}
+
+/** What a move re-checks on the Page it holds locked. */
+export interface LockedPageRow {
+  readonly revision: number
+  readonly archivedAt: Date | null
+}
+
+/**
+ * Locks the Page's record for update until the transaction ends, and reads
+ * its revision and archive state, so a move checks them before it writes
+ * anything to the tree. Null when it is not a Page in this workspace the
+ * scope reaches.
+ */
+export async function lockPageForUpdate(tx: DatabaseExecutor, scope: WorkspaceScope, workspaceId: string, pageId: string): Promise<LockedPageRow | null> {
+  const [row] = await tx
+    .select({ revision: record.revision, archivedAt: record.archivedAt })
+    .from(record)
+    .where(and(withinScope(scope, record, workspaceId), eq(record.id, pageId), eq(record.type, PAGE_RECORD_TYPE)))
+    .for('update')
+
+  return row ?? null
 }
 
 /** What a tree check needs to know about a would-be parent. */
