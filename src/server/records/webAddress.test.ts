@@ -21,4 +21,14 @@ describe('a web address', () => {
     expect(schema.safeParse('ftp://example.com').success).toBe(false)
     expect(schema.safeParse('https://user:pass@example.com').error?.issues.map((issue) => issue.message)).toEqual(['Leave sign-in details out of the address'])
   })
+
+  it('refuses a backslash, which could hide sign-in details from the check', () => {
+    const schema = webAddressSchema(200)
+
+    for (const address of ['https://ghp_x\\@github.com/x', 'https://x-access-token\\:ghp_x@github.com/org/repo', 'https://example.com\\docs']) {
+      expect(schema.safeParse(address).error?.issues.map((issue) => issue.message), address).toContain(
+        'Use forward slashes only: a web address has no backslash',
+      )
+    }
+  })
 })

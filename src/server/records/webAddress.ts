@@ -2,6 +2,7 @@ import { z } from 'zod'
 
 export const WEB_ADDRESS_MESSAGE = 'Use a web address that starts with https:// or http://'
 export const SIGN_IN_DETAILS_MESSAGE = 'Leave sign-in details out of the address'
+export const BACKSLASH_MESSAGE = 'Use forward slashes only: a web address has no backslash'
 
 /**
  * True when the address carries sign-in details before the host, such as
@@ -20,7 +21,10 @@ export function hasSignInDetails(address: string): boolean {
 }
 
 /**
- * An http or https address, up to `maxCharacters`, with no sign-in details.
+ * An http or https address, up to `maxCharacters`, with no sign-in details
+ * and no backslash. The URL parser reads `\` as `/`, so
+ * `https://token\@host` has no user to it, while git or curl may read the
+ * token as sign-in details. A real web address never needs a backslash.
  * Shared by every type with a web address field.
  */
 export function webAddressSchema(maxCharacters: number) {
@@ -28,4 +32,5 @@ export function webAddressSchema(maxCharacters: number) {
     .url({ protocol: /^https?$/u, error: WEB_ADDRESS_MESSAGE })
     .max(maxCharacters)
     .refine((address) => !hasSignInDetails(address), { message: SIGN_IN_DETAILS_MESSAGE })
+    .refine((address) => !address.includes('\\'), { message: BACKSLASH_MESSAGE })
 }
