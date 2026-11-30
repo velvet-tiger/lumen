@@ -13,6 +13,7 @@ import { createLogger, stdoutSink } from './logger.ts'
 import { RECORD_TYPES } from './records/registry.ts'
 import { createAuditService } from './services/audit.ts'
 import { createPlatformAdminService } from './services/platformAdmin.ts'
+import { createHandbookService } from './services/handbook.ts'
 import { createLinkService } from './services/links.ts'
 import { createRecordService } from './services/records.ts'
 import { createTagService } from './services/tags.ts'
@@ -63,7 +64,8 @@ function main(): void {
     records: createRecordService({ db: connection.db, registry: RECORD_TYPES, logger, now }),
     recordTypes: RECORD_TYPES,
     links: createLinkService({ db: connection.db, registry: RECORD_TYPES, logger, now }),
-    tags: createTagService({ db: connection.db, logger, now }),
+    tags: createTagService({ db: connection.db, registry: RECORD_TYPES, logger, now }),
+    handbook: createHandbookService({ db: connection.db, registry: RECORD_TYPES, logger, now }),
     publicOrigin: config.auth.url,
     webDirectory: hasBuild ? WEB_BUILD_DIRECTORY : null,
   })

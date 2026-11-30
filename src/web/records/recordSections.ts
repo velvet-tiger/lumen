@@ -3,15 +3,23 @@
  * to a type. Every record screen reads the rest from the types API, so adding
  * a section for a new type is one line here.
  *
- * TODO(LIT-27): add the handbook when the Page type exists. Until then that
- * section stays a placeholder.
+ * The handbook lists Pages. Its landing screen is the tree
+ * (`handbook/HandbookPage.tsx`); the generic list, detail and edit screens
+ * serve its records like any other section's.
  */
 const RECORD_TYPE_BY_SECTION: ReadonlyMap<string, string> = new Map([
   ['vendors', 'vendor'],
   ['projects', 'project'],
   ['systems', 'system'],
   ['people', 'person'],
+  ['handbook', 'page'],
 ])
+
+/** The type of a handbook Page, which sits in the handbook tree (plan §5.3). */
+export const PAGE_TYPE_NAME = 'page'
+
+/** The section whose landing screen is the handbook tree. */
+export const HANDBOOK_SECTION_SLUG = 'handbook'
 
 /** The type of a Person record, which has a page of its own (plan §5.3). */
 export const PERSON_TYPE_NAME = 'person'

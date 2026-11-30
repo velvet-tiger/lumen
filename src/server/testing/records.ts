@@ -11,9 +11,9 @@ import { createRecordTypeRegistry, PERSON_RECORD_TYPE } from '../records/recordT
 import type { RecordTypeDefinition } from '../records/recordTypes.ts'
 import { storableDateSchema } from '../records/textRules.ts'
 import { createLinkService } from '../services/links.ts'
-import type { LinkOutcome, LinkService } from '../services/links.ts'
+import type { LinkService } from '../services/links.ts'
 import { createRecordService } from '../services/records.ts'
-import type { CreateRecordInput, RecordCaller, RecordOutcome, RecordService, RecordView, RecordWriteOutcome } from '../services/records.ts'
+import type { CreateRecordInput, RecordCaller, RecordService, RecordView } from '../services/records.ts'
 import type { WorkspaceRole } from '../workspaceRole.ts'
 import { uniqueEmail } from './auth.ts'
 import { silentLogger } from './logger.ts'
@@ -99,8 +99,8 @@ export function testLinkService(db: Database): LinkService {
   return createLinkService({ db, registry: testRecordTypes, logger: silentLogger, now: () => new Date() })
 }
 
-/** The value of an `ok` outcome. Throws, failing the test, on anything else. */
-export function okValue<Value>(outcome: RecordOutcome<Value> | RecordWriteOutcome<Value> | LinkOutcome<Value>): Value {
+/** The value of an `ok` outcome from any service. Throws, failing the test, on anything else. */
+export function okValue<Value>(outcome: { readonly kind: 'ok'; readonly value: Value } | { readonly kind: 'refused' | 'stale' }): Value {
   if (outcome.kind !== 'ok') {
     throw new Error(`Expected ok, got ${JSON.stringify(outcome)}`)
   }

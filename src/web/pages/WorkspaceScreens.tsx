@@ -1,6 +1,8 @@
-import { Navigate, useParams } from 'react-router'
+import { Navigate, useParams, useSearchParams } from 'react-router'
 
 import { ADMIN_PAGE_PATH } from '../admin/adminPaths.ts'
+import { HandbookPage } from '../handbook/HandbookPage.tsx'
+import { HANDBOOK_LIST_VIEW } from '../handbook/handbookPaths.ts'
 import { ReceivedInvitations } from '../invitations/ReceivedInvitations.tsx'
 
 import type { Workspace } from '../session/session.ts'
@@ -11,7 +13,7 @@ import { RecordDetailPage } from '../records/RecordDetailPage.tsx'
 import { RecordEditPage } from '../records/RecordEditPage.tsx'
 import { RecordListPage } from '../records/RecordListPage.tsx'
 import { RecordsElsewherePage } from '../records/RecordsElsewherePage.tsx'
-import { homeWorkspaceForSection, recordTypeForSection } from '../records/recordSections.ts'
+import { HANDBOOK_SECTION_SLUG, homeWorkspaceForSection, recordTypeForSection } from '../records/recordSections.ts'
 import { WorkspaceSettingsPage } from '../workspace/WorkspaceSettingsPage.tsx'
 import { NotFoundPage } from './NotFoundPage.tsx'
 import { SectionPlaceholderPage } from './SectionPlaceholderPage.tsx'
@@ -59,6 +61,7 @@ export function WorkspaceRedirect() {
 /** `/w/:workspaceSlug/:sectionSlug`: one section of one workspace, in the shell. */
 export function WorkspaceSectionScreen() {
   const { workspaceSlug, sectionSlug } = useParams()
+  const [search] = useSearchParams()
   const workspace = useVisibleWorkspace(workspaceSlug)
   const section = findSection(sectionSlug)
 
@@ -68,6 +71,8 @@ export function WorkspaceSectionScreen() {
 
   const recordType = recordTypeForSection(section.slug)
   const home = homeWorkspaceForSection(section.slug)
+  // The handbook opens on its tree. `?view=list` shows the plain list of its pages.
+  const showTree = section.slug === HANDBOOK_SECTION_SLUG && search.get('view') !== HANDBOOK_LIST_VIEW
 
   return (
     <AppShell workspace={workspace} section={section}>
@@ -76,6 +81,8 @@ export function WorkspaceSectionScreen() {
       ) : section.slug === settingsSectionSlug ? (
         // Keyed by workspace, so switching workspaces starts the page afresh.
         <WorkspaceSettingsPage key={workspace.slug} workspace={workspace} />
+      ) : showTree ? (
+        <HandbookPage key={workspace.slug} workspace={workspace} section={section} />
       ) : recordType !== null ? (
         <RecordListPage key={`${workspace.slug}:${recordType}`} workspace={workspace} section={section} typeName={recordType} />
       ) : (

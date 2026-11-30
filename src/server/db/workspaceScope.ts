@@ -1,10 +1,11 @@
-import { and, eq, inArray, or, sql } from 'drizzle-orm'
+import { and, eq, inArray, not, or, sql } from 'drizzle-orm'
 import type { SQL } from 'drizzle-orm'
 
+import type { EditorOnlyStatus } from '../records/recordTypes.ts'
 import type { WorkspaceRole } from '../workspaceRole.ts'
 import { workspaceRoleSchema } from '../workspaceRole.ts'
 import type { DatabaseExecutor } from './connection.ts'
-import { auditEntry, record, recordLink, recordTag, tag, workspace, workspaceInvitation, workspaceMember } from './schema/index.ts'
+import { auditEntry, pageTree, record, recordLink, recordTag, tag, workspace, workspaceInvitation, workspaceMember } from './schema/index.ts'
 
 /**
  * Workspace isolation, in one place (plan §3).
@@ -14,6 +15,10 @@ import { auditEntry, record, recordLink, recordTag, tag, workspace, workspaceInv
  * from `withinScope`, so a row in a workspace the caller cannot reach is never
  * read. Callers answer "not found" for such a workspace, the same as for one
  * that does not exist.
+ *
+ * A record in a status its type keeps for editors, such as a draft page, is
+ * outside a viewer's scope too (ADR-0011): `withinScope` on `record` leaves it
+ * out for a caller whose role in its workspace is viewer.
  *
  * Each exception to that rule is here too, named for what it lets through:
  * Person names for choosing an owner, the ends of a visible record's links,
@@ -30,7 +35,7 @@ import { auditEntry, record, recordLink, recordTag, tag, workspace, workspaceInv
  * equals, so those entries are outside every scope. Only a platform admin
  * reads them (services/audit.ts).
  */
-export const WORKSPACE_OWNED_TABLES = [workspaceMember, workspaceInvitation, auditEntry, record, recordLink, tag, recordTag] as const
+export const WORKSPACE_OWNED_TABLES = [workspaceMember, workspaceInvitation, auditEntry, record, recordLink, tag, recordTag, pageTree] as const
 
 export type WorkspaceOwnedTable = (typeof WORKSPACE_OWNED_TABLES)[number]
 
@@ -45,10 +50,25 @@ export interface WorkspaceScope {
   readonly accountId: string
   /** In name order. */
   readonly workspaces: readonly ScopedWorkspace[]
+  /**
+   * The statuses only editors and owners see, from the type registry
+   * (`editorOnlyStatusesOf`). Null: the scope was loaded without them, so it
+   * cannot read records, and `withinScope` on `record` throws rather than
+   * show a viewer a draft.
+   */
+  readonly editorOnlyStatuses: readonly EditorOnlyStatus[] | null
 }
 
-/** Reads the caller's memberships. Changes nothing. */
-export async function loadWorkspaceScope(db: DatabaseExecutor, accountId: string): Promise<WorkspaceScope> {
+/**
+ * Reads the caller's memberships. Changes nothing. A service that reads
+ * records passes the registry's editor-only statuses; one that never does
+ * leaves them out.
+ */
+export async function loadWorkspaceScope(
+  db: DatabaseExecutor,
+  accountId: string,
+  editorOnlyStatuses: readonly EditorOnlyStatus[] | null = null,
+): Promise<WorkspaceScope> {
   const rows = await db
     .select({ id: workspace.id, slug: workspace.slug, name: workspace.name, role: workspaceMember.role })
     .from(workspaceMember)
@@ -61,6 +81,7 @@ export async function loadWorkspaceScope(db: DatabaseExecutor, accountId: string
     // The database allows only Lumen's roles, so a parse failure here means
     // the constraint is missing: fail loudly rather than guess a role.
     workspaces: rows.map((row) => ({ ...row, role: workspaceRoleSchema.parse(row.role) })),
+    editorOnlyStatuses,
   }
 }
 
@@ -75,6 +96,10 @@ export function findReachableWorkspace(scope: WorkspaceScope, slug: string): Sco
  * workspace outside the scope matches nothing.
  */
 export function withinScope(scope: WorkspaceScope, table: WorkspaceOwnedTable, workspaceId?: string): SQL {
+  if (table === record && scope.editorOnlyStatuses === null) {
+    throw new Error('withinScope: this scope was loaded without the editor-only statuses, so it cannot read records')
+  }
+
   const reachable = scope.workspaces.map((candidate) => candidate.id)
 
   if (reachable.length === 0 || (workspaceId !== undefined && !reachable.includes(workspaceId))) {
@@ -82,8 +107,29 @@ export function withinScope(scope: WorkspaceScope, table: WorkspaceOwnedTable, w
   }
 
   const inScope = inArray(table.workspaceId, reachable)
+  const condition = workspaceId === undefined ? inScope : (and(inScope, eq(table.workspaceId, workspaceId)) ?? inScope)
 
-  return workspaceId === undefined ? inScope : (and(inScope, eq(table.workspaceId, workspaceId)) ?? inScope)
+  return table === record ? (and(condition, notEditorOnlyForViewer(scope)) ?? condition) : condition
+}
+
+/**
+ * Leaves out, in each workspace where the caller is a viewer, every record in
+ * one of its type's editor-only statuses (ADR-0011). The condition is part of
+ * the one statement that reads the record, so a status change cannot slip
+ * between a check and the read. A platform admin gets no other view.
+ */
+function notEditorOnlyForViewer(scope: WorkspaceScope): SQL | undefined {
+  const viewerWorkspaces = scope.workspaces.filter((candidate) => candidate.role === 'viewer').map((candidate) => candidate.id)
+
+  const statuses = scope.editorOnlyStatuses ?? []
+
+  if (viewerWorkspaces.length === 0 || statuses.length === 0) {
+    return undefined
+  }
+
+  const editorOnly = or(...statuses.map((entry) => and(eq(record.type, entry.type), eq(record.status, entry.status))))
+
+  return sql`not (${inArray(record.workspaceId, viewerWorkspaces)} and ${editorOnly})`
 }
 
 /**
@@ -130,6 +176,24 @@ function isInScope(scope: WorkspaceScope, workspaceId: string): boolean {
  */
 export function linksTouching(scope: WorkspaceScope, seen: VisibleRecord): SQL {
   return isInScope(scope, seen.workspaceId) ? (or(eq(recordLink.sourceId, seen.id), eq(recordLink.targetId, seen.id)) ?? sql`false`) : sql`false`
+}
+
+/**
+ * For a far end read under the exceptions above: leaves out a record in a
+ * workspace the caller reaches that `withinScope` would not give them, such
+ * as a draft page a viewer cannot see (ADR-0011). Shown as restricted, it
+ * would tell them it exists. A far end in a workspace they cannot reach
+ * still comes back, to be shown restricted (ADR-0008). In SQL, so a list's
+ * limit counts only the ends that are shown.
+ */
+export function farEndNotHiddenInScope(scope: WorkspaceScope): SQL {
+  const reachable = scope.workspaces.map((candidate) => candidate.id)
+
+  if (reachable.length === 0) {
+    return sql`true`
+  }
+
+  return or(withinScope(scope, record), not(inArray(record.workspaceId, reachable))) ?? sql`true`
 }
 
 export function ownerOf(scope: WorkspaceScope, seen: VisibleRecord): SQL {

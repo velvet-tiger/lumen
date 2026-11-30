@@ -1,11 +1,13 @@
 import { useState } from 'react'
 import type { FormEvent } from 'react'
-import { useNavigate } from 'react-router'
+import { useNavigate, useSearchParams } from 'react-router'
 
 import { messageOf } from '../api/request.ts'
 import type { Tag } from '../api/tagApi.ts'
 import { useApiRead } from '../api/useApiRead.ts'
 import { Notice } from '../components/Notice.tsx'
+import { PARENT_QUERY_PARAMETER } from '../handbook/handbookPaths.ts'
+import { ParentPicker } from '../handbook/ParentPicker.tsx'
 import type { NoticeValue } from '../components/Notice.tsx'
 import { ReadStatus } from '../components/ReadStatus.tsx'
 import { Button } from '../components/ui/button.tsx'
@@ -23,9 +25,9 @@ import { FieldValue } from './FieldValue.tsx'
 import { Markdown } from './Markdown.tsx'
 import { createRecord, fetchRecord, updateRecord } from './recordApi.ts'
 import type { LumenRecord, OwnerCandidate, RecordDraft, RecordIssue, WriteResult } from './recordApi.ts'
-import { classificationLabel, formatTime, statusLabel } from './recordLabels.ts'
+import { classificationLabel, editorOnlyStatusLabel, formatTime, statusLabel } from './recordLabels.ts'
 import { recordRefusalMessage } from './recordMessages.ts'
-import { recordPath } from './recordSections.ts'
+import { PAGE_TYPE_NAME, recordPath } from './recordSections.ts'
 import type { LoadedType } from './useRecordType.ts'
 import { canWriteIn, ownerName, useOwnerCandidates, useRecordType, useWorkspaceTags } from './useRecordType.ts'
 
@@ -114,9 +116,11 @@ interface FormState {
   readonly body: string
   readonly values: FieldValues
   readonly tagIds: readonly string[]
+  /** A new page's parent; empty for the top. Not used for any other type, nor on edit. */
+  readonly parentId: string
 }
 
-function formFrom(type: LoadedType, record: LumenRecord | null): FormState {
+function formFrom(type: LoadedType, record: LumenRecord | null, parentId = ''): FormState {
   return {
     title: record?.title ?? '',
     status: record?.status ?? type.described.type.statuses[0] ?? '',
@@ -126,7 +130,13 @@ function formFrom(type: LoadedType, record: LumenRecord | null): FormState {
     body: record?.body ?? '',
     values: valuesFromFields(type.controls, record?.fields ?? {}),
     tagIds: record?.tags.map((tag) => tag.id) ?? [],
+    parentId,
   }
+}
+
+/** True when a create of this type places the record in the handbook tree. */
+function placesInTree(type: LoadedType, base: LumenRecord | null): boolean {
+  return base === null && type.described.type.name === PAGE_TYPE_NAME
 }
 
 /** True when both hold the same ids, in any order. */
@@ -153,6 +163,7 @@ function draftFrom(type: LoadedType, form: FormState, base: LumenRecord | null):
     body: form.body,
     fields: fieldsFromValues(type.controls, form.values),
     ...(tagsChanged ? { tagIds: form.tagIds } : {}),
+    ...(placesInTree(type, base) ? { parentId: form.parentId === '' ? null : form.parentId } : {}),
   }
 }
 
@@ -312,15 +323,16 @@ function tagOptions(tags: readonly Tag[], base: LumenRecord | null): readonly { 
 
 function RecordForm({ workspace, section, type, candidates, tags, base: initialBase }: FormProps) {
   const navigate = useNavigate()
+  const [search] = useSearchParams()
   const [base, setBase] = useState(initialBase)
-  const [form, setForm] = useState(() => formFrom(type, initialBase))
+  const [form, setForm] = useState(() => formFrom(type, initialBase, search.get(PARENT_QUERY_PARAMETER) ?? ''))
   const [tab, setTab] = useState<'write' | 'preview'>('write')
   const [saving, setSaving] = useState(false)
   const [notice, setNotice] = useState<NoticeValue | null>(null)
   const [issues, setIssues] = useState<readonly RecordIssue[]>([])
   const [conflict, setConflict] = useState<LumenRecord | null>(null)
   const [kept, setKept] = useState<KeptWork | null>(null)
-  const { statuses, hasClassification, fixedClassification, ownerRequired, reviewIntervalMonths } = type.described.type
+  const { statuses, hasClassification, fixedClassification, ownerRequired, reviewIntervalMonths, editorOnlyStatuses, bodyRequired } = type.described.type
   const blocked = type.controls.some((control) => control.kind === 'unsupported')
   const creating = base === null
   const set = (changes: Partial<FormState>): void => setForm((previous) => ({ ...previous, ...changes }))
@@ -408,7 +420,7 @@ function RecordForm({ workspace, section, type, candidates, tags, base: initialB
           <Select value={form.status} onChange={(event) => set({ status: event.target.value })}>
             {statuses.map((status) => (
               <option key={status} value={status}>
-                {statusLabel(status)}
+                {editorOnlyStatuses.includes(status) ? editorOnlyStatusLabel(status) : statusLabel(status)}
               </option>
             ))}
           </Select>
@@ -454,6 +466,8 @@ function RecordForm({ workspace, section, type, candidates, tags, base: initialB
         ) : null}
       </div>
 
+      {placesInTree(type, base) ? <ParentPicker workspaceSlug={workspace.slug} value={form.parentId} onChange={(parentId) => set({ parentId })} /> : null}
+
       <TagPicker options={options} selected={form.tagIds} onChange={(tagIds) => set({ tagIds })} />
 
       {type.controls.map((control) => (
@@ -468,7 +482,7 @@ function RecordForm({ workspace, section, type, candidates, tags, base: initialB
         />
       ))}
 
-      <BodyEditor body={form.body} tab={tab} onTab={setTab} onChange={(next) => set({ body: next })} problems={messagesFor(issues, 'body')} />
+      <BodyEditor body={form.body} required={bodyRequired} tab={tab} onTab={setTab} onChange={(next) => set({ body: next })} problems={messagesFor(issues, 'body')} />
 
       {kept === null ? null : <KeptWorkPanel kept={kept} />}
 
@@ -532,12 +546,15 @@ function TagPicker({
  */
 function BodyEditor({
   body,
+  required,
   tab,
   onTab,
   onChange,
   problems,
 }: {
   readonly body: string
+  /** The type needs a body, so an empty one is refused. */
+  readonly required: boolean
   readonly tab: 'write' | 'preview'
   readonly onTab: (tab: 'write' | 'preview') => void
   readonly onChange: (body: string) => void
@@ -568,6 +585,7 @@ function BodyEditor({
       {tab === 'write' ? (
         <textarea
           aria-labelledby="body-label"
+          aria-required={required}
           className={TEXTAREA_CLASS}
           value={body}
           onChange={(event) => onChange(event.target.value)}
@@ -579,7 +597,7 @@ function BodyEditor({
         </div>
       )}
       <InputProblems id="problem-body" messages={problems} />
-      <span className="text-sm text-ink-muted">Markdown. Pasting images is not built yet.</span>
+      <span className="text-sm text-ink-muted">{required ? 'Required. ' : ''}Markdown. Pasting images is not built yet.</span>
     </div>
   )
 }

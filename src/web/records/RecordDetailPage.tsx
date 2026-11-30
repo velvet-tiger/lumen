@@ -6,6 +6,7 @@ import { messageOf } from '../api/request.ts'
 import { useApiRead } from '../api/useApiRead.ts'
 import type { ReadState } from '../api/useApiRead.ts'
 import { ConfirmDialog } from '../components/ConfirmDialog.tsx'
+import { PageBreadcrumb } from '../handbook/PageBreadcrumb.tsx'
 import { Notice } from '../components/Notice.tsx'
 import type { NoticeValue } from '../components/Notice.tsx'
 import { ReadStatus } from '../components/ReadStatus.tsx'
@@ -22,7 +23,7 @@ import type { LumenRecord, OwnerCandidate, RecordLinks, RecordTag } from './reco
 import { classificationLabel, formatCalendarDate, formatTime, HIDDEN_OWNER_LABEL, statusLabel } from './recordLabels.ts'
 import { recordRefusalMessage } from './recordMessages.ts'
 import { PersonOwnedPanel } from './PersonOwnedPanel.tsx'
-import { editRecordPath, PERSON_TYPE_NAME } from './recordSections.ts'
+import { editRecordPath, PAGE_TYPE_NAME, PERSON_TYPE_NAME } from './recordSections.ts'
 import type { LoadedType } from './useRecordType.ts'
 import { canWriteIn, useOwnerCandidates, useRecordType } from './useRecordType.ts'
 
@@ -128,6 +129,7 @@ function RecordDetail({
           <Link className="text-sm text-ink-muted hover:underline" to={`/w/${encodeURIComponent(workspace.slug)}/${encodeURIComponent(section.slug)}`}>
             {section.label}
           </Link>
+          {record.type === PAGE_TYPE_NAME ? <PageBreadcrumb workspaceSlug={workspace.slug} sectionSlug={section.slug} pageId={record.id} /> : null}
           <h1 tabIndex={-1} className="text-2xl font-semibold text-ink outline-none">
             {record.title}
           </h1>

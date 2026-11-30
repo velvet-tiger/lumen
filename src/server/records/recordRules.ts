@@ -53,6 +53,11 @@ export function envelopeRefusal(definition: RecordTypeDefinition, envelope: Rule
   return null
 }
 
+/** True when the type needs a body and `body` holds nothing but white space. Pure. */
+export function bodyMissing(definition: RecordTypeDefinition, body: string): boolean {
+  return definition.bodyRequired === true && body.trim() === ''
+}
+
 /** One problem with an input, for the caller to fix. `path` is dotted, such as `fields.renewal`. */
 export interface RecordIssue {
   readonly path: string

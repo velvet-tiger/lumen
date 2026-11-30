@@ -10,6 +10,11 @@ export function statusLabel(status: string): string {
   return humanise(status)
 }
 
+/** A status only editors and owners see, such as a draft page, as the status picker offers it. */
+export function editorOnlyStatusLabel(status: string): string {
+  return `${statusLabel(status)} (only editors and owners see it)`
+}
+
 /**
  * A type's hidden statuses in plain English: "ended", "ended and paused", or
  * "ended, paused and retired". Only the first letter of each status label is

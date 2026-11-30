@@ -7,7 +7,7 @@ import { afterAll, beforeAll, describe, expect, it } from 'vitest'
 import { connectTestDatabase } from '../testing/database.ts'
 import type { TestDatabase } from '../testing/database.ts'
 import * as schema from './schema/index.ts'
-import { user, workspaceMember } from './schema/index.ts'
+import { record, user, workspaceMember } from './schema/index.ts'
 import { findReachableWorkspace, loadWorkspaceScope, WORKSPACE_OWNED_TABLES, withinScope } from './workspaceScope.ts'
 import { addMembership, createTestWorkspace } from '../testing/workspaces.ts'
 
@@ -76,5 +76,12 @@ describe('loadWorkspaceScope and withinScope', () => {
 
     expect(nobody.workspaces).toEqual([])
     expect(await database.db.select().from(workspaceMember).where(withinScope(nobody, workspaceMember))).toEqual([])
+  })
+
+  it('refuses to read records through a scope loaded without the editor-only statuses', async () => {
+    const scope = await loadWorkspaceScope(database.db, await account('no-statuses'))
+
+    expect(() => withinScope(scope, record)).toThrow(/editor-only statuses/u)
+    expect(() => withinScope({ ...scope, editorOnlyStatuses: [] }, record)).not.toThrow()
   })
 })

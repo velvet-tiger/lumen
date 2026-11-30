@@ -20,7 +20,7 @@ import type { ScopedWorkspace, WorkspaceScope } from '../db/workspaceScope.ts'
 import type { Logger } from '../logger.ts'
 import { toRecordIssues } from '../records/recordRules.ts'
 import type { RecordIssue } from '../records/recordRules.ts'
-import { OWNED_BY_LINK_KIND, PERSON_RECORD_TYPE } from '../records/recordTypes.ts'
+import { editorOnlyStatusesOf, OWNED_BY_LINK_KIND, PERSON_RECORD_TYPE } from '../records/recordTypes.ts'
 import type { RecordLinkDefinition, RecordTypeRegistry } from '../records/recordTypes.ts'
 import { findTextProblem } from '../records/textRules.ts'
 import type { WorkspaceRole } from '../workspaceRole.ts'
@@ -228,8 +228,15 @@ interface Reached {
 }
 
 /** The record, if the caller can reach it, or why not. Writes need editor or owner in its workspace. */
-async function reachRecord(db: DatabaseExecutor, caller: RecordCaller, workspaceSlug: string, recordId: string, access: 'read' | 'write'): Promise<LinkOutcome<Reached>> {
-  const scope = await loadWorkspaceScope(db, caller.account.id)
+async function reachRecord(
+  db: DatabaseExecutor,
+  registry: RecordTypeRegistry,
+  caller: RecordCaller,
+  target: { readonly workspaceSlug: string; readonly recordId: string },
+  access: 'read' | 'write',
+): Promise<LinkOutcome<Reached>> {
+  const { workspaceSlug, recordId } = target
+  const scope = await loadWorkspaceScope(db, caller.account.id, editorOnlyStatusesOf(registry))
   const workspace = findReachableWorkspace(scope, workspaceSlug)
 
   if (workspace === null) {
@@ -286,6 +293,28 @@ interface LinkEnds {
   readonly owned: readonly LinkFarEnd[]
 }
 
+/**
+ * The ends with every far end left out that sits in a workspace the caller
+ * reaches but that the scoped read did not return. Only a record kept from
+ * the caller in their own workspace, such as a draft page a viewer cannot
+ * see (ADR-0011), can be one. Shown as restricted, it would tell them such a
+ * record exists, its type from the label, and how many there are. A far end
+ * in a workspace the caller cannot reach keeps the restricted shape
+ * (ADR-0008). The reads already leave these out in SQL, so a list's limit
+ * counts only ends that are shown (`farEndNotHiddenInScope`); this keeps the
+ * rule if a read ever stops doing so. Pure.
+ */
+function withoutHiddenInScope(scope: WorkspaceScope, ends: LinkEnds, summaries: ReadonlyMap<string, RecordSummaryRow>): LinkEnds {
+  const shown = (far: LinkFarEnd) => summaries.has(far.id) || !scope.workspaces.some((candidate) => candidate.id === far.workspaceId)
+
+  return {
+    outgoing: ends.outgoing.filter((row) => shown(row.far)),
+    incoming: ends.incoming.filter((row) => shown(row.far)),
+    owner: ends.owner === null || shown(ends.owner) ? ends.owner : null,
+    owned: ends.owned.filter(shown),
+  }
+}
+
 /** The label for one end of a stored link. Throws for a link the registry no longer declares. */
 function labelFor(registry: RecordTypeRegistry, seen: RecordRow, row: LinkEndRow, direction: LinkDirection): string {
   const [sourceType, targetType] = direction === 'outgoing' ? [seen.type, row.far.type] : [row.far.type, seen.type]
@@ -307,16 +336,20 @@ function toRecordLinks(
   visible: VisibleEnds,
 ): RecordLinks {
   const inScope = (workspaceId: string) => scope.workspaces.some((candidate) => candidate.id === workspaceId)
+  // An outgoing link's source is the record being read. An incoming link's source is the far end, which
+  // may be out of reach even in a workspace the caller reaches, such as a draft page a viewer cannot see.
+  const sourceVisible = (row: LinkEndRow, direction: LinkDirection) =>
+    inScope(row.link.workspaceId) && (direction === 'outgoing' || visible.summaries.has(row.far.id))
   const stored = (direction: LinkDirection) => (row: LinkEndRow): LinkView => ({
     // The id is for acting on the link, which only an editor of its source can do. A source out of
-    // scope gives the caller nothing to act on, and the id would name a link in a workspace they cannot read.
-    id: inScope(row.link.workspaceId) ? row.link.id : null,
+    // reach gives the caller nothing to act on, and the id would name a link they cannot read.
+    id: sourceVisible(row, direction) ? row.link.id : null,
     derived: false,
     kind: row.link.kind,
     label: labelFor(registry, seen, row, direction),
     direction,
     // The note is the source's: an incoming link from a restricted record shows none.
-    note: inScope(row.link.workspaceId) ? row.link.note : null,
+    note: sourceVisible(row, direction) ? row.link.note : null,
     far: farEndView(row.far, visible),
   })
   const derived = (far: LinkFarEnd, direction: LinkDirection): LinkView => ({
@@ -347,7 +380,7 @@ async function listForRecord(dependencies: LinkServiceDependencies, caller: Reco
   // The reads run one after another: a transaction is one connection.
   return db.transaction(
     async (tx): Promise<LinkOutcome<RecordLinks>> => {
-      const reached = await reachRecord(tx, caller, workspaceSlug, recordId, 'read')
+      const reached = await reachRecord(tx, registry, caller, { workspaceSlug, recordId }, 'read')
 
       if (reached.kind === 'refused') {
         return reached
@@ -368,7 +401,7 @@ async function listForRecord(dependencies: LinkServiceDependencies, caller: Reco
       const names = await listDirectoryPersonNamesById(tx, scope, hidden)
       const personNames = new Map(names.map((person) => [person.id, person.title]))
 
-      return ok(toRecordLinks(registry, scope, record, ends, { summaries, personNames }))
+      return ok(toRecordLinks(registry, scope, record, withoutHiddenInScope(scope, ends, summaries), { summaries, personNames }))
     },
     { isolationLevel: 'repeatable read', accessMode: 'read only' },
   )
@@ -395,7 +428,7 @@ async function prepareCreate(
     return parsed
   }
 
-  const reached = await reachRecord(dependencies.db, caller, workspaceSlug, sourceId, 'write')
+  const reached = await reachRecord(dependencies.db, dependencies.registry, caller, { workspaceSlug, recordId: sourceId }, 'write')
 
   if (reached.kind === 'refused') {
     return reached
@@ -587,7 +620,7 @@ async function removeLink(dependencies: LinkServiceDependencies, caller: RecordC
     return refused('not_found')
   }
 
-  const reached = await reachRecord(db, caller, workspaceSlug, sourceId, 'write')
+  const reached = await reachRecord(db, dependencies.registry, caller, { workspaceSlug, recordId: sourceId }, 'write')
 
   if (reached.kind === 'refused') {
     return reached
@@ -624,8 +657,9 @@ async function removeLink(dependencies: LinkServiceDependencies, caller: RecordC
     }
 
     // An archived target keeps its links too. Only a target the caller can see is checked:
-    // refusing for a restricted one would tell them it is archived (ADR-0008).
-    const targetVisible = scope.workspaces.some((candidate) => candidate.id === target.targetWorkspaceId)
+    // refusing for a restricted one would tell them it is archived (ADR-0008). A draft page a
+    // viewer of its workspace cannot see is restricted too (ADR-0011), so this reads through the scope.
+    const targetVisible = (await findRecordInScope(tx, scope, target.targetId)) !== null
 
     if (targetVisible && target.targetArchivedAt !== null) {
       return { kind: 'refused', refusal: 'archived' }
@@ -658,7 +692,7 @@ async function listTargets(dependencies: LinkServiceDependencies, caller: Record
     return refused('unknown_type')
   }
 
-  const scope = await loadWorkspaceScope(dependencies.db, caller.account.id)
+  const scope = await loadWorkspaceScope(dependencies.db, caller.account.id, editorOnlyStatusesOf(dependencies.registry))
   const rows = await listLinkTargets(dependencies.db, scope, name.data, LINK_TARGETS_MAX + 1)
 
   return ok({

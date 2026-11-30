@@ -22,6 +22,8 @@ Write an ADR for a decision that shapes the architecture and would be costly to 
 | [0008](0008-links-table-and-restricted-references.md) | A links table with foreign keys, and restricted references across workspaces | Accepted | 2026-11-29 |
 | [0009](0009-tags-per-workspace-with-a-join-table.md) | Tags in a per-workspace table, joined to records with composite keys | Accepted | 2026-11-29 |
 | [0010](0010-type-declared-list-sorts-and-columns.md) | Record types declare their list sorts and columns | Accepted | 2026-11-30 |
+| [0011](0011-statuses-only-editors-see.md) | Statuses only editors see | Accepted | 2026-11-30 |
+| [0012](0012-handbook-tree-in-its-own-table.md) | Handbook tree in its own table | Accepted | 2026-11-30 |
 
 ## Expected next
 

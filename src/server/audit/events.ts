@@ -122,6 +122,16 @@ export const AUDIT_EVENTS = {
   // `links`: how many links touching the record the delete removed (ADR-0008).
   'record.deleted': { target: 'record', details: recordDetails.extend({ links: z.number().int().nonnegative() }).strict() },
 
+  // A handbook Page moved in its workspace's tree (LIT-27, ADR-0012): the
+  // revision the move made and the parent before and after, as ids, null
+  // for the top of the tree. Never a title. The target id names the Page.
+  'page.moved': {
+    target: 'record',
+    details: z
+      .object({ revision: z.number().int().positive(), fromParentId: z.string().min(1).nullable(), toParentId: z.string().min(1).nullable() })
+      .strict(),
+  },
+
   // Links between records (LIT-22, ADR-0008). The kind and both ends' ids,
   // never a title or the note. The entry is in the source record's
   // workspace, which the link belongs to. The target id names the link.
