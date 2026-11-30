@@ -22,7 +22,8 @@ import { record } from './records.ts'
  * not stop that Person being deleted. Tags are copied with their names at the
  * time, so a later rename does not change history.
  *
- * Migration 0015 adds the trigger that keeps rows as written: no UPDATE, and
+ * Migration 0015 adds the trigger that keeps rows as written (hardened by
+ * 0016 with a fixed search path): no UPDATE, and
  * no DELETE except the cascade from the record's own delete. It also gives
  * every record that existed before it one revision, at its current number.
  */

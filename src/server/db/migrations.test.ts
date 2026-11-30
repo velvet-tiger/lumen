@@ -109,6 +109,15 @@ describe('revisions (migration 0015)', () => {
     expect(byName.get('record_revision_summary_check')).toContain('500')
   })
 
+  it('runs the trigger function with a fixed search path, naming public.record in full (migration 0016)', async () => {
+    const [row] = await database.db.execute<{ config: string[] | null; source: string }>(
+      sql`select proconfig as config, prosrc as source from pg_proc where proname = 'record_revision_kept'`,
+    )
+
+    expect(row?.config).toEqual(['search_path=public, pg_temp'])
+    expect(row?.source).toContain('FROM public.record WHERE')
+  })
+
   it('gives a record that existed before it one revision, at its current number, with its tags by name', async () => {
     // The backfill, as the migration runs it, for one record made without a revision, as before 0015.
     const migration = await readFile(join(MIGRATIONS_FOLDER, '0015_record_revision.sql'), 'utf8')

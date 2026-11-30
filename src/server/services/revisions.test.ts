@@ -1,6 +1,6 @@
 import { randomUUID } from 'node:crypto'
 
-import { and, asc, count, eq } from 'drizzle-orm'
+import { and, asc, count, eq, sql } from 'drizzle-orm'
 import { afterAll, beforeAll, describe, expect, it } from 'vitest'
 
 import { grantPlatformAdmin } from '../auth/platformAdmins.ts'
@@ -320,6 +320,29 @@ describe('the record_revision table', () => {
     expect((await storedRevisions(created.id))[0]?.title).toBe('Backup policy')
   })
 
+  it('refuses a TRUNCATE', async () => {
+    const error = await database.db.execute(sql`truncate record_revision`).then(() => null, (failure: unknown) => failure)
+
+    expect(findPostgresError(error)?.code).toBe('23001')
+    expect(findPostgresError(error)?.constraint_name).toBe('record_revision_kept')
+  })
+
+  it('refuses a delete even when a temporary table named record hides the real one (migration 0016)', async () => {
+    const t = await team('rev-temp-table')
+    const created = okValue(await records().create(t.editor, t.workspace.slug, testNote(t)))
+
+    // One connection: a temporary table is seen only by the session that made it, and pg_temp comes first on its path.
+    const error = await database.db
+      .transaction(async (tx) => {
+        await tx.execute(sql`create temporary table record (id text) on commit drop`)
+        await tx.delete(recordRevision).where(eq(recordRevision.recordId, created.id))
+      })
+      .then(() => null, (failure: unknown) => failure)
+
+    expect(findPostgresError(error)?.constraint_name).toBe('record_revision_kept')
+    expect((await storedRevisions(created.id)).length).toBe(1)
+  })
+
   it('goes with its record on a hard delete, while the audit entry stays', async () => {
     const t = await team('rev-delete')
     const admin = await recordCaller(database.db, 'rev-delete-admin')
@@ -374,8 +397,37 @@ describe('pages: moves, drafts and reverts (production types)', () => {
       ...overrides,
     })
 
-    return { workspace, editor, viewer, page }
+    return { workspace, directory, directoryOwner, editor, viewer, page }
   }
+
+  it('reverts a Person through the Person rules: a taken email and a manager loop are refused', async () => {
+    const w = await pageWorld('rev-person')
+    const person = (title: string, email: string, manager?: string): CreateRecordInput => ({
+      type: 'person',
+      title,
+      slug: `person-${randomUUID()}`,
+      status: 'active',
+      body: '',
+      fields: { email, ...(manager === undefined ? {} : { manager }) },
+      classification: 'personal_information',
+    })
+    const firstEmail = uniqueEmail('rev-person-first')
+    const a = okValue(await pageRecords().create(w.directoryOwner, w.directory.slug, person('Ari', firstEmail)))
+    okValue(await pageRecords().update(w.directoryOwner, w.directory.slug, a.id, { expectedRevision: 1, changes: { fields: { email: uniqueEmail('rev-person-second') } } }))
+    okValue(await pageRecords().create(w.directoryOwner, w.directory.slug, person('Bo', firstEmail)))
+
+    expect(refusalOf(await pageRecords().revert(w.directoryOwner, w.directory.slug, a.id, { expectedRevision: 2, toRevision: 1 }))).toBe('email_taken')
+
+    // C once reported to D; now D reports to C, so C's old manager would make a loop.
+    const c = okValue(await pageRecords().create(w.directoryOwner, w.directory.slug, person('Cy', uniqueEmail('rev-person-c'))))
+    const d = okValue(await pageRecords().create(w.directoryOwner, w.directory.slug, person('Di', uniqueEmail('rev-person-d'))))
+    okValue(await pageRecords().update(w.directoryOwner, w.directory.slug, c.id, { expectedRevision: 1, changes: { fields: { ...c.fields, manager: d.id } } }))
+    okValue(await pageRecords().update(w.directoryOwner, w.directory.slug, c.id, { expectedRevision: 2, changes: { fields: c.fields } }))
+    okValue(await pageRecords().update(w.directoryOwner, w.directory.slug, d.id, { expectedRevision: 1, changes: { fields: { ...d.fields, manager: c.id } } }))
+
+    expect(refusalOf(await pageRecords().revert(w.directoryOwner, w.directory.slug, c.id, { expectedRevision: 3, toRevision: 2 }))).toBe('manager_cycle')
+    expect((await storedRevisions(c.id)).length).toBe(3)
+  })
 
   it('keeps a revision for a move, with its provenance', async () => {
     const w = await pageWorld('rev-move')
@@ -389,10 +441,10 @@ describe('pages: moves, drafts and reverts (production types)', () => {
       [1, null],
       [2, 'Groups the pages'],
     ])
-    expect(await handbook().move({ ...w.editor, surface: 'mcp' }, w.workspace.slug, child.id, { expectedRevision: 2, parentId: null })).toMatchObject({
-      kind: 'refused',
-      refusal: 'provenance_required',
-    })
+    const unexplained = await handbook().move({ ...w.editor, surface: 'mcp' }, w.workspace.slug, child.id, { expectedRevision: 2, parentId: null, summary: 'Top' })
+    expect(unexplained).toMatchObject({ kind: 'refused', refusal: 'provenance_required' })
+    // One issue per field left out, as a record write gives.
+    expect(unexplained.kind === 'refused' ? unexplained.issues.map((issue) => issue.path) : []).toEqual(['sources'])
   })
 
   it('hides draft revisions from a viewer, and counts them', async () => {
