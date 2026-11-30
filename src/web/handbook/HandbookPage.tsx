@@ -1,4 +1,4 @@
-import { DndContext, DragOverlay, PointerSensor, pointerWithin, useDndContext, useDraggable, useDroppable, useSensor, useSensors } from '@dnd-kit/core'
+import { DndContext, DragOverlay, MeasuringStrategy, PointerSensor, pointerWithin, useDndContext, useDraggable, useDroppable, useSensor, useSensors } from '@dnd-kit/core'
 import type { DragEndEvent, DragStartEvent } from '@dnd-kit/core'
 import { useState } from 'react'
 import { Link } from 'react-router'
@@ -198,6 +198,8 @@ function HandbookBody({ workspace, section, pages, flat, truncated, onReload }: 
         <DndContext
           sensors={sensors}
           collisionDetection={pointerWithin}
+          // The drop bands open once a drag starts, so they must be measured again as they grow.
+          measuring={{ droppable: { strategy: MeasuringStrategy.Always } }}
           accessibility={{ screenReaderInstructions: SCREEN_READER_INSTRUCTIONS }}
           onDragStart={onDragStart}
           onDragEnd={onDragEnd}

@@ -3,7 +3,7 @@ import type { SQL } from 'drizzle-orm'
 
 import type { DatabaseExecutor } from './connection.ts'
 import { record, recordLink, workspace } from './schema/index.ts'
-import { linksTouching, ownedBy, ownerOf } from './workspaceScope.ts'
+import { farEndNotHiddenInScope, linksTouching, ownedBy, ownerOf } from './workspaceScope.ts'
 import type { VisibleRecord, WorkspaceScope } from './workspaceScope.ts'
 
 /**
@@ -61,7 +61,7 @@ export async function listLinkEnds(
     .from(recordLink)
     .innerJoin(record, eq(record.id, farColumn))
     .innerJoin(workspace, eq(workspace.id, record.workspaceId))
-    .where(and(linksTouching(scope, seen), eq(nearColumn, seen.id)))
+    .where(and(linksTouching(scope, seen), eq(nearColumn, seen.id), farEndNotHiddenInScope(scope)))
     .orderBy(asc(recordLink.createdAt), asc(recordLink.id))
     .limit(limit)
 }
@@ -72,7 +72,7 @@ export async function findOwnerEnd(db: DatabaseExecutor, scope: WorkspaceScope, 
     .select(farEndColumns)
     .from(record)
     .innerJoin(workspace, eq(workspace.id, record.workspaceId))
-    .where(ownerOf(scope, seen))
+    .where(and(ownerOf(scope, seen), farEndNotHiddenInScope(scope)))
     .limit(1)
 
   return row ?? null
@@ -84,7 +84,7 @@ export async function listOwnedEnds(db: DatabaseExecutor, scope: WorkspaceScope,
     .select(farEndColumns)
     .from(record)
     .innerJoin(workspace, eq(workspace.id, record.workspaceId))
-    .where(ownedBy(scope, seen))
+    .where(and(ownedBy(scope, seen), farEndNotHiddenInScope(scope)))
     .orderBy(asc(record.createdAt), asc(record.id))
     .limit(limit)
 }

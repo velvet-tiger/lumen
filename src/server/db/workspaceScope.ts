@@ -1,4 +1,4 @@
-import { and, eq, inArray, or, sql } from 'drizzle-orm'
+import { and, eq, inArray, not, or, sql } from 'drizzle-orm'
 import type { SQL } from 'drizzle-orm'
 
 import type { EditorOnlyStatus } from '../records/recordTypes.ts'
@@ -176,6 +176,24 @@ function isInScope(scope: WorkspaceScope, workspaceId: string): boolean {
  */
 export function linksTouching(scope: WorkspaceScope, seen: VisibleRecord): SQL {
   return isInScope(scope, seen.workspaceId) ? (or(eq(recordLink.sourceId, seen.id), eq(recordLink.targetId, seen.id)) ?? sql`false`) : sql`false`
+}
+
+/**
+ * For a far end read under the exceptions above: leaves out a record in a
+ * workspace the caller reaches that `withinScope` would not give them, such
+ * as a draft page a viewer cannot see (ADR-0011). Shown as restricted, it
+ * would tell them it exists. A far end in a workspace they cannot reach
+ * still comes back, to be shown restricted (ADR-0008). In SQL, so a list's
+ * limit counts only the ends that are shown.
+ */
+export function farEndNotHiddenInScope(scope: WorkspaceScope): SQL {
+  const reachable = scope.workspaces.map((candidate) => candidate.id)
+
+  if (reachable.length === 0) {
+    return sql`true`
+  }
+
+  return or(withinScope(scope, record), not(inArray(record.workspaceId, reachable))) ?? sql`true`
 }
 
 export function ownerOf(scope: WorkspaceScope, seen: VisibleRecord): SQL {

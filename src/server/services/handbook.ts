@@ -7,6 +7,7 @@ import type { Database, DatabaseExecutor } from '../db/connection.ts'
 import { findPagePlacement, listPageTree } from '../db/pageTreeReads.ts'
 import type { PagePlacementRow, PageTreeRow } from '../db/pageTreeReads.ts'
 import { updatePagePlacement } from '../db/pageTreeWrites.ts'
+import { findPostgresError } from '../db/workspaceConstraints.ts'
 import { findRecord } from '../db/recordReads.ts'
 import type { RecordRow } from '../db/recordReads.ts'
 import { updateRecordAtRevision } from '../db/recordWrites.ts'
@@ -411,7 +412,7 @@ async function movePage(
 
   const { target } = found
   const move = { parentId: parsed.value.parentId, beforeId: parsed.value.beforeId ?? null }
-  const written = await dependencies.db.transaction((tx) => applyMove(dependencies, caller, tx, target, move))
+  const written = await withSiblingKeyClashExplained(target.row.id, () => dependencies.db.transaction((tx) => applyMove(dependencies, caller, tx, target, move)))
 
   if (written.kind === 'refused') {
     return refused(written.refusal, written.refusal === 'invalid_input' ? [{ path: 'beforeId', message: 'Choose a page directly under the new parent' }] : [])
@@ -423,6 +424,24 @@ async function movePage(
 
   dependencies.logger.info('handbook: moved', { workspaceId: target.row.workspaceId, recordId: target.row.id, revision: written.value.revision, by: caller.account.id })
   return ok(written.value)
+}
+
+/** Thrown when two siblings would share a sort key. Under the tree lock that cannot happen, so it is a bug in the placement. */
+export class SiblingSortKeyClashError extends Error {
+  override readonly name = 'SiblingSortKeyClashError'
+}
+
+/** Runs a move, naming a sibling key clash plainly rather than passing on the database's error. Anything else is thrown as it is. */
+async function withSiblingKeyClashExplained<Value>(pageId: string, work: () => Promise<Value>): Promise<Value> {
+  try {
+    return await work()
+  } catch (error: unknown) {
+    if (findPostgresError(error)?.constraint_name !== 'page_tree_sibling_sort_key_unique') {
+      throw error
+    }
+
+    throw new SiblingSortKeyClashError(`Moving page ${pageId} gave two siblings the same sort key`, { cause: error })
+  }
 }
 
 /** The move's one transaction: checks, the new place and revision, and the audit entry. A null value: the Page moved on first. */

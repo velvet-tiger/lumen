@@ -300,7 +300,9 @@ interface LinkEnds {
  * see (ADR-0011), can be one. Shown as restricted, it would tell them such a
  * record exists, its type from the label, and how many there are. A far end
  * in a workspace the caller cannot reach keeps the restricted shape
- * (ADR-0008). Pure.
+ * (ADR-0008). The reads already leave these out in SQL, so a list's limit
+ * counts only ends that are shown (`farEndNotHiddenInScope`); this keeps the
+ * rule if a read ever stops doing so. Pure.
  */
 function withoutHiddenInScope(scope: WorkspaceScope, ends: LinkEnds, summaries: ReadonlyMap<string, RecordSummaryRow>): LinkEnds {
   const shown = (far: LinkFarEnd) => summaries.has(far.id) || !scope.workspaces.some((candidate) => candidate.id === far.workspaceId)

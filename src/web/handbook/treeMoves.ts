@@ -138,10 +138,11 @@ export function dropMove(pages: readonly HandbookPage[], dragged: HandbookPage, 
   }
 
   const siblings = siblingsOf(pages, onto)
-  const after = siblings[siblings.findIndex((candidate) => candidate.id === dragged.id) + 1]
+  // A detached page is nobody's sibling, so it has no next sibling to be a no-op against.
+  const index = siblings.findIndex((candidate) => candidate.id === dragged.id)
 
   // Just before its own next sibling is where it already is.
-  if (dragged.parentId === onto.parentId && after?.id === onto.id) {
+  if (index >= 0 && siblings[index + 1]?.id === onto.id) {
     return null
   }
 

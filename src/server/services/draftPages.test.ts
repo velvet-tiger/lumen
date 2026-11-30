@@ -3,6 +3,10 @@ import { randomUUID } from 'node:crypto'
 import { afterAll, beforeAll, describe, expect, it } from 'vitest'
 
 import { grantPlatformAdmin } from '../auth/platformAdmins.ts'
+import { findRecord } from '../db/recordReads.ts'
+import { listLinkEnds, listOwnedEnds } from '../db/linkReads.ts'
+import { loadWorkspaceScope } from '../db/workspaceScope.ts'
+import { editorOnlyStatusesOf } from '../records/recordTypes.ts'
 import { RECORD_TYPES } from '../records/registry.ts'
 import { uniqueEmail } from '../testing/auth.ts'
 import { connectTestDatabase } from '../testing/database.ts'
@@ -161,6 +165,18 @@ describe('a draft page, read by a viewer of its workspace', () => {
 
     const editorView = okValue(await links().listForRecord(w.editor, w.workspace.slug, w.project.id))
     expect(editorView.incoming.filter((link) => !link.derived).map((link) => [link.far.restricted, link.note])).toEqual([[false, DRAFT_NOTE]])
+  })
+
+  it('is left out by the link reads themselves, so a list’s limit counts only the ends shown', async () => {
+    const w = await world('draft-link-reads')
+    const scope = await loadWorkspaceScope(database.db, w.viewer.account.id, editorOnlyStatusesOf(RECORD_TYPES))
+    const project = await findRecord(database.db, scope, w.workspace.id, w.project.id)
+    const person = await findRecord(database.db, scope, w.directory.id, w.person.id)
+
+    expect(project).not.toBeNull()
+    expect(person).not.toBeNull()
+    expect(project === null ? [] : await listLinkEnds(database.db, scope, project, 'incoming', 10)).toEqual([])
+    expect((person === null ? [] : await listOwnedEnds(database.db, scope, person, 10)).map((end) => end.id)).not.toContain(w.draft.id)
   })
 
   it('is left out of what its owner owns on the Person’s links, while a record the viewer cannot reach stays restricted', async () => {

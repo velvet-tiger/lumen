@@ -65,6 +65,10 @@ describe('the handbook tree', () => {
     expect(dropMove(pages, byId('a2'), { kind: 'before', pageId: 'a1' })).toEqual({ parentId: 'a', beforeId: 'a1' })
   })
 
+  it('moves a detached page before the first page at the top', () => {
+    expect(dropMove(pages, byId('d'), { kind: 'before', pageId: 'a' })).toEqual({ parentId: null, beforeId: 'a' })
+  })
+
   it('reorders under an archived page, and refuses a drop in from elsewhere', () => {
     const shown = [page('p', null, { archived: true }), page('p1', 'p'), page('p2', 'p'), page('q', null)]
     const find = (id: string) => shown.find((candidate) => candidate.id === id) ?? page(id, null)

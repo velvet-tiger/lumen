@@ -382,6 +382,25 @@ describe('moving a page', () => {
     expect(stale.kind === 'stale' ? [stale.current.parentId, stale.current.detached] : null).toEqual([null, true])
   })
 
+  it('renumbers past the cap when a fresh key equals the moved page’s old key', async () => {
+    const w = await world('hb-renumber-clash')
+    const parent = await createPage(w, 'Parent')
+    const [a, b, p] = [await createPage(w, 'A', { parentId: parent.id }), await createPage(w, 'B', { parentId: parent.id }), await createPage(w, 'P', { parentId: parent.id })]
+    const nearCap = (last: string) => `${'0'.repeat(SORT_KEY_MAX_CHARACTERS - 1)}${last}`
+    await database.db.update(pageTree).set({ sortKey: nearCap('1') }).where(eq(pageTree.recordId, a.id))
+    await database.db.update(pageTree).set({ sortKey: nearCap('2') }).where(eq(pageTree.recordId, b.id))
+    // evenSortKeys(3) gives 9, i and r, so A's fresh key is P's old one.
+    await database.db.update(pageTree).set({ sortKey: 'i' }).where(eq(pageTree.recordId, p.id))
+
+    okValue(await move(w, p.id, parent.id, a.id))
+
+    expect((await keysUnder(parent.id)).map((row) => [row.id, row.sortKey])).toEqual([
+      [p.id, '9'],
+      [a.id, 'i'],
+      [b.id, 'r'],
+    ])
+  })
+
   it('gives the siblings fresh keys, in the same order and without new revisions, when a key would grow past the cap', async () => {
     const w = await world('hb-renumber')
     const parent = await createPage(w, 'Parent')

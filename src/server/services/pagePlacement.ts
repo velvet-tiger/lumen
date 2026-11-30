@@ -65,7 +65,11 @@ export async function placePage(tx: DatabaseExecutor, scope: WorkspaceScope, req
   const keys = keysForPlacement(siblings, index)
 
   if (keys.renumbered.length > 0) {
-    await renumberSiblings(tx, scope, request.workspaceId, keys.renumbered)
+    // A Page moving among its own siblings still holds its old key, which a fresh key may equal.
+    // Its new key goes in the same statement, so the sibling key constraint sees both change at once.
+    const moving = request.currentParentId === request.parentId ? [{ pageId: request.pageId, sortKey: keys.sortKey }] : []
+
+    await renumberSiblings(tx, scope, request.workspaceId, [...keys.renumbered, ...moving])
   }
 
   return { kind: 'placed', sortKey: keys.sortKey }
