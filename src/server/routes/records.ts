@@ -10,6 +10,8 @@ import { describeRecordType, listRecordTypes } from '../records/recordTypes.ts'
 import type { RecordTypeRegistry } from '../records/recordTypes.ts'
 import { RECORD_CURSOR_MAX_CHARACTERS } from '../services/records.ts'
 import type { ListRecordsInput, PersonPage, RecordCaller, RecordRefusal, RecordService, RecordView, RecordWriteOutcome } from '../services/records.ts'
+import { REVISION_CURSOR_MAX_CHARACTERS } from '../services/revisionHistory.ts'
+import type { RevisionSummaryView, RevisionView } from '../services/revisionHistory.ts'
 import { requireSession, surfaceOf } from './requireSession.ts'
 import type { SessionCheckDependencies, SessionVariables } from './requireSession.ts'
 import { idSchema, invalidRequest, noStore, readBody, requireSameOriginForCookies, slugSchema } from './requestRules.ts'
@@ -31,6 +33,14 @@ import { WORKSPACES_PATH } from './workspaces.ts'
  *   PATCH /v1/workspaces/:slug/records/:id                 change it; needs If-Match
  *   POST  /v1/workspaces/:slug/records/:id/archive         archive it; needs If-Match
  *   POST  /v1/workspaces/:slug/records/:id/restore         restore it; needs If-Match
+ *   GET   /v1/workspaces/:slug/records/:id/revisions       its history, newest first; `cursor`, `limit`
+ *   GET   /v1/workspaces/:slug/records/:id/revisions/:n    one revision in full
+ *   POST  /v1/workspaces/:slug/records/:id/revert          restore revision `toRevision` as a new one; needs If-Match
+ *
+ * Every write may carry `summary` and `sources` for the revision it makes
+ * (ADR-0013): in the body of a create, a change, a revert, and of an archive
+ * or restore, whose body is otherwise empty. A write from MCP must carry
+ * both, or it answers 422 `provenance_required`.
  *
  * A change names the revision it was based on in `If-Match`, as the ETag a
  * read gave: `"3"`. Without it the answer is 428 `if_match_required`. A
@@ -109,6 +119,8 @@ export const RECORD_REFUSAL_STATUSES = {
   invalid_parent: 422,
   // Hard delete only, which has no route here.
   page_has_children: 409,
+  provenance_required: 422,
+  no_change: 409,
 } as const satisfies Record<RecordRefusal, number>
 
 /** Codes the record routes answer with besides the service's refusals. Exported for the UI messages test. */
@@ -133,12 +145,31 @@ const createBodySchema = z
     reviewBy: z.string().nullable().exactOptional(),
     tagIds: z.array(z.string()).exactOptional(),
     parentId: z.string().nullable().exactOptional(),
+    summary: z.string().exactOptional(),
+    sources: z.array(z.string()).exactOptional(),
   })
   .strict()
 
-/** Only what is given changes. */
+/** What a write may say about itself. The service checks the values. */
+const provenanceBodySchema = z.object({ summary: z.string().exactOptional(), sources: z.array(z.string()).exactOptional() }).strict()
+
+const revertBodySchema = z.object({ toRevision: z.number(), summary: z.string().exactOptional(), sources: z.array(z.string()).exactOptional() }).strict()
+
+const revisionsQuerySchema = z
+  .object({
+    cursor: z.string().min(1).max(REVISION_CURSOR_MAX_CHARACTERS).optional(),
+    limit: z.string().regex(/^[0-9]{1,3}$/u).transform(Number).optional(),
+  })
+  .strict()
+
+/** A revision number in a path. */
+const REVISION_PARAMETER_PATTERN = /^[1-9][0-9]{0,9}$/u
+
+/** Only what is given changes. `summary` and `sources` are about the change, not part of it. */
 const changesBodySchema = z
   .object({
+    summary: z.string().exactOptional(),
+    sources: z.array(z.string()).exactOptional(),
     title: z.string().exactOptional(),
     slug: z.string().exactOptional(),
     status: z.string().exactOptional(),
@@ -204,6 +235,68 @@ export function recordJson(view: RecordView) {
     updatedAt: view.updatedAt.toISOString(),
     tags: view.tags.map((tag) => ({ id: tag.id, name: tag.name, archived: tag.archived })),
   }
+}
+
+/** A revision as a history list shows it, as JSON. */
+function revisionSummaryJson(view: RevisionSummaryView) {
+  return {
+    revision: view.revision,
+    createdAt: view.createdAt.toISOString(),
+    actor: { kind: view.actor.kind, accountId: view.actor.accountId, name: view.actor.name },
+    surface: view.surface,
+    summary: view.summary,
+    sources: view.sources,
+    revertedFrom: view.revertedFrom,
+    title: view.title,
+    status: view.status,
+    archived: view.archived,
+  }
+}
+
+/** One revision in full, as JSON. */
+function revisionJson(view: RevisionView) {
+  return {
+    ...revisionSummaryJson(view),
+    slug: view.slug,
+    owner: view.owner,
+    body: view.body,
+    fields: view.fields,
+    classification: view.classification,
+    reviewBy: view.reviewBy,
+    tags: view.tags.map((tag) => ({ id: tag.id, name: tag.name })),
+  }
+}
+
+/**
+ * The request's JSON body checked against `schema`, where an empty body
+ * counts as `{}`. For archive and restore, which need no body unless they
+ * carry provenance. Null when the body is not JSON or does not match.
+ */
+async function readOptionalBody<Schema extends z.ZodType>(c: Context, schema: Schema): Promise<z.infer<Schema> | null> {
+  const text = await c.req.text()
+
+  if (text.trim() === '') {
+    const parsed = schema.safeParse({})
+
+    return parsed.success ? parsed.data : null
+  }
+
+  let body: unknown
+
+  try {
+    body = JSON.parse(text)
+  } catch (error: unknown) {
+    // Only a body that is not JSON is expected here.
+    if (!(error instanceof SyntaxError)) {
+      throw error
+    }
+
+    return null
+  }
+
+  const parsed = schema.safeParse(body)
+
+  return parsed.success ? parsed.data : null
 }
 
 /** A Person's page as JSON: the record, what they own in the workspaces the caller reaches, and whether an account matches. */
@@ -420,13 +513,83 @@ export function recordRoutes(dependencies: RecordRouteDependencies): Hono<Env> {
       return revision.response
     }
 
-    const changes = await readBody(c, changesBodySchema)
+    const body = await readBody(c, changesBodySchema)
 
-    if (changes === null) {
+    if (body === null) {
       return invalidRequest(c)
     }
 
-    return writeResponse(c, await records.update(caller(c), target.slug, target.id, { expectedRevision: revision.revision, changes }))
+    const { summary, sources, ...changes } = body
+    const provenance = { ...(summary === undefined ? {} : { summary }), ...(sources === undefined ? {} : { sources }) }
+
+    return writeResponse(c, await records.update(caller(c), target.slug, target.id, { expectedRevision: revision.revision, changes, ...provenance }))
+  })
+
+  routes.post(`${RECORDS_PATH}/:id/revert`, async (c) => {
+    const target = recordTarget(c)
+
+    if (target.kind === 'response') {
+      return target.response
+    }
+
+    const revision = expectedRevision(c)
+
+    if (revision.kind === 'response') {
+      return revision.response
+    }
+
+    const body = await readBody(c, revertBodySchema)
+
+    if (body === null) {
+      return invalidRequest(c)
+    }
+
+    return writeResponse(c, await records.revert(caller(c), target.slug, target.id, { expectedRevision: revision.revision, ...body }))
+  })
+
+  routes.get(`${RECORDS_PATH}/:id/revisions`, async (c) => {
+    const target = recordTarget(c)
+
+    if (target.kind === 'response') {
+      return target.response
+    }
+
+    const params = new URL(c.req.url).searchParams
+    const query = revisionsQuerySchema.safeParse(Object.fromEntries(params))
+
+    // A parameter given twice would lose all but one value to Object.fromEntries.
+    if (!query.success || [...params.keys()].length !== new Set(params.keys()).size) {
+      return invalidRequest(c)
+    }
+
+    const input = { ...(query.data.cursor === undefined ? {} : { cursor: query.data.cursor }), ...(query.data.limit === undefined ? {} : { limit: query.data.limit }) }
+    const outcome = await records.listRevisions(caller(c), target.slug, target.id, input)
+
+    if (outcome.kind === 'refused') {
+      return refusal(c, outcome.refusal, outcome.issues)
+    }
+
+    return c.json(
+      { revisions: outcome.value.revisions.map(revisionSummaryJson), nextCursor: outcome.value.nextCursor, hiddenCount: outcome.value.hiddenCount },
+      200,
+    )
+  })
+
+  routes.get(`${RECORDS_PATH}/:id/revisions/:revision`, async (c) => {
+    const target = recordTarget(c)
+    const number = c.req.param('revision')
+
+    if (target.kind === 'response') {
+      return target.response
+    }
+
+    if (!REVISION_PARAMETER_PATTERN.test(number)) {
+      return refusal(c, 'not_found')
+    }
+
+    const outcome = await records.getRevision(caller(c), target.slug, target.id, Number(number))
+
+    return outcome.kind === 'refused' ? refusal(c, outcome.refusal, outcome.issues) : c.json({ revision: revisionJson(outcome.value) }, 200)
   })
 
   for (const action of ['archive', 'restore'] as const) {
@@ -443,7 +606,13 @@ export function recordRoutes(dependencies: RecordRouteDependencies): Hono<Env> {
         return revision.response
       }
 
-      return writeResponse(c, await records[action](caller(c), target.slug, target.id, { expectedRevision: revision.revision }))
+      const provenance = await readOptionalBody(c, provenanceBodySchema)
+
+      if (provenance === null) {
+        return invalidRequest(c)
+      }
+
+      return writeResponse(c, await records[action](caller(c), target.slug, target.id, { expectedRevision: revision.revision, ...provenance }))
     })
   }
 

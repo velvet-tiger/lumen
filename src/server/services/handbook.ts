@@ -11,12 +11,15 @@ import { findPostgresError } from '../db/workspaceConstraints.ts'
 import { findRecord } from '../db/recordReads.ts'
 import type { RecordRow } from '../db/recordReads.ts'
 import { updateRecordAtRevision } from '../db/recordWrites.ts'
+import { insertRevision } from '../db/revisionWrites.ts'
 import { listTagsOnRecords } from '../db/tagReads.ts'
 import { lockMembershipForShare } from '../db/workspaceWrites.ts'
 import { findReachableWorkspace, loadWorkspaceScope } from '../db/workspaceScope.ts'
 import type { ScopedWorkspace, WorkspaceScope } from '../db/workspaceScope.ts'
 import type { Logger } from '../logger.ts'
 import { PAGE_KINDS, PAGE_RECORD_TYPE } from '../records/pageType.ts'
+import { hasRequiredProvenance, provenanceShape } from '../records/provenance.ts'
+import type { Provenance } from '../records/provenance.ts'
 import { toRecordIssues } from '../records/recordRules.ts'
 import type { RecordIssue } from '../records/recordRules.ts'
 import { editorOnlyStatusesOf } from '../records/recordTypes.ts'
@@ -26,6 +29,7 @@ import type { WorkspaceRole } from '../workspaceRole.ts'
 import { placePage } from './pagePlacement.ts'
 import type { PlacementRefusal } from './pagePlacement.ts'
 import type { RecordCaller } from './records.ts'
+import { revisionProvenance } from './revisionHistory.ts'
 
 /**
  * The handbook (LIT-27, plan §5.3, ADR-0012): a workspace's Pages as a tree,
@@ -43,6 +47,9 @@ import type { RecordCaller } from './records.ts'
  * Moving an archived Page, or under an archived Page, is refused, with one
  * exception: the children of an archived Page may be reordered among
  * themselves. A move that would put a Page under itself is refused too.
+ *
+ * A move keeps a revision of the Page, like any record change (ADR-0013), and
+ * takes the same `summary` and `sources`. A move from MCP must carry both.
  */
 
 export type HandbookRefusal =
@@ -58,6 +65,8 @@ export type HandbookRefusal =
   | 'page_cycle'
   /** The Page, or the parent, is archived. */
   | 'archived'
+  /** A move from a surface that needs a summary and sources (MCP) left one out. */
+  | 'provenance_required'
 
 type Refused = { readonly kind: 'refused'; readonly refusal: HandbookRefusal; readonly issues: readonly RecordIssue[] }
 
@@ -102,7 +111,7 @@ export interface ReadTreeInput {
   readonly includeArchived?: boolean
 }
 
-export interface MovePageInput {
+export interface MovePageInput extends Provenance {
   readonly expectedRevision: number
   /** The Page to sit under. Null: the top of the handbook. */
   readonly parentId: string | null
@@ -132,7 +141,7 @@ export interface HandbookService {
 const idSchema = z.string().min(1).max(200)
 const readInputSchema = z.object({ tag: idSchema.optional(), includeArchived: z.boolean().optional() }).strict()
 const moveInputSchema = z
-  .object({ expectedRevision: z.number().int().min(1), parentId: idSchema.nullable(), beforeId: idSchema.nullable().optional() })
+  .object({ expectedRevision: z.number().int().min(1), parentId: idSchema.nullable(), beforeId: idSchema.nullable().optional(), ...provenanceShape })
   .strict()
 const kindSchema = z.enum(PAGE_KINDS).nullable()
 const storedFieldsSchema = z.record(z.string(), z.unknown())
@@ -404,6 +413,10 @@ async function movePage(
     return parsed
   }
 
+  if (!hasRequiredProvenance(caller.surface, parsed.value)) {
+    return refused('provenance_required', [{ path: 'summary', message: 'Say what this move does, and cite at least one source' }])
+  }
+
   const found = await reachForMove(dependencies, caller, workspaceSlug, pageId, parsed.value.expectedRevision)
 
   if (found.kind !== 'target') {
@@ -411,7 +424,7 @@ async function movePage(
   }
 
   const { target } = found
-  const move = { parentId: parsed.value.parentId, beforeId: parsed.value.beforeId ?? null }
+  const move = { parentId: parsed.value.parentId, beforeId: parsed.value.beforeId ?? null, provenance: parsed.value }
   let written: Committed
 
   try {
@@ -467,7 +480,7 @@ async function applyMove(
   caller: RecordCaller,
   tx: DatabaseExecutor,
   target: MoveTarget,
-  move: { readonly parentId: string | null; readonly beforeId: string | null },
+  move: { readonly parentId: string | null; readonly beforeId: string | null; readonly provenance: Provenance },
 ): Promise<Committed> {
   const { scope, workspace } = target.reached
   const denied = await writeAccessRefusal(tx, caller, workspace.id)
@@ -486,7 +499,7 @@ async function applyMove(
     throw new LostMoveError(`Page ${target.row.id} moved on before its move`)
   }
 
-  const placed = await placePage(tx, scope, { workspaceId: workspace.id, pageId: target.row.id, currentParentId: current.parentId, ...move })
+  const placed = await placePage(tx, scope, { workspaceId: workspace.id, pageId: target.row.id, currentParentId: current.parentId, parentId: move.parentId, beforeId: move.beforeId })
 
   if (placed.kind === 'refused') {
     return { kind: 'refused', refusal: MOVE_PLACEMENT_REFUSALS[placed.refusal] }
@@ -506,6 +519,9 @@ async function applyMove(
     throw new Error(`Page ${updated.id} has no place in the handbook tree`)
   }
 
+  const tags = await tagsOnPages(tx, scope, [updated.id])
+
+  await insertRevision(tx, updated, tags.get(updated.id) ?? [], revisionProvenance(caller, move.provenance))
   await recordAuditEntry(drizzleAuditWriter(tx), {
     action: 'page.moved',
     actor: actorOf(caller),

@@ -24,6 +24,9 @@ import {
 import type { RecordFieldEquals, RecordPosition, RecordRow, RecordSort } from '../db/recordReads.ts'
 import { deleteArchivedRecordAtRevision, insertRecord, lockRecordForUpdateForPlatformAdmin, updateRecordAtRevision } from '../db/recordWrites.ts'
 import type { NewRecordRow, RecordChanges, RecordState } from '../db/recordWrites.ts'
+import { findRevision } from '../db/revisionReads.ts'
+import type { RevisionRow } from '../db/revisionReads.ts'
+import { insertRevision } from '../db/revisionWrites.ts'
 import { findPersonIdByEmail, hasAccountWithEmail, listDirectoryPersonLinks, listDirectoryPersonNames, listOwnedRecords, namesPersonAsManager, namesPersonInFields } from '../db/personReads.ts'
 import type { PersonFieldReference } from '../db/personReads.ts'
 import { lockPersonDirectory } from '../db/personWrites.ts'
@@ -41,6 +44,8 @@ import { PERSON_PICKER_KEYWORD } from '../records/fieldWidgets.ts'
 import { managerChainReaches } from '../records/personRules.ts'
 import { PERSON_DIRECTORY_SLUG } from '../records/personType.ts'
 import { PAGE_RECORD_TYPE } from '../records/pageType.ts'
+import { hasRequiredProvenance, provenanceShape } from '../records/provenance.ts'
+import type { Provenance } from '../records/provenance.ts'
 import { bodyMissing, checkFields, envelopeRefusal, RECORD_BODY_MAX_CHARACTERS, toRecordIssues } from '../records/recordRules.ts'
 import type { EnvelopeRefusal, RecordIssue } from '../records/recordRules.ts'
 import { fieldSort, fieldSortKey, isRecordSort } from '../records/recordSorts.ts'
@@ -52,6 +57,16 @@ import { findTextProblem, storableDateSchema } from '../records/textRules.ts'
 import { isRealTime } from './audit.ts'
 import { placePage } from './pagePlacement.ts'
 import type { PlacementRefusal } from './pagePlacement.ts'
+import {
+  decodeRevisionCursor,
+  readRevision,
+  readRevisionPage,
+  REVISION_CURSOR_MAX_CHARACTERS,
+  REVISION_PAGE_LIMIT_DEFAULT,
+  REVISION_PAGE_LIMIT_MAX,
+  revisionProvenance,
+} from './revisionHistory.ts'
+import type { ListRevisionsInput, RevisionPage, RevisionView } from './revisionHistory.ts'
 import type { SignedInAccount } from './session.ts'
 
 /**
@@ -101,7 +116,18 @@ import type { SignedInAccount } from './session.ts'
  * every link touching the record and counts them in its audit entry. It
  * takes the record's tags off too.
  *
- * Not built here: revision history (LIT-21).
+ * Every write that changes a record's revision keeps a full copy of the
+ * record as it left it, in the same transaction (ADR-0013): create, update,
+ * archive, restore, revert, and the handbook's move. Each write may say what
+ * it did (`summary`) and what it was based on (`sources`); a write from MCP
+ * must say both, or it is refused as `provenance_required`. History reads
+ * follow the record's own reach, and a viewer does not see revisions made
+ * while the record was in an editor-only status, such as a draft.
+ *
+ * A revert copies an earlier revision's content back as a new revision:
+ * title, slug, status, owner, body, fields, classification, review date and
+ * tags. It runs through the same checks as an update. It leaves the archive
+ * state, links and a Page's place in the tree as they are.
  */
 
 /** Someone signed in, acting on their own behalf. `WorkspaceCaller` fits this shape. */
@@ -165,6 +191,10 @@ export type RecordRefusal =
   /** Restore and hard delete need an archived record. */
   | 'not_archived'
   | 'invalid_cursor'
+  /** A write from a surface that needs a summary and sources (MCP) left one out (decision 63). */
+  | 'provenance_required'
+  /** A revert to the revision the record is at now: there is nothing to restore. */
+  | 'no_change'
 
 /** A record as callers see it. `fields` are the type's schema output. */
 export interface RecordView {
@@ -235,6 +265,10 @@ export interface CreateRecordInput {
   readonly tagIds?: readonly string[]
   /** Pages only: the current Page in the same workspace it sits under. Null or left out: the top of the handbook. */
   readonly parentId?: string | null
+  /** What the change does, for its revision. Needed from MCP. */
+  readonly summary?: string
+  /** What the change was based on: URLs, file paths or ticket ids. At least one needed from MCP. */
+  readonly sources?: readonly string[]
 }
 
 /** Only what is given changes. `fields` and `tagIds` each replace the whole. */
@@ -252,13 +286,19 @@ export interface RecordChangeInput {
   readonly tagIds?: readonly string[]
 }
 
-export interface UpdateRecordInput {
+export interface UpdateRecordInput extends Provenance {
   readonly expectedRevision: number
   readonly changes: RecordChangeInput
 }
 
-export interface RevisionInput {
+export interface RevisionInput extends Provenance {
   readonly expectedRevision: number
+}
+
+/** A revert: the revision to restore, based on the record's current revision. */
+export interface RevertRecordInput extends Provenance {
+  readonly expectedRevision: number
+  readonly toRevision: number
 }
 
 export interface ListRecordsInput {
@@ -371,6 +411,17 @@ export interface RecordService {
     recordId: string,
     input: RevisionInput,
   ) => Promise<RecordWriteOutcome<RecordView>>
+  /** Editors and owners only, and not on an archived record. Makes a new revision with an earlier one's content. */
+  readonly revert: (
+    caller: RecordCaller,
+    workspaceSlug: string,
+    recordId: string,
+    input: RevertRecordInput,
+  ) => Promise<RecordWriteOutcome<RecordView>>
+  /** The record's revisions the caller may see, newest first, with a count of those they may not. Reach as for reading the record. */
+  readonly listRevisions: (caller: RecordCaller, workspaceSlug: string, recordId: string, input: ListRevisionsInput) => Promise<RecordOutcome<RevisionPage>>
+  /** One revision in full. One the caller may not see is `not_found`, like one that does not exist. */
+  readonly getRevision: (caller: RecordCaller, workspaceSlug: string, recordId: string, revision: number) => Promise<RecordOutcome<RevisionView>>
   /** Platform admins only, and only an archived record. Gone for good: there is no undo. */
   readonly hardDelete: (caller: RecordCaller, recordId: string, input: RevisionInput) => Promise<RecordDeleteOutcome>
 }
@@ -407,6 +458,7 @@ const createInputSchema = z
     reviewBy: reviewBySchema.optional(),
     tagIds: tagIdsSchema.optional(),
     parentId: idSchema.nullable().optional(),
+    ...provenanceShape,
   })
   .strict()
 
@@ -425,8 +477,15 @@ const changesSchema = z
   .strict()
   .refine((changes) => Object.values(changes).some((value) => value !== undefined), { message: 'Name at least one change' })
 
-const updateInputSchema = z.object({ expectedRevision: revisionSchema, changes: changesSchema }).strict()
-const revisionInputSchema = z.object({ expectedRevision: revisionSchema }).strict()
+const updateInputSchema = z.object({ expectedRevision: revisionSchema, changes: changesSchema, ...provenanceShape }).strict()
+const revisionInputSchema = z.object({ expectedRevision: revisionSchema, ...provenanceShape }).strict()
+const revertInputSchema = z.object({ expectedRevision: revisionSchema, toRevision: revisionSchema, ...provenanceShape }).strict()
+const listRevisionsInputSchema = z
+  .object({
+    cursor: z.string().min(1).max(REVISION_CURSOR_MAX_CHARACTERS).optional(),
+    limit: z.number().int().min(1).max(REVISION_PAGE_LIMIT_MAX).optional(),
+  })
+  .strict()
 
 /** A top-level field name, as a type's schema would declare it. */
 const fieldKeySchema = z.string().regex(/^[A-Za-z][A-Za-z0-9_]*$/u).max(100)
@@ -503,6 +562,28 @@ function parseInput<Output>(schema: z.ZodType<Output>, input: unknown): RecordOu
   const key = first?.path.map(String).find((segment) => REFUSAL_BY_INPUT_KEY[segment] !== undefined)
 
   return refused(key === undefined ? 'invalid_input' : (REFUSAL_BY_INPUT_KEY[key] ?? 'invalid_input'), issues)
+}
+
+/**
+ * Refuses a write from a surface that needs a summary and sources, such as
+ * MCP, when it left either out (decision 63). Null when it may go ahead. Pure.
+ */
+function provenanceRefusal(caller: RecordCaller, provenance: Provenance): Refused | null {
+  if (hasRequiredProvenance(caller.surface, provenance)) {
+    return null
+  }
+
+  const issues: RecordIssue[] = []
+
+  if (provenance.summary === undefined) {
+    issues.push({ path: 'summary', message: 'Say what this change does' })
+  }
+
+  if (provenance.sources === undefined || provenance.sources.length === 0) {
+    issues.push({ path: 'sources', message: 'Cite at least one source: a URL, a file path or a ticket id' })
+  }
+
+  return refused('provenance_required', issues)
 }
 
 function actorOf(caller: RecordCaller): AuditActor {
@@ -838,6 +919,9 @@ export function createRecordService(dependencies: RecordServiceDependencies): Re
     listOwnerCandidates: (caller) => listOwnerCandidates(dependencies, caller),
     getPerson: (caller, recordId) => getPerson(dependencies, caller, recordId),
     update: (caller, workspaceSlug, recordId, input) => updateRecord(dependencies, caller, workspaceSlug, recordId, input),
+    revert: (caller, workspaceSlug, recordId, input) => revertRecord(dependencies, caller, workspaceSlug, recordId, input),
+    listRevisions: (caller, workspaceSlug, recordId, input) => listRecordRevisions(dependencies, caller, workspaceSlug, recordId, input),
+    getRevision: (caller, workspaceSlug, recordId, revision) => getRecordRevision(dependencies, caller, workspaceSlug, recordId, revision),
     archive: (caller, workspaceSlug, recordId, input) => moveRecord(dependencies, caller, { workspaceSlug, recordId, to: 'archived' }, input),
     restore: (caller, workspaceSlug, recordId, input) => moveRecord(dependencies, caller, { workspaceSlug, recordId, to: 'active' }, input),
     hardDelete: (caller, recordId, input) => hardDeleteRecord(dependencies, caller, recordId, input),
@@ -946,6 +1030,12 @@ async function createRecord(
     return parsed
   }
 
+  const unexplained = provenanceRefusal(caller, parsed.value)
+
+  if (unexplained !== null) {
+    return unexplained
+  }
+
   const reached = await reach(dependencies, caller, workspaceSlug, 'write')
 
   if (reached.kind === 'refused') {
@@ -1003,8 +1093,11 @@ async function createRecord(
       }
 
       await replaceRecordTags(tx, scope, { workspaceId: row.workspaceId, recordId: row.id }, tagIds)
+      const view = await toViewOf(tx, registry, scope, row)
+
+      await insertRevision(tx, row, view.tags, revisionProvenance(caller, parsed.value))
       await recordAuditEntry(drizzleAuditWriter(tx), auditEntryFor(caller, 'record.created', row))
-      return { kind: 'written', value: await toViewOf(tx, registry, scope, row) }
+      return { kind: 'written', value: view }
     }),
   )
 
@@ -1033,6 +1126,18 @@ function auditEntryFor(caller: RecordCaller, action: RecordAction, row: RecordRo
     workspaceId: row.workspaceId,
     targetId: row.id,
     details: { type: row.type, revision: row.revision },
+  }
+}
+
+/** The audit entry for a revert: as `auditEntryFor`, with the revision whose content it restored. */
+function revertAuditEntryFor(caller: RecordCaller, row: RecordRow, revertedFrom: number) {
+  return {
+    action: 'record.reverted' as const,
+    actor: actorOf(caller),
+    surface: caller.surface,
+    workspaceId: row.workspaceId,
+    targetId: row.id,
+    details: { type: row.type, revision: row.revision, revertedFrom },
   }
 }
 
@@ -1369,8 +1474,10 @@ async function applyChange(
   change: {
     readonly target: ChangeTarget
     readonly state: RecordState
-    readonly action: RecordAction
+    readonly action: ChangeAction
     readonly changes: RecordChanges
+    /** What the caller said about the change, for its revision. */
+    readonly provenance: Provenance
     /** The Person rules for this change; `lock` to take the directory lock only; null for a record of another type. */
     readonly person: PersonWrite | 'lock' | null
     /** The tags the record will carry, replacing those it has; null to leave them. */
@@ -1415,8 +1522,15 @@ async function applyChange(
         await replaceRecordTags(tx, reached.scope, recordTags, change.tagIds)
       }
 
-      await recordAuditEntry(drizzleAuditWriter(tx), auditEntryFor(caller, change.action, updated))
-      return { kind: 'written', value: await toViewOf(tx, registry, reached.scope, updated) }
+      const view = await toViewOf(tx, registry, reached.scope, updated)
+      const revertedFrom = change.action.kind === 'record.reverted' ? change.action.revertedFrom : null
+
+      await insertRevision(tx, updated, view.tags, revisionProvenance(caller, change.provenance, revertedFrom))
+      await recordAuditEntry(
+        drizzleAuditWriter(tx),
+        change.action.kind === 'record.reverted' ? revertAuditEntryFor(caller, updated, change.action.revertedFrom) : auditEntryFor(caller, change.action.kind, updated),
+      )
+      return { kind: 'written', value: view }
     }),
   )
 
@@ -1430,9 +1544,14 @@ async function applyChange(
     return current === null ? refused('not_found') : { kind: 'stale', current: await toViewOf(db, registry, reached.scope, current) }
   }
 
-  logger.info(`records: ${change.action.slice('record.'.length)}`, logFields(caller, written.value))
+  logger.info(`records: ${change.action.kind.slice('record.'.length)}`, logFields(caller, written.value))
   return ok(written.value)
 }
+
+/** What a change records in the audit log. A revert also names the revision it restored. */
+type ChangeAction =
+  | { readonly kind: Exclude<RecordAction, 'record.created'> }
+  | { readonly kind: 'record.reverted'; readonly revertedFrom: number }
 
 type ParsedChanges = z.infer<typeof changesSchema>
 
@@ -1518,6 +1637,12 @@ async function updateRecord(
     return parsed
   }
 
+  const unexplained = provenanceRefusal(caller, parsed.value)
+
+  if (unexplained !== null) {
+    return unexplained
+  }
+
   const target = await reachForChange(dependencies, caller, workspaceSlug, recordId, parsed.value.expectedRevision)
 
   if (target.kind !== 'ok') {
@@ -1537,8 +1662,9 @@ async function updateRecord(
   return applyChange(dependencies, caller, {
     target: target.value,
     state: 'active',
-    action: 'record.updated',
+    action: { kind: 'record.updated' },
     changes: changes.value.changes,
+    provenance: parsed.value,
     person: personWriteFor(target.value, changes.value.fields),
     tagIds: changes.value.tagIds,
   })
@@ -1555,6 +1681,12 @@ async function moveRecord(
 
   if (parsed.kind === 'refused') {
     return parsed
+  }
+
+  const unexplained = provenanceRefusal(caller, parsed.value)
+
+  if (unexplained !== null) {
+    return unexplained
   }
 
   const target = await reachForChange(dependencies, caller, move.workspaceSlug, move.recordId, parsed.value.expectedRevision)
@@ -1574,12 +1706,226 @@ async function moveRecord(
   return applyChange(dependencies, caller, {
     target: target.value,
     state: archiving ? 'active' : 'archived',
-    action: archiving ? 'record.archived' : 'record.restored',
+    action: { kind: archiving ? 'record.archived' : 'record.restored' },
     changes: { archivedAt: archiving ? now : null, updatedAt: now },
+    provenance: parsed.value,
     // Lock only: an archive must not slip between a write's manager check and its commit. No Company
     // check, so a Person left outside Company can still be archived, and then deleted.
     person: target.value.view.type === PERSON_RECORD_TYPE ? 'lock' : null,
     tagIds: null,
+  })
+}
+
+/**
+ * The refusals that say an old revision's content no longer fits its type,
+ * as it is declared now. A revert answers each as `invalid_input`, with an
+ * issue naming what no longer fits: the caller cannot fix it by changing
+ * their input, only by editing the record.
+ */
+const OLD_COPY_REFUSALS: ReadonlySet<RecordRefusal> = new Set<RecordRefusal>([
+  'invalid_input',
+  'invalid_title',
+  'invalid_slug',
+  'invalid_classification',
+  'invalid_review_by',
+  'invalid_status',
+  'classification_required',
+  'classification_not_allowed',
+  'classification_fixed',
+  'owner_required',
+  'body_required',
+  'too_large',
+  'invalid_fields',
+])
+
+/** A revert's refusal: one about the old copy's content becomes `invalid_input`, with an issue that says so. Pure. */
+function revertRefusal(outcome: Refused, toRevision: number): Refused {
+  if (!OLD_COPY_REFUSALS.has(outcome.refusal)) {
+    return outcome
+  }
+
+  const issue = { path: 'toRevision', message: `Revision ${toRevision} no longer fits this kind of record (${outcome.refusal}). Edit the record instead.` }
+
+  return refused('invalid_input', [issue, ...outcome.issues])
+}
+
+const storedRevisionTagsSchema = z.array(z.object({ id: z.string().min(1), name: z.string().min(1) }))
+
+/**
+ * An old revision's content as the changes a revert makes: everything but
+ * the archive state, which a revert leaves alone. Checked as any change's
+ * input is. Pure.
+ */
+function revertChanges(old: RevisionRow): RecordOutcome<ParsedChanges> {
+  const tags = storedRevisionTagsSchema.safeParse(old.tags)
+
+  // The database checks tags is an array, and Lumen writes only these.
+  if (!tags.success) {
+    throw new Error(`Revision ${old.revision} of record ${old.recordId} has tags Lumen never writes`)
+  }
+
+  return parseInput(changesSchema, {
+    title: old.title,
+    slug: old.slug,
+    status: old.status,
+    ownerId: old.ownerId,
+    body: old.body,
+    fields: old.fields,
+    classification: old.classification,
+    reviewBy: old.reviewBy,
+    tagIds: tags.data.map((tag) => tag.id),
+  })
+}
+
+/**
+ * Restores an earlier revision's content as a new revision, based on the
+ * record's current one. Runs through the same checks as an update: a slug
+ * another record has taken, a tag archived or gone since, an owner who is no
+ * longer a current Person, or content the type no longer allows, each
+ * refuse it.
+ */
+async function revertRecord(
+  dependencies: RecordServiceDependencies,
+  caller: RecordCaller,
+  workspaceSlug: string,
+  recordId: string,
+  input: RevertRecordInput,
+): Promise<RecordWriteOutcome<RecordView>> {
+  const parsed = parseInput(revertInputSchema, input)
+
+  if (parsed.kind === 'refused') {
+    return parsed
+  }
+
+  const unexplained = provenanceRefusal(caller, parsed.value)
+
+  if (unexplained !== null) {
+    return unexplained
+  }
+
+  const target = await reachForChange(dependencies, caller, workspaceSlug, recordId, parsed.value.expectedRevision)
+
+  if (target.kind !== 'ok') {
+    return target
+  }
+
+  const { reached, row } = target.value
+
+  if (row.archivedAt !== null) {
+    return refused('archived')
+  }
+
+  const { toRevision } = parsed.value
+
+  if (toRevision === row.revision) {
+    return refused('no_change', [{ path: 'toRevision', message: `The record is at revision ${toRevision} now` }])
+  }
+
+  const old = await findRevision(dependencies.db, reached.scope, { workspaceId: reached.workspace.id, recordId: row.id, revision: toRevision })
+
+  if (old === null) {
+    return refused('not_found', [{ path: 'toRevision', message: `This record has no revision ${toRevision}` }])
+  }
+
+  const oldChanges = revertChanges(old.revision)
+
+  if (oldChanges.kind === 'refused') {
+    return revertRefusal(oldChanges, toRevision)
+  }
+
+  const changes = await prepareChanges(dependencies, target.value.view, oldChanges.value)
+
+  if (changes.kind === 'refused') {
+    return revertRefusal(changes, toRevision)
+  }
+
+  return applyChange(dependencies, caller, {
+    target: target.value,
+    state: 'active',
+    action: { kind: 'record.reverted', revertedFrom: toRevision },
+    changes: changes.value.changes,
+    provenance: parsed.value,
+    person: personWriteFor(target.value, changes.value.fields),
+    tagIds: changes.value.tagIds,
+  })
+}
+
+/** The record, reached for reading its history, or why not. Reads only. */
+async function reachHistory(
+  dependencies: RecordServiceDependencies,
+  db: DatabaseExecutor,
+  caller: RecordCaller,
+  location: { readonly workspaceSlug: string; readonly recordId: string },
+): Promise<RecordOutcome<{ readonly scope: WorkspaceScope; readonly workspaceId: string; readonly recordId: string }>> {
+  const reached = await reach({ db, registry: dependencies.registry }, caller, location.workspaceSlug, 'read')
+
+  if (reached.kind === 'refused') {
+    return reached
+  }
+
+  const row = await findRecord(db, reached.value.scope, reached.value.workspace.id, location.recordId)
+
+  return row === null ? refused('not_found') : ok({ scope: reached.value.scope, workspaceId: row.workspaceId, recordId: row.id })
+}
+
+/** Reads one history answer in one snapshot, so a page and its hidden count agree. */
+function inHistorySnapshot<Value>(db: Database, read: (tx: DatabaseExecutor) => Promise<Value>): Promise<Value> {
+  return db.transaction(read, { isolationLevel: 'repeatable read', accessMode: 'read only' })
+}
+
+async function listRecordRevisions(
+  dependencies: RecordServiceDependencies,
+  caller: RecordCaller,
+  workspaceSlug: string,
+  recordId: string,
+  input: ListRevisionsInput,
+): Promise<RecordOutcome<RevisionPage>> {
+  const parsed = parseInput(listRevisionsInputSchema, input)
+
+  if (parsed.kind === 'refused') {
+    return parsed
+  }
+
+  const before = parsed.value.cursor === undefined ? null : decodeRevisionCursor(parsed.value.cursor)
+
+  if (parsed.value.cursor !== undefined && before === null) {
+    return refused('invalid_cursor')
+  }
+
+  return inHistorySnapshot(dependencies.db, async (tx): Promise<RecordOutcome<RevisionPage>> => {
+    const target = await reachHistory(dependencies, tx, caller, { workspaceSlug, recordId })
+
+    if (target.kind === 'refused') {
+      return target
+    }
+
+    return ok(await readRevisionPage(tx, target.value, { before, limit: parsed.value.limit ?? REVISION_PAGE_LIMIT_DEFAULT }))
+  })
+}
+
+async function getRecordRevision(
+  dependencies: RecordServiceDependencies,
+  caller: RecordCaller,
+  workspaceSlug: string,
+  recordId: string,
+  revision: number,
+): Promise<RecordOutcome<RevisionView>> {
+  const parsed = parseInput(revisionSchema, revision)
+
+  if (parsed.kind === 'refused') {
+    return refused('not_found')
+  }
+
+  return inHistorySnapshot(dependencies.db, async (tx): Promise<RecordOutcome<RevisionView>> => {
+    const target = await reachHistory(dependencies, tx, caller, { workspaceSlug, recordId })
+
+    if (target.kind === 'refused') {
+      return target
+    }
+
+    const view = await readRevision(tx, target.value, parsed.value)
+
+    return view === null ? refused('not_found') : ok(view)
   })
 }
 

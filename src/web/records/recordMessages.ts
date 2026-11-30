@@ -43,6 +43,8 @@ const RECORD_MESSAGE_TABLE: Readonly<Record<string, string>> = {
   body_required: 'Write the page’s text. A page cannot be empty.',
   invalid_parent: 'The parent must be a current page in this workspace. Choose another, or none.',
   page_has_children: 'Other pages sit under this page. Move them first.',
+  provenance_required: 'Say what this change does, and cite at least one source.',
+  no_change: 'The record is at that revision now, so there is nothing to revert.',
   stale: 'Someone else saved this record first. Nothing of yours was saved.',
   if_match_required: 'Lumen did not say which version you changed. Reload and try again.',
   invalid_if_match: 'Lumen did not say which version you changed. Reload and try again.',

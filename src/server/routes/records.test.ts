@@ -139,6 +139,9 @@ function everyRecordRoute(slug: string, recordId: string, ownerId: string) {
     { path: recordsPath(slug, `/${recordId}`), method: 'PATCH', body: { body: 'changed' }, headers: ifMatch(1) },
     { path: recordsPath(slug, `/${recordId}/archive`), method: 'POST', headers: ifMatch(1) },
     { path: recordsPath(slug, `/${recordId}/restore`), method: 'POST', headers: ifMatch(1) },
+    { path: recordsPath(slug, `/${recordId}/revisions`), method: 'GET' },
+    { path: recordsPath(slug, `/${recordId}/revisions/1`), method: 'GET' },
+    { path: recordsPath(slug, `/${recordId}/revert`), method: 'POST', body: { toRevision: 1 }, headers: ifMatch(1) },
   ] as const
 }
 
@@ -396,7 +399,7 @@ describe('roles and workspace isolation', () => {
 
     // The outsider owns `other`, and names the note through it.
     const throughOther = everyRecordRoute(w.other.slug, w.note.id, w.person.id).filter((route) => route.path.includes(w.note.id))
-    expect(throughOther).toHaveLength(4)
+    expect(throughOther).toHaveLength(7)
 
     for (const route of throughOther) {
       const response = await w.app.request(route.path, as(w.outsider, route))

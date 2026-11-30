@@ -213,6 +213,19 @@ describe('POST /v1/workspaces/:slug/handbook/:id/move', () => {
     expect(moved).toMatchObject({ id: w.other, parentId: w.draft, revision: revision + 1 })
   })
 
+  it('keeps the summary and sources of a move in the revision it makes', async () => {
+    const w = await world('hb-route-move-provenance')
+    const revision = await revisionOf(w, w.other)
+    const body = { parentId: null, summary: 'Moves it to the top', sources: ['LIT-21'] }
+    const response = await w.app.request(handbookPath(w.workspace.slug, `/${w.other}/move`), moveRequest(w.editor, body, revision))
+
+    expect(response.status, await response.clone().text()).toBe(200)
+    const revisions = z
+      .object({ revisions: z.array(z.object({ revision: z.number(), summary: z.string().nullable(), sources: z.array(z.string()) })) })
+      .parse(await (await w.app.request(`/v1/workspaces/${w.workspace.slug}/records/${w.other}/revisions`, as(w.editor))).json()).revisions
+    expect(revisions[0]).toEqual({ revision: revision + 1, summary: 'Moves it to the top', sources: ['LIT-21'] })
+  })
+
   it('answers 428 without If-Match, 409 stale with the page, 403 to a viewer and 422 for a loop', async () => {
     const w = await world('hb-route-move-refusals')
     const path = (id: string) => handbookPath(w.workspace.slug, `/${id}/move`)

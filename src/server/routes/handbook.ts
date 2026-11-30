@@ -21,7 +21,8 @@ import { WORKSPACES_PATH } from './workspaces.ts'
  *
  * A move's body is `{ "parentId": <Page id or null>, "beforeId": <Page id or null> }`.
  * `parentId` null puts the Page at the top. `beforeId` names the sibling it
- * goes just before; null or left out puts it last. Like a record change, it
+ * goes just before; null or left out puts it last. It may carry `summary`
+ * and `sources` for the revision it makes, as a record change does. Like a record change, it
  * names the Page's revision in `If-Match`, and a Page that has moved on
  * answers 409 `stale` with the Page as it is now.
  *
@@ -42,8 +43,12 @@ export interface HandbookRouteDependencies extends SessionCheckDependencies {
 
 type Env = { Variables: SessionVariables }
 
-/** A move body is two ids. Anything near this size is not one. */
-export const HANDBOOK_REQUEST_MAX_BYTES = 4 * 1024
+/**
+ * A move body is two ids, a summary and up to 20 sources of 2,000
+ * characters each. A character can take six bytes as escaped JSON, so this
+ * leaves room for the most a valid body holds. The service checks the limits.
+ */
+export const HANDBOOK_REQUEST_MAX_BYTES = 256 * 1024
 
 /** The HTTP status for each refusal. Exported so a test can check the UI has a message for each. */
 export const HANDBOOK_REFUSAL_STATUSES = {
@@ -53,6 +58,7 @@ export const HANDBOOK_REFUSAL_STATUSES = {
   invalid_parent: 422,
   page_cycle: 422,
   archived: 409,
+  provenance_required: 422,
 } as const satisfies Record<HandbookRefusal, number>
 
 /** Codes the handbook routes answer with besides the service's refusals. Exported for the UI messages test. */
@@ -60,7 +66,14 @@ export const HANDBOOK_ROUTE_ERRORS = ['stale', 'if_match_required', 'invalid_if_
 
 const treeQuerySchema = z.object({ tag: idSchema.optional(), archived: z.enum(['true', 'false']).optional() }).strict()
 
-const moveBodySchema = z.object({ parentId: z.string().nullable(), beforeId: z.string().nullable().exactOptional() }).strict()
+const moveBodySchema = z
+  .object({
+    parentId: z.string().nullable(),
+    beforeId: z.string().nullable().exactOptional(),
+    summary: z.string().exactOptional(),
+    sources: z.array(z.string()).exactOptional(),
+  })
+  .strict()
 
 function refusal(c: Context, reason: HandbookRefusal, issues: readonly RecordIssue[] = []): Response {
   return c.json(issues.length === 0 ? { error: reason } : { error: reason, issues }, HANDBOOK_REFUSAL_STATUSES[reason])
