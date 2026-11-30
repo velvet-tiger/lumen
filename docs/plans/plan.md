@@ -200,22 +200,24 @@ Examples from this workspace: Adva, Kailo Hub, Render, the payout provider.
 
 Examples: Literad, Nextrad operations, Job board, Lumen itself.
 
-**System**: something we build and deploy for a Project.
+**System**: something we build and deploy for a Project. Built (LIT-30, decisions 47 to 49). Systems can be in any workspace.
 
 | Field | Notes |
 |---|---|
-| name*, owner* | |
-| projects* | One or more Projects |
-| kind | Service, web app, worker, database, integration, library |
+| name*, owner* | The owner makes the systems list the asset register (§5.6) |
+| projects* | One or more Projects, as "Belongs to" links. Not enforced on create (decision 47) |
+| kind | Optional: service, web app, worker, database, integration, library |
 | status | planned, building, live, deprecated, retired |
-| locations | List of: environment (prod, staging, dev), hosting provider (a Vendor), region, URL, repository URL |
+| locations | List of: environment* (prod, staging, dev, a proposal to confirm), region, URL, repository URL. The hosting provider is a "Hosted on" link to a Vendor (decision 48) |
 | stack | Languages and frameworks |
-| data classification | Same scale as Vendor "data handled" |
-| personal information | What kinds it holds, if any, and the retention rule |
-| access | Who grants access (Person) and how (for example "Google group X"). Never credentials |
-| backups | Where and how often, and when a restore was last tested |
-| dependencies | Other Systems and Vendors |
-| runbooks | Links to Pages |
+| data classification | Same scale as Vendor "data handled". It is the record's classification, chosen by the caller |
+| personal information | What kinds it holds, if any, and the retention rule. Two text fields |
+| access | Who grants access (a Person picker) and how (for example "Google group X"). Never credentials. Nothing checks the text for a pasted secret |
+| backups | Where, how often, and when a restore was last tested (a date the list can sort on) |
+| dependencies | "Depends on" links to other Systems and to Vendors |
+| runbooks | "Runbooks" links to Pages. They can be made once Pages exist (LIT-27) |
+
+Fields are flat, with titles naming their group, because the generic form shows no nested objects. Two records have at most one link of each kind, so a Vendor that hosts several environments is one "Hosted on" link, its note naming them, such as "prod, staging". Web addresses on every type refuse sign-in details, such as `https://user:token@host`. A System's Projects are required by this plan, but a link can only be made once the record exists, so create does not check them. A System with no "Belongs to" link is a gap for the needs-attention view (LIT-33). Retired systems are left out of the list unless the person ticks "Show retired" or filters on that status (decision 49). The list opens on the last update and shows the kind. The review interval is 12 months, a proposal to confirm.
 
 Examples: `ravana-server`, the Literad back office, the Adva connector, Lumen.
 
@@ -494,6 +496,9 @@ L1 and L2 can overlap: an early read-only MCP server helps seed content.
 | 44 | **Record types declare their list sorts and columns**: date fields a list may sort on, a default sort, and fields shown as columns. The vendor list opens soonest renewal first (LIT-28, §5.1, ADR-0010) |
 | 45 | **Vendors can be in any workspace.** The contracting entity, Literad, Nextrad or both, is a required field (LIT-28, §3, §5.3) |
 | 46 | **A type can hide statuses from its list.** A list of one type leaves them out unless asked: `includeHidden=true`, or a filter on the status. Vendor hides `ended`, so an ended vendor's old renewal date does not put it first (LIT-28, §5.3, ADR-0010) |
+| 47 | A **System's Projects are "Belongs to" links**, not a field. They are not enforced on create, because a link needs the record to exist first. The needs-attention view (LIT-33) flags a System with none (LIT-30, §5.3, §5.4) |
+| 48 | A **System's hosting provider is a "Hosted on" link to a Vendor**, with the environment or environments in the link's note, such as "prod, staging". One link per Vendor, since two records have at most one link of each kind. A location row holds the environment, region and addresses only (LIT-30, §5.3) |
+| 49 | **System hides `retired` from its list**, as Vendor hides `ended`. Kind is optional. Systems can be in any workspace. The 12-month review interval is a proposal to confirm (LIT-30, §5.3) |
 
 ### To decide
 

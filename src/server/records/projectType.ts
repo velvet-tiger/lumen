@@ -2,6 +2,7 @@ import { z } from 'zod'
 
 import { MULTILINE } from './fieldWidgets.ts'
 import type { RecordTypeDefinition } from './recordTypes.ts'
+import { webAddressSchema } from './webAddress.ts'
 
 /**
  * Project: something we run or operate (plan §5.3). Its name is the record's
@@ -15,15 +16,12 @@ export const PROJECT_SUMMARY_MAX_CHARACTERS = 2_000
 /** Enough for every repository, design document and Linear project a project could need. */
 export const PROJECT_DOCUMENTATION_LINKS_MAX = 50
 
-const webAddressSchema = z
-  .url({ protocol: /^https?$/u, error: 'Use a web address that starts with https:// or http://' })
-  .max(2_000)
-  .meta({ title: 'Address' })
+const addressSchema = webAddressSchema(2_000).meta({ title: 'Address' })
 
 const documentationLinkSchema = z
   .object({
     label: z.string().trim().min(1).max(200).meta({ title: 'Label' }),
-    url: webAddressSchema,
+    url: addressSchema,
   })
   .strict()
 
@@ -54,9 +52,7 @@ export const PROJECT_TYPE: RecordTypeDefinition = {
   // A project's data lives in its Systems, which carry the classification.
   hasClassification: false,
   ownerRequired: true,
-  // The registry accepts target types that are not registered yet (System
-  // is LIT-30, Vendor LIT-28). No record of them exists, so no such link can
-  // be made until they are.
+  // A System also declares "Belongs to" a Project, from its own side.
   links: [
     { kind: 'uses', targetType: 'system', label: 'Uses', inverseLabel: 'Used by' },
     { kind: 'depends_on', targetType: 'vendor', label: 'Depends on', inverseLabel: 'Projects that depend on it' },

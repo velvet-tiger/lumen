@@ -45,8 +45,8 @@ describe('the record type registry', () => {
     expect(listed[0]).not.toHaveProperty('fields')
   })
 
-  it('runs in production with Project, Person and Vendor (LIT-29, LIT-31, LIT-28)', () => {
-    expect(listRecordTypes(RECORD_TYPES).map((type) => type.name)).toEqual(['project', 'person', 'vendor'])
+  it('runs in production with Project, Person, Vendor and System (LIT-29, LIT-31, LIT-28, LIT-30)', () => {
+    expect(listRecordTypes(RECORD_TYPES).map((type) => type.name)).toEqual(['project', 'person', 'vendor', 'system'])
   })
 
   it('gives a type with no sorts or columns of its own the built-in order and no columns', () => {

@@ -3,12 +3,13 @@
  * to a type. Every record screen reads the rest from the types API, so adding
  * a section for a new type is one line here.
  *
- * TODO(LIT-27, LIT-30): add the handbook and systems when their types
- * exist. Until then those sections stay placeholders.
+ * TODO(LIT-27): add the handbook when the Page type exists. Until then that
+ * section stays a placeholder.
  */
 const RECORD_TYPE_BY_SECTION: ReadonlyMap<string, string> = new Map([
   ['vendors', 'vendor'],
   ['projects', 'project'],
+  ['systems', 'system'],
   ['people', 'person'],
 ])
 

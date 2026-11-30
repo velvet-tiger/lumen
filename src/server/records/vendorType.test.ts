@@ -107,6 +107,18 @@ describe('the Vendor type', () => {
     expect(issuesOf({ ...minimal, cardNumber: '4111 1111 1111 1111' })).toEqual(['fields'])
   })
 
+  it('accepts plain http and https addresses, and refuses one with sign-in details', () => {
+    expect(issuesOf({ ...minimal, url: 'http://example.com', subProcessors: [{ name: 'Host', url: 'https://example.org/sub' }] })).toBe('valid')
+
+    for (const address of ['https://user:pass@example.com', 'https://ghp_x@github.com/example/app', 'https://x-access-token:ghp_abc@github.com/org/repo']) {
+      expect(checkFields(VENDOR_TYPE, { ...minimal, url: address }), address).toMatchObject({
+        kind: 'invalid',
+        issues: [{ path: 'fields.url', message: 'Leave sign-in details out of the address' }],
+      })
+      expect(issuesOf({ ...minimal, subProcessors: [{ name: 'Host', url: address }] }), address).toEqual(['fields.subProcessors.0.url'])
+    }
+  })
+
   it('opens its list soonest renewal first, and shows the contracting entity and the renewal date', () => {
     expect(describeRecordType(RECORD_TYPES, 'vendor')).toMatchObject({
       sortableDateFields: ['renewalDate', 'contractEndDate', 'lastReviewedOn'],

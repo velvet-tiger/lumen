@@ -14,6 +14,7 @@ import { Button } from '../components/ui/button.tsx'
 import { Input } from '../components/ui/input.tsx'
 import { Label } from '../components/ui/label.tsx'
 import { Select } from '../components/ui/select.tsx'
+import { humanise } from './fieldControls.ts'
 import { createLink, fetchLinkTargets, fetchRecordTypeNames, removeLink } from './recordApi.ts'
 import type { LinkEnd, LumenRecord, RecordLink, RecordLinkDeclaration, RecordLinks } from './recordApi.ts'
 import { restrictedEndLabel } from './recordLabels.ts'
@@ -193,6 +194,17 @@ export function FarEnd({ far }: { readonly far: LinkEnd }) {
   )
 }
 
+/**
+ * A kind of link as the picker offers it. Two declarations can share a label,
+ * such as a System's "Depends on" to a System and to a Vendor, so a shared
+ * label also names the target type: "Depends on (System)". Pure.
+ */
+function linkKindOptionLabel(link: RecordLinkDeclaration, available: readonly RecordLinkDeclaration[]): string {
+  const shared = available.some((other) => other !== link && other.label === link.label)
+
+  return shared ? `${link.label} (${humanise(link.targetType)})` : link.label
+}
+
 function AddLinkForm({
   workspaceSlug,
   record,
@@ -284,7 +296,7 @@ function AddLinkFields({
           >
             {available.map((link, index) => (
               <option key={`${link.kind}:${link.targetType}`} value={String(index)}>
-                {link.label}
+                {linkKindOptionLabel(link, available)}
               </option>
             ))}
           </Select>
