@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest'
 
 import { AUDIT_SURFACES } from '../audit/events.ts'
-import { hasRequiredProvenance, provenanceRequired, revisionSourcesSchema, revisionSummarySchema } from './provenance.ts'
+import { hasRequiredProvenance, missingProvenanceIssues, provenanceRequired, revisionSourcesSchema, revisionSummarySchema } from './provenance.ts'
 
 describe('provenanceRequired', () => {
   it('is true for MCP only', () => {
@@ -40,5 +40,17 @@ describe('the summary and sources rules', () => {
     expect(revisionSourcesSchema.safeParse(Array.from({ length: 21 }, () => 'LIT-1')).success).toBe(false)
     expect(revisionSourcesSchema.safeParse(['x'.repeat(2001)]).success).toBe(false)
     expect(revisionSourcesSchema.safeParse(['']).success).toBe(false)
+  })
+})
+
+describe('missingProvenanceIssues', () => {
+  it('names each field an MCP write left out, and nothing for other surfaces', () => {
+    const paths = (issues: readonly { readonly path: string }[]) => issues.map((issue) => issue.path)
+
+    expect(paths(missingProvenanceIssues('mcp', {}))).toEqual(['summary', 'sources'])
+    expect(paths(missingProvenanceIssues('mcp', { summary: 'Moves the page' }))).toEqual(['sources'])
+    expect(paths(missingProvenanceIssues('mcp', { sources: ['LIT-21'] }))).toEqual(['summary'])
+    expect(missingProvenanceIssues('mcp', { summary: 'Moves the page', sources: ['LIT-21'] })).toEqual([])
+    expect(missingProvenanceIssues('ui', {})).toEqual([])
   })
 })

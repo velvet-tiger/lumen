@@ -18,7 +18,7 @@ import { findReachableWorkspace, loadWorkspaceScope } from '../db/workspaceScope
 import type { ScopedWorkspace, WorkspaceScope } from '../db/workspaceScope.ts'
 import type { Logger } from '../logger.ts'
 import { PAGE_KINDS, PAGE_RECORD_TYPE } from '../records/pageType.ts'
-import { hasRequiredProvenance, provenanceShape } from '../records/provenance.ts'
+import { missingProvenanceIssues, provenanceShape } from '../records/provenance.ts'
 import type { Provenance } from '../records/provenance.ts'
 import { toRecordIssues } from '../records/recordRules.ts'
 import type { RecordIssue } from '../records/recordRules.ts'
@@ -413,8 +413,10 @@ async function movePage(
     return parsed
   }
 
-  if (!hasRequiredProvenance(caller.surface, parsed.value)) {
-    return refused('provenance_required', [{ path: 'summary', message: 'Say what this move does, and cite at least one source' }])
+  const unexplained = missingProvenanceIssues(caller.surface, parsed.value)
+
+  if (unexplained.length > 0) {
+    return refused('provenance_required', unexplained)
   }
 
   const found = await reachForMove(dependencies, caller, workspaceSlug, pageId, parsed.value.expectedRevision)

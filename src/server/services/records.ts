@@ -44,7 +44,7 @@ import { PERSON_PICKER_KEYWORD } from '../records/fieldWidgets.ts'
 import { managerChainReaches } from '../records/personRules.ts'
 import { PERSON_DIRECTORY_SLUG } from '../records/personType.ts'
 import { PAGE_RECORD_TYPE } from '../records/pageType.ts'
-import { hasRequiredProvenance, provenanceShape } from '../records/provenance.ts'
+import { missingProvenanceIssues, provenanceShape } from '../records/provenance.ts'
 import type { Provenance } from '../records/provenance.ts'
 import { bodyMissing, checkFields, envelopeRefusal, RECORD_BODY_MAX_CHARACTERS, toRecordIssues } from '../records/recordRules.ts'
 import type { EnvelopeRefusal, RecordIssue } from '../records/recordRules.ts'
@@ -570,21 +570,9 @@ function parseInput<Output>(schema: z.ZodType<Output>, input: unknown): RecordOu
  * MCP, when it left either out (decision 63). Null when it may go ahead. Pure.
  */
 function provenanceRefusal(caller: RecordCaller, provenance: Provenance): Refused | null {
-  if (hasRequiredProvenance(caller.surface, provenance)) {
-    return null
-  }
+  const issues = missingProvenanceIssues(caller.surface, provenance)
 
-  const issues: RecordIssue[] = []
-
-  if (provenance.summary === undefined) {
-    issues.push({ path: 'summary', message: 'Say what this change does' })
-  }
-
-  if (provenance.sources === undefined || provenance.sources.length === 0) {
-    issues.push({ path: 'sources', message: 'Cite at least one source: a URL, a file path or a ticket id' })
-  }
-
-  return refused('provenance_required', issues)
+  return issues.length === 0 ? null : refused('provenance_required', issues)
 }
 
 function actorOf(caller: RecordCaller): AuditActor {

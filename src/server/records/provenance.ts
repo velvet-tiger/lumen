@@ -2,6 +2,7 @@ import { z } from 'zod'
 
 import type { AuditSurface } from '../audit/events.ts'
 import { REVISION_SOURCE_MAX_CHARACTERS, REVISION_SOURCES_MAX, REVISION_SUMMARY_MAX_CHARACTERS } from '../db/schema/revisions.ts'
+import type { RecordIssue } from './recordRules.ts'
 import { hasInvisibleCharacter, INVISIBLE_CHARACTER_MESSAGE } from './textRules.ts'
 
 /**
@@ -58,4 +59,28 @@ export function hasRequiredProvenance(surface: AuditSurface, provenance: Provena
   }
 
   return provenance.summary !== undefined && provenance.sources !== undefined && provenance.sources.length > 0
+}
+
+/**
+ * What a write from a surface that needs provenance left out, one issue per
+ * field: `summary`, `sources`, or both. Empty when nothing is missing, or
+ * the surface needs nothing. Every write that can be refused as
+ * `provenance_required` reports it this way. Pure.
+ */
+export function missingProvenanceIssues(surface: AuditSurface, provenance: Provenance): readonly RecordIssue[] {
+  if (hasRequiredProvenance(surface, provenance)) {
+    return []
+  }
+
+  const issues: RecordIssue[] = []
+
+  if (provenance.summary === undefined) {
+    issues.push({ path: 'summary', message: 'Say what this change does' })
+  }
+
+  if (provenance.sources === undefined || provenance.sources.length === 0) {
+    issues.push({ path: 'sources', message: 'Cite at least one source: a URL, a file path or a ticket id' })
+  }
+
+  return issues
 }
