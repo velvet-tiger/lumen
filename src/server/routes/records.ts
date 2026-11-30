@@ -24,7 +24,8 @@ import { WORKSPACES_PATH } from './workspaces.ts'
  *   GET   /v1/owner-candidates                             Persons the caller may choose as an owner
  *   GET   /v1/people/:id                                   a Person, what they own and whether an account matches
  *   GET   /v1/workspaces/:slug/records                     a page of records; `tag=<id>` keeps those with that tag;
- *                                                          `sort=field:<name>` sorts on a type's sortable date field
+ *                                                          `sort=field:<name>` sorts on a type's sortable date field;
+ *                                                          `includeHidden=true` shows a type's hidden statuses
  *   POST  /v1/workspaces/:slug/records                     create one
  *   GET   /v1/workspaces/:slug/records/:id                 one record, with its revision as the ETag
  *   PATCH /v1/workspaces/:slug/records/:id                 change it; needs If-Match
@@ -157,6 +158,7 @@ const listQuerySchema = z
     cursor: z.string().min(1).max(RECORD_CURSOR_MAX_CHARACTERS).optional(),
     limit: z.string().regex(/^[0-9]{1,3}$/u).transform(Number).optional(),
     archived: z.enum(['true', 'false']).optional(),
+    includeHidden: z.enum(['true', 'false']).optional(),
   })
   .strict()
 
@@ -299,6 +301,7 @@ export function listInputFromQuery(pairs: Iterable<readonly [string, string]>): 
     ...(query.cursor === undefined ? {} : { cursor: query.cursor }),
     ...(query.limit === undefined ? {} : { limit: query.limit }),
     ...(query.archived === undefined ? {} : { includeArchived: query.archived === 'true' }),
+    ...(query.includeHidden === undefined ? {} : { includeHidden: query.includeHidden === 'true' }),
     ...(fields.size === 0 ? {} : { fields: Object.fromEntries(fields) }),
   }
 }

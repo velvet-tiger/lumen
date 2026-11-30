@@ -189,7 +189,7 @@ describe('record types', () => {
 
     const dated = await w.app.request('/v1/record-types/test_event', as(w.viewer))
     expect(await dated.json()).toMatchObject({
-      type: { sortableDateFields: ['startsOn', 'endsOn'], defaultSort: 'field:startsOn', listColumns: ['startsOn', 'host'] },
+      type: { sortableDateFields: ['startsOn', 'endsOn'], defaultSort: 'field:startsOn', listColumns: ['startsOn', 'host'], hiddenStatuses: ['held'] },
     })
 
     for (const name of ['no_such_type', 'Bad-Name']) {
@@ -471,6 +471,8 @@ describe('listing with filters, sorts and pages', () => {
     expect(await answer('?sort=field:__proto__%20x')).toEqual({ status: 400, body: { error: 'invalid_request' } })
     expect(await answer('?sort=field:topic')).toMatchObject({ status: 400, body: { error: 'invalid_input', issues: [{ path: 'sort' }] } })
     expect(await answer('?type=test_note&sort=field:topic')).toMatchObject({ status: 400, body: { error: 'invalid_input', issues: [{ path: 'sort' }] } })
+    expect(await answer('?includeHidden=yes')).toEqual({ status: 400, body: { error: 'invalid_request' } })
+    expect(await answer('?includeHidden=true')).toMatchObject({ status: 400, body: { error: 'invalid_input', issues: [{ path: 'includeHidden' }] } })
   })
 
   it('sorts on a type’s date field, soonest first, with records that have none last', async () => {
@@ -491,6 +493,29 @@ describe('listing with filters, sorts and pages', () => {
     expect(response.status).toBe(200)
     expect(pageSchema.parse(await response.json()).records.map((row) => row.title)).toEqual(['Sooner', 'Later', 'Undated'])
   })
+
+  it('leaves out a type’s hidden statuses unless includeHidden=true or the status is named', async () => {
+    const w = await world('rec-list-hidden')
+    for (const [title, status] of [
+      ['Planned', 'planned'],
+      ['Held', 'held'],
+    ] as const) {
+      const response = await w.app.request(
+        recordsPath(w.workspace.slug),
+        as(w.editor, { method: 'POST', body: { type: 'test_event', title, status, body: '', fields: {} } }),
+      )
+      expect(response.status, title).toBe(201)
+    }
+    const titles = async (query: string) => {
+      const response = await w.app.request(`${recordsPath(w.workspace.slug)}${query}`, as(w.viewer))
+      expect(response.status, query).toBe(200)
+      return pageSchema.parse(await response.json()).records.map((row) => row.title).toSorted()
+    }
+
+    expect(await titles('?type=test_event')).toEqual(['Planned'])
+    expect(await titles('?type=test_event&includeHidden=true')).toEqual(['Held', 'Planned'])
+    expect(await titles('?type=test_event&status=held')).toEqual(['Held'])
+  })
 })
 
 describe('the list query', () => {
@@ -503,6 +528,7 @@ describe('the list query', () => {
     })
     expect(listInputFromQuery(new URLSearchParams('field.kind=a&field.kind=b'))).toBeNull()
     expect(listInputFromQuery(new URLSearchParams('type=vendor&sort=field:renewalDate'))).toEqual({ type: 'vendor', sort: 'field:renewalDate' })
+    expect(listInputFromQuery(new URLSearchParams('type=vendor&includeHidden=true'))).toEqual({ type: 'vendor', includeHidden: true })
   })
 
   it('refuses a parameter named __proto__, bare or as a field, rather than dropping it', () => {

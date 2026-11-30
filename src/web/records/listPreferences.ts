@@ -19,13 +19,15 @@ const preferencesSchema = z.object({
   // Any sort's form. Whether this type still offers it is checked by supportedPreferences.
   sort: z.string().max(120).refine(isRecordSort),
   includeArchived: z.boolean(),
+  // Defaults saved before types could hide statuses have none.
+  includeHidden: z.boolean().default(false),
 })
 
 export type ListPreferences = Readonly<z.infer<typeof preferencesSchema>>
 
 /** Lumen's own defaults for a type's list: no filters, in the type's default order. */
 export function defaultListPreferences(defaultSort: RecordSort): ListPreferences {
-  return { status: null, ownerId: null, tagId: null, fields: {}, sort: defaultSort, includeArchived: false }
+  return { status: null, ownerId: null, tagId: null, fields: {}, sort: defaultSort, includeArchived: false, includeHidden: false }
 }
 
 function storageKey(type: string): string {

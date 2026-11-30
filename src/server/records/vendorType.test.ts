@@ -112,6 +112,7 @@ describe('the Vendor type', () => {
       sortableDateFields: ['renewalDate', 'contractEndDate', 'lastReviewedOn'],
       defaultSort: 'field:renewalDate',
       listColumns: ['contractingEntity', 'renewalDate'],
+      hiddenStatuses: ['ended'],
       hasClassification: true,
       fixedClassification: null,
       ownerRequired: true,

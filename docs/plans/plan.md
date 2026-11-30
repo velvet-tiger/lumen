@@ -183,7 +183,7 @@ Fields marked * are required. "Person" means a link to a Person record.
 | documents | Attachments: contract, DPA, SOC 2 report, quotes. Not built: waits on attachments (LIT-24) |
 | Kelpie company | KelpieRef to the vendor's Company in Kelpie. Contacts come from Kelpie Positions (§8) |
 
-Category is one of SaaS, infrastructure, professional services, clinical software or other. The vendor list opens soonest renewal first and shows the contracting entity and renewal date (decision 44). The renewal date and the earliest certification expiry are indexed for the needs-attention view (LIT-33).
+Category is one of SaaS, infrastructure, professional services, clinical software or other. The vendor list opens soonest renewal first and shows the contracting entity and renewal date (decision 44). Ended vendors are left out of the list unless the person ticks "Show ended" or filters on that status (decision 46). The renewal date and the earliest certification expiry are indexed for the needs-attention view (LIT-33).
 
 Examples from this workspace: Adva, Kailo Hub, Render, the payout provider.
 
@@ -493,6 +493,7 @@ L1 and L2 can overlap: an early read-only MCP server helps seed content.
 | 43 | A Vendor's **next due-diligence review is the record's review date**, with a 12-month interval to confirm. There is no separate field (LIT-28, §5.3, §5.6) |
 | 44 | **Record types declare their list sorts and columns**: date fields a list may sort on, a default sort, and fields shown as columns. The vendor list opens soonest renewal first (LIT-28, §5.1, ADR-0010) |
 | 45 | **Vendors can be in any workspace.** The contracting entity, Literad, Nextrad or both, is a required field (LIT-28, §3, §5.3) |
+| 46 | **A type can hide statuses from its list.** A list of one type leaves them out unless asked: `includeHidden=true`, or a filter on the status. Vendor hides `ended`, so an ended vendor's old renewal date does not put it first (LIT-28, §5.3, ADR-0010) |
 
 ### To decide
 

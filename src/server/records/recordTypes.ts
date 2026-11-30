@@ -85,6 +85,12 @@ export interface RecordTypeDefinition {
   readonly defaultSort?: RecordSort
   /** Top-level single-value fields a list of this type shows as columns, in this order. Left out: none. */
   readonly listColumns?: readonly string[]
+  /**
+   * Statuses a list of this type leaves out unless asked, such as an ended
+   * vendor (decision 46). A filter on the status, or `includeHidden`, shows
+   * them. Left out: none.
+   */
+  readonly hiddenStatuses?: readonly string[]
 }
 
 /** What `types_list` shows for a type, without its fields. */
@@ -100,6 +106,7 @@ export interface RecordTypeSummary {
   readonly sortableDateFields: readonly string[]
   readonly defaultSort: RecordSort
   readonly listColumns: readonly string[]
+  readonly hiddenStatuses: readonly string[]
 }
 
 /** What `type_describe` shows: the summary, and the JSON Schema of the fields a write must send. */
@@ -249,6 +256,23 @@ function checkListShape(
   }
 }
 
+/** Each hidden status must be one of the type's, once, and at least one status must stay in the list. */
+function checkHiddenStatuses(definition: RecordTypeDefinition, problem: (message: string) => InvalidRecordTypeError): void {
+  const hidden = definition.hiddenStatuses ?? []
+
+  if (new Set(hidden).size !== hidden.length) {
+    throw problem('the hidden statuses may not repeat a status')
+  }
+
+  if (!hidden.every((status) => definition.statuses.includes(status))) {
+    throw problem('each hidden status must be one of the type’s statuses')
+  }
+
+  if (hidden.length === definition.statuses.length) {
+    throw problem('at least one status must stay in the list')
+  }
+}
+
 function checkDefinition(definition: RecordTypeDefinition): void {
   const problem = (message: string) => new InvalidRecordTypeError(`Record type "${definition.name}": ${message}`)
 
@@ -273,6 +297,7 @@ function checkDefinition(definition: RecordTypeDefinition): void {
   }
 
   checkLinks(definition.links, problem)
+  checkHiddenStatuses(definition, problem)
 
   let schema: z.core.JSONSchema.BaseSchema
 
@@ -325,6 +350,7 @@ function summarise(definition: RecordTypeDefinition): RecordTypeSummary {
     sortableDateFields: [...(definition.sortableDateFields ?? [])],
     defaultSort: definition.defaultSort ?? 'updated',
     listColumns: [...(definition.listColumns ?? [])],
+    hiddenStatuses: [...(definition.hiddenStatuses ?? [])],
   }
 }
 

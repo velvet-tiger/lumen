@@ -1,4 +1,4 @@
-import { and, asc, desc, eq, inArray, isNull, ne, sql } from 'drizzle-orm'
+import { and, asc, desc, eq, inArray, isNull, ne, notInArray, sql } from 'drizzle-orm'
 import type { SQL } from 'drizzle-orm'
 import { z } from 'zod'
 
@@ -71,6 +71,8 @@ export interface RecordPageQuery {
   /** Only records of this type, or every type when null. */
   readonly type: string | null
   readonly status: string | null
+  /** Statuses to leave out, such as a type's hidden ones. Empty: none. */
+  readonly excludedStatuses: readonly string[]
   readonly ownerId: string | null
   /** Only records carrying this tag. */
   readonly tagId: string | null
@@ -226,6 +228,10 @@ function pageConditions(scope: WorkspaceScope, workspaceId: string, query: Recor
 
   if (query.status !== null) {
     parts.push(eq(record.status, query.status))
+  }
+
+  if (query.excludedStatuses.length > 0) {
+    parts.push(notInArray(record.status, [...query.excludedStatuses]))
   }
 
   if (query.ownerId !== null) {

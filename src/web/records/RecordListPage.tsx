@@ -23,7 +23,7 @@ import { clearListPreferences, defaultListPreferences, loadListPreferences, save
 import type { ListPreferences } from './listPreferences.ts'
 import { fieldSortKey, listRecords, sortsFor } from './recordApi.ts'
 import type { LumenRecord, OwnerCandidate, RecordListQuery, RecordSort } from './recordApi.ts'
-import { formatCalendarDate, formatTime, statusLabel } from './recordLabels.ts'
+import { formatCalendarDate, formatTime, showHiddenLabel, statusLabel } from './recordLabels.ts'
 import { recordRefusalMessage } from './recordMessages.ts'
 import { newRecordPath, recordPath } from './recordSections.ts'
 import type { LoadedType } from './useRecordType.ts'
@@ -280,7 +280,7 @@ interface ControlsProps {
 
 /** The filters, sort and archived toggle. Each change reads the list again. */
 function ListControls({ type, candidates, tags, preferences, onChange, onSave, onReset, resets }: ControlsProps) {
-  const { statuses } = type.described.type
+  const { statuses, hiddenStatuses } = type.described.type
   const sorts = sortsFor(type.described.type)
 
   return (
@@ -366,6 +366,17 @@ function ListControls({ type, candidates, tags, preferences, onChange, onSave, o
           />
           Show archived
         </label>
+        {hiddenStatuses.length === 0 ? null : (
+          <label className="flex items-center gap-2 text-sm text-ink">
+            <input
+              type="checkbox"
+              className="size-4 accent-accent"
+              checked={preferences.includeHidden}
+              onChange={(event) => onChange({ ...preferences, includeHidden: event.target.checked })}
+            />
+            {showHiddenLabel(hiddenStatuses)}
+          </label>
+        )}
         <Button type="button" variant="secondary" size="sm" onClick={onSave}>
           Save as my default
         </Button>

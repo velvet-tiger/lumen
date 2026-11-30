@@ -10,6 +10,15 @@ export function statusLabel(status: string): string {
   return humanise(status)
 }
 
+/** "Show ended", or "Show ended and paused" for several: the toggle for a type's hidden statuses. */
+export function showHiddenLabel(hiddenStatuses: readonly string[]): string {
+  const names = hiddenStatuses.map((status) => statusLabel(status).toLowerCase())
+  const last = names.at(-1) ?? ''
+  const listed = names.length <= 1 ? last : `${names.slice(0, -1).join(', ')} and ${last}`
+
+  return `Show ${listed}`
+}
+
 export function classificationLabel(classification: string): string {
   return humanise(classification)
 }

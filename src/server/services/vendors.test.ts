@@ -131,6 +131,19 @@ describe('vendors with the production types', () => {
     expect(page.records.map((row) => row.title)).toEqual(['Soonest', 'Middle', 'Later'])
   })
 
+  it('leaves ended vendors out of the list unless asked, so an old renewal date does not sort them first', async () => {
+    const w = await world('vendor-ended')
+    const service = records()
+    okValue(await service.create(w.editor, w.workspace.slug, vendor(w, 'Current', { renewalDate: '2027-07-01' })))
+    okValue(await service.create(w.editor, w.workspace.slug, { ...vendor(w, 'Ended', { renewalDate: '2024-01-01' }), status: 'ended' }))
+    const titles = async (input: { readonly includeHidden?: boolean; readonly status?: string }) =>
+      okValue(await service.list(w.editor, w.workspace.slug, { type: 'vendor', ...input })).records.map((row) => row.title)
+
+    expect(await titles({})).toEqual(['Current'])
+    expect(await titles({ includeHidden: true })).toEqual(['Ended', 'Current'])
+    expect(await titles({ status: 'ended' })).toEqual(['Ended'])
+  })
+
   it('lets a Project depend on a vendor', async () => {
     const w = await world('vendor-link')
     const service = records()

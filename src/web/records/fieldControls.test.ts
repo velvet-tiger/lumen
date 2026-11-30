@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest'
 
 import { emptyRow, fieldControls, fieldsFromValues, filterableControls, formFieldPath, humanise, sentRowIndexes, valuesFromFields } from './fieldControls.ts'
 import { supportedPreferences } from './listPreferences.ts'
+import { showHiddenLabel } from './recordLabels.ts'
 
 const schema = {
   type: 'object',
@@ -128,10 +129,18 @@ describe('controls from a type’s JSON Schema', () => {
   })
 })
 
+describe('the toggle for hidden statuses', () => {
+  it('names one status, two, or several in plain English', () => {
+    expect(showHiddenLabel(['ended'])).toBe('Show ended')
+    expect(showHiddenLabel(['ended', 'on_hold'])).toBe('Show ended and on hold')
+    expect(showHiddenLabel(['ended', 'paused', 'retired'])).toBe('Show ended, paused and retired')
+  })
+})
+
 describe('saved list defaults', () => {
   it('keeps only filters the type, the offered owners and the workspace’s tags still support', () => {
     const filterable = filterableControls(fieldControls(schema))
-    const saved = { status: 'gone', ownerId: 'person-1', tagId: 'tag-1', fields: { kind: 'worker', live: 'maybe', removed: 'x' }, sort: 'title', includeArchived: true } as const
+    const saved = { status: 'gone', ownerId: 'person-1', tagId: 'tag-1', fields: { kind: 'worker', live: 'maybe', removed: 'x' }, sort: 'title', includeArchived: true, includeHidden: false } as const
 
     const sorts = ['updated', 'title', 'review_by'] as const
 
@@ -142,6 +151,7 @@ describe('saved list defaults', () => {
       fields: { kind: 'worker' },
       sort: 'title',
       includeArchived: true,
+      includeHidden: false,
     })
     // A tag deleted since, or another workspace's: the defaults are per type, not per workspace.
     expect(supportedPreferences(saved, { statuses: ['open'], ownerIds: ['person-1'], tagIds: ['tag-2'], filterable, sorts, defaultSort: 'updated' }).tagId).toBeNull()
@@ -149,7 +159,7 @@ describe('saved list defaults', () => {
 
   it('replaces a saved sort the type no longer offers with the type’s default', () => {
     const filterable = filterableControls(fieldControls(schema))
-    const saved = { status: null, ownerId: null, tagId: null, fields: {}, sort: 'field:gone', includeArchived: false } as const
+    const saved = { status: null, ownerId: null, tagId: null, fields: {}, sort: 'field:gone', includeArchived: false, includeHidden: false } as const
     const options = { statuses: ['open'], ownerIds: [], tagIds: [], filterable, defaultSort: 'field:due' } as const
 
     expect(supportedPreferences(saved, { ...options, sorts: ['updated', 'title', 'review_by', 'field:due'] }).sort).toBe('field:due')

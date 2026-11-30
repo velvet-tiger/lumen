@@ -24,6 +24,8 @@ const recordTypeSchema = z.object({
   defaultSort: z.string().refine(isRecordSort),
   // Fields the list shows as columns, in order.
   listColumns: z.array(z.string().min(1)).readonly(),
+  // Statuses the list leaves out unless asked, such as an ended vendor.
+  hiddenStatuses: z.array(z.string().min(1)).readonly(),
   // Read into controls by fieldControls.ts, which refuses what it cannot show.
   fieldsSchema: z.record(z.string(), z.unknown()),
 })
@@ -151,6 +153,8 @@ export interface RecordListQuery {
   readonly fields: Readonly<Record<string, string>>
   readonly sort: RecordSort
   readonly includeArchived: boolean
+  /** Show the type's hidden statuses too. A status filter shows its status either way. */
+  readonly includeHidden: boolean
   readonly cursor: string | null
 }
 
@@ -191,6 +195,10 @@ export function listQueryString(query: RecordListQuery): string {
 
   if (query.includeArchived) {
     params.set('archived', 'true')
+  }
+
+  if (query.includeHidden) {
+    params.set('includeHidden', 'true')
   }
 
   if (query.cursor !== null) {

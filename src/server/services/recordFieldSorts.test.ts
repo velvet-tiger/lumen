@@ -162,6 +162,36 @@ describe('sorting on a date field', () => {
   })
 })
 
+describe('statuses a type hides from its list', () => {
+  it('leaves them out by default, and shows them with includeHidden or a filter on the status', async () => {
+    const t = await team('hidden-status')
+    const records = testRecordService(database.db)
+    const planned = okValue(await records.create(t.editor, t.workspace.slug, event('Planned', { startsOn: '2027-01-01' }))).id
+    const held = okValue(await records.create(t.editor, t.workspace.slug, { ...event('Held', { startsOn: '2026-01-01' }), status: 'held' })).id
+    const ids = async (input: ListRecordsInput) => okValue(await records.list(t.viewer, t.workspace.slug, input)).records.map((row) => row.id)
+
+    expect(await ids({ type: 'test_event' })).toEqual([planned])
+    expect(await ids({ type: 'test_event', includeHidden: false })).toEqual([planned])
+    expect(await ids({ type: 'test_event', includeHidden: true })).toEqual([held, planned])
+    expect(await ids({ type: 'test_event', status: 'held' })).toEqual([held])
+    expect(await ids({ type: 'test_event', status: 'held', includeHidden: false })).toEqual([held])
+    // A list of every type hides nothing: hidden statuses belong to a type.
+    expect((await ids({})).toSorted()).toEqual([planned, held].toSorted())
+  })
+
+  it('refuses includeHidden without a type', async () => {
+    const t = await team('hidden-status-no-type')
+    const records = testRecordService(database.db)
+
+    expect(await records.list(t.viewer, t.workspace.slug, { includeHidden: true })).toMatchObject({
+      kind: 'refused',
+      refusal: 'invalid_input',
+      issues: [{ path: 'includeHidden' }],
+    })
+    expect(refusalOf(await records.list(t.viewer, t.workspace.slug, { includeHidden: false }))).toBe('invalid_input')
+  })
+})
+
 describe('a Person field on another type', () => {
   it('must name a current Person in Company, on create and on a change', async () => {
     const t = await team('person-field')

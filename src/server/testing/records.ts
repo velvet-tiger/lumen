@@ -56,8 +56,8 @@ export const TEST_PERSON_TYPE: RecordTypeDefinition = {
 }
 
 /**
- * A type with a sortable date field, a default sort on it, list columns, and
- * a field holding a Person's id. No classification, no owner, no links.
+ * A type with a sortable date field, a default sort on it, list columns, a
+ * hidden status, and a field holding a Person's id. No classification, no owner, no links.
  */
 export const TEST_EVENT_TYPE: RecordTypeDefinition = {
   name: 'test_event',
@@ -76,6 +76,7 @@ export const TEST_EVENT_TYPE: RecordTypeDefinition = {
   sortableDateFields: ['startsOn', 'endsOn'],
   defaultSort: 'field:startsOn',
   listColumns: ['startsOn', 'host'],
+  hiddenStatuses: ['held'],
 }
 
 export const testRecordTypes = createRecordTypeRegistry([TEST_NOTE_TYPE, TEST_PERSON_TYPE, TEST_EVENT_TYPE])

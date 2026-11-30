@@ -177,4 +177,6 @@ export const VENDOR_TYPE: RecordTypeDefinition = {
   sortableDateFields: [VENDOR_RENEWAL_DATE_FIELD, 'contractEndDate', 'lastReviewedOn'],
   defaultSort: fieldSort(VENDOR_RENEWAL_DATE_FIELD),
   listColumns: ['contractingEntity', VENDOR_RENEWAL_DATE_FIELD],
+  // An ended vendor keeps its last renewal date, which would sort it first (decision 46).
+  hiddenStatuses: ['ended'],
 }

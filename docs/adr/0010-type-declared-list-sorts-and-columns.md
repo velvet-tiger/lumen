@@ -15,7 +15,7 @@ related:
 
 ## Status
 
-Accepted. The owner approved the LIT-28 plan on 2026-11-30, with the decisions in plan §12 (decisions 42 to 45).
+Accepted. The owner approved the LIT-28 plan on 2026-11-30, with the decisions in plan §12 (decisions 42 to 46).
 
 ## Context
 
@@ -28,7 +28,8 @@ Other types will need the same. A System may sort on its last restore test, and 
 - **A type names the date fields a list may sort on** (`sortableDateFields`). Each becomes a sort called `field:<key>`, beside the built-in `updated`, `title` and `review_by`. A field sort orders by the field's text with the "C" collation, soonest first, records with no value last, and ties broken on the id. Dates are stored as `YYYY-MM-DD`, so this orders them as dates.
 - **A type names its default sort** (`defaultSort`). Left out, it is `updated`. The API uses it for a list with a type filter and no `sort`, so an agent and the UI see the same order. With no type filter the default is `updated`. The UI sends it when a person has saved no default. A cursor is checked against the resolved sort, so a cursor from the default order cannot start a page in another one.
 - **A type names fields shown as list columns** (`listColumns`). Each must be a top-level field with one value. The UI shows them after the owner, through the same display code as the record page.
-- **The registry checks all three when it is built.** A sortable field must be a top-level date field. A default field sort must name one of them. A column must be a top-level single-value field. A mistake fails at start-up.
+- **A type names statuses its list leaves out unless asked** (`hiddenStatuses`, decision 46). With a type filter and no status filter, the list route and service leave them out. `includeHidden=true` brings them back, and a filter on a status shows that status either way. `includeHidden` without a type filter is refused with `invalid_input`, as a field sort is. The cursor needs no change: the filter only narrows the rows. The UI shows a "Show ended" checkbox, named from the hidden statuses, only for a type that hides one, and saves it with the other defaults. Vendor hides `ended`, because an ended vendor keeps its last renewal date and would otherwise sort first.
+- **The registry checks all of these when it is built.** A hidden status must be one of the type's statuses, with no repeats, and at least one status must stay in the list. A sortable field must be a top-level date field. A default field sort must name one of them. A column must be a top-level single-value field. A mistake fails at start-up.
 - **The list route and service accept a field sort only with a type filter**, and only for a field that type declares. Anything else is refused with `invalid_input` on `sort`. The key is passed to SQL as a parameter, never spliced in.
 - **A cursor for a field sort holds the field and the last date**, so a cursor from another field or another order is refused (`invalid_cursor`).
 - **The types API gives the three values**, so the UI and agents read them at run time. The UI drops a saved sort the type no longer offers and uses the type's default.

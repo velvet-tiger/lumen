@@ -50,7 +50,7 @@ describe('the record type registry', () => {
   })
 
   it('gives a type with no sorts or columns of its own the built-in order and no columns', () => {
-    expect(listRecordTypes(testRecordTypes)[0]).toMatchObject({ sortableDateFields: [], defaultSort: 'updated', listColumns: [] })
+    expect(listRecordTypes(testRecordTypes)[0]).toMatchObject({ sortableDateFields: [], defaultSort: 'updated', listColumns: [], hiddenStatuses: [] })
   })
 
   it('accepts date fields to sort on, a default sort and list columns that name the type’s own fields', () => {
@@ -106,6 +106,16 @@ describe('the record type registry', () => {
     expect(withLinks([{ ...link, kind: 'owned_by' }])).toThrow(InvalidRecordTypeError)
     // The same kind to another type is a different link.
     expect(withLinks([link, { ...link, targetType: 'test_note' }])).not.toThrow()
+  })
+
+  it('accepts hidden statuses the type declares, and refuses an unknown one, a repeat, or hiding every status', () => {
+    const build = (hiddenStatuses: readonly string[]) => () => createRecordTypeRegistry([{ ...TEST_PERSON_TYPE, hiddenStatuses }])
+
+    expect(listRecordTypes(createRecordTypeRegistry([{ ...TEST_PERSON_TYPE, hiddenStatuses: ['former'] }]))[0]?.hiddenStatuses).toEqual(['former'])
+    expect(build(['gone'])).toThrow(InvalidRecordTypeError)
+    expect(build(['former', 'former'])).toThrow(InvalidRecordTypeError)
+    expect(build(['current', 'former'])).toThrow(InvalidRecordTypeError)
+    expect(build([])).not.toThrow()
   })
 
   it('refuses the Person picker anywhere but on a top-level text field', () => {

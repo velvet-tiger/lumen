@@ -258,6 +258,11 @@ export interface ListRecordsInput {
    */
   readonly sort?: RecordSort
   readonly includeArchived?: boolean
+  /**
+   * With `type` and no `status`, the type's hidden statuses are left out
+   * (decision 46). True brings them back. Refused without `type`.
+   */
+  readonly includeHidden?: boolean
   /** 1 to RECORD_PAGE_LIMIT_MAX. */
   readonly limit?: number
   /** From a previous page's `nextCursor`. */
@@ -425,6 +430,7 @@ const listInputSchema = z
       .optional(),
     sort: z.string().max(120).refine(isRecordSort, { message: 'Use a built-in sort or field:<name>' }).optional(),
     includeArchived: z.boolean().optional(),
+    includeHidden: z.boolean().optional(),
     limit: z.number().int().min(1).max(RECORD_PAGE_LIMIT_MAX).optional(),
     cursor: z.string().min(1).max(RECORD_CURSOR_MAX_CHARACTERS).optional(),
   })
@@ -1100,7 +1106,7 @@ function fieldFilters(
 function listFilters(
   registry: RecordTypeRegistry,
   input: z.infer<typeof listInputSchema>,
-): RecordOutcome<{ readonly fieldEquals: readonly RecordFieldEquals[] }> {
+): RecordOutcome<{ readonly fieldEquals: readonly RecordFieldEquals[]; readonly excludedStatuses: readonly string[] }> {
   const definition = input.type === undefined ? null : registry.find(input.type)
 
   if (input.type !== undefined && definition === null) {
@@ -1122,8 +1128,15 @@ function listFilters(
     ])
   }
 
+  if (input.includeHidden !== undefined && definition === null) {
+    return refused('invalid_input', [{ path: 'includeHidden', message: 'Name a type to show its hidden statuses' }])
+  }
+
+  // A status named in the filter is shown, hidden or not.
+  const excludedStatuses = definition === null || input.status !== undefined || input.includeHidden === true ? [] : (definition.hiddenStatuses ?? [])
+
   if (input.fields === undefined || Object.keys(input.fields).length === 0) {
-    return ok({ fieldEquals: [] })
+    return ok({ fieldEquals: [], excludedStatuses })
   }
 
   if (definition === null) {
@@ -1132,7 +1145,7 @@ function listFilters(
 
   const filters = fieldFilters(definition, input.fields)
 
-  return filters.kind === 'ok' ? ok({ fieldEquals: filters.value }) : filters
+  return filters.kind === 'ok' ? ok({ fieldEquals: filters.value, excludedStatuses }) : filters
 }
 
 async function listRecordPage(
@@ -1176,6 +1189,7 @@ async function listRecordPage(
   const rows = await listRecords(db, reached.value.scope, reached.value.workspace.id, {
     type: type ?? null,
     status: parsed.value.status ?? null,
+    excludedStatuses: filters.value.excludedStatuses,
     ownerId: parsed.value.ownerId ?? null,
     tagId: parsed.value.tag ?? null,
     fieldEquals: filters.value.fieldEquals,

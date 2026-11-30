@@ -44,6 +44,7 @@ const widgetType = {
     sortableDateFields: [],
     defaultSort: 'updated',
     listColumns: [],
+    hiddenStatuses: [],
     fieldsSchema: {
       $schema: 'https://json-schema.org/draft/2020-12/schema',
       type: 'object',
@@ -320,6 +321,46 @@ describe('a type with its own sorts and list columns', () => {
     await waitFor(() => expect(lastListQuery(api).get('sort')).toBe('title'))
     await user.click(screen.getByRole('button', { name: 'Reset' }))
     await waitFor(() => expect(lastListQuery(api).get('sort')).toBe('field:due'))
+  })
+})
+
+describe('a type that hides some statuses from its list', () => {
+  const hidingType = { ...widgetType, type: { ...widgetType.type, hiddenStatuses: ['closed'] } }
+
+  it('offers a toggle named for the hidden statuses, sends it, saves it, and lets a status filter show them anyway', async () => {
+    const api = widgetApi()
+    api.on('GET', '/v1/record-types/test_widget', () => Response.json(hidingType))
+    const { user } = renderApp(fakeSessionSource({ session }), '/w/alpha/projects')
+    const filters = within(await screen.findByRole('form', { name: 'Filter and sort' }))
+
+    await screen.findByRole('link', { name: 'First widget' })
+    expect(lastListQuery(api).get('includeHidden')).toBeNull()
+
+    const toggle = filters.getByRole('checkbox', { name: 'Show closed' })
+    expect(toggle).not.toBeChecked()
+    await user.click(toggle)
+    await waitFor(() => expect(lastListQuery(api).get('includeHidden')).toBe('true'))
+
+    await user.click(filters.getByRole('button', { name: 'Save as my default' }))
+    expect(JSON.parse(window.localStorage.getItem('lumen:record-list:test_widget') ?? '{}')).toMatchObject({ includeHidden: true })
+
+    await user.click(toggle)
+    await user.selectOptions(filters.getByRole('combobox', { name: 'Status' }), 'closed')
+    await waitFor(() => expect(lastListQuery(api).get('status')).toBe('closed'))
+    expect(lastListQuery(api).get('includeHidden')).toBeNull()
+  })
+
+  it('shows no toggle for a type that hides nothing, and reads an old saved default as not showing them', async () => {
+    window.localStorage.setItem(
+      'lumen:record-list:test_widget',
+      JSON.stringify({ status: null, ownerId: null, tagId: null, fields: {}, sort: 'title', includeArchived: false }),
+    )
+    const api = widgetApi()
+    renderApp(fakeSessionSource({ session }), '/w/alpha/projects')
+
+    await screen.findByRole('link', { name: 'First widget' })
+    expect(lastListQuery(api).get('sort')).toBe('title')
+    expect(screen.queryByRole('checkbox', { name: /^Show (?!archived)/u })).toBeNull()
   })
 })
 
@@ -723,6 +764,7 @@ describe('the people directory', () => {
       sortableDateFields: [],
       defaultSort: 'updated',
       listColumns: [],
+      hiddenStatuses: [],
       fieldsSchema: {
         type: 'object',
         properties: {
