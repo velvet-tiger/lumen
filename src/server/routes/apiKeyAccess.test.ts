@@ -13,11 +13,12 @@ import { addMembership, signInPerson } from '../testing/workspaces.ts'
 import type { SignedInPerson } from '../testing/workspaces.ts'
 
 /**
- * Which routes a workspace API key reaches (LIT-36, ADR-0014), over HTTP against
- * real Postgres. A key reaches the record, link, tag and handbook routes of its
- * own workspace, and the type list and owner candidates those routes need.
- * Every other route answers a key 401, so the matrix test below walks every
- * route the app registers, not a list written by hand.
+ * Which routes a person's API key reaches (LIT-36, ADR-0015), over HTTP against
+ * real Postgres. A key acts for its person in each workspace the person is in.
+ * It reaches the record, link, tag and handbook routes, and the type list and
+ * owner candidates those routes need. Every other route answers a key 401, so
+ * the matrix test below walks every route the app registers, not a list written
+ * by hand.
  */
 
 let database: TestDatabase
@@ -55,6 +56,8 @@ function keyService(): ApiKeyService {
   return createApiKeyService({ db: database.db, auth: createTestAuth(database.db, silentLogger), now: () => new Date() })
 }
 
+const workspaceKeysPath = (slug: string) => `/v1/workspaces/${slug}/api-keys`
+
 function bearer(secret: string): Headers {
   return new Headers({ authorization: `Bearer ${secret}`, 'content-type': 'application/json' })
 }
@@ -71,7 +74,7 @@ describe('workspace API keys over HTTP (LIT-36)', () => {
   it('refuses a key on every route outside the record, link, tag and handbook routes, and admits it to those', async () => {
     const app: Hono = createTestApp(database.db, silentLogger)
     const t = await createRecordTeam(database.db, 'keymatrix')
-    const created = await keyService().create(t.owner, t.workspace.slug, { name: 'Matrix', role: 'editor' })
+    const created = await keyService().createMine(t.editor, { name: 'Matrix', role: 'editor' })
     if (created.kind === 'refused') {
       throw new Error(`Could not create the matrix key: ${created.refusal}`)
     }
@@ -98,8 +101,8 @@ describe('workspace API keys over HTTP (LIT-36)', () => {
   it('lets an editor key write a record in its workspace, and a viewer key only read', async () => {
     const app = createTestApp(database.db, silentLogger)
     const t: RecordTeam = await createRecordTeam(database.db, 'keywrite')
-    const editorKey = await keyService().create(t.owner, t.workspace.slug, { name: 'Editor key', role: 'editor' })
-    const viewerKey = await keyService().create(t.owner, t.workspace.slug, { name: 'Viewer key', role: 'viewer' })
+    const editorKey = await keyService().createMine(t.editor, { name: 'Editor key', role: 'editor' })
+    const viewerKey = await keyService().createMine(t.viewer, { name: 'Viewer key', role: 'viewer' })
     if (editorKey.kind === 'refused' || viewerKey.kind === 'refused') {
       throw new Error('Could not create the test keys')
     }
@@ -126,14 +129,14 @@ describe('workspace API keys over HTTP (LIT-36)', () => {
     const historyText = await history.text()
     expect(history.status).toBe(200)
     expect(historyText).toContain('"kind":"api_key"')
-    expect(historyText).toContain('Editor key')
+    expect(historyText).toContain(t.editor.actor.account.name)
   })
 
   it('refuses a key on another workspace, as not_found', async () => {
     const app = createTestApp(database.db, silentLogger)
     const mine = await createRecordTeam(database.db, 'keymine')
     const theirs = await createRecordTeam(database.db, 'keytheirs')
-    const key = await keyService().create(mine.owner, mine.workspace.slug, { name: 'Mine only', role: 'editor' })
+    const key = await keyService().createMine(mine.editor, { name: 'Mine only', role: 'editor' })
     if (key.kind === 'refused') {
       throw new Error('Could not create the key')
     }
@@ -146,52 +149,69 @@ describe('workspace API keys over HTTP (LIT-36)', () => {
   it('refuses a revoked key on its next request', async () => {
     const app = createTestApp(database.db, silentLogger)
     const t = await createRecordTeam(database.db, 'keyrevoked')
-    const key = await keyService().create(t.owner, t.workspace.slug, { name: 'Soon revoked', role: 'editor' })
+    const key = await keyService().createMine(t.editor, { name: 'Soon revoked', role: 'editor' })
     if (key.kind === 'refused') {
       throw new Error('Could not create the key')
     }
     const path = `/v1/workspaces/${t.workspace.slug}/records`
 
     expect((await app.request(path, { headers: bearer(key.value.secret) })).status).toBe(200)
-    await keyService().revoke(t.owner, t.workspace.slug, key.value.key.id)
+    await keyService().revokeMine(t.editor, key.value.key.id)
 
     expect((await app.request(path, { headers: bearer(key.value.secret) })).status).toBe(401)
   })
 
-  it('lets an owner create, list and revoke keys with a session, and refuses an editor', async () => {
+  it('lets a person make, list and revoke their own key with a session, and lets an owner revoke a member’s key', async () => {
     const app = createTestApp(database.db, silentLogger)
     const t = await createRecordTeam(database.db, 'keyowner')
     const owner = await signInPerson(database.db, app, 'keyowner-owner')
     const editor = await signInPerson(database.db, app, 'keyowner-editor')
     await addMembership(database.db, t.workspace.id, owner.accountId, 'owner')
     await addMembership(database.db, t.workspace.id, editor.accountId, 'editor')
-    const path = `/v1/workspaces/${t.workspace.slug}/api-keys`
 
-    const refusedForEditor = await app.request(path, { method: 'POST', headers: cookieHeaders(editor), body: JSON.stringify({ name: 'No', role: 'viewer' }) })
-    expect(refusedForEditor.status).toBe(403)
-
-    const created = await app.request(path, { method: 'POST', headers: cookieHeaders(owner), body: JSON.stringify({ name: 'Deploys', role: 'viewer' }) })
+    const created = await app.request('/v1/api-keys', { method: 'POST', headers: cookieHeaders(editor), body: JSON.stringify({ name: 'Deploys', role: 'viewer' }) })
     expect(created.status).toBe(201)
     const body = (await created.json()) as { readonly key: { readonly id: string }; readonly secret: string }
     expect(body.secret).toMatch(/^lum_/u)
 
-    const listed = await app.request(path, { headers: cookieHeaders(owner) })
+    const listed = await app.request('/v1/api-keys', { headers: cookieHeaders(editor) })
+    expect(listed.status).toBe(200)
     expect(await listed.text()).not.toContain(body.secret)
 
-    const revoked = await app.request(`${path}/${body.key.id}/revoke`, { method: 'POST', headers: cookieHeaders(owner) })
-    expect(revoked.status).toBe(200)
+    const ownersView = await app.request(workspaceKeysPath(t.workspace.slug), { headers: cookieHeaders(owner) })
+    expect(ownersView.status).toBe(200)
+    expect(await ownersView.text()).toContain(body.key.id)
+
+    const revokedByOwner = await app.request(`${workspaceKeysPath(t.workspace.slug)}/${body.key.id}/revoke`, { method: 'POST', headers: cookieHeaders(owner) })
+    expect(revokedByOwner.status).toBe(200)
 
     const afterRevoke = await app.request(`/v1/workspaces/${t.workspace.slug}/records`, { headers: bearer(body.secret) })
     expect(afterRevoke.status).toBe(401)
   })
 
-  it('refuses an owner key change made from another origin', async () => {
+  it('refuses an editor the workspace’s key list, and refuses a key the key routes', async () => {
+    const app = createTestApp(database.db, silentLogger)
+    const t = await createRecordTeam(database.db, 'keyeditor')
+    const editor = await signInPerson(database.db, app, 'keyeditor-editor')
+    await addMembership(database.db, t.workspace.id, editor.accountId, 'editor')
+
+    expect((await app.request(workspaceKeysPath(t.workspace.slug), { headers: cookieHeaders(editor) })).status).toBe(403)
+
+    const made = await keyService().createMine(t.editor, { name: 'Refused on the key list', role: 'viewer' })
+    if (made.kind === 'refused') {
+      throw new Error('Could not make the key')
+    }
+    expect((await app.request('/v1/api-keys', { headers: bearer(made.value.secret) })).status).toBe(401)
+    expect((await app.request(workspaceKeysPath(t.workspace.slug), { headers: bearer(made.value.secret) })).status).toBe(401)
+  })
+
+  it('refuses a person key change made from another origin', async () => {
     const app = createTestApp(database.db, silentLogger)
     const t = await createRecordTeam(database.db, 'keyorigin')
     const owner = await signInPerson(database.db, app, 'keyorigin-owner')
     await addMembership(database.db, t.workspace.id, owner.accountId, 'owner')
 
-    const response = await app.request(`/v1/workspaces/${t.workspace.slug}/api-keys`, {
+    const response = await app.request('/v1/api-keys', {
       method: 'POST',
       headers: new Headers({ cookie: owner.cookie, origin: 'https://elsewhere.example', 'content-type': 'application/json' }),
       body: JSON.stringify({ name: 'Forged', role: 'viewer' }),

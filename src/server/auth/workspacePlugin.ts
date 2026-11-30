@@ -23,7 +23,6 @@ const statements = {
   organization: ['update', 'delete'],
   member: ['create', 'update', 'delete'],
   invitation: ['create', 'cancel'],
-  apiKey: ['create', 'read', 'update', 'delete'],
 } as const
 
 const workspaceAccess = createAccessControl(statements)
@@ -33,10 +32,9 @@ const workspaceRolePermissions = {
     organization: ['update', 'delete'],
     member: ['create', 'update', 'delete'],
     invitation: ['create', 'cancel'],
-    apiKey: ['create', 'read', 'update', 'delete'],
   }),
-  editor: workspaceAccess.newRole({ organization: [], member: [], invitation: [], apiKey: [] }),
-  viewer: workspaceAccess.newRole({ organization: [], member: [], invitation: [], apiKey: [] }),
+  editor: workspaceAccess.newRole({ organization: [], member: [], invitation: [] }),
+  viewer: workspaceAccess.newRole({ organization: [], member: [], invitation: [] }),
 }
 
 /**

@@ -2,7 +2,7 @@ import { randomUUID } from 'node:crypto'
 
 import { z } from 'zod'
 
-import { actorId, auditActorOf } from '../actor.ts'
+import { accountIdOf, actorId, auditActorOf } from '../actor.ts'
 import { recordAuditEntry } from '../audit/record.ts'
 import { drizzleAuditWriter } from '../db/auditWrites.ts'
 import type { Database, DatabaseExecutor } from '../db/connection.ts'
@@ -568,7 +568,7 @@ async function createLink(
         kind: declared.kind,
         note,
         createdAt: dependencies.now(),
-        createdBy: caller.actor.kind === 'account' ? caller.actor.account.id : null,
+        createdBy: accountIdOf(caller.actor),
       })
 
       await recordAuditEntry(drizzleAuditWriter(tx), auditEntryFor(caller, 'link.created', link))

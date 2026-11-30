@@ -1,9 +1,8 @@
 import { useState } from 'react'
 import type { FormEvent } from 'react'
 
-import { createApiKey, fetchApiKeys, revokeApiKey } from '../api/apiKeyApi.ts'
+import { API_KEY_ROLES, createMyApiKey, fetchMyApiKeys, revokeMyApiKey } from '../api/apiKeyApi.ts'
 import type { ApiKey, ApiKeyRole, CreatedApiKey } from '../api/apiKeyApi.ts'
-import { API_KEY_ROLES } from '../api/apiKeyApi.ts'
 import { messageOf } from '../api/request.ts'
 import { useApiRead } from '../api/useApiRead.ts'
 import { useInFlight } from '../api/useInFlight.ts'
@@ -15,18 +14,18 @@ import { Input } from '../components/ui/input.tsx'
 import { Label } from '../components/ui/label.tsx'
 import { Select } from '../components/ui/select.tsx'
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '../components/ui/table.tsx'
-import type { Workspace } from '../session/session.ts'
-import { formatDate, roleLabel } from './labels.ts'
+import { formatDate, roleLabel } from '../workspace/labels.ts'
 
 /** The longest key name the server takes (`API_KEY_NAME_MAX_CHARACTERS`). */
 const KEY_NAME_MAX_LENGTH = 80
 
 type Reported = { readonly onChanged: (message: string) => void; readonly onFailed: (message: string) => void }
 
-/** What to tell an owner when a key change is refused. The server's `error` code is the key. */
+/** What to tell a person when a key change is refused. The server's `error` code is the key. */
 const KEY_REFUSAL_MESSAGES: ReadonlyMap<string, string> = new Map([
   ['not_found', 'Lumen could not find that key. It may have been removed, or you may no longer have access.'],
-  ['forbidden', 'Only an owner of this workspace can manage its API keys.'],
+  ['forbidden', 'You cannot do that with an API key.'],
+  ['no_workspace', 'You are not a member of any workspace, so a key would reach nothing. Ask an owner to add you.'],
   ['invalid_input', 'Check the name and the role, then try again.'],
   ['invalid_request', 'Lumen could not read that request. Check the form and try again.'],
 ])
@@ -36,12 +35,12 @@ function keyRefusalMessage(code: string): string {
 }
 
 /**
- * A workspace's API keys, in its Settings section, for owners only. A key
- * acts in this workspace with its role, for a script, a CI job or a scheduled
- * agent. Its full secret is shown once, when it is created.
+ * The signed-in person's API keys. A key acts for them in every workspace they
+ * are in, at the lower of the key's role and their role there. The full secret
+ * is shown once, when the key is made.
  */
-export function ApiKeysPanel({ workspace, onChanged, onFailed }: { readonly workspace: Workspace } & Reported) {
-  const keys = useApiRead((signal) => fetchApiKeys(workspace.slug, signal), `api-keys:${workspace.slug}`)
+export function ApiKeysPanel({ onChanged, onFailed }: Reported) {
+  const keys = useApiRead((signal) => fetchMyApiKeys(signal), 'api-keys:me')
   const [created, setCreated] = useState<CreatedApiKey | null>(null)
 
   const changed = (message: string): void => {
@@ -52,26 +51,32 @@ export function ApiKeysPanel({ workspace, onChanged, onFailed }: { readonly work
   return (
     <section aria-labelledby="api-keys-heading" className="flex flex-col gap-3">
       <h2 id="api-keys-heading" className="text-lg font-semibold text-ink">
-        API keys
+        Your keys
       </h2>
       <p className="text-ink-muted">
-        A key lets a script, a CI job or a scheduled agent use this workspace with its role, without a person signing in. Its full secret is shown once, when
-        you create it. Revoking a key stops it at its next request.
+        A key lets a script, a CI job or a scheduled agent act for you, in every workspace you are in. It never has more than the role you have there, nor
+        more than the role you give it here. Its full secret is shown once, when you make it. Revoking a key stops it at its next request.
       </p>
-      <NewKeyForm workspace={workspace} onCreated={(key) => { setCreated(key); changed(`Created the key ${key.key.name}.`) }} onFailed={onFailed} />
+      <NewKeyForm
+        onCreated={(key) => {
+          setCreated(key)
+          changed(`Made the key ${key.key.name}.`)
+        }}
+        onFailed={onFailed}
+      />
       {created === null ? null : <NewSecret created={created} onDismiss={() => setCreated(null)} />}
       {keys.state.kind !== 'loaded' ? (
-        <ReadStatus state={keys.state} what="the API keys" />
+        <ReadStatus state={keys.state} what="your API keys" />
       ) : keys.state.value.length === 0 ? (
-        <p className="text-ink-muted">No API keys yet.</p>
+        <p className="text-ink-muted">You have no API keys yet.</p>
       ) : (
-        <KeyTable workspace={workspace} keys={keys.state.value} onChanged={changed} onFailed={onFailed} />
+        <KeyTable keys={keys.state.value} onChanged={changed} onFailed={onFailed} />
       )}
     </section>
   )
 }
 
-function NewKeyForm({ workspace, onCreated, onFailed }: { readonly workspace: Workspace; readonly onCreated: (created: CreatedApiKey) => void } & Pick<Reported, 'onFailed'>) {
+function NewKeyForm({ onCreated, onFailed }: { readonly onCreated: (created: CreatedApiKey) => void } & Pick<Reported, 'onFailed'>) {
   const [name, setName] = useState('')
   const [role, setRole] = useState<ApiKeyRole>('viewer')
   const [busy, setBusy] = useState(false)
@@ -81,7 +86,7 @@ function NewKeyForm({ workspace, onCreated, onFailed }: { readonly workspace: Wo
     setBusy(true)
 
     try {
-      const result = await createApiKey(workspace.slug, { name, role })
+      const result = await createMyApiKey({ name, role })
 
       if (result.kind === 'refused') {
         onFailed(keyRefusalMessage(result.error))
@@ -97,7 +102,7 @@ function NewKeyForm({ workspace, onCreated, onFailed }: { readonly workspace: Wo
   }
 
   return (
-    <form aria-label="Create an API key" className="flex flex-col gap-3 sm:flex-row sm:items-end" onSubmit={(event) => void submit(event)}>
+    <form aria-label="Make an API key" className="flex flex-col gap-3 sm:flex-row sm:items-end" onSubmit={(event) => void submit(event)}>
       <Label className="flex-1">
         Key name
         <Input
@@ -120,13 +125,13 @@ function NewKeyForm({ workspace, onCreated, onFailed }: { readonly workspace: Wo
         </Select>
       </Label>
       <Button type="submit" disabled={busy} aria-busy={busy}>
-        {busy ? 'Creating…' : 'Create key'}
+        {busy ? 'Making…' : 'Make key'}
       </Button>
     </form>
   )
 }
 
-/** The new key's secret, once. It stays until the owner dismisses it, and is never read again. */
+/** The new key's secret, once. It stays until the person dismisses it, and is never read again. */
 function NewSecret({ created, onDismiss }: { readonly created: CreatedApiKey; readonly onDismiss: () => void }) {
   const [copied, setCopied] = useState<'yes' | 'no' | null>(null)
 
@@ -160,7 +165,7 @@ function NewSecret({ created, onDismiss }: { readonly created: CreatedApiKey; re
   )
 }
 
-function KeyTable({ workspace, keys, ...reported }: { readonly workspace: Workspace; readonly keys: readonly ApiKey[] } & Reported) {
+function KeyTable({ keys, ...reported }: { readonly keys: readonly ApiKey[] } & Reported) {
   const { busy, run } = useInFlight()
 
   return (
@@ -170,7 +175,7 @@ function KeyTable({ workspace, keys, ...reported }: { readonly workspace: Worksp
           <TableHead>Name</TableHead>
           <TableHead>Role</TableHead>
           <TableHead>Key</TableHead>
-          <TableHead>Created</TableHead>
+          <TableHead>Made</TableHead>
           <TableHead>Last used</TableHead>
           <TableHead>Status</TableHead>
           <TableHead>
@@ -180,7 +185,7 @@ function KeyTable({ workspace, keys, ...reported }: { readonly workspace: Worksp
       </TableHeader>
       <TableBody>
         {keys.map((key) => (
-          <KeyRow key={key.id} workspace={workspace} apiKey={key} busy={busy} run={run} {...reported} />
+          <KeyRow key={key.id} apiKey={key} busy={busy} run={run} {...reported} />
         ))}
       </TableBody>
     </Table>
@@ -188,14 +193,12 @@ function KeyTable({ workspace, keys, ...reported }: { readonly workspace: Worksp
 }
 
 function KeyRow({
-  workspace,
   apiKey,
   busy,
   run,
   onChanged,
   onFailed,
 }: {
-  readonly workspace: Workspace
   readonly apiKey: ApiKey
   readonly busy: string | null
   readonly run: (id: string, change: () => Promise<void>) => Promise<void>
@@ -203,7 +206,7 @@ function KeyRow({
   const revoke = (): Promise<void> =>
     run(apiKey.id, async () => {
       try {
-        const result = await revokeApiKey(workspace.slug, apiKey.id)
+        const result = await revokeMyApiKey(apiKey.id)
 
         if (result.kind === 'refused') {
           onFailed(keyRefusalMessage(result.error))

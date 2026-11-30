@@ -9,9 +9,10 @@ import { apiKey } from '@better-auth/api-key'
  * itself, in the transaction that holds its audit entry (`services/apiKeys.ts`),
  * because the plugin's create call would write outside that transaction.
  *
- * A key belongs to a workspace, through `references: 'organization'`. Like the
- * organisation plugin (ADR-0003), the plugin's HTTP paths are closed, and the
- * plugin's own create and list calls are not used.
+ * A key belongs to the person who made it (ADR-0015), recorded as the plugin's
+ * `referenceId`, which `accountId` names in the schema. Like the organisation
+ * plugin (ADR-0003), the plugin's HTTP paths are closed, and the plugin's own
+ * create and list calls are not used.
  */
 
 /** The start of every key, so a key is easy to spot in a log or a secret scanner. */
@@ -19,14 +20,13 @@ export const API_KEY_PREFIX = 'lum_'
 
 export function apiKeyPlugin() {
   return apiKey({
-    references: 'organization',
     defaultPrefix: API_KEY_PREFIX,
     // The plugin allows each key 10 requests a day unless told otherwise. Limits
     // per credential belong to LIT-43, so the plugin's own limit stays off.
     rateLimit: { enabled: false },
     // The plugin names its table `apikey` and its owner `referenceId`. Lumen names
     // them as it names every other workspace-owned table (ADR-0003).
-    schema: { apikey: { modelName: 'workspaceApiKey', fields: { referenceId: 'workspaceId' } } },
+    schema: { apikey: { modelName: 'apiKey', fields: { referenceId: 'accountId' } } },
   })
 }
 

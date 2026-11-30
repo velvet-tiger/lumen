@@ -25,7 +25,7 @@ import { useSignedInSession } from '../session/sessionContext.ts'
 import { InvitationExpiry } from './InvitationExpiry.tsx'
 import { formatDate, roleLabel } from './labels.ts'
 import { RoleSelect } from './RoleSelect.tsx'
-import { ApiKeysPanel } from './ApiKeysPanel.tsx'
+import { MemberKeysPanel } from '../keys/MemberKeysPanel.tsx'
 import { TagsPanel } from './TagsPanel.tsx'
 
 /**
@@ -110,7 +110,7 @@ export function WorkspaceSettingsPage({ workspace }: { readonly workspace: Works
       ) : null}
 
       <TagsPanel workspace={workspace} onChanged={(text) => setNotice({ tone: 'success', text })} onFailed={(text) => setNotice({ tone: 'error', text })} />
-      {isOwner ? <ApiKeysPanel workspace={workspace} onChanged={(text) => setNotice({ tone: 'success', text })} onFailed={(text) => setNotice({ tone: 'error', text })} /> : null}
+      {isOwner ? <MemberKeysPanel workspace={workspace} onChanged={(text) => setNotice({ tone: 'success', text })} onFailed={(text) => setNotice({ tone: 'error', text })} /> : null}
     </div>
   )
 }

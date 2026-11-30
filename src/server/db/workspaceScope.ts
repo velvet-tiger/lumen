@@ -1,12 +1,14 @@
 import { and, eq, inArray, not, or, sql } from 'drizzle-orm'
 import type { SQL } from 'drizzle-orm'
+import { z } from 'zod'
 
 import type { Actor, ApiKeyPrincipal } from '../actor.ts'
 import type { EditorOnlyStatus } from '../records/recordTypes.ts'
 import type { WorkspaceRole } from '../workspaceRole.ts'
 import { workspaceRoleSchema } from '../workspaceRole.ts'
 import type { DatabaseExecutor } from './connection.ts'
-import { auditEntry, pageTree, record, recordLink, recordRevision, recordTag, tag, workspace, workspaceApiKey, workspaceInvitation, workspaceMember } from './schema/index.ts'
+import { API_KEY_ROLES, auditEntry, apiKeyTable, pageTree, record, recordLink, recordRevision, recordTag, tag, workspace, workspaceInvitation, workspaceMember } from './schema/index.ts'
+import type { ApiKeyRole } from './schema/index.ts'
 
 /**
  * Workspace isolation, in one place (plan §3).
@@ -36,7 +38,7 @@ import { auditEntry, pageTree, record, recordLink, recordRevision, recordTag, ta
  * equals, so those entries are outside every scope. Only a platform admin
  * reads them (services/audit.ts).
  */
-export const WORKSPACE_OWNED_TABLES = [workspaceMember, workspaceInvitation, workspaceApiKey, auditEntry, record, recordLink, tag, recordTag, pageTree, recordRevision] as const
+export const WORKSPACE_OWNED_TABLES = [workspaceMember, workspaceInvitation, auditEntry, record, recordLink, tag, recordTag, pageTree, recordRevision] as const
 
 export type WorkspaceOwnedTable = (typeof WORKSPACE_OWNED_TABLES)[number]
 
@@ -105,13 +107,40 @@ function memberWorkspaceRows(db: DatabaseExecutor, accountId: string): Promise<r
     .orderBy(workspace.name)
 }
 
-function keyWorkspaceRows(db: DatabaseExecutor, key: ApiKeyPrincipal): Promise<readonly ScopeRow[]> {
-  return db
-    .select({ id: workspace.id, slug: workspace.slug, name: workspace.name, role: workspaceApiKey.role })
-    .from(workspaceApiKey)
-    .innerJoin(workspace, eq(workspace.id, workspaceApiKey.workspaceId))
-    .where(and(eq(workspaceApiKey.id, key.keyId), eq(workspaceApiKey.workspaceId, key.workspaceId), eq(workspaceApiKey.enabled, true)))
-    .orderBy(workspace.name)
+/**
+ * What a key gives in a workspace where its person has `memberRole`: the lower of
+ * the two, so a key never grants more than its person has there (ADR-0015).
+ */
+export function roleWithinKey(memberRole: WorkspaceRole, keyRole: ApiKeyRole): WorkspaceRole {
+  return ROLE_RANK[keyRole] < ROLE_RANK[memberRole] ? keyRole : memberRole
+}
+
+const ROLE_RANK: Readonly<Record<WorkspaceRole, number>> = { viewer: 1, editor: 2, owner: 3 }
+
+const apiKeyRoleSchema = z.enum(API_KEY_ROLES)
+
+/**
+ * A key reaches every workspace its person is in, at `roleWithinKey` of the key's
+ * role and the person's role there. A key that is disabled, or has no role, reaches
+ * nothing, so a revoked key stops at its next read.
+ */
+async function keyWorkspaceRows(db: DatabaseExecutor, key: ApiKeyPrincipal): Promise<readonly ScopeRow[]> {
+  const [keyRow] = await db
+    .select({ role: apiKeyTable.role })
+    .from(apiKeyTable)
+    .where(and(eq(apiKeyTable.id, key.keyId), eq(apiKeyTable.accountId, key.accountId), eq(apiKeyTable.enabled, true)))
+
+  if (keyRow === undefined || keyRow.role === null) {
+    return []
+  }
+
+  const keyRole = apiKeyRoleSchema.parse(keyRow.role)
+  const memberships = await memberWorkspaceRows(db, key.accountId)
+
+  return memberships.map((row) => ({
+    ...row,
+    role: row.role === null ? null : roleWithinKey(workspaceRoleSchema.parse(row.role), keyRole),
+  }))
 }
 
 function scopeOf(rows: readonly ScopeRow[], editorOnlyStatuses: readonly EditorOnlyStatus[] | null): WorkspaceScope {

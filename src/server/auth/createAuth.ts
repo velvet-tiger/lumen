@@ -18,7 +18,7 @@ import {
   user,
   verification,
   workspace,
-  workspaceApiKey,
+  apiKeyTable,
   workspaceInvitation,
   workspaceMember,
 } from '../db/schema/index.ts'
@@ -279,7 +279,7 @@ export interface Authenticator {
 }
 
 /** Whether a secret names a live key, and if so which key and workspace it belongs to. */
-export type ApiKeyCheck = { readonly kind: 'valid'; readonly keyId: string; readonly workspaceId: string } | { readonly kind: 'refused' }
+export type ApiKeyCheck = { readonly kind: 'valid'; readonly keyId: string; readonly accountId: string } | { readonly kind: 'refused' }
 
 export interface AuthDependencies {
   readonly config: AuthConfig
@@ -325,7 +325,7 @@ function authOptions(dependencies: AuthDependencies) {
     trustedOrigins: [publicUrl.origin],
     database: drizzleAdapter(db, {
       provider: 'pg',
-      schema: { user, session, account, verification, workspace, workspaceMember, workspaceInvitation, workspaceApiKey, [AUDIT_MODEL]: auditEntry },
+      schema: { user, session, account, verification, workspace, workspaceMember, workspaceInvitation, apiKey: apiKeyTable, [AUDIT_MODEL]: auditEntry },
       // Creating an account writes a user and its Google account. Without a
       // transaction a failure between the two leaves a user who cannot sign in.
       transaction: true,
@@ -609,7 +609,7 @@ async function verifyApiKey(auth: BetterAuthInstance, secret: string): Promise<A
     return { kind: 'refused' }
   }
 
-  return { kind: 'valid', keyId: result.key.id, workspaceId: result.key.referenceId }
+  return { kind: 'valid', keyId: result.key.id, accountId: result.key.referenceId }
 }
 
 function workspaceChanges(auth: BetterAuthInstance): WorkspaceChanges {

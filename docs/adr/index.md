@@ -25,7 +25,8 @@ Write an ADR for a decision that shapes the architecture and would be costly to 
 | [0011](0011-statuses-only-editors-see.md) | Statuses only editors see | Accepted | 2026-11-30 |
 | [0012](0012-handbook-tree-in-its-own-table.md) | Handbook tree in its own table | Accepted | 2026-11-30 |
 | [0013](0013-revisions-as-full-copies.md) | Revisions as full copies, in their own table | Accepted | 2026-11-30 |
-| [0014](0014-workspace-api-keys-on-the-api-key-plugin.md) | Workspace API keys on Better Auth's API key plugin | Accepted | 2026-11-30 |
+| [0014](0014-workspace-api-keys-on-the-api-key-plugin.md) | Workspace API keys on Better Auth's API key plugin (ownership superseded by 0015) | Accepted | 2026-11-30 |
+| [0015](0015-api-keys-belong-to-a-person.md) | API keys belong to a person | Accepted | 2026-11-30 |
 
 ## Expected next
 
