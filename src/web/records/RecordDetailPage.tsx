@@ -51,7 +51,7 @@ export function RecordDetailPage({ workspace, section, typeName, recordId }: Det
   if (record.state.kind !== 'loaded') {
     return (
       <div className="mx-auto max-w-5xl">
-        <h1 tabIndex={-1} className="text-2xl font-semibold text-ink outline-none">
+        <h1 tabIndex={-1} className="text-2xl font-medium text-ink outline-none">
           {section.label}
         </h1>
         <div className="mt-4">
@@ -132,7 +132,7 @@ function RecordDetail({
             {section.label}
           </Link>
           {record.type === PAGE_TYPE_NAME ? <PageBreadcrumb workspaceSlug={workspace.slug} sectionSlug={section.slug} pageId={record.id} /> : null}
-          <h1 tabIndex={-1} className="text-2xl font-semibold text-ink outline-none">
+          <h1 tabIndex={-1} className="text-2xl font-medium text-ink outline-none">
             {record.title}
           </h1>
           <div className="flex gap-2">
@@ -163,7 +163,7 @@ function RecordDetail({
       <Notice notice={notice} />
 
       <div className="grid gap-6 lg:grid-cols-[minmax(0,1fr)_18rem]">
-        <section aria-label="Body" className="min-w-0 rounded-lg border border-border p-4">
+        <section aria-label="Body" className="min-w-0 rounded-lg border border-border bg-surface p-5">
           {record.body.trim() === '' ? <p className="text-ink-muted">No body yet.</p> : <Markdown source={record.body} />}
         </section>
         <section aria-labelledby="fields-heading" className="flex flex-col gap-3">

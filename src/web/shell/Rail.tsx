@@ -1,4 +1,5 @@
-import { NavLink } from 'react-router'
+import { SearchIcon } from 'lucide-react'
+import { Link, NavLink } from 'react-router'
 
 import { Separator } from '../components/ui/separator.tsx'
 import { cn } from '../lib/cn.ts'
@@ -24,31 +25,45 @@ export type RailProps = {
  */
 export function Rail({ session, workspace, section, onSignOut, onNavigate }: RailProps) {
   return (
-    <div className="flex min-h-0 flex-1 flex-col gap-2 p-2">
+    <div className="flex min-h-0 flex-1 flex-col gap-2 px-3 pb-3">
       <WorkspaceSwitcher
         workspaces={session.workspaces}
         current={workspace}
         section={section}
         {...(onNavigate === undefined ? {} : { onNavigate })}
       />
-      <Separator className="bg-sidebar-border" />
+      <Link
+        to={sectionPath(workspace.slug, 'search')}
+        onClick={onNavigate}
+        className="group flex min-h-11 items-center rounded-md text-sm text-ink-muted focus-visible:outline-2 focus-visible:outline-ring"
+      >
+        <span className="flex h-9 w-full items-center gap-2 rounded-md border border-border bg-surface px-3 group-hover:border-border-strong">
+          <SearchIcon className="size-4 shrink-0" strokeWidth={1.5} aria-hidden="true" />
+          Search {workspace.name}
+        </span>
+      </Link>
       <nav aria-label={`${workspace.name} sections`} className="min-h-0 flex-1 overflow-y-auto">
-        <ul className="flex flex-col gap-0.5">
+        <ul className="flex flex-col">
           {sections.map((item) => (
             <li key={item.slug}>
               <NavLink
                 to={sectionPath(workspace.slug, item.slug)}
                 onClick={onNavigate}
-                className={({ isActive }) =>
-                  cn(
-                    'flex min-h-11 items-center gap-3 rounded-md px-3 text-sm font-medium text-sidebar-muted',
-                    'hover:bg-sidebar-hover hover:text-sidebar-ink focus-visible:outline-2 focus-visible:outline-ring',
-                    isActive && 'bg-sidebar-active text-sidebar-ink',
-                  )
-                }
+                // A 44px hit area, with the visible pill drawn 34px tall inside it.
+                className="group flex min-h-11 items-center rounded-md text-sm text-sidebar-ink focus-visible:outline-2 focus-visible:outline-ring"
               >
-                <item.icon className="size-5 shrink-0" aria-hidden="true" />
-                {item.label}
+                {({ isActive }) => (
+                  <span
+                    className={cn(
+                      'flex h-8 w-full items-center gap-2.5 rounded-md px-3 transition-colors',
+                      'group-hover:bg-sidebar-hover',
+                      isActive && 'bg-sidebar-active font-medium group-hover:bg-sidebar-active',
+                    )}
+                  >
+                    <item.icon className="size-4 shrink-0 text-sidebar-muted" strokeWidth={1.5} aria-hidden="true" />
+                    {item.label}
+                  </span>
+                )}
               </NavLink>
             </li>
           ))}

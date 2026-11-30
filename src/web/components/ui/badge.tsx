@@ -4,14 +4,14 @@ import type { ComponentProps } from 'react'
 
 import { cn } from '../../lib/cn.ts'
 
-const badgeVariants = cva('inline-flex items-center gap-1 rounded-full px-2 py-0.5 text-xs font-medium whitespace-nowrap', {
+const badgeVariants = cva('inline-flex items-center gap-1 h-[22px] rounded-full px-2 text-xs font-medium whitespace-nowrap', {
   variants: {
     tone: {
-      neutral: 'bg-surface-sunken text-ink-muted',
+      neutral: 'bg-neutral-soft text-neutral-ink',
       accent: 'bg-accent-soft text-accent-hover',
-      warning: 'bg-warning-soft text-warning',
-      danger: 'bg-danger-soft text-danger',
-      success: 'bg-success-soft text-success',
+      warning: 'bg-warning-soft text-warning-ink',
+      danger: 'bg-danger-soft text-danger-ink',
+      success: 'bg-success-soft text-success-ink',
     },
   },
   defaultVariants: {

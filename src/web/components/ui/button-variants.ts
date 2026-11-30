@@ -11,10 +11,10 @@ export const buttonVariants = cva(
   {
     variants: {
       variant: {
-        primary: 'bg-primary text-primary-foreground hover:bg-accent-hover',
-        secondary: 'border border-border-strong bg-surface text-ink hover:bg-surface-sunken',
-        ghost: 'text-ink hover:bg-surface-sunken',
-        danger: 'bg-danger text-white hover:bg-danger/90',
+        primary: 'bg-primary text-primary-foreground hover:bg-action-hover active:bg-ink',
+        secondary: 'border border-border-strong bg-surface text-ink hover:bg-sidebar-hover active:bg-active',
+        ghost: 'text-ink hover:bg-sidebar-hover active:bg-active',
+        danger: 'border border-danger/40 bg-surface text-danger hover:bg-danger-soft',
       },
       size: {
         // 40px tall, so it stays a comfortable tap target on a phone.

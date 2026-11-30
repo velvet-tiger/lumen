@@ -66,7 +66,7 @@ export function ReceivedInvitations() {
 
   return (
     <section aria-labelledby="received-invitations-heading" className="flex flex-col gap-3">
-      <h2 id="received-invitations-heading" className="text-lg font-semibold text-ink">
+      <h2 id="received-invitations-heading" className="text-sm font-semibold text-ink">
         Your invitations
       </h2>
       <Notice notice={notice} />

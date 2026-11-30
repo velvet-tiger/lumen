@@ -24,13 +24,13 @@ export function TableBody(props: ComponentProps<'tbody'>) {
 }
 
 export function TableRow({ className, ...props }: ComponentProps<'tr'>) {
-  return <tr data-slot="table-row" className={cn('border-t border-border align-middle first:border-t-0', className)} {...props} />
+  return <tr data-slot="table-row" className={cn('border-t border-rule align-middle first:border-t-0', className)} {...props} />
 }
 
 export function TableHead({ className, ...props }: ComponentProps<'th'>) {
-  return <th data-slot="table-head" scope="col" className={cn('py-2 pr-4 font-medium whitespace-nowrap last:pr-0', className)} {...props} />
+  return <th data-slot="table-head" scope="col" className={cn('h-9 pr-4 text-xs font-normal whitespace-nowrap last:pr-0', className)} {...props} />
 }
 
 export function TableCell({ className, ...props }: ComponentProps<'td'>) {
-  return <td data-slot="table-cell" className={cn('py-2 pr-4 last:pr-0', className)} {...props} />
+  return <td data-slot="table-cell" className={cn('py-3.5 pr-4 last:pr-0', className)} {...props} />
 }

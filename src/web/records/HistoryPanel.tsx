@@ -115,7 +115,7 @@ export function HistoryPanel({ workspaceSlug, record, controls, candidates, writ
       {revisions.length === 0 ? (
         <p className="text-ink-muted">No revisions to show.</p>
       ) : (
-        <ol aria-label="Revisions" className="flex flex-col divide-y divide-border rounded-lg border border-border">
+        <ol aria-label="Revisions" className="flex flex-col divide-y divide-border rounded-lg border border-border bg-surface">
           {revisions.map((revision) => (
             <RevisionItem
               key={revision.revision}
@@ -148,7 +148,7 @@ export function HistoryPanel({ workspaceSlug, record, controls, candidates, writ
 function HistorySection({ children }: { readonly children: ReactNode }) {
   return (
     <section aria-labelledby="history-heading" className="flex flex-col gap-3">
-      <h2 id="history-heading" className="text-lg font-semibold text-ink">
+      <h2 id="history-heading" className="text-sm font-semibold text-ink">
         History
       </h2>
       {children}

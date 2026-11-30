@@ -39,7 +39,7 @@ export function TagsPanel({ workspace, onChanged, onFailed }: { readonly workspa
 
   return (
     <section aria-labelledby="tags-heading" className="flex flex-col gap-3">
-      <h2 id="tags-heading" className="text-lg font-semibold text-ink">
+      <h2 id="tags-heading" className="text-sm font-semibold text-ink">
         Tags
       </h2>
       <p className="text-ink-muted">

@@ -82,7 +82,7 @@ export function AdminWorkspacePage() {
     <main className="mx-auto flex max-w-4xl flex-col gap-8 p-4 sm:p-8">
       <div>
         <p className="text-sm font-semibold tracking-wide text-accent">Lumen admin</p>
-        <h1 className="mt-2 text-2xl font-semibold text-ink">{detail.state.kind === 'loaded' ? detail.state.value.workspace.name : 'Workspace'}</h1>
+        <h1 className="mt-2 text-2xl font-medium text-ink">{detail.state.kind === 'loaded' ? detail.state.value.workspace.name : 'Workspace'}</h1>
         <p className="mt-2 font-mono text-xs text-ink-muted">{workspaceSlug}</p>
       </div>
 
@@ -143,7 +143,7 @@ function RenameForm({
 
   return (
     <section aria-labelledby="rename-heading" className="flex flex-col gap-3">
-      <h2 id="rename-heading" className="text-lg font-semibold text-ink">
+      <h2 id="rename-heading" className="text-sm font-semibold text-ink">
         Name
       </h2>
       <form className="flex flex-col gap-3 sm:flex-row sm:items-end" onSubmit={(event) => void submit(event)}>
@@ -174,7 +174,7 @@ function MembersSection({
 }) {
   return (
     <section aria-labelledby="admin-members-heading" className="flex flex-col gap-3">
-      <h2 id="admin-members-heading" className="text-lg font-semibold text-ink">
+      <h2 id="admin-members-heading" className="text-sm font-semibold text-ink">
         Members
       </h2>
       {detail.members.length === 0 ? (
@@ -284,7 +284,7 @@ function AddMemberForm({
 function InvitationsSection({ detail, now }: { readonly detail: AdminWorkspaceDetail; readonly now: number }) {
   return (
     <section aria-labelledby="admin-invitations-heading" className="flex flex-col gap-3">
-      <h2 id="admin-invitations-heading" className="text-lg font-semibold text-ink">
+      <h2 id="admin-invitations-heading" className="text-sm font-semibold text-ink">
         Pending invitations
       </h2>
       {detail.invitations.length === 0 ? (

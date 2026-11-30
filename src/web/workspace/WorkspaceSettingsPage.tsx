@@ -49,7 +49,7 @@ export function WorkspaceSettingsPage({ workspace }: { readonly workspace: Works
     <div className="mx-auto flex max-w-4xl flex-col gap-8">
       <div>
         {/* Focusable from script only: the shell moves focus here after navigation. */}
-        <h1 tabIndex={-1} className="text-2xl font-semibold text-ink outline-none">
+        <h1 tabIndex={-1} className="text-2xl font-medium text-ink outline-none">
           Settings for {workspace.name}
         </h1>
         <p className="mt-2 text-ink-muted">
@@ -60,7 +60,7 @@ export function WorkspaceSettingsPage({ workspace }: { readonly workspace: Works
       <Notice notice={notice} />
 
       <section aria-labelledby="members-heading" className="flex flex-col gap-3">
-        <h2 id="members-heading" className="text-lg font-semibold text-ink">
+        <h2 id="members-heading" className="text-sm font-semibold text-ink">
           Members
         </h2>
         <MembersList
@@ -78,7 +78,7 @@ export function WorkspaceSettingsPage({ workspace }: { readonly workspace: Works
       {isOwner ? (
         <>
           <section aria-labelledby="invite-heading" className="flex flex-col gap-3">
-            <h2 id="invite-heading" className="text-lg font-semibold text-ink">
+            <h2 id="invite-heading" className="text-sm font-semibold text-ink">
               Invite someone
             </h2>
             <InviteForm
@@ -92,7 +92,7 @@ export function WorkspaceSettingsPage({ workspace }: { readonly workspace: Works
           </section>
 
           <section aria-labelledby="invitations-heading" className="flex flex-col gap-3">
-            <h2 id="invitations-heading" className="text-lg font-semibold text-ink">
+            <h2 id="invitations-heading" className="text-sm font-semibold text-ink">
               Pending invitations
             </h2>
             <InvitationsList

@@ -50,7 +50,7 @@ export function StatusPage() {
   return (
     <main className="mx-auto max-w-2xl p-8">
       <p className="text-sm font-semibold tracking-wide text-accent">Lumen</p>
-      <h1 className="mt-2 text-2xl font-semibold text-ink">Service status</h1>
+      <h1 className="mt-2 text-2xl font-medium text-ink">Service status</h1>
       <p className="mt-6 rounded-md border border-border bg-surface-sunken p-4 text-ink" role="status" data-testid="health">
         {describe(health)}
       </p>

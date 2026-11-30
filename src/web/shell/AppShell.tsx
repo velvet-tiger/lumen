@@ -1,14 +1,16 @@
-import { MenuIcon } from 'lucide-react'
+import { MenuIcon, SearchIcon } from 'lucide-react'
 import { useCallback, useEffect, useRef, useState } from 'react'
 import type { ReactNode, RefObject } from 'react'
-import { useLocation } from 'react-router'
+import { Link, useLocation } from 'react-router'
 
 import { Button } from '../components/ui/button.tsx'
 import { Sheet, SheetContent, SheetTrigger } from '../components/ui/sheet.tsx'
 import type { Workspace } from '../session/session.ts'
 import { useSignedInSession } from '../session/sessionContext.ts'
+import { LumenMark } from './LumenMark.tsx'
 import { Rail } from './Rail.tsx'
 import type { Section } from './sections.ts'
+import { sectionPath } from './sections.ts'
 
 export type AppShellProps = {
   readonly workspace: Workspace
@@ -16,8 +18,12 @@ export type AppShellProps = {
   readonly children: ReactNode
 }
 
-/** Tailwind's `md` breakpoint. Above it the rail is fixed and the drawer is not needed. */
-const fixedRailQuery = '(min-width: 48rem)'
+/**
+ * 1100px. Above it the sidebar is fixed in the tinted frame and the drawer is
+ * not needed. Below it the frame folds into one top bar. Keep it in step with
+ * the `min-[68.75rem]:` classes below.
+ */
+const fixedRailQuery = '(min-width: 68.75rem)'
 
 const mainContentId = 'main-content'
 
@@ -92,21 +98,27 @@ export function AppShell({ workspace, section, children }: AppShellProps) {
   const railProps = { session, workspace, section, onSignOut: signOut }
 
   return (
-    <div className="min-h-dvh">
+    // The open plane: the sidebar and the canvas share one ground with no line
+    // between them, and screens set their white cards straight on it. On a
+    // phone or tablet the sidebar folds into a 48px top bar and a drawer.
+    <div className="min-h-dvh bg-chrome">
       <a
         href={`#${mainContentId}`}
-        className="sr-only focus:not-sr-only focus:fixed focus:top-2 focus:left-2 focus:z-50 focus:rounded-md focus:bg-surface focus:px-4 focus:py-2 focus:text-ink focus:shadow-lg focus:outline-2 focus:outline-ring"
+        className="sr-only focus:not-sr-only focus:fixed focus:top-2 focus:left-2 focus:z-50 focus:rounded-md focus:bg-surface focus:px-4 focus:py-2 focus:text-ink focus:outline-2 focus:outline-ring"
       >
         Skip to content
       </a>
 
-      <aside className="fixed inset-y-0 left-0 hidden w-64 flex-col bg-sidebar text-sidebar-ink md:flex">
-        <p className="px-5 pt-5 pb-2 text-lg font-semibold tracking-tight">Lumen</p>
+      <aside className="fixed inset-y-0 left-0 hidden w-60 flex-col bg-sidebar text-sidebar-ink min-[68.75rem]:flex">
+        <p className="flex h-14 items-center gap-2 px-5 text-sm font-medium">
+          <LumenMark />
+          Lumen
+        </p>
         <Rail {...railProps} />
       </aside>
 
-      <div className="flex min-h-dvh flex-col md:pl-64">
-        <header className="sticky top-0 z-30 flex h-14 items-center gap-2 border-b border-border bg-surface px-2 md:hidden">
+      <div className="flex min-h-dvh flex-col min-[68.75rem]:pl-60">
+        <header className="sticky top-0 z-30 flex h-12 shrink-0 items-center gap-2 bg-chrome px-2 min-[68.75rem]:hidden">
           <Sheet open={drawerOpen} onOpenChange={setDrawerOpen}>
             <SheetTrigger asChild>
               <Button variant="ghost" size="icon" aria-label="Open navigation">
@@ -117,7 +129,7 @@ export function AppShell({ workspace, section, children }: AppShellProps) {
               title="Lumen"
               closeLabel="Close navigation"
               className="bg-sidebar text-sidebar-ink"
-              titleClassName="px-5 pt-5 pb-2 text-lg tracking-tight"
+              titleClassName="px-5 pt-5 pb-2 text-sm"
               onCloseAutoFocus={(event) => {
                 if (navigatedFromDrawer.current) {
                   navigatedFromDrawer.current = false
@@ -128,11 +140,26 @@ export function AppShell({ workspace, section, children }: AppShellProps) {
               <Rail {...railProps} onNavigate={navigateFromDrawer} />
             </SheetContent>
           </Sheet>
-          <span className="min-w-0 flex-1 truncate font-semibold text-ink">{workspace.name}</span>
+          <span className="flex min-w-0 flex-1 items-center gap-2 truncate font-medium text-ink">
+            <LumenMark />
+            {workspace.name}
+          </span>
+          <Link
+            to={sectionPath(workspace.slug, 'search')}
+            aria-label={`Search ${workspace.name}`}
+            className="flex size-11 items-center justify-center rounded-md text-ink-muted hover:bg-sidebar-hover hover:text-ink focus-visible:outline-2 focus-visible:outline-ring"
+          >
+            <SearchIcon className="size-4" aria-hidden="true" />
+          </Link>
         </header>
 
-        <main ref={main} id={mainContentId} tabIndex={-1} className="flex-1 p-4 outline-none sm:p-6 md:p-10">
-          {children}
+        <main
+          ref={main}
+          id={mainContentId}
+          tabIndex={-1}
+          className="flex-1 bg-chrome px-4 pt-4 pb-8 outline-none sm:px-6 min-[68.75rem]:px-8 min-[68.75rem]:pt-8"
+        >
+          <div className="mx-auto w-full max-w-[1092px]">{children}</div>
         </main>
       </div>
     </div>

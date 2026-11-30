@@ -54,7 +54,7 @@ export function AdminPage() {
     <main className="mx-auto flex max-w-5xl flex-col gap-8 p-4 sm:p-8">
       <div>
         <p className="text-sm font-semibold tracking-wide text-accent">Lumen</p>
-        <h1 className="mt-2 text-2xl font-semibold text-ink">Admin</h1>
+        <h1 className="mt-2 text-2xl font-medium text-ink">Admin</h1>
         <p className="mt-2 text-ink-muted">
           Workspaces, and who may sign in. This shows each workspace's name, members and invitations, not its content.
         </p>
@@ -63,7 +63,7 @@ export function AdminPage() {
       <Notice notice={notice} />
 
       <section aria-labelledby="admin-workspaces-heading" className="flex flex-col gap-3">
-        <h2 id="admin-workspaces-heading" className="text-lg font-semibold text-ink">
+        <h2 id="admin-workspaces-heading" className="text-sm font-semibold text-ink">
           Workspaces
         </h2>
         {workspaces.state.kind === 'loaded' ? <WorkspaceTable workspaces={workspaces.state.value} /> : <ReadStatus state={workspaces.state} what="the workspaces" />}
@@ -79,7 +79,7 @@ export function AdminPage() {
       </section>
 
       <section aria-labelledby="admin-accounts-heading" className="flex flex-col gap-3">
-        <h2 id="admin-accounts-heading" className="text-lg font-semibold text-ink">
+        <h2 id="admin-accounts-heading" className="text-sm font-semibold text-ink">
           Accounts
         </h2>
         <InviteToSignInForm

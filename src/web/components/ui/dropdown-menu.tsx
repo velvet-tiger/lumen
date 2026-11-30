@@ -10,8 +10,8 @@ import { cn } from '../../lib/cn.ts'
  */
 
 const itemClasses =
-  'relative flex min-h-9 cursor-default items-center gap-2 rounded-sm px-2 py-1.5 text-sm outline-none select-none ' +
-  'data-[highlighted]:bg-accent-soft data-[highlighted]:text-ink data-[disabled]:pointer-events-none data-[disabled]:opacity-50 ' +
+  'relative flex min-h-9 cursor-default items-center gap-2 rounded-lg px-2 py-1.5 text-sm outline-none select-none ' +
+  'data-[highlighted]:bg-sidebar-hover data-[highlighted]:text-ink data-[disabled]:pointer-events-none data-[disabled]:opacity-50 ' +
   '[&_svg]:pointer-events-none [&_svg]:size-4 [&_svg]:shrink-0'
 
 export const DropdownMenu = DropdownMenuPrimitive.Root
@@ -31,7 +31,7 @@ export function DropdownMenuContent({
         data-slot="dropdown-menu-content"
         sideOffset={sideOffset}
         className={cn(
-          'z-50 min-w-48 overflow-hidden rounded-md border border-border bg-popover p-1 text-popover-foreground shadow-lg',
+          'motion-pop z-50 min-w-48 overflow-hidden rounded-lg bg-popover p-1 text-popover-foreground shadow-[0_2px_8px_rgb(0_0_0/0.06)] ring-1 ring-black/[0.04]',
           className,
         )}
         {...props}

@@ -47,12 +47,18 @@ export function WorkspaceSwitcher({ workspaces, current, section, onNavigate }: 
 
   return (
     <DropdownMenu>
-      <DropdownMenuTrigger className="flex min-h-12 w-full items-center gap-3 rounded-md px-3 py-2 text-left hover:bg-sidebar-hover focus-visible:outline-2 focus-visible:outline-ring data-[state=open]:bg-sidebar-hover">
-        <span className="flex min-w-0 flex-1 flex-col">
-          <span className="text-xs text-sidebar-muted">Workspace</span>
-          <span className="truncate font-semibold">{current.name}</span>
+      <DropdownMenuTrigger className="group flex min-h-11 w-full items-center rounded-md text-left focus-visible:outline-2 focus-visible:outline-ring">
+        <span className="flex h-9 w-full items-center gap-2 rounded-md border border-border-strong bg-surface pr-3 pl-1.5 group-hover:bg-sidebar-hover group-data-[state=open]:bg-sidebar-hover">
+          <span
+            aria-hidden="true"
+            className="flex size-6 shrink-0 items-center justify-center rounded-sm bg-neutral-soft text-xs font-medium text-neutral-ink"
+          >
+            {current.name.slice(0, 1)}
+          </span>
+          <span className="sr-only">Workspace</span>
+          <span className="min-w-0 flex-1 truncate font-medium">{current.name}</span>
+          <ChevronsUpDownIcon className="size-4 shrink-0 text-sidebar-muted" aria-hidden="true" />
         </span>
-        <ChevronsUpDownIcon className="size-4 shrink-0 text-sidebar-muted" aria-hidden="true" />
       </DropdownMenuTrigger>
       <DropdownMenuContent
         align="start"

@@ -153,7 +153,7 @@ export function AuditLogPage() {
   return (
     <main className="mx-auto max-w-6xl p-4 sm:p-8">
       <p className="text-sm font-semibold tracking-wide text-accent">Lumen</p>
-      <h1 className="mt-2 text-2xl font-semibold text-ink">Audit log</h1>
+      <h1 className="mt-2 text-2xl font-medium text-ink">Audit log</h1>
       <p className="mt-2 text-ink-muted">Every sign-in, invitation and workspace change. Entries cannot be changed or deleted.</p>
 
       {ownedWorkspaces.length > 0 ? (

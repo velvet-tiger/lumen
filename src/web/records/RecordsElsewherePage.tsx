@@ -15,7 +15,7 @@ export function RecordsElsewherePage({ workspace, section, homeSlug }: { readonl
 
   return (
     <div className="mx-auto flex max-w-3xl flex-col gap-3">
-      <h1 tabIndex={-1} className="text-2xl font-semibold text-ink outline-none">
+      <h1 tabIndex={-1} className="text-2xl font-medium text-ink outline-none">
         {section.label} in {workspace.name}
       </h1>
       <p className="text-ink">

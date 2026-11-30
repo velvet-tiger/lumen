@@ -19,7 +19,7 @@ export function PersonOwnedPanel({ recordId }: { readonly recordId: string }) {
 
   return (
     <section aria-labelledby="owns-heading" className="flex flex-col gap-2">
-      <h2 id="owns-heading" className="text-lg font-semibold text-ink">
+      <h2 id="owns-heading" className="text-sm font-semibold text-ink">
         Owns
       </h2>
       {page.state.kind === 'loaded' ? <OwnedList page={page.state.value} /> : <ReadStatus state={page.state} what="what this person owns" />}
@@ -34,9 +34,9 @@ function OwnedList({ page }: { readonly page: PersonPage }) {
         {page.hasAccount ? 'A Lumen account uses this work email.' : 'No Lumen account uses this work email yet.'}
       </p>
       {page.owned.length === 0 ? (
-        <p className="rounded-lg border border-border p-4 text-ink-muted">Owns no current records in the workspaces you can see.</p>
+        <p className="rounded-lg border border-border bg-surface p-5 text-ink-muted">Owns no current records in the workspaces you can see.</p>
       ) : (
-        <ul className="flex flex-col divide-y divide-border rounded-lg border border-border">
+        <ul className="flex flex-col divide-y divide-border rounded-lg border border-border bg-surface">
           {page.owned.map((owned) => {
             const section = sectionForRecordType(owned.type)
 
