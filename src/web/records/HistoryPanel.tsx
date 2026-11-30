@@ -14,7 +14,7 @@ import { actorLabel, hiddenRevisionsLabel, isLinkSource, surfaceLabel } from './
 import { fetchRevisions, revertRecord } from './recordApi.ts'
 import type { LumenRecord, OwnerCandidate, RevisionSummary } from './recordApi.ts'
 import { formatTime } from './recordLabels.ts'
-import { recordRefusalMessage } from './recordMessages.ts'
+import { recordRefusalMessage, revertRefusalMessage } from './recordMessages.ts'
 import { RevisionCompare } from './RevisionCompare.tsx'
 
 interface HistoryProps {
@@ -78,7 +78,7 @@ export function HistoryPanel({ workspaceSlug, record, controls, candidates, writ
       } else if (result.kind === 'stale') {
         setNotice({ tone: 'error', text: `${recordRefusalMessage('stale')} The newer version is shown now.` })
       } else {
-        setNotice({ tone: 'error', text: recordRefusalMessage(result.error) })
+        setNotice({ tone: 'error', text: revertRefusalMessage(result.error, result.issues) })
         return
       }
     } catch (error: unknown) {

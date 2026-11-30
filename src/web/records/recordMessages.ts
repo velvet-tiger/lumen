@@ -141,3 +141,23 @@ export const KNOWN_HANDBOOK_REFUSAL_CODES: readonly string[] = [...HANDBOOK_MESS
 export function handbookRefusalMessage(code: string): string {
   return HANDBOOK_MESSAGES.get(code) ?? recordRefusalMessage(code)
 }
+
+/**
+ * What to tell a person when a revert from the History panel is refused.
+ * A revert sends no form, so the record messages that point at the form
+ * have their own wording here. Any other code falls back to the record
+ * messages.
+ */
+const REVERT_MESSAGE_TABLE: Readonly<Record<string, string>> = {
+  invalid_input: 'That revision no longer fits this kind of record, so it cannot be restored. Edit the record instead.',
+  slug_taken: 'Another record of this kind now has that revision’s short name, so it cannot be restored. Edit the record instead.',
+  not_found: 'Lumen could not find that revision, or the record. It may have been removed, or you may no longer have access.',
+  no_change: 'The record is at that revision now, so there is nothing to revert.',
+}
+
+const REVERT_MESSAGES: ReadonlyMap<string, string> = new Map(Object.entries(REVERT_MESSAGE_TABLE))
+
+/** A readable message for a refused revert, with what the server said is wrong, when it said anything. */
+export function revertRefusalMessage(code: string, issues: readonly { readonly message: string }[]): string {
+  return [REVERT_MESSAGES.get(code) ?? recordRefusalMessage(code), ...issues.map((issue) => issue.message)].join(' ')
+}

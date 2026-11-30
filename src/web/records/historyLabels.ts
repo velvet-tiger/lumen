@@ -18,13 +18,32 @@ export function surfaceLabel(surface: string): string {
   return SURFACE_LABELS.get(surface) ?? surface
 }
 
-/** Who made a revision: the account's name now, or what kind of actor it was when there is no name. */
+/** Each actor kind in words, for a revision with no account name to show. */
+const ACTOR_KIND_LABELS: ReadonlyMap<string, string> = new Map([
+  ['account', 'An account that no longer exists'],
+  ['api_key', 'An API key'],
+  ['oauth_client', 'An OAuth client'],
+  ['operator', 'Someone at the command line'],
+  ['system', 'Lumen'],
+])
+
+/** How a credential acting for an account is named after the account. */
+const CREDENTIAL_SUFFIXES: ReadonlyMap<string, string> = new Map([
+  ['api_key', ' (API key)'],
+  ['oauth_client', ' (OAuth client)'],
+])
+
+/**
+ * Who made a revision: the account's name now, with the credential when one
+ * acted for the account, or the kind of actor when there is no name. An
+ * unknown kind shows as it is.
+ */
 export function actorLabel(actor: RevisionSummary['actor']): string {
   if (actor.name !== null) {
-    return actor.name
+    return `${actor.name}${CREDENTIAL_SUFFIXES.get(actor.kind) ?? ''}`
   }
 
-  return actor.kind === 'system' ? 'Lumen' : 'An account that no longer exists'
+  return ACTOR_KIND_LABELS.get(actor.kind) ?? actor.kind
 }
 
 /** True for a source the browser may open as a link: an http or https address. Anything else, such as a file path or a ticket id, shows as text. */

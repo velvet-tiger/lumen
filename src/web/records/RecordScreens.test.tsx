@@ -906,6 +906,48 @@ describe('the history', () => {
     expect(await screen.findByRole('alert')).toHaveTextContent('One of the tags is not in this workspace’s list, or is archived.')
   })
 
+  it('says why a revert was refused in the History panel’s own words, with what the server found', async () => {
+    const api = widgetApi()
+    api.on('POST', '/v1/workspaces/alpha/records/w-1/revert', () =>
+      Response.json(
+        { error: 'invalid_input', issues: [{ path: 'toRevision', message: 'Revision 1 no longer fits this kind of record (invalid_fields). Edit the record instead.' }] },
+        { status: 400 },
+      ),
+    )
+    const { user } = renderApp(fakeSessionSource({ session }), '/w/alpha/projects/w-1')
+
+    const history = within(await screen.findByRole('region', { name: 'History' }))
+    await user.click(within(await history.findByRole('listitem', { name: 'Revision 1' })).getByRole('button', { name: 'Revert to this revision' }))
+    await user.click(within(await screen.findByRole('dialog', { name: 'Revert to revision 1?' })).getByRole('button', { name: 'Revert' }))
+
+    const alert = await screen.findByRole('alert')
+    expect(alert).toHaveTextContent('That revision no longer fits this kind of record, so it cannot be restored.')
+    expect(alert).toHaveTextContent('Revision 1 no longer fits this kind of record (invalid_fields).')
+    expect(alert).not.toHaveTextContent('Check the form')
+
+    api.on('POST', '/v1/workspaces/alpha/records/w-1/revert', () => refusal(409, 'slug_taken'))
+    await user.click(within(history.getByRole('listitem', { name: 'Revision 2' })).getByRole('button', { name: 'Revert to this revision' }))
+    await user.click(within(await screen.findByRole('dialog', { name: 'Revert to revision 2?' })).getByRole('button', { name: 'Revert' }))
+    expect(await screen.findByText(/now has that revision’s short name/u)).toBeInTheDocument()
+    expect(screen.getByRole('alert')).not.toHaveTextContent('Change the title')
+  })
+
+  it('says a body changed too much to show line by line, rather than freezing', async () => {
+    const api = widgetApi()
+    const lines = (prefix: string) => Array.from({ length: 2_000 }, (_, index) => `${prefix} ${index}`).join('\n')
+    api.on('GET', '/v1/workspaces/alpha/records/w-1/revisions/1', () => Response.json({ revision: fullRevision(1, { body: lines('old') }) }))
+    api.on('GET', '/v1/workspaces/alpha/records/w-1/revisions/2', () => Response.json({ revision: fullRevision(2, { body: lines('new') }) }))
+    const { user } = renderApp(fakeSessionSource({ session }), '/w/alpha/projects/w-1')
+
+    const history = within(await screen.findByRole('region', { name: 'History' }))
+    await user.click(within(await history.findByRole('listitem', { name: 'Revision 2' })).getByRole('checkbox', { name: 'Compare' }))
+    await user.click(within(history.getByRole('listitem', { name: 'Revision 1' })).getByRole('checkbox', { name: 'Compare' }))
+
+    const compare = within(await screen.findByRole('region', { name: 'Changes from revision 1 to revision 2' }))
+    expect(await compare.findByText(/The body changed too much to show line by line/u)).toBeInTheDocument()
+    expect(compare.queryByLabelText('Body changes')).toBeNull()
+  })
+
   it('offers no revert on an archived record', async () => {
     const api = widgetApi()
     api.on('GET', '/v1/workspaces/alpha/records/w-1', () => Response.json({ record: widget({ archivedAt: '2026-11-25T00:00:00.000Z' }) }))

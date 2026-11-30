@@ -1,9 +1,9 @@
-import { diffLines } from 'diff'
 import type { ReactNode } from 'react'
 
 import type { ApiResult } from '../api/request.ts'
 import { useApiRead } from '../api/useApiRead.ts'
 import { ReadStatus } from '../components/ReadStatus.tsx'
+import { bodyLineDiff } from './bodyDiff.ts'
 import type { FieldControl } from './fieldControls.ts'
 import { humanise } from './fieldControls.ts'
 import { FieldValue } from './FieldValue.tsx'
@@ -171,7 +171,16 @@ function Comparison({
 
 /** The body's lines, each marked as removed, added or kept. Removed lines are struck through, added ones underlined, so the change reads without colour. */
 function BodyDiff({ before, after }: { readonly before: string; readonly after: string }) {
-  const parts = diffLines(before, after)
+  const parts = bodyLineDiff(before, after)
+
+  if (parts === null) {
+    return (
+      <div className="flex flex-col gap-1">
+        <span className="font-medium text-ink-muted">Body</span>
+        <p className="text-ink-muted">The body changed too much to show line by line.</p>
+      </div>
+    )
+  }
 
   return (
     <div className="flex flex-col gap-1">
