@@ -28,7 +28,7 @@ const documentationLinkSchema = z
 
 const projectFieldsSchema = z
   .object({
-    summary: multilineText(z.string().trim().max(PROJECT_SUMMARY_MAX_CHARACTERS))
+    summary: multilineText(z.string().trim().min(1).max(PROJECT_SUMMARY_MAX_CHARACTERS))
       .optional()
       .meta({ title: 'Summary', description: 'One paragraph on what the project is.', ...MULTILINE }),
     documentationLinks: z

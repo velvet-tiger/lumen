@@ -58,6 +58,11 @@ describe('the Project type', () => {
     }
   })
 
+  it('refuses a summary of only spaces, rather than storing it empty', () => {
+    expect(checkFields(PROJECT_TYPE, { summary: '   ' })).toMatchObject({ kind: 'invalid', issues: [{ path: 'fields.summary' }] })
+    expect(checkFields(PROJECT_TYPE, { summary: 'One paragraph.' })).toEqual({ kind: 'valid', fields: { summary: 'One paragraph.' } })
+  })
+
   it('is in the production registry, and describes its fields for a generic form', () => {
     const described = describeRecordType(RECORD_TYPES, 'project')
 

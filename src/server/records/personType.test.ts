@@ -59,6 +59,15 @@ describe('the Person type', () => {
     expect(path({ startDate: '2026-02-01', endDate: '2026-02-01' })).toBe('valid')
   })
 
+  it('refuses a title, team or location of only spaces, rather than storing it empty', () => {
+    for (const key of ['title', 'team', 'location']) {
+      expect(checkFields(PERSON_TYPE, { email: 'alex@example.com', [key]: '   ' }), key).toMatchObject({
+        kind: 'invalid',
+        issues: [{ path: `fields.${key}` }],
+      })
+    }
+  })
+
   it('knows time zone names', () => {
     expect(isTimeZoneName('Australia/Sydney')).toBe(true)
     expect(isTimeZoneName('UTC')).toBe(true)

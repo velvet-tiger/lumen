@@ -44,6 +44,18 @@ describe('a payment method', () => {
   })
 })
 
+describe('blank optional text', () => {
+  it('refuses text of only spaces in each optional text field, rather than storing it empty', () => {
+    for (const key of ['usedFor', 'paymentMethod']) {
+      expect(issuesOf({ ...minimal, [key]: '   ' }), key).toEqual([`fields.${key}`])
+    }
+
+    expect(issuesOf({ ...minimal, breachNotificationTerms: '  \n  ' })).toEqual(['fields.breachNotificationTerms'])
+    expect(issuesOf({ ...minimal, certifications: [{ kind: 'soc_2', detail: '   ' }] })).toEqual(['fields.certifications.0.detail'])
+    expect(issuesOf({ ...minimal, usedFor: 'Email sending' })).toBe('valid')
+  })
+})
+
 describe('the Vendor type', () => {
   it('needs an owner and a classification, and has the plan’s statuses', () => {
     expect(VENDOR_TYPE.statuses).toEqual(['evaluating', 'active', 'ending', 'ended'])
