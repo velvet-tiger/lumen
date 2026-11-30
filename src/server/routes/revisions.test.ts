@@ -178,11 +178,12 @@ describe('GET .../records/:id/revisions', () => {
     const w = await world('rev-route-refusals')
     const path = (suffix: string) => recordsPath(w.workspace.slug, `/${w.noteId}${suffix}`)
 
-    for (const query of ['?limit=0', '?limit=abc', '?cursor=x', '?limit=1&limit=2', '?colour=red']) {
+    for (const query of ['?limit=0', '?limit=abc', '?cursor=x', '?cursor=9999999999', '?limit=1&limit=2', '?colour=red']) {
       expect((await w.app.request(path(`/revisions${query}`), as(w.viewer))).status, query).toBe(400)
     }
 
-    for (const suffix of ['/revisions/0', '/revisions/abc', '/revisions/9']) {
+    // Past the largest revision Postgres stores is a missing revision, not a failed query.
+    for (const suffix of ['/revisions/0', '/revisions/abc', '/revisions/9', '/revisions/9999999999']) {
       expect((await w.app.request(path(suffix), as(w.viewer))).status, suffix).toBe(404)
     }
 
@@ -212,6 +213,7 @@ describe('POST .../records/:id/revert', () => {
     expect((await revert(w.editor, { toRevision: 1 }, {})).status).toBe(428)
     expect((await revert(w.editor, { toRevision: 1 }, { 'if-match': 'one' })).status).toBe(400)
     expect((await revert(w.editor, { toRevision: '1' }, ifMatch(1))).status).toBe(400)
+    expect((await revert(w.editor, { toRevision: 9_999_999_999 }, ifMatch(1))).status).toBe(400)
 
     const stale = await revert(w.editor, { toRevision: 1 }, ifMatch(5))
     expect(stale.status).toBe(409)

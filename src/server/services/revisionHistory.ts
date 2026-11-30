@@ -77,6 +77,9 @@ export interface ListRevisionsInput {
 export const REVISION_PAGE_LIMIT_DEFAULT = 50
 export const REVISION_PAGE_LIMIT_MAX = 100
 
+/** The largest revision number: `revision` is a Postgres integer, which refuses anything larger with an error, not a refusal. */
+export const REVISION_NUMBER_MAX = 2_147_483_647
+
 /** A cursor is the last revision number on the page. The longest a revision number gets in text. */
 export const REVISION_CURSOR_MAX_CHARACTERS = 10
 
@@ -84,7 +87,9 @@ const CURSOR_PATTERN = /^[1-9][0-9]{0,9}$/u
 
 /** The revision a cursor names, or null when it is not one this service made. Pure. */
 export function decodeRevisionCursor(cursor: string): number | null {
-  return CURSOR_PATTERN.test(cursor) ? Number(cursor) : null
+  const revision = CURSOR_PATTERN.test(cursor) ? Number(cursor) : null
+
+  return revision !== null && revision <= REVISION_NUMBER_MAX ? revision : null
 }
 
 /** The provenance of a write by `caller`, as its revision records it. Pure. */

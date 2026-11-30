@@ -63,6 +63,7 @@ import {
   readRevisionPage,
   REVISION_CURSOR_MAX_CHARACTERS,
   REVISION_PAGE_LIMIT_DEFAULT,
+  REVISION_NUMBER_MAX,
   REVISION_PAGE_LIMIT_MAX,
   revisionProvenance,
 } from './revisionHistory.ts'
@@ -438,7 +439,7 @@ const ID_MAX_CHARACTERS = 200
 const titleSchema = z.string().trim().min(1).max(RECORD_TITLE_MAX_CHARACTERS)
 const idSchema = z.string().min(1).max(ID_MAX_CHARACTERS)
 const reviewBySchema = storableDateSchema.nullable()
-const revisionSchema = z.number().int().min(1)
+const revisionSchema = z.number().int().min(1).max(REVISION_NUMBER_MAX)
 const bodySchema = z.string().max(RECORD_BODY_MAX_CHARACTERS)
 const tagIdsSchema = z
   .array(idSchema)
