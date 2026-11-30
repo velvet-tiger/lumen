@@ -1,10 +1,16 @@
-import { sql } from 'drizzle-orm'
+import { randomUUID } from 'node:crypto'
+import { readFile } from 'node:fs/promises'
+import { join } from 'node:path'
+
+import { eq, sql } from 'drizzle-orm'
 import { afterAll, beforeAll, describe, expect, it } from 'vitest'
 
 import { connectTestDatabase } from '../testing/database.ts'
 import type { TestDatabase } from '../testing/database.ts'
 import { silentLogger } from '../testing/logger.ts'
-import { runMigrations } from './migrations.ts'
+import { createTestWorkspace } from '../testing/workspaces.ts'
+import { MIGRATIONS_FOLDER, runMigrations } from './migrations.ts'
+import { record, recordRevision, recordTag, tag } from './schema/index.ts'
 
 let database: TestDatabase
 
@@ -88,5 +94,72 @@ describe('the handbook sort key limits (migration 0014)', () => {
     expect(byName.get('page_tree_sort_key_check')?.definition).toContain('length(sort_key) <= 64')
     expect(byName.get('page_tree_sibling_sort_key_unique')?.definition).toContain('UNIQUE NULLS NOT DISTINCT (workspace_id, parent_id, sort_key)')
     expect(byName.get('page_tree_sibling_sort_key_unique')?.condeferrable).toBe(true)
+  })
+})
+
+describe('revisions (migration 0015)', () => {
+  it('keys each revision to its record and workspace, cascading on delete', async () => {
+    const rows = await database.db.execute<{ conname: string; definition: string }>(
+      sql`select conname, pg_get_constraintdef(oid) as definition from pg_constraint where conrelid = 'record_revision'::regclass order by conname`,
+    )
+    const byName = new Map(rows.map((row) => [row.conname, row.definition]))
+
+    expect(byName.get('record_revision_record_fk')).toContain('FOREIGN KEY (record_id, workspace_id) REFERENCES record(id, workspace_id) ON DELETE CASCADE')
+    expect(byName.get('record_revision_pkey')).toContain('PRIMARY KEY (record_id, revision)')
+    expect(byName.get('record_revision_summary_check')).toContain('500')
+  })
+
+  it('gives a record that existed before it one revision, at its current number, with its tags by name', async () => {
+    // The backfill, as the migration runs it, for one record made without a revision, as before 0015.
+    const migration = await readFile(join(MIGRATIONS_FOLDER, '0015_record_revision.sql'), 'utf8')
+    const backfill = migration.split('--> statement-breakpoint').at(-1) ?? ''
+    expect(backfill).toContain('FROM record r;')
+
+    const workspace = await createTestWorkspace(database.db, 'backfill')
+    const recordId = randomUUID()
+    const tagId = randomUUID()
+    const updatedAt = new Date('2026-11-01T00:00:00Z')
+
+    await database.db.insert(record).values({
+      id: recordId,
+      workspaceId: workspace.id,
+      type: 'test_note',
+      title: 'Older record',
+      slug: 'older-record',
+      status: 'draft',
+      body: 'Before history',
+      fields: { topic: 'old' },
+      classification: 'internal',
+      reviewBy: '2027-01-01',
+      revision: 4,
+      archivedAt: updatedAt,
+      updatedAt,
+    })
+    await database.db.insert(tag).values({ id: tagId, workspaceId: workspace.id, name: 'Legacy' })
+    await database.db.insert(recordTag).values({ recordId, tagId, workspaceId: workspace.id })
+
+    // Only this record: every other one in the test database already has its revisions.
+    await database.db.execute(sql.raw(backfill.replace('FROM record r;', `FROM record r WHERE r.id = '${recordId}';`)))
+
+    const rows = await database.db.select().from(recordRevision).where(eq(recordRevision.recordId, recordId))
+
+    expect(rows).toEqual([
+      expect.objectContaining({
+        workspaceId: workspace.id,
+        revision: 4,
+        title: 'Older record',
+        body: 'Before history',
+        fields: { topic: 'old' },
+        reviewBy: '2027-01-01',
+        archived: true,
+        tags: [{ id: tagId, name: 'Legacy' }],
+        actorKind: 'system',
+        actorAccountId: null,
+        surface: 'migration',
+        summary: 'History before revisions were kept is not available',
+        sources: [],
+        createdAt: updatedAt,
+      }),
+    ])
   })
 })

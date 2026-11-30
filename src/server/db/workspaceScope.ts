@@ -5,7 +5,7 @@ import type { EditorOnlyStatus } from '../records/recordTypes.ts'
 import type { WorkspaceRole } from '../workspaceRole.ts'
 import { workspaceRoleSchema } from '../workspaceRole.ts'
 import type { DatabaseExecutor } from './connection.ts'
-import { auditEntry, pageTree, record, recordLink, recordTag, tag, workspace, workspaceInvitation, workspaceMember } from './schema/index.ts'
+import { auditEntry, pageTree, record, recordLink, recordRevision, recordTag, tag, workspace, workspaceInvitation, workspaceMember } from './schema/index.ts'
 
 /**
  * Workspace isolation, in one place (plan §3).
@@ -35,7 +35,7 @@ import { auditEntry, pageTree, record, recordLink, recordTag, tag, workspace, wo
  * equals, so those entries are outside every scope. Only a platform admin
  * reads them (services/audit.ts).
  */
-export const WORKSPACE_OWNED_TABLES = [workspaceMember, workspaceInvitation, auditEntry, record, recordLink, tag, recordTag, pageTree] as const
+export const WORKSPACE_OWNED_TABLES = [workspaceMember, workspaceInvitation, auditEntry, record, recordLink, tag, recordTag, pageTree, recordRevision] as const
 
 export type WorkspaceOwnedTable = (typeof WORKSPACE_OWNED_TABLES)[number]
 
@@ -130,6 +130,27 @@ function notEditorOnlyForViewer(scope: WorkspaceScope): SQL | undefined {
   const editorOnly = or(...statuses.map((entry) => and(eq(record.type, entry.type), eq(record.status, entry.status))))
 
   return sql`not (${inArray(record.workspaceId, viewerWorkspaces)} and ${editorOnly})`
+}
+
+/**
+ * For revisions read joined to their record (ADR-0013): true for a revision a
+ * viewer may not see, because the record was in one of its type's
+ * editor-only statuses when the revision was made, such as a Page's draft.
+ * Only in the workspaces where the caller is a viewer (ADR-0011). A query
+ * lists `not` this and counts this, in the statement that reads the rows,
+ * after `withinScope` on both tables.
+ */
+export function revisionEditorOnlyForViewer(scope: WorkspaceScope): SQL {
+  const viewerWorkspaces = scope.workspaces.filter((candidate) => candidate.role === 'viewer').map((candidate) => candidate.id)
+  const statuses = scope.editorOnlyStatuses ?? []
+
+  if (viewerWorkspaces.length === 0 || statuses.length === 0) {
+    return sql`false`
+  }
+
+  const editorOnly = or(...statuses.map((entry) => and(eq(record.type, entry.type), eq(recordRevision.status, entry.status))))
+
+  return sql`(${inArray(recordRevision.workspaceId, viewerWorkspaces)} and ${editorOnly})`
 }
 
 /**
