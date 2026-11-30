@@ -20,6 +20,8 @@ import { createAuditService } from '../services/audit.ts'
 import type { AuditService } from '../services/audit.ts'
 import { createPlatformAdminService } from '../services/platformAdmin.ts'
 import type { PlatformAdminService } from '../services/platformAdmin.ts'
+import { createHandbookService } from '../services/handbook.ts'
+import type { HandbookService } from '../services/handbook.ts'
 import { createLinkService } from '../services/links.ts'
 import type { LinkService } from '../services/links.ts'
 import { createRecordService } from '../services/records.ts'
@@ -201,6 +203,7 @@ export function createTestApp(
     recordTypes,
     links: createLinkService({ db, registry: recordTypes, logger, now: () => new Date() }),
     tags: createTagService({ db, logger, now: () => new Date() }),
+    handbook: createHandbookService({ db, registry: recordTypes, logger, now: () => new Date() }),
     publicOrigin: config.url,
     webDirectory: null,
   })
@@ -377,6 +380,12 @@ export const noTags: TagService = {
   archive: () => Promise.resolve(notFound),
   restore: () => Promise.resolve(notFound),
   remove: () => Promise.resolve(notFound),
+}
+
+/** A handbook service for tests that never reach a page: every call is not_found. */
+export const noHandbook: HandbookService = {
+  readTree: () => Promise.resolve(notFound),
+  move: () => Promise.resolve(notFound),
 }
 
 /** A registry with no types, for tests that never reach a record. */

@@ -6,12 +6,15 @@ import { findPostgresError } from './workspaceConstraints.ts'
  * caller. Every other violation is a bug and is thrown.
  */
 
-export type RecordConstraintRefusal = 'slug_taken' | 'invalid_owner' | 'owner_in_use' | 'email_taken'
+export type RecordConstraintRefusal = 'slug_taken' | 'invalid_owner' | 'owner_in_use' | 'email_taken' | 'page_has_children'
 
 /** A write that inserts or updates a record, or a hard delete. The owner foreign key means different things in each. */
 export type RecordConstraintContext = 'write' | 'delete'
 
 const OWNER_FOREIGN_KEY = 'record_owner_id_record_id_fk'
+
+/** A Page's parent (`db/schema/pageTree.ts`). */
+const PAGE_PARENT_FOREIGN_KEY = 'page_tree_parent_fk'
 
 /** One work email, one Person (`db/schema/records.ts`). */
 const PERSON_EMAIL_UNIQUE = 'record_person_email_unique'
@@ -47,7 +50,12 @@ export function classifyRecordConstraint(error: unknown, context: RecordConstrai
 
   // On delete, the owner key refuses because another record still names
   // this one as its owner. The service checks first; this is the race.
+  // The parent key refuses because a Page still sits under this one.
   if (context === 'delete') {
+    if (constraint === PAGE_PARENT_FOREIGN_KEY) {
+      return 'page_has_children'
+    }
+
     return constraint === OWNER_FOREIGN_KEY ? 'owner_in_use' : null
   }
 

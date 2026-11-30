@@ -91,6 +91,15 @@ export interface RecordTypeDefinition {
    * them. Left out: none.
    */
   readonly hiddenStatuses?: readonly string[]
+  /**
+   * Statuses only editors and owners of the record's workspace see, such as
+   * a draft handbook page (ADR-0011). To a viewer, a record in one of them
+   * is out of reach on every read, exactly like a record in a workspace they
+   * cannot reach. Left out: none.
+   */
+  readonly editorOnlyStatuses?: readonly string[]
+  /** True: the markdown body must hold something besides spaces. Left out: it may be empty. */
+  readonly bodyRequired?: boolean
 }
 
 /** What `types_list` shows for a type, without its fields. */
@@ -107,6 +116,8 @@ export interface RecordTypeSummary {
   readonly defaultSort: RecordSort
   readonly listColumns: readonly string[]
   readonly hiddenStatuses: readonly string[]
+  readonly editorOnlyStatuses: readonly string[]
+  readonly bodyRequired: boolean
 }
 
 /** What `type_describe` shows: the summary, and the JSON Schema of the fields a write must send. */
@@ -273,6 +284,23 @@ function checkHiddenStatuses(definition: RecordTypeDefinition, problem: (message
   }
 }
 
+/** Each editor-only status must be one of the type's, once, and at least one status must stay visible to viewers. */
+function checkEditorOnlyStatuses(definition: RecordTypeDefinition, problem: (message: string) => InvalidRecordTypeError): void {
+  const editorOnly = definition.editorOnlyStatuses ?? []
+
+  if (new Set(editorOnly).size !== editorOnly.length) {
+    throw problem('the editor-only statuses may not repeat a status')
+  }
+
+  if (!editorOnly.every((status) => definition.statuses.includes(status))) {
+    throw problem('each editor-only status must be one of the type’s statuses')
+  }
+
+  if (editorOnly.length === definition.statuses.length) {
+    throw problem('at least one status must not be editor-only, or viewers could never see a record of this type')
+  }
+}
+
 function checkDefinition(definition: RecordTypeDefinition): void {
   const problem = (message: string) => new InvalidRecordTypeError(`Record type "${definition.name}": ${message}`)
 
@@ -298,6 +326,7 @@ function checkDefinition(definition: RecordTypeDefinition): void {
 
   checkLinks(definition.links, problem)
   checkHiddenStatuses(definition, problem)
+  checkEditorOnlyStatuses(definition, problem)
 
   let schema: z.core.JSONSchema.BaseSchema
 
@@ -351,7 +380,20 @@ function summarise(definition: RecordTypeDefinition): RecordTypeSummary {
     defaultSort: definition.defaultSort ?? 'updated',
     listColumns: [...(definition.listColumns ?? [])],
     hiddenStatuses: [...(definition.hiddenStatuses ?? [])],
+    editorOnlyStatuses: [...(definition.editorOnlyStatuses ?? [])],
+    bodyRequired: definition.bodyRequired ?? false,
   }
+}
+
+/** A type and one of its editor-only statuses. */
+export interface EditorOnlyStatus {
+  readonly type: string
+  readonly status: string
+}
+
+/** Every type's editor-only statuses, for the workspace scope to keep from viewers (ADR-0011). Pure. */
+export function editorOnlyStatusesOf(registry: RecordTypeRegistry): readonly EditorOnlyStatus[] {
+  return registry.types.flatMap((definition) => (definition.editorOnlyStatuses ?? []).map((status) => ({ type: definition.name, status })))
 }
 
 /** Every type, for `types_list`. Pure. */

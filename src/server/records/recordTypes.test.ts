@@ -5,7 +5,7 @@ import { TEST_NOTE_TYPE, TEST_PERSON_TYPE, testRecordTypes } from '../testing/re
 import { PERSON_PICKER } from './fieldWidgets.ts'
 import { addMonths, calendarDate } from './reviewDate.ts'
 import { RECORD_TYPES } from './registry.ts'
-import { createRecordTypeRegistry, describeRecordType, InvalidRecordTypeError, listRecordTypes } from './recordTypes.ts'
+import { createRecordTypeRegistry, describeRecordType, editorOnlyStatusesOf, InvalidRecordTypeError, listRecordTypes } from './recordTypes.ts'
 import type { RecordTypeDefinition } from './recordTypes.ts'
 import { slugFromTitle } from './slug.ts'
 
@@ -45,12 +45,35 @@ describe('the record type registry', () => {
     expect(listed[0]).not.toHaveProperty('fields')
   })
 
-  it('runs in production with Project, Person, Vendor and System (LIT-29, LIT-31, LIT-28, LIT-30)', () => {
-    expect(listRecordTypes(RECORD_TYPES).map((type) => type.name)).toEqual(['project', 'person', 'vendor', 'system'])
+  it('runs in production with Project, Person, Vendor, System and Page (LIT-29, LIT-31, LIT-28, LIT-30, LIT-27)', () => {
+    expect(listRecordTypes(RECORD_TYPES).map((type) => type.name)).toEqual(['project', 'person', 'vendor', 'system', 'page'])
   })
 
   it('gives a type with no sorts or columns of its own the built-in order and no columns', () => {
-    expect(listRecordTypes(testRecordTypes)[0]).toMatchObject({ sortableDateFields: [], defaultSort: 'updated', listColumns: [], hiddenStatuses: [] })
+    expect(listRecordTypes(testRecordTypes)[0]).toMatchObject({
+      sortableDateFields: [],
+      defaultSort: 'updated',
+      listColumns: [],
+      hiddenStatuses: [],
+      editorOnlyStatuses: [],
+      bodyRequired: false,
+    })
+  })
+
+  it('accepts editor-only statuses the type declares, and refuses an unknown one, a repeat, or keeping every status from viewers', () => {
+    const build = (editorOnlyStatuses: readonly string[]) => () => createRecordTypeRegistry([{ ...TEST_PERSON_TYPE, editorOnlyStatuses }])
+    const registry = createRecordTypeRegistry([{ ...TEST_PERSON_TYPE, editorOnlyStatuses: ['former'] }])
+
+    expect(listRecordTypes(registry)[0]?.editorOnlyStatuses).toEqual(['former'])
+    expect(editorOnlyStatusesOf(registry)).toEqual([{ type: 'person', status: 'former' }])
+    expect(build(['gone'])).toThrow(InvalidRecordTypeError)
+    expect(build(['former', 'former'])).toThrow(InvalidRecordTypeError)
+    expect(build(['current', 'former'])).toThrow(InvalidRecordTypeError)
+    expect(build([])).not.toThrow()
+  })
+
+  it('keeps draft pages, and nothing else, from viewers in production', () => {
+    expect(editorOnlyStatusesOf(RECORD_TYPES)).toEqual([{ type: 'page', status: 'draft' }])
   })
 
   it('accepts date fields to sort on, a default sort and list columns that name the type’s own fields', () => {

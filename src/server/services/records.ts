@@ -7,6 +7,8 @@ import { recordAuditEntry } from '../audit/record.ts'
 import { isPlatformAdmin, lockPlatformAdminForShare } from '../auth/platformAdmins.ts'
 import { drizzleAuditWriter } from '../db/auditWrites.ts'
 import { countLinksForPlatformAdmin } from '../db/linkReads.ts'
+import { hasChildPagesForPlatformAdmin } from '../db/pageTreeReads.ts'
+import { insertPagePlacement } from '../db/pageTreeWrites.ts'
 import type { Database, DatabaseExecutor } from '../db/connection.ts'
 import { classifyRecordConstraint } from '../db/recordConstraints.ts'
 import type { RecordConstraintContext } from '../db/recordConstraints.ts'
@@ -38,15 +40,18 @@ import type { Classification } from '../records/classification.ts'
 import { PERSON_PICKER_KEYWORD } from '../records/fieldWidgets.ts'
 import { managerChainReaches } from '../records/personRules.ts'
 import { PERSON_DIRECTORY_SLUG } from '../records/personType.ts'
-import { checkFields, envelopeRefusal, RECORD_BODY_MAX_CHARACTERS, toRecordIssues } from '../records/recordRules.ts'
+import { PAGE_RECORD_TYPE } from '../records/pageType.ts'
+import { bodyMissing, checkFields, envelopeRefusal, RECORD_BODY_MAX_CHARACTERS, toRecordIssues } from '../records/recordRules.ts'
 import type { EnvelopeRefusal, RecordIssue } from '../records/recordRules.ts'
 import { fieldSort, fieldSortKey, isRecordSort } from '../records/recordSorts.ts'
-import { PERSON_RECORD_TYPE } from '../records/recordTypes.ts'
+import { editorOnlyStatusesOf, PERSON_RECORD_TYPE } from '../records/recordTypes.ts'
 import type { RecordFields, RecordTypeDefinition, RecordTypeRegistry } from '../records/recordTypes.ts'
 import { addMonths } from '../records/reviewDate.ts'
 import { recordSlugSchema, slugFromTitle } from '../records/slug.ts'
 import { findTextProblem, storableDateSchema } from '../records/textRules.ts'
 import { isRealTime } from './audit.ts'
+import { placePage } from './pagePlacement.ts'
+import type { PlacementRefusal } from './pagePlacement.ts'
 import type { SignedInAccount } from './session.ts'
 
 /**
@@ -81,6 +86,16 @@ import type { SignedInAccount } from './session.ts'
  * workspace only. A tag being added must not be archived; one the record
  * already has stays when it is archived. The workspace's tag list is its own
  * service (`services/tags.ts`).
+ *
+ * A Page is placed in its workspace's handbook tree in the same transaction
+ * as its create: under `parentId`, last among its siblings, or last at the
+ * top. Moves are the handbook service's (`services/handbook.ts`); an update
+ * cannot change where a Page sits. A Page that is still a parent cannot be
+ * hard-deleted.
+ *
+ * A record in a status its type keeps for editors, such as a draft Page, is
+ * out of a viewer's reach on every read, through the workspace scope
+ * (ADR-0011).
  *
  * Links are their own service (`services/links.ts`). A hard delete removes
  * every link touching the record and counts them in its audit entry. It
@@ -130,6 +145,12 @@ export type RecordRefusal =
   | 'manager_in_use'
   /** Hard delete: a record of another type names this Person in a Person field, such as a Vendor's reviewer. */
   | 'person_field_in_use'
+  /** The type needs a body, and the body is empty. */
+  | 'body_required'
+  /** A Page's parent is not a current Page in the same workspace. */
+  | 'invalid_parent'
+  /** Hard delete: other Pages sit under this one. Move them first. */
+  | 'page_has_children'
   /** The body or the fields are over their size limit. `issues` says which. */
   | 'too_large'
   /** The fields break the type's schema. `issues` says where. */
@@ -212,6 +233,8 @@ export interface CreateRecordInput {
   readonly reviewBy?: string | null
   /** Current tags of the record's workspace, at most RECORD_TAGS_MAX, each once. None when left out. */
   readonly tagIds?: readonly string[]
+  /** Pages only: the current Page in the same workspace it sits under. Null or left out: the top of the handbook. */
+  readonly parentId?: string | null
 }
 
 /** Only what is given changes. `fields` and `tagIds` each replace the whole. */
@@ -383,6 +406,7 @@ const createInputSchema = z
     classification: classificationSchema.nullable().optional(),
     reviewBy: reviewBySchema.optional(),
     tagIds: tagIdsSchema.optional(),
+    parentId: idSchema.nullable().optional(),
   })
   .strict()
 
@@ -495,8 +519,13 @@ interface Reached {
 }
 
 /** The workspace, if the caller can reach it, or why not. Writes need editor or owner. */
-async function reach(db: Database, caller: RecordCaller, workspaceSlug: string, access: 'read' | 'write'): Promise<RecordOutcome<Reached>> {
-  const scope = await loadWorkspaceScope(db, caller.account.id)
+async function reach(
+  dependencies: Pick<RecordServiceDependencies, 'db' | 'registry'>,
+  caller: RecordCaller,
+  workspaceSlug: string,
+  access: 'read' | 'write',
+): Promise<RecordOutcome<Reached>> {
+  const scope = await loadWorkspaceScope(dependencies.db, caller.account.id, editorOnlyStatusesOf(dependencies.registry))
   const workspace = findReachableWorkspace(scope, workspaceSlug)
 
   if (workspace === null) {
@@ -817,6 +846,27 @@ export function createRecordService(dependencies: RecordServiceDependencies): Re
 
 type CreateInput = z.infer<typeof createInputSchema>
 
+/** What a new Page's create refuses for each placement problem. A new Page cannot be its own ancestor or need a sibling. */
+const CREATE_PLACEMENT_REFUSALS: Readonly<Record<PlacementRefusal, RecordRefusal>> = {
+  invalid_parent: 'invalid_parent',
+  // Only a current Page can be a parent.
+  archived_parent: 'invalid_parent',
+  page_cycle: 'invalid_parent',
+  not_a_sibling: 'invalid_input',
+}
+
+/** A new Page's key, last under `parentId`, or why it may not go there. Inside the create's transaction, under the tree lock. */
+async function newPagePlacement(
+  tx: DatabaseExecutor,
+  scope: WorkspaceScope,
+  row: NewRecordRow,
+  parentId: string | null,
+): Promise<{ readonly kind: 'placed'; readonly sortKey: string } | { readonly kind: 'refused'; readonly refusal: RecordRefusal }> {
+  const placed = await placePage(tx, scope, { workspaceId: row.workspaceId, pageId: row.id, parentId, beforeId: null })
+
+  return placed.kind === 'placed' ? placed : { kind: 'refused', refusal: CREATE_PLACEMENT_REFUSALS[placed.refusal] }
+}
+
 /** The row a create would insert, or why it may not. Reads only: the owner's type. */
 async function prepareCreate(
   dependencies: RecordServiceDependencies,
@@ -835,6 +885,10 @@ async function prepareCreate(
 
   if (envelopeProblem !== null) {
     return refused(envelopeProblem)
+  }
+
+  if (bodyMissing(definition, input.body)) {
+    return refused('body_required', [{ path: 'body', message: 'Write the page’s text' }])
   }
 
   const fields = checkFields(definition, input.fields)
@@ -892,7 +946,7 @@ async function createRecord(
     return parsed
   }
 
-  const reached = await reach(db, caller, workspaceSlug, 'write')
+  const reached = await reach(dependencies, caller, workspaceSlug, 'write')
 
   if (reached.kind === 'refused') {
     return reached
@@ -902,6 +956,10 @@ async function createRecord(
 
   if (definition === null) {
     return refused('unknown_type')
+  }
+
+  if (parsed.value.parentId !== undefined && definition.name !== PAGE_RECORD_TYPE) {
+    return refused('invalid_input', [{ path: 'parentId', message: 'Only a page sits in the handbook tree' }])
   }
 
   const prepared = await prepareCreate(dependencies, reached.value.workspace.id, definition, parsed.value)
@@ -932,7 +990,17 @@ async function createRecord(
         return { kind: 'refused', refusal: tagProblem }
       }
 
+      const placement = definition.name === PAGE_RECORD_TYPE ? await newPagePlacement(tx, scope, prepared.value.row, parsed.value.parentId ?? null) : null
+
+      if (placement?.kind === 'refused') {
+        return placement
+      }
+
       const row = await insertRecord(tx, prepared.value.row)
+
+      if (placement !== null) {
+        await insertPagePlacement(tx, { workspaceId: row.workspaceId, pageId: row.id, parentId: parsed.value.parentId ?? null, sortKey: placement.sortKey })
+      }
 
       await replaceRecordTags(tx, scope, { workspaceId: row.workspaceId, recordId: row.id }, tagIds)
       await recordAuditEntry(drizzleAuditWriter(tx), auditEntryFor(caller, 'record.created', row))
@@ -991,7 +1059,7 @@ async function getRecord(
   workspaceSlug: string,
   recordId: string,
 ): Promise<RecordOutcome<RecordView>> {
-  const reached = await reach(dependencies.db, caller, workspaceSlug, 'read')
+  const reached = await reach(dependencies, caller, workspaceSlug, 'read')
 
   if (reached.kind === 'refused') {
     return reached
@@ -1174,7 +1242,7 @@ async function listRecordPage(
     return refused('invalid_cursor')
   }
 
-  const reached = await reach(db, caller, workspaceSlug, 'read')
+  const reached = await reach(dependencies, caller, workspaceSlug, 'read')
 
   if (reached.kind === 'refused') {
     return reached
@@ -1209,7 +1277,7 @@ async function listRecordPage(
 }
 
 async function listOwnerCandidates(dependencies: RecordServiceDependencies, caller: RecordCaller): Promise<readonly OwnerCandidateView[]> {
-  const scope = await loadWorkspaceScope(dependencies.db, caller.account.id)
+  const scope = await loadWorkspaceScope(dependencies.db, caller.account.id, editorOnlyStatusesOf(dependencies.registry))
   const persons = await listDirectoryPersonNames(dependencies.db, scope, OWNER_CANDIDATES_MAX)
 
   return persons.map((person) => ({
@@ -1222,7 +1290,7 @@ async function listOwnerCandidates(dependencies: RecordServiceDependencies, call
 /** A Person's record, what they own in the workspaces the caller reaches, and whether an account signs in with their address. */
 async function getPerson(dependencies: RecordServiceDependencies, caller: RecordCaller, recordId: string): Promise<RecordOutcome<PersonPage>> {
   const { db, registry } = dependencies
-  const reached = await reach(db, caller, PERSON_DIRECTORY_SLUG, 'read')
+  const reached = await reach(dependencies, caller, PERSON_DIRECTORY_SLUG, 'read')
 
   if (reached.kind === 'refused') {
     return reached
@@ -1273,7 +1341,7 @@ async function reachForChange(
   recordId: string,
   expectedRevision: number,
 ): Promise<RecordWriteOutcome<ChangeTarget>> {
-  const reached = await reach(dependencies.db, caller, workspaceSlug, 'write')
+  const reached = await reach(dependencies, caller, workspaceSlug, 'write')
 
   if (reached.kind === 'refused') {
     return reached
@@ -1394,6 +1462,11 @@ async function prepareChanges(
 
   if (envelopeProblem !== null) {
     return refused(envelopeProblem)
+  }
+
+  // Only a body being changed is checked, so editing other fields never fails on an old value.
+  if (changes.body !== undefined && bodyMissing(definition, changes.body)) {
+    return refused('body_required', [{ path: 'body', message: 'Write the page’s text' }])
   }
 
   const fields = changes.fields === undefined ? null : checkFields(definition, changes.fields)
@@ -1573,6 +1646,12 @@ async function hardDeleteRecord(
       // Counted before the delete, whose cascade removes them. The record is locked first, so
       // no link to or from it can be made or removed between the count and the delete.
       await lockRecordForUpdateForPlatformAdmin(tx, recordId)
+
+      // An archived Page can gain no child (`services/pagePlacement.ts`), so this holds until the delete. The parent key refuses anyway.
+      if (await hasChildPagesForPlatformAdmin(tx, recordId)) {
+        return { kind: 'refused', refusal: 'page_has_children' }
+      }
+
       const links = await countLinksForPlatformAdmin(tx, recordId)
       const row = await deleteArchivedRecordAtRevision(tx, recordId, expectedRevision)
 

@@ -26,7 +26,7 @@ import { WORKSPACES_PATH } from './workspaces.ts'
  *   GET   /v1/workspaces/:slug/records                     a page of records; `tag=<id>` keeps those with that tag;
  *                                                          `sort=field:<name>` sorts on a type's sortable date field;
  *                                                          `includeHidden=true` shows a type's hidden statuses
- *   POST  /v1/workspaces/:slug/records                     create one
+ *   POST  /v1/workspaces/:slug/records                     create one; a page may name `parentId`
  *   GET   /v1/workspaces/:slug/records/:id                 one record, with its revision as the ETag
  *   PATCH /v1/workspaces/:slug/records/:id                 change it; needs If-Match
  *   POST  /v1/workspaces/:slug/records/:id/archive         archive it; needs If-Match
@@ -105,6 +105,10 @@ export const RECORD_REFUSAL_STATUSES = {
   already_archived: 409,
   not_archived: 409,
   invalid_cursor: 400,
+  body_required: 422,
+  invalid_parent: 422,
+  // Hard delete only, which has no route here.
+  page_has_children: 409,
 } as const satisfies Record<RecordRefusal, number>
 
 /** Codes the record routes answer with besides the service's refusals. Exported for the UI messages test. */
@@ -128,6 +132,7 @@ const createBodySchema = z
     classification: z.string().nullable().exactOptional(),
     reviewBy: z.string().nullable().exactOptional(),
     tagIds: z.array(z.string()).exactOptional(),
+    parentId: z.string().nullable().exactOptional(),
   })
   .strict()
 
@@ -238,8 +243,8 @@ function writeResponse(c: Context, outcome: RecordWriteOutcome<RecordView>): Res
 
 type Revision = { readonly kind: 'revision'; readonly revision: number } | { readonly kind: 'response'; readonly response: Response }
 
-/** The revision `If-Match` names, or the answer when it names none. */
-function expectedRevision(c: Context): Revision {
+/** The revision `If-Match` names, or the answer when it names none. The handbook's move reads it the same way. */
+export function expectedRevision(c: Context): Revision {
   const header = c.req.header('if-match')
 
   if (header === undefined) {

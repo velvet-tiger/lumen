@@ -40,6 +40,9 @@ const RECORD_MESSAGE_TABLE: Readonly<Record<string, string>> = {
   already_archived: 'This record is already archived.',
   not_archived: 'This record is not archived.',
   invalid_cursor: 'Lumen could not load more records. Reload the list.',
+  body_required: 'Write the page’s text. A page cannot be empty.',
+  invalid_parent: 'The parent must be a current page in this workspace. Choose another, or none.',
+  page_has_children: 'Other pages sit under this page. Move them first.',
   stale: 'Someone else saved this record first. Nothing of yours was saved.',
   if_match_required: 'Lumen did not say which version you changed. Reload and try again.',
   invalid_if_match: 'Lumen did not say which version you changed. Reload and try again.',
@@ -109,4 +112,30 @@ export const KNOWN_TAG_REFUSAL_CODES: readonly string[] = [...TAG_MESSAGES.keys(
 /** A readable message for a refusal from a tag route. */
 export function tagRefusalMessage(code: string): string {
   return TAG_MESSAGES.get(code) ?? refusalMessage(code)
+}
+
+/**
+ * What to tell a person when a handbook route refuses: each key is an
+ * `error` code from `src/server/routes/handbook.ts`. A code with no entry
+ * here falls back to the record messages, then the shared ones.
+ */
+const HANDBOOK_MESSAGE_TABLE: Readonly<Record<string, string>> = {
+  not_found: 'Lumen could not find that page. It may have been removed, or you may no longer have access.',
+  forbidden: 'Only an editor or owner of this workspace can move pages.',
+  invalid_input: 'Lumen could not move the page there. Reload the handbook and try again.',
+  invalid_parent: 'A page can only go under a current page in this workspace.',
+  page_cycle: 'A page cannot go under itself or under one of its own pages.',
+  archived: 'The page, or the page you chose to put it under, is archived. Restore it first.',
+  stale: 'Someone else changed the handbook first. It has been reloaded. Nothing of yours was moved.',
+  too_large: 'Lumen could not read that move. Reload the handbook and try again.',
+}
+
+const HANDBOOK_MESSAGES: ReadonlyMap<string, string> = new Map(Object.entries(HANDBOOK_MESSAGE_TABLE))
+
+/** Every handbook code with its own message. */
+export const KNOWN_HANDBOOK_REFUSAL_CODES: readonly string[] = [...HANDBOOK_MESSAGES.keys()]
+
+/** A readable message for a refusal from a handbook route. */
+export function handbookRefusalMessage(code: string): string {
+  return HANDBOOK_MESSAGES.get(code) ?? recordRefusalMessage(code)
 }

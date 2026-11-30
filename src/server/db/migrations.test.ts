@@ -63,3 +63,17 @@ describe('the vendor indexes (migration 0012)', () => {
     expect(await earliest({ certifications: ['2027-01-01', { expiresOn: '2028-01-01' }] })).toBe('2028-01-01')
   })
 })
+
+describe('the handbook tree (migration 0013)', () => {
+  it('keys each Page and its parent to the same workspace, and restricts deleting a parent', async () => {
+    const rows = await database.db.execute<{ conname: string; definition: string }>(
+      sql`select conname, pg_get_constraintdef(oid) as definition from pg_constraint where conrelid = 'page_tree'::regclass order by conname`,
+    )
+    const byName = new Map(rows.map((row) => [row.conname, row.definition]))
+
+    expect(byName.get('page_tree_record_fk')).toContain('FOREIGN KEY (record_id, workspace_id) REFERENCES record(id, workspace_id) ON DELETE CASCADE')
+    expect(byName.get('page_tree_parent_fk')).toContain('FOREIGN KEY (parent_id, workspace_id) REFERENCES record(id, workspace_id) ON DELETE RESTRICT')
+    expect(byName.has('page_tree_sort_key_check')).toBe(true)
+    expect(byName.has('page_tree_not_own_parent_check')).toBe(true)
+  })
+})

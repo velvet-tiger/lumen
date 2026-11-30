@@ -103,7 +103,7 @@ export function decodeAuditCursor(cursor: string): AuditPosition | null {
 
 /** The caller's scope cut down to the workspaces they own. */
 function ownedScope(scope: WorkspaceScope): WorkspaceScope {
-  return { accountId: scope.accountId, workspaces: scope.workspaces.filter((candidate) => candidate.role === 'owner') }
+  return { ...scope, workspaces: scope.workspaces.filter((candidate) => candidate.role === 'owner') }
 }
 
 function refused<Value>(refusal: AuditRefusal): AuditOutcome<Value> {

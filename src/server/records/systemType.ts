@@ -115,8 +115,6 @@ export const SYSTEM_TYPE: RecordTypeDefinition = {
   // The data the system holds, on the shared scale (plan §5.6). The caller chooses it.
   hasClassification: true,
   ownerRequired: true,
-  // The registry accepts target types that are not registered yet: Page is
-  // LIT-27. No Page exists, so no runbook link can be made until it does.
   links: [
     { kind: 'belongs_to', targetType: 'project', label: 'Belongs to', inverseLabel: 'Systems' },
     { kind: 'hosted_on', targetType: 'vendor', label: 'Hosted on', inverseLabel: 'Hosts' },
