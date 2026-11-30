@@ -45,6 +45,8 @@ const widgetType = {
     defaultSort: 'updated',
     listColumns: [],
     hiddenStatuses: [],
+    editorOnlyStatuses: [],
+    bodyRequired: false,
     fieldsSchema: {
       $schema: 'https://json-schema.org/draft/2020-12/schema',
       type: 'object',
@@ -794,6 +796,8 @@ describe('the people directory', () => {
       defaultSort: 'updated',
       listColumns: [],
       hiddenStatuses: [],
+      editorOnlyStatuses: [],
+      bodyRequired: false,
       fieldsSchema: {
         type: 'object',
         properties: {

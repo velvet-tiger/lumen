@@ -1,11 +1,13 @@
 import { useState } from 'react'
 import type { FormEvent } from 'react'
-import { useNavigate } from 'react-router'
+import { useNavigate, useSearchParams } from 'react-router'
 
 import { messageOf } from '../api/request.ts'
 import type { Tag } from '../api/tagApi.ts'
 import { useApiRead } from '../api/useApiRead.ts'
 import { Notice } from '../components/Notice.tsx'
+import { PARENT_QUERY_PARAMETER } from '../handbook/handbookPaths.ts'
+import { ParentPicker } from '../handbook/ParentPicker.tsx'
 import type { NoticeValue } from '../components/Notice.tsx'
 import { ReadStatus } from '../components/ReadStatus.tsx'
 import { Button } from '../components/ui/button.tsx'
@@ -25,7 +27,7 @@ import { createRecord, fetchRecord, updateRecord } from './recordApi.ts'
 import type { LumenRecord, OwnerCandidate, RecordDraft, RecordIssue, WriteResult } from './recordApi.ts'
 import { classificationLabel, formatTime, statusLabel } from './recordLabels.ts'
 import { recordRefusalMessage } from './recordMessages.ts'
-import { recordPath } from './recordSections.ts'
+import { PAGE_TYPE_NAME, recordPath } from './recordSections.ts'
 import type { LoadedType } from './useRecordType.ts'
 import { canWriteIn, ownerName, useOwnerCandidates, useRecordType, useWorkspaceTags } from './useRecordType.ts'
 
@@ -114,9 +116,11 @@ interface FormState {
   readonly body: string
   readonly values: FieldValues
   readonly tagIds: readonly string[]
+  /** A new page's parent; empty for the top. Not used for any other type, nor on edit. */
+  readonly parentId: string
 }
 
-function formFrom(type: LoadedType, record: LumenRecord | null): FormState {
+function formFrom(type: LoadedType, record: LumenRecord | null, parentId = ''): FormState {
   return {
     title: record?.title ?? '',
     status: record?.status ?? type.described.type.statuses[0] ?? '',
@@ -126,7 +130,13 @@ function formFrom(type: LoadedType, record: LumenRecord | null): FormState {
     body: record?.body ?? '',
     values: valuesFromFields(type.controls, record?.fields ?? {}),
     tagIds: record?.tags.map((tag) => tag.id) ?? [],
+    parentId,
   }
+}
+
+/** True when a create of this type places the record in the handbook tree. */
+function placesInTree(type: LoadedType, base: LumenRecord | null): boolean {
+  return base === null && type.described.type.name === PAGE_TYPE_NAME
 }
 
 /** True when both hold the same ids, in any order. */
@@ -153,6 +163,7 @@ function draftFrom(type: LoadedType, form: FormState, base: LumenRecord | null):
     body: form.body,
     fields: fieldsFromValues(type.controls, form.values),
     ...(tagsChanged ? { tagIds: form.tagIds } : {}),
+    ...(placesInTree(type, base) ? { parentId: form.parentId === '' ? null : form.parentId } : {}),
   }
 }
 
@@ -312,8 +323,9 @@ function tagOptions(tags: readonly Tag[], base: LumenRecord | null): readonly { 
 
 function RecordForm({ workspace, section, type, candidates, tags, base: initialBase }: FormProps) {
   const navigate = useNavigate()
+  const [search] = useSearchParams()
   const [base, setBase] = useState(initialBase)
-  const [form, setForm] = useState(() => formFrom(type, initialBase))
+  const [form, setForm] = useState(() => formFrom(type, initialBase, search.get(PARENT_QUERY_PARAMETER) ?? ''))
   const [tab, setTab] = useState<'write' | 'preview'>('write')
   const [saving, setSaving] = useState(false)
   const [notice, setNotice] = useState<NoticeValue | null>(null)
@@ -453,6 +465,8 @@ function RecordForm({ workspace, section, type, candidates, tags, base: initialB
           </Label>
         ) : null}
       </div>
+
+      {placesInTree(type, base) ? <ParentPicker workspaceSlug={workspace.slug} value={form.parentId} onChange={(parentId) => set({ parentId })} /> : null}
 
       <TagPicker options={options} selected={form.tagIds} onChange={(tagIds) => set({ tagIds })} />
 

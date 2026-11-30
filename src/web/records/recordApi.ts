@@ -26,6 +26,10 @@ const recordTypeSchema = z.object({
   listColumns: z.array(z.string().min(1)).readonly(),
   // Statuses the list leaves out unless asked, such as an ended vendor.
   hiddenStatuses: z.array(z.string().min(1)).readonly(),
+  // Statuses only editors and owners see, such as a draft page.
+  editorOnlyStatuses: z.array(z.string().min(1)).readonly(),
+  // The body must hold something, as a page's must.
+  bodyRequired: z.boolean(),
   // Read into controls by fieldControls.ts, which refuses what it cannot show.
   fieldsSchema: z.record(z.string(), z.unknown()),
 })
@@ -276,6 +280,8 @@ export interface RecordDraft {
   readonly fields: Readonly<Record<string, unknown>>
   /** Replaces the record's tags. Left out to keep them as they are, or for none on create. */
   readonly tagIds?: readonly string[]
+  /** A page's parent in the handbook, on create only. Null for the top. */
+  readonly parentId?: string | null
 }
 
 export async function createRecord(workspaceSlug: string, type: string, draft: RecordDraft): Promise<WriteResult> {
