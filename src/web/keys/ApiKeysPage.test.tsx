@@ -139,4 +139,12 @@ describe('the API keys page', () => {
     expect(await screen.findByRole('heading', { level: 1, name: 'API keys' })).toBeInTheDocument()
     expect(screen.getByRole('navigation', { name: 'Alpha sections' })).toBeInTheDocument()
   })
+
+  it('sends the old /api-keys address to the new one', async () => {
+    keysApi()
+    const { router } = renderApp(fakeSessionSource({ session: ownerSession }), '/api-keys')
+
+    expect(await screen.findByRole('heading', { level: 1, name: 'API keys' })).toBeInTheDocument()
+    expect(router.state.location.pathname).toBe('/account/api-keys')
+  })
 })

@@ -22,7 +22,7 @@ import { Select } from '../components/ui/select.tsx'
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '../components/ui/table.tsx'
 import { AccountScreen } from '../pages/AccountScreen.tsx'
 import { NotFoundPage } from '../pages/NotFoundPage.tsx'
-import { carriedStatusPageState } from '../pages/statusPageState.ts'
+import { carriedFromState } from '../pages/statusPageState.ts'
 import { useSignedInSession } from '../session/sessionContext.ts'
 import { InvitationExpiry } from '../workspace/InvitationExpiry.tsx'
 import { roleLabel } from '../workspace/labels.ts'
@@ -41,7 +41,7 @@ function roleFrom(value: string): Role | undefined {
 export function AdminWorkspacePage() {
   const { workspaceSlug = '' } = useParams()
   const { pathname, state } = useLocation()
-  const linkState = carriedStatusPageState(pathname, state)
+  const linkState = carriedFromState(pathname, state)
   const { session, refresh } = useSignedInSession()
   const detail = useApiRead((signal) => fetchAdminWorkspace(workspaceSlug, signal), workspaceSlug)
   const accounts = useApiRead(fetchAdminAccounts, 'accounts')

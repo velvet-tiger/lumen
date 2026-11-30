@@ -21,8 +21,8 @@ import { Select } from '../components/ui/select.tsx'
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '../components/ui/table.tsx'
 import { AccountScreen } from '../pages/AccountScreen.tsx'
 import { NotFoundPage } from '../pages/NotFoundPage.tsx'
-import { carriedStatusPageState } from '../pages/statusPageState.ts'
-import type { StatusPageState } from '../pages/statusPageState.ts'
+import { carriedFromState } from '../pages/statusPageState.ts'
+import type { FromState } from '../pages/statusPageState.ts'
 import { useSignedInSession } from '../session/sessionContext.ts'
 import { formatDate } from '../workspace/labels.ts'
 import { adminWorkspacePath } from './adminPaths.ts'
@@ -39,7 +39,7 @@ import { slugFromName } from './slugFromName.ts'
  */
 export function AdminPage() {
   const { pathname, state } = useLocation()
-  const linkState = carriedStatusPageState(pathname, state)
+  const linkState = carriedFromState(pathname, state)
   const workspaces = useApiRead(fetchAdminWorkspaces, 'workspaces')
   const accounts = useApiRead(fetchAdminAccounts, 'accounts')
   const [notice, setNotice] = useState<NoticeValue | null>(null)
@@ -121,7 +121,7 @@ function WorkspaceTable({
   linkState,
 }: {
   readonly workspaces: readonly AdminWorkspace[]
-  readonly linkState: StatusPageState | undefined
+  readonly linkState: FromState | undefined
 }) {
   if (workspaces.length === 0) {
     return <p className="text-ink-muted">No workspaces yet.</p>

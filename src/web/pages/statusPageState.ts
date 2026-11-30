@@ -9,30 +9,36 @@ import type { Workspace } from '../session/session.ts'
  * the rail shows.
  */
 
+/** `.` and `..`, and their percent-encoded forms. A router or browser resolves these, so a path must not carry one. */
+const dotSegments: ReadonlySet<string> = new Set(['.', '..', '%2e', '%2e%2e', '.%2e', '%2e.'])
+
+function hasDotSegment(path: string): boolean {
+  return path.split('/').some((segment) => dotSegments.has(segment.toLowerCase()))
+}
+
 // Only paths inside a workspace are accepted, so the link can never point
-// anywhere but a Lumen screen.
-const statusPageStateSchema = z.object({
-  from: z.string().startsWith('/w/'),
+// anywhere but a Lumen screen. A backslash is refused too, because a browser
+// reads it as a slash and so could resolve the path somewhere else.
+const fromStateSchema = z.object({
+  from: z
+    .string()
+    .startsWith('/w/')
+    .refine((path) => !hasDotSegment(path) && !path.includes('\\')),
 })
 
-export type StatusPageState = z.infer<typeof statusPageStateSchema>
-
-/** The location state to send with a link to the status page. */
-export function statusPageState(from: string): StatusPageState {
-  return { from }
-}
+export type FromState = z.infer<typeof fromStateSchema>
 
 /**
  * The location state for a link from the account menu. Inside a workspace it
  * records the current path. Anywhere else it passes on the `from` the person
  * arrived with, so moving between account pages keeps the same rail workspace.
  */
-export function carriedStatusPageState(pathname: string, locationState: unknown): StatusPageState | undefined {
+export function carriedFromState(pathname: string, locationState: unknown): FromState | undefined {
   if (pathname.startsWith('/w/')) {
-    return statusPageState(pathname)
+    return { from: pathname }
   }
 
-  const parsed = statusPageStateSchema.safeParse(locationState)
+  const parsed = fromStateSchema.safeParse(locationState)
 
   return parsed.success ? parsed.data : undefined
 }
@@ -43,7 +49,7 @@ export function carriedStatusPageState(pathname: string, locationState: unknown)
  * to `/`, which opens the first workspace.
  */
 export function returnPathFrom(locationState: unknown): string {
-  const parsed = statusPageStateSchema.safeParse(locationState)
+  const parsed = fromStateSchema.safeParse(locationState)
 
   return parsed.success ? parsed.data.from : '/'
 }

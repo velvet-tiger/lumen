@@ -1,7 +1,7 @@
 import { MenuIcon, SearchIcon } from 'lucide-react'
 import { useCallback, useEffect, useRef, useState } from 'react'
-import type { ReactNode, RefObject } from 'react'
-import { Link, useLocation } from 'react-router'
+import type { ReactNode } from 'react'
+import { Link } from 'react-router'
 
 import { Button } from '../components/ui/button.tsx'
 import { Sheet, SheetContent, SheetTrigger } from '../components/ui/sheet.tsx'
@@ -55,26 +55,6 @@ function useCloseWhenRailFixed(close: () => void): void {
 }
 
 /**
- * Moves focus to the page heading after navigating inside the shell, so a
- * screen reader announces the new page. It leaves focus alone on first load.
- */
-function useFocusHeadingOnNavigation(main: RefObject<HTMLElement | null>): void {
-  const { pathname } = useLocation()
-  // Starts at the first path, so the first render (and React's StrictMode
-  // re-run of effects) sees no change.
-  const previousPathname = useRef(pathname)
-
-  useEffect(() => {
-    if (previousPathname.current === pathname) {
-      return
-    }
-
-    previousPathname.current = pathname
-    main.current?.querySelector<HTMLElement>('h1')?.focus()
-  }, [pathname, main])
-}
-
-/**
  * The frame every signed-in screen sits in. From the `md` breakpoint up the
  * rail is fixed on the left. Below it, a top bar opens the same rail in a
  * drawer, so the content gets the full width of a phone.
@@ -85,7 +65,6 @@ export function AppShell({ workspace, section, children }: AppShellProps) {
   // Set when the drawer closes because the person navigated. Radix would
   // otherwise return focus to the menu button, over the new page's heading.
   const navigatedFromDrawer = useRef(false)
-  const main = useRef<HTMLElement>(null)
 
   const closeDrawer = useCallback(() => setDrawerOpen(false), [])
   const navigateFromDrawer = useCallback(() => {
@@ -94,7 +73,6 @@ export function AppShell({ workspace, section, children }: AppShellProps) {
   }, [])
 
   useCloseWhenRailFixed(closeDrawer)
-  useFocusHeadingOnNavigation(main)
 
   const railProps = { session, workspace, onSignOut: signOut, ...(section === undefined ? {} : { section }) }
 
@@ -155,7 +133,6 @@ export function AppShell({ workspace, section, children }: AppShellProps) {
         </header>
 
         <main
-          ref={main}
           id={mainContentId}
           tabIndex={-1}
           className="flex-1 bg-chrome px-4 pt-4 pb-8 outline-none sm:px-6 min-[68.75rem]:px-8 min-[68.75rem]:pt-8"

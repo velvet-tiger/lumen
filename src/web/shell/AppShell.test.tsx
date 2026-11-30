@@ -2,6 +2,7 @@ import { act, screen, waitFor, within } from '@testing-library/react'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 
 import type { Session } from '../session/session.ts'
+import { stubApi } from '../testing/fakeApi.ts'
 import { fakeSessionSource, renderApp } from '../testing/renderApp.tsx'
 
 // Deliberately not the decided workspaces (Company, Nextrad, Literad), so a
@@ -322,6 +323,70 @@ describe('the phone drawer', () => {
     act(() => media.widen())
 
     expect(screen.queryByRole('dialog')).not.toBeInTheDocument()
+  })
+})
+
+describe('focus after navigation', () => {
+  /** The account pages' reads, so their screens load for these tests. */
+  function stubAccountApi() {
+    return stubApi({
+      'GET /v1/api-keys': () => Response.json({ keys: [] }),
+      'GET /v1/invitations': () => Response.json({ invitations: [] }),
+    })
+  }
+
+  /**
+   * Waits for focus to reach the heading, then checks again after a pause. A
+   * menu that closes can hand focus back to its trigger a moment later, so one
+   * check would miss it.
+   */
+  async function expectFocusToSettle(name: string): Promise<void> {
+    await waitFor(() => expect(screen.getByRole('heading', { level: 1, name })).toHaveFocus())
+    await act(() => new Promise<void>((resolve) => setTimeout(resolve, 100)))
+    expect(screen.getByRole('heading', { level: 1, name })).toHaveFocus()
+  }
+
+  it('moves focus from a workspace page to an account page', async () => {
+    stubAccountApi()
+    const { user } = renderApp(fakeSessionSource({ session }), '/w/alpha/handbook')
+
+    const menu = await openAccountMenu(user)
+    await user.click(within(menu).getByRole('menuitem', { name: 'API keys' }))
+
+    await expectFocusToSettle('API keys')
+  })
+
+  it('moves focus from one account page to another', async () => {
+    stubAccountApi()
+    const { user } = renderApp(fakeSessionSource({ session }), '/account/api-keys', { from: '/w/beta/handbook' })
+
+    const menu = await openAccountMenu(user)
+    await user.click(within(menu).getByRole('menuitem', { name: 'Your invitations' }))
+
+    await expectFocusToSettle('Invitations')
+  })
+
+  it('moves focus from an account page to a rail section', async () => {
+    stubAccountApi()
+    const { user } = renderApp(fakeSessionSource({ session }), '/account/api-keys', { from: '/w/beta/handbook' })
+
+    await user.click(within(await screen.findByRole('navigation', { name: 'Beta sections' })).getByRole('link', { name: 'Vendors' }))
+
+    await expectFocusToSettle('Vendors in Beta')
+  })
+
+  it('does not move focus on first load of an account page', async () => {
+    stubAccountApi()
+    renderApp(fakeSessionSource({ session }), '/account/api-keys', { from: '/w/beta/handbook' })
+
+    expect(await screen.findByRole('heading', { level: 1, name: 'API keys' })).not.toHaveFocus()
+  })
+
+  it('does not move focus when a redirect replaces the address', async () => {
+    stubAccountApi()
+    renderApp(fakeSessionSource({ session }), '/w/alpha')
+
+    expect(await screen.findByRole('heading', { level: 1, name: 'Handbook in Alpha' })).not.toHaveFocus()
   })
 })
 

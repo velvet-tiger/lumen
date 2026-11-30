@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
+
 import { fetchAdminWorkspaces } from '../api/adminApi.ts'
 import type { ApiResult } from '../api/request.ts'
 import { useApiRead } from '../api/useApiRead.ts'
@@ -148,74 +149,74 @@ export function AuditLogPage() {
 
   return (
     <AccountScreen>
-      <div>
-        {/* Focusable from script only: the shell moves focus here after navigation. */}
-        <h1 tabIndex={-1} className="text-2xl font-medium text-ink outline-none">
-          Audit log
-        </h1>
-        <p className="mt-2 text-ink-muted">Every sign-in, invitation and workspace change. Entries cannot be changed or deleted.</p>
-      </div>
-
-      {ownedWorkspaces.length > 0 ? (
-        <label className="mt-6 flex max-w-sm flex-col gap-1 text-sm font-medium text-ink">
-          Workspace
-          <select
-            className="rounded-md border border-border bg-surface px-3 py-2"
-            value={workspace}
-            onChange={(event) => {
-              setState({ kind: 'loading' })
-              setWorkspace(event.target.value)
-            }}
-          >
-            <option value={ALL_ENTRIES}>All entries you can see</option>
-            {ownedWorkspaces.map((option) => (
-              <option key={option.id} value={option.slug}>
-                {option.name}
-              </option>
-            ))}
-          </select>
-        </label>
-      ) : null}
-
-      <div className="mt-6" role="status">
-        {state.kind === 'loading' ? <p className="text-ink-muted">Loading the audit log…</p> : null}
-        {state.kind === 'failed' ? <p className="text-danger">Could not load the audit log: {state.message}</p> : null}
-        {state.kind === 'not_found' ? <p className="text-ink-muted">You cannot see this workspace's audit log.</p> : null}
-        {state.kind === 'loaded' && state.entries.length === 0 ? <p className="text-ink-muted">No entries yet.</p> : null}
-      </div>
-
-      {state.kind === 'loaded' && state.entries.length > 0 ? (
-        <div className="overflow-x-auto">
-          <table className="w-full text-left text-sm text-ink">
-            <thead>
-              <tr className="text-ink-muted">
-                <th scope="col" className="py-2 pr-4 font-medium">When</th>
-                <th scope="col" className="py-2 pr-4 font-medium">Action</th>
-                <th scope="col" className="py-2 pr-4 font-medium">Who</th>
-                <th scope="col" className="py-2 pr-4 font-medium">Workspace</th>
-                <th scope="col" className="py-2 pr-4 font-medium">Surface</th>
-                <th scope="col" className="py-2 pr-4 font-medium">Details</th>
-                <th scope="col" className="py-2 font-medium">Client-reported IP</th>
-              </tr>
-            </thead>
-            <tbody>
-              {state.entries.map((entry) => (
-                <EntryRow key={entry.id} entry={entry} />
-              ))}
-            </tbody>
-          </table>
+      <div className="flex flex-col gap-6">
+        <div>
+          {/* Focusable from script only: the shell moves focus here after navigation. */}
+          <h1 tabIndex={-1} className="text-2xl font-medium text-ink outline-none">
+            Audit log
+          </h1>
+          <p className="mt-2 text-ink-muted">Every sign-in, invitation and workspace change. Entries cannot be changed or deleted.</p>
         </div>
-      ) : null}
 
-      {state.kind === 'loaded' && state.moreFailed !== null ? (
-        <p className="mt-4 text-danger">Could not load older entries: {state.moreFailed}</p>
-      ) : null}
+        {ownedWorkspaces.length > 0 ? (
+          <label className="flex max-w-sm flex-col gap-1 text-sm font-medium text-ink">
+            Workspace
+            <select
+              className="rounded-md border border-border bg-surface px-3 py-2"
+              value={workspace}
+              onChange={(event) => {
+                setState({ kind: 'loading' })
+                setWorkspace(event.target.value)
+              }}
+            >
+              <option value={ALL_ENTRIES}>All entries you can see</option>
+              {ownedWorkspaces.map((option) => (
+                <option key={option.id} value={option.slug}>
+                  {option.name}
+                </option>
+              ))}
+            </select>
+          </label>
+        ) : null}
 
-      <div className="mt-6 flex flex-wrap gap-3">
+        <div role="status">
+          {state.kind === 'loading' ? <p className="text-ink-muted">Loading the audit log…</p> : null}
+          {state.kind === 'failed' ? <p className="text-danger">Could not load the audit log: {state.message}</p> : null}
+          {state.kind === 'not_found' ? <p className="text-ink-muted">You cannot see this workspace's audit log.</p> : null}
+          {state.kind === 'loaded' && state.entries.length === 0 ? <p className="text-ink-muted">No entries yet.</p> : null}
+        </div>
+
+        {state.kind === 'loaded' && state.entries.length > 0 ? (
+          <div className="overflow-x-auto">
+            <table className="w-full text-left text-sm text-ink">
+              <thead>
+                <tr className="text-ink-muted">
+                  <th scope="col" className="py-2 pr-4 font-medium">When</th>
+                  <th scope="col" className="py-2 pr-4 font-medium">Action</th>
+                  <th scope="col" className="py-2 pr-4 font-medium">Who</th>
+                  <th scope="col" className="py-2 pr-4 font-medium">Workspace</th>
+                  <th scope="col" className="py-2 pr-4 font-medium">Surface</th>
+                  <th scope="col" className="py-2 pr-4 font-medium">Details</th>
+                  <th scope="col" className="py-2 font-medium">Client-reported IP</th>
+                </tr>
+              </thead>
+              <tbody>
+                {state.entries.map((entry) => (
+                  <EntryRow key={entry.id} entry={entry} />
+                ))}
+              </tbody>
+            </table>
+          </div>
+        ) : null}
+
+        {state.kind === 'loaded' && state.moreFailed !== null ? <p className="text-danger">Could not load older entries: {state.moreFailed}</p> : null}
+
         {state.kind === 'loaded' && state.nextCursor !== null ? (
-          <Button variant="secondary" disabled={state.loadingMore} onClick={() => state.nextCursor !== null && loadMore(state.nextCursor)}>
-            {state.loadingMore ? 'Loading…' : 'Load older entries'}
-          </Button>
+          <div className="flex flex-wrap gap-3">
+            <Button variant="secondary" disabled={state.loadingMore} onClick={() => state.nextCursor !== null && loadMore(state.nextCursor)}>
+              {state.loadingMore ? 'Loading…' : 'Load older entries'}
+            </Button>
+          </div>
         ) : null}
       </div>
     </AccountScreen>

@@ -5,8 +5,6 @@ import type { NoticeValue } from '../components/Notice.tsx'
 import { AccountScreen } from '../pages/AccountScreen.tsx'
 import { ApiKeysPanel } from './ApiKeysPanel.tsx'
 
-export const API_KEYS_PAGE_PATH = '/account/api-keys'
-
 /**
  * `/account/api-keys`: the signed-in person's own API keys, reached from the
  * account menu. A key acts for them in every workspace they are in. The server

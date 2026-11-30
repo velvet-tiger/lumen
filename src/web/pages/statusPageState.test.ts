@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest'
 
 import type { Workspace } from '../session/session.ts'
-import { carriedStatusPageState, railWorkspaceFor, workspaceSlugFromPath } from './statusPageState.ts'
+import { carriedFromState, railWorkspaceFor, returnPathFrom, workspaceSlugFromPath } from './statusPageState.ts'
 
 const alpha: Workspace = { id: 'ws-1', slug: 'alpha', name: 'Alpha', role: 'owner' }
 const beta: Workspace = { id: 'ws-2', slug: 'beta', name: 'Beta', role: 'viewer' }
@@ -52,17 +52,36 @@ describe('railWorkspaceFor', () => {
   })
 })
 
-describe('carriedStatusPageState', () => {
+describe('carriedFromState', () => {
   it('records the current path inside a workspace', () => {
-    expect(carriedStatusPageState('/w/beta/people', null)).toEqual({ from: '/w/beta/people' })
+    expect(carriedFromState('/w/beta/people', null)).toEqual({ from: '/w/beta/people' })
   })
 
   it('passes on the from an account page was reached with', () => {
-    expect(carriedStatusPageState('/audit', { from: '/w/beta/people' })).toEqual({ from: '/w/beta/people' })
+    expect(carriedFromState('/audit', { from: '/w/beta/people' })).toEqual({ from: '/w/beta/people' })
   })
 
   it('passes nothing on when there is no usable from', () => {
-    expect(carriedStatusPageState('/audit', null)).toBeUndefined()
-    expect(carriedStatusPageState('/audit', { from: '/status' })).toBeUndefined()
+    expect(carriedFromState('/audit', null)).toBeUndefined()
+    expect(carriedFromState('/audit', { from: '/status' })).toBeUndefined()
+  })
+})
+
+describe('the from path', () => {
+  it.each([
+    ['a parent segment after the slug', '/w/../admin'],
+    ['a parent segment inside the path', '/w/alpha/../admin'],
+    ['a current-directory segment', '/w/alpha/./handbook'],
+    ['an encoded parent segment', '/w/%2e%2e/admin'],
+    ['a mixed-case encoded parent segment', '/w/alpha/%2E%2e/admin'],
+    ['a half-encoded parent segment', '/w/alpha/.%2e/admin'],
+    ['a backslash, which a browser reads as a slash', '/w/alpha\\..\\admin'],
+  ])('refuses %s, so it never reaches the rail or the return link', (_case, from) => {
+    expect(carriedFromState('/audit', { from })).toBeUndefined()
+    expect(returnPathFrom({ from })).toBe('/')
+  })
+
+  it('accepts a segment that only starts with dots', () => {
+    expect(returnPathFrom({ from: '/w/alpha/..handbook' })).toBe('/w/alpha/..handbook')
   })
 })

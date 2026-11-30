@@ -1,8 +1,6 @@
 import { AccountScreen } from '../pages/AccountScreen.tsx'
 import { ReceivedInvitations } from './ReceivedInvitations.tsx'
 
-export const INVITATIONS_PAGE_PATH = '/invitations'
-
 /** `/invitations`: the person's own invitations, reached from the account menu. */
 export function InvitationsPage() {
   return (

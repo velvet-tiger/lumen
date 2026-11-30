@@ -19,7 +19,7 @@ export function AccountScreen({ children }: { readonly children: ReactNode }) {
 
   if (workspace === undefined) {
     return (
-      <main className="mx-auto flex max-w-3xl flex-col gap-6 p-4 sm:p-8">
+      <main className="mx-auto flex max-w-6xl flex-col gap-6 p-4 sm:p-8">
         {children}
         <div>
           <Link className={buttonVariants({ variant: 'secondary' })} to="/">

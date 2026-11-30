@@ -116,6 +116,17 @@ describe('the rail on an account page', () => {
     expect(screen.getByRole('navigation', { name: 'Beta sections' })).toBeInTheDocument()
   })
 
+  it('opens the rail workspace at its default section when it is chosen again on an account page', async () => {
+    stubAccountPages()
+    const { user, router } = renderApp(fakeSessionSource({ session }), '/audit', { from: '/w/alpha/people' })
+
+    await user.click(await screen.findByRole('button', { name: /workspace/i }))
+    await user.click(within(await screen.findByRole('menu')).getByRole('menuitemradio', { name: 'Alpha' }))
+
+    expect(await screen.findByRole('heading', { level: 1, name: 'Handbook in Alpha' })).toBeInTheDocument()
+    expect(router.state.location.pathname).toBe('/w/alpha/handbook')
+  })
+
   it('opens the chosen workspace at its default section when the switcher changes it', async () => {
     stubAccountPages()
     const { user, router } = renderApp(fakeSessionSource({ session }), '/audit', { from: '/w/beta/people' })

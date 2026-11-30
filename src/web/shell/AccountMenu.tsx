@@ -1,4 +1,5 @@
 import { ActivityIcon, KeyRoundIcon, LogOutIcon, MailIcon, ScrollTextIcon, ShieldIcon } from 'lucide-react'
+import { useRef } from 'react'
 import { Link, useLocation } from 'react-router'
 
 import { ADMIN_PAGE_PATH } from '../admin/adminPaths.ts'
@@ -12,10 +13,10 @@ import {
   DropdownMenuSeparator,
   DropdownMenuTrigger,
 } from '../components/ui/dropdown-menu.tsx'
-import { API_KEYS_PAGE_PATH } from '../keys/ApiKeysPage.tsx'
-import { INVITATIONS_PAGE_PATH } from '../invitations/InvitationsPage.tsx'
+import { API_KEYS_PAGE_PATH } from '../keys/apiKeysPaths.ts'
+import { INVITATIONS_PAGE_PATH } from '../invitations/invitationsPaths.ts'
 import { initialsOf } from '../lib/initials.ts'
-import { carriedStatusPageState } from '../pages/statusPageState.ts'
+import { carriedFromState } from '../pages/statusPageState.ts'
 import type { Account } from '../session/session.ts'
 
 export type AccountMenuProps = {
@@ -34,7 +35,13 @@ export type AccountMenuProps = {
 export function AccountMenu({ account, canViewAuditLog, platformAdmin, onSignOut }: AccountMenuProps) {
   const { pathname, state } = useLocation()
   // Each link carries the workspace the rail shows, so the next account page keeps it.
-  const linkState = carriedStatusPageState(pathname, state)
+  const linkState = carriedFromState(pathname, state)
+  // Radix would return focus to this trigger once the menu closes, which would
+  // take it from the new page's heading. Set when a link is chosen.
+  const followed = useRef(false)
+  const markFollowed = (): void => {
+    followed.current = true
+  }
 
   return (
     <DropdownMenu>
@@ -47,32 +54,42 @@ export function AccountMenu({ account, canViewAuditLog, platformAdmin, onSignOut
         </Avatar>
         <span className="min-w-0 flex-1 truncate text-sm font-medium">{account.name}</span>
       </DropdownMenuTrigger>
-      <DropdownMenuContent side="top" align="start" className="w-60">
+      <DropdownMenuContent
+        side="top"
+        align="start"
+        className="w-60"
+        onCloseAutoFocus={(event) => {
+          if (followed.current) {
+            followed.current = false
+            event.preventDefault()
+          }
+        }}
+      >
         <DropdownMenuLabel className="flex flex-col gap-0.5">
           <span className="text-sm text-ink">{account.name}</span>
           <span className="truncate font-normal">{account.email}</span>
         </DropdownMenuLabel>
         <DropdownMenuSeparator />
-        <DropdownMenuItem asChild>
+        <DropdownMenuItem asChild onSelect={markFollowed}>
           <Link to={INVITATIONS_PAGE_PATH} state={linkState}>
             <MailIcon aria-hidden="true" />
             Your invitations
           </Link>
         </DropdownMenuItem>
-        <DropdownMenuItem asChild>
+        <DropdownMenuItem asChild onSelect={markFollowed}>
           <Link to={API_KEYS_PAGE_PATH} state={linkState}>
             <KeyRoundIcon aria-hidden="true" />
             API keys
           </Link>
         </DropdownMenuItem>
-        <DropdownMenuItem asChild>
+        <DropdownMenuItem asChild onSelect={markFollowed}>
           <Link to="/status" state={linkState}>
             <ActivityIcon aria-hidden="true" />
             Service status
           </Link>
         </DropdownMenuItem>
         {canViewAuditLog ? (
-          <DropdownMenuItem asChild>
+          <DropdownMenuItem asChild onSelect={markFollowed}>
             <Link to={AUDIT_LOG_PATH} state={linkState}>
               <ScrollTextIcon aria-hidden="true" />
               Audit log
@@ -80,7 +97,7 @@ export function AccountMenu({ account, canViewAuditLog, platformAdmin, onSignOut
           </DropdownMenuItem>
         ) : null}
         {platformAdmin ? (
-          <DropdownMenuItem asChild>
+          <DropdownMenuItem asChild onSelect={markFollowed}>
             <Link to={ADMIN_PAGE_PATH} state={linkState}>
               <ShieldIcon aria-hidden="true" />
               Admin

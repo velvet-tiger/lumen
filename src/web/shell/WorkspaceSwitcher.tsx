@@ -35,9 +35,11 @@ export function WorkspaceSwitcher({ workspaces, current, section, onNavigate }: 
   const chose = useRef(false)
 
   function choose(slug: string): void {
-    // Re-choosing the current workspace changes no path, so the shell will not
-    // focus a heading. Let Radix return focus to the trigger as usual.
-    if (slug === current.slug) {
+    // On a section, re-choosing the current workspace changes no path, so the
+    // shell will not focus a heading. Let Radix return focus to the trigger as
+    // usual. On an account page there is no section, so the choice still opens
+    // the workspace's default section.
+    if (section !== undefined && slug === current.slug) {
       return
     }
 
@@ -72,9 +74,10 @@ export function WorkspaceSwitcher({ workspaces, current, section, onNavigate }: 
         }}
       >
         <DropdownMenuLabel>Switch workspace</DropdownMenuLabel>
-        <DropdownMenuRadioGroup value={current.slug} onValueChange={choose}>
+        {/* Radix calls onValueChange only when the value changes, so each item selects itself. */}
+        <DropdownMenuRadioGroup value={current.slug}>
           {workspaces.map((workspace) => (
-            <DropdownMenuRadioItem key={workspace.id} value={workspace.slug}>
+            <DropdownMenuRadioItem key={workspace.id} value={workspace.slug} onSelect={() => choose(workspace.slug)}>
               {workspace.name}
             </DropdownMenuRadioItem>
           ))}
