@@ -3,7 +3,7 @@ import { z } from 'zod'
 import { PERSON_PICKER } from './fieldWidgets.ts'
 import { PERSON_RECORD_TYPE } from './recordTypes.ts'
 import type { RecordTypeDefinition } from './recordTypes.ts'
-import { storableDateSchema } from './textRules.ts'
+import { storableDateSchema, visibleText } from './textRules.ts'
 
 /**
  * Person: one of our internal people (plan §5.3). The name is the record's
@@ -65,8 +65,8 @@ const personFieldsSchema = z
       .toLowerCase()
       .meta({ title: 'Work email' }),
     // The record's title is the person's name, so this one is labelled apart from it.
-    title: z.string().trim().max(TEXT_MAX_CHARACTERS).optional().meta({ title: 'Job title' }),
-    team: z.string().trim().max(SHORT_TEXT_MAX_CHARACTERS).optional().meta({ title: 'Team' }),
+    title: visibleText(z.string().trim().max(TEXT_MAX_CHARACTERS)).optional().meta({ title: 'Job title' }),
+    team: visibleText(z.string().trim().max(SHORT_TEXT_MAX_CHARACTERS)).optional().meta({ title: 'Team' }),
     manager: z
       .string()
       .min(1)
@@ -76,10 +76,7 @@ const personFieldsSchema = z
     employment: z.enum(EMPLOYMENT_TYPES).optional().meta({ title: 'Employment' }),
     startDate: storableDateSchema.optional().meta({ title: 'Start date' }),
     endDate: storableDateSchema.optional().meta({ title: 'End date' }),
-    location: z
-      .string()
-      .trim()
-      .max(TEXT_MAX_CHARACTERS)
+    location: visibleText(z.string().trim().max(TEXT_MAX_CHARACTERS))
       .optional()
       .meta({ title: 'Location', description: 'The office or city they work from. Never a home address.' }),
     timezone: z

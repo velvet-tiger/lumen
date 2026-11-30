@@ -700,3 +700,16 @@ describe('link targets', () => {
     expect(refusalOf(await links().listTargets(caller, 'Bad Name'))).toBe('unknown_type')
   })
 })
+
+describe('refusing a hidden character in a link note', () => {
+  it('refuses a note with a text-direction override, and keeps the note when it is visible', async () => {
+    const w = await linkWorld('links-hidden-note')
+
+    expect(
+      await links().create(w.t.editor, w.t.workspace.slug, w.noteA.id, { targetId: w.secondA.id, kind: 'relates_to', note: 'Same\u202Ebackups' }),
+    ).toMatchObject({ kind: 'refused' })
+    expect(
+      okValue(await links().create(w.t.editor, w.t.workspace.slug, w.noteA.id, { targetId: w.secondA.id, kind: 'relates_to', note: 'Same backups' })),
+    ).toMatchObject({ note: 'Same backups' })
+  })
+})

@@ -148,6 +148,15 @@ describe('refusing a create that breaks its type', () => {
     expect(refusalOf(await records.create(t.editor, t.workspace.slug, testNote(t, { reviewBy: '2026-02-30' })))).toBe('invalid_review_by')
   })
 
+  it('refuses a hidden character in a title, and keeps line feeds and tabs in a body while refusing other hidden characters', async () => {
+    const t = await team('refuse-hidden-text')
+    const records = service()
+
+    expect(refusalOf(await records.create(t.editor, t.workspace.slug, testNote(t, { title: 'Lab\u202Eel' })))).toBe('invalid_title')
+    expect(refusalOf(await records.create(t.editor, t.workspace.slug, testNote(t, { body: 'a\u200Bb' })))).toBe('invalid_input')
+    expect(okValue(await records.create(t.editor, t.workspace.slug, testNote(t, { title: 'Tabs and lines', body: 'One\n\tTwo' }))).body).toBe('One\n\tTwo')
+  })
+
   it('refuses a slug another record of the type has, even when two creates race', async () => {
     const t = await team('refuse-taken')
     const records = service()

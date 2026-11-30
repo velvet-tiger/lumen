@@ -2,7 +2,7 @@ import { z } from 'zod'
 
 import { MULTILINE, PERSON_PICKER } from './fieldWidgets.ts'
 import type { RecordTypeDefinition } from './recordTypes.ts'
-import { storableDateSchema } from './textRules.ts'
+import { multilineText, storableDateSchema, visibleText } from './textRules.ts'
 import { webAddressSchema } from './webAddress.ts'
 
 /**
@@ -57,7 +57,7 @@ const addressSchema = webAddressSchema(ADDRESS_MAX_CHARACTERS)
 const locationSchema = z
   .object({
     environment: z.enum(SYSTEM_ENVIRONMENTS).meta({ title: 'Environment' }),
-    region: z.string().trim().min(1).max(TEXT_MAX_CHARACTERS).optional().meta({ title: 'Region' }),
+    region: visibleText(z.string().trim().min(1).max(TEXT_MAX_CHARACTERS)).optional().meta({ title: 'Region' }),
     url: addressSchema.optional().meta({ title: 'Address' }),
     repositoryUrl: addressSchema.optional().meta({ title: 'Repository' }),
   })
@@ -67,7 +67,7 @@ const systemFieldsSchema = z
   .object({
     kind: z.enum(SYSTEM_KINDS).optional().meta({ title: 'Kind' }),
     stack: z
-      .array(z.string().trim().min(1).max(TEXT_MAX_CHARACTERS))
+      .array(visibleText(z.string().trim().min(1).max(TEXT_MAX_CHARACTERS)))
       .max(SYSTEM_STACK_MAX)
       .optional()
       .meta({ title: 'Stack', description: 'Languages and frameworks.' }),
@@ -79,29 +79,21 @@ const systemFieldsSchema = z
         title: 'Locations',
         description: 'Where each environment runs. The hosting provider is a "Hosted on" link to a Vendor, with the environment or environments in the link’s note, such as "prod, staging".',
       }),
-    personalInformation: z
-      .string()
-      .trim()
-      .min(1)
-      .max(LONG_TEXT_MAX_CHARACTERS)
+    personalInformation: multilineText(z.string().trim().min(1).max(LONG_TEXT_MAX_CHARACTERS))
       .optional()
       .meta({ title: 'Data: personal information held', description: 'What kinds of personal information it holds, if any. Needed for APP 11.', ...MULTILINE }),
-    retentionRule: z.string().trim().min(1).max(LONG_TEXT_MAX_CHARACTERS).optional().meta({ title: 'Data: retention rule', ...MULTILINE }),
+    retentionRule: multilineText(z.string().trim().min(1).max(LONG_TEXT_MAX_CHARACTERS)).optional().meta({ title: 'Data: retention rule', ...MULTILINE }),
     accessGrantor: z
       .string()
       .min(1)
       .max(100)
       .optional()
       .meta({ title: 'Access: who grants it', description: 'A current Person in the Company workspace.', ...PERSON_PICKER }),
-    accessMethod: z
-      .string()
-      .trim()
-      .min(1)
-      .max(ADDRESS_MAX_CHARACTERS)
+    accessMethod: multilineText(z.string().trim().min(1).max(ADDRESS_MAX_CHARACTERS))
       .optional()
       .meta({ title: 'Access: how it is granted', description: 'Such as "Google group X". Never credentials.', ...MULTILINE }),
-    backupLocation: z.string().trim().min(1).max(TEXT_MAX_CHARACTERS).optional().meta({ title: 'Backups: where' }),
-    backupFrequency: z.string().trim().min(1).max(TEXT_MAX_CHARACTERS).optional().meta({ title: 'Backups: how often' }),
+    backupLocation: visibleText(z.string().trim().min(1).max(TEXT_MAX_CHARACTERS)).optional().meta({ title: 'Backups: where' }),
+    backupFrequency: visibleText(z.string().trim().min(1).max(TEXT_MAX_CHARACTERS)).optional().meta({ title: 'Backups: how often' }),
     lastRestoreTestedOn: storableDateSchema.optional().meta({ title: 'Backups: restore last tested' }),
   })
   .strict()

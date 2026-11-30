@@ -22,7 +22,7 @@ import { toRecordIssues } from '../records/recordRules.ts'
 import type { RecordIssue } from '../records/recordRules.ts'
 import { editorOnlyStatusesOf, OWNED_BY_LINK_KIND, PERSON_RECORD_TYPE } from '../records/recordTypes.ts'
 import type { RecordLinkDefinition, RecordTypeRegistry } from '../records/recordTypes.ts'
-import { findTextProblem } from '../records/textRules.ts'
+import { findTextProblem, visibleText } from '../records/textRules.ts'
 import type { WorkspaceRole } from '../workspaceRole.ts'
 import type { RecordCaller } from './records.ts'
 
@@ -188,7 +188,7 @@ const createInputSchema = z
   .object({
     targetId: idSchema,
     kind: z.string().min(1).max(100),
-    note: z.string().trim().max(RECORD_LINK_NOTE_MAX_CHARACTERS).nullable().optional(),
+    note: visibleText(z.string().trim().max(RECORD_LINK_NOTE_MAX_CHARACTERS)).nullable().optional(),
   })
   .strict()
 
