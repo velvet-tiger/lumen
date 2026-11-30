@@ -73,4 +73,4 @@ The audit log holds ids only by design, and must outlive a hard delete. Putting 
 
 - Plan §5.6, §9.1 and §12 (decisions 56 to 63)
 - `src/server/db/schema/revisions.ts`, `src/server/db/revisionWrites.ts`, `src/server/db/revisionReads.ts`, `src/server/services/revisionHistory.ts`, `src/server/records/provenance.ts`
-- Migrations `0015_record_revision.sql` and `0016_record_revision_hardening.sql`
+- Migrations `0015_record_revision.sql` and `0016_record_revision_hardening.sql`; `0017_workspace_owner_hardening.sql` applies the same fix to the older owner trigger

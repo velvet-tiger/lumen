@@ -1,3 +1,4 @@
+import { useMemo } from 'react'
 import type { ReactNode } from 'react'
 
 import type { ApiResult } from '../api/request.ts'
@@ -171,7 +172,8 @@ function Comparison({
 
 /** The body's lines, each marked as removed, added or kept. Removed lines are struck through, added ones underlined, so the change reads without colour. */
 function BodyDiff({ before, after }: { readonly before: string; readonly after: string }) {
-  const parts = bodyLineDiff(before, after)
+  // A diff of two long bodies is the costliest thing on the page, so it runs again only when they change.
+  const parts = useMemo(() => bodyLineDiff(before, after), [before, after])
 
   if (parts === null) {
     return (

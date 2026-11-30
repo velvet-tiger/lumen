@@ -157,7 +157,20 @@ const REVERT_MESSAGE_TABLE: Readonly<Record<string, string>> = {
 
 const REVERT_MESSAGES: ReadonlyMap<string, string> = new Map(Object.entries(REVERT_MESSAGE_TABLE))
 
-/** A readable message for a refused revert, with what the server said is wrong, when it said anything. */
-export function revertRefusalMessage(code: string, issues: readonly { readonly message: string }[]): string {
-  return [REVERT_MESSAGES.get(code) ?? recordRefusalMessage(code), ...issues.map((issue) => issue.message)].join(' ')
+/** Where a revert's issue is about the revision as a whole. The message for the code already says it. */
+const WHOLE_REVISION_PATH = 'toRevision'
+
+/**
+ * A readable message for a refused revert, saying each thing once: the
+ * message for the code, then what the server found wrong with particular
+ * values, such as a field the type no longer allows. An issue about the
+ * revision as a whole repeats the message, so it is left out. A field's
+ * issue is named by the field, as the edit form's notice names it.
+ */
+export function revertRefusalMessage(code: string, issues: readonly { readonly path: string; readonly message: string }[]): string {
+  const details = issues
+    .filter((issue) => issue.path !== WHOLE_REVISION_PATH)
+    .map((issue) => (issue.path.startsWith('fields.') ? `${issue.path.slice('fields.'.length)}: ${issue.message}.` : `${issue.message}.`))
+
+  return [REVERT_MESSAGES.get(code) ?? recordRefusalMessage(code), ...details].join(' ')
 }

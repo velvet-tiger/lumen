@@ -910,7 +910,13 @@ describe('the history', () => {
     const api = widgetApi()
     api.on('POST', '/v1/workspaces/alpha/records/w-1/revert', () =>
       Response.json(
-        { error: 'invalid_input', issues: [{ path: 'toRevision', message: 'Revision 1 no longer fits this kind of record (invalid_fields). Edit the record instead.' }] },
+        {
+          error: 'invalid_input',
+          issues: [
+            { path: 'toRevision', message: 'Revision 1 no longer fits this kind of record' },
+            { path: 'fields.colour', message: 'Choose one of the colours offered' },
+          ],
+        },
         { status: 400 },
       ),
     )
@@ -921,8 +927,12 @@ describe('the history', () => {
     await user.click(within(await screen.findByRole('dialog', { name: 'Revert to revision 1?' })).getByRole('button', { name: 'Revert' }))
 
     const alert = await screen.findByRole('alert')
-    expect(alert).toHaveTextContent('That revision no longer fits this kind of record, so it cannot be restored.')
-    expect(alert).toHaveTextContent('Revision 1 no longer fits this kind of record (invalid_fields).')
+    // Each thing once, with the field named, and no internal code.
+    expect(alert).toHaveTextContent(
+      'That revision no longer fits this kind of record, so it cannot be restored. Edit the record instead. colour: Choose one of the colours offered.',
+    )
+    expect(alert.textContent?.match(/Edit the record instead/gu)).toHaveLength(1)
+    expect(alert).not.toHaveTextContent('invalid_fields')
     expect(alert).not.toHaveTextContent('Check the form')
 
     api.on('POST', '/v1/workspaces/alpha/records/w-1/revert', () => refusal(409, 'slug_taken'))
@@ -930,6 +940,14 @@ describe('the history', () => {
     await user.click(within(await screen.findByRole('dialog', { name: 'Revert to revision 2?' })).getByRole('button', { name: 'Revert' }))
     expect(await screen.findByText(/now has that revision’s short name/u)).toBeInTheDocument()
     expect(screen.getByRole('alert')).not.toHaveTextContent('Change the title')
+
+    api.on('POST', '/v1/workspaces/alpha/records/w-1/revert', () =>
+      Response.json({ error: 'no_change', issues: [{ path: 'toRevision', message: 'The record is at revision 2 now' }] }, { status: 409 }),
+    )
+    await user.click(within(history.getByRole('listitem', { name: 'Revision 2' })).getByRole('button', { name: 'Revert to this revision' }))
+    await user.click(within(await screen.findByRole('dialog', { name: 'Revert to revision 2?' })).getByRole('button', { name: 'Revert' }))
+    await waitFor(() => expect(screen.getByRole('alert')).toHaveTextContent('The record is at that revision now, so there is nothing to revert.'))
+    expect(screen.getByRole('alert')).not.toHaveTextContent('The record is at revision 2 now')
   })
 
   it('says a body changed too much to show line by line, rather than freezing', async () => {

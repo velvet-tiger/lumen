@@ -1733,7 +1733,8 @@ function revertRefusal(outcome: Refused, toRevision: number): Refused {
     return outcome
   }
 
-  const issue = { path: 'toRevision', message: `Revision ${toRevision} no longer fits this kind of record (${outcome.refusal}). Edit the record instead.` }
+  // The issues that follow say what no longer fits; the refusal's own code stays out of a message people read.
+  const issue = { path: 'toRevision', message: `Revision ${toRevision} no longer fits this kind of record` }
 
   return refused('invalid_input', [issue, ...outcome.issues])
 }
