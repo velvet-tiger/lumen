@@ -17,6 +17,7 @@ import type { Workspace } from '../session/session.ts'
 import type { Section } from '../shell/sections.ts'
 import { FieldValue } from './FieldValue.tsx'
 import { Markdown } from './Markdown.tsx'
+import { HistoryPanel } from './HistoryPanel.tsx'
 import { FarEnd, LinksPanel } from './LinksPanel.tsx'
 import { fetchRecord, fetchRecordLinks, moveRecord } from './recordApi.ts'
 import type { LumenRecord, OwnerCandidate, RecordLinks, RecordTag } from './recordApi.ts'
@@ -36,7 +37,8 @@ interface DetailProps {
 
 /**
  * One record of any type: the markdown body in the middle, its fields on the
- * side, and links and history below. The owner reads from the owner
+ * side, and links and history below. Editors and owners can revert to an
+ * earlier revision from the history. The owner reads from the owner
  * candidates, or from the record's owner link when the candidates leave the
  * owner out, as they do an archived Person. Editors and owners can edit, archive
  * and restore it; viewers see no controls that change it.
@@ -200,15 +202,7 @@ function RecordDetail({
         links={links.state}
         onChanged={links.reload}
       />
-      <section aria-labelledby="history-heading" className="flex flex-col gap-2">
-        <h2 id="history-heading" className="text-lg font-semibold text-ink">
-          History
-        </h2>
-        {/* TODO(LIT-21): each revision, with who changed what and through which surface. */}
-        <p className="rounded-lg border border-dashed border-border-strong bg-surface-sunken p-4 text-ink-muted">
-          The history of changes is not built yet. This is revision {record.revision}.
-        </p>
-      </section>
+      <HistoryPanel workspaceSlug={workspace.slug} record={record} controls={type.controls} candidates={candidates} writable={writable} onChanged={onChanged} />
     </>
   )
 }

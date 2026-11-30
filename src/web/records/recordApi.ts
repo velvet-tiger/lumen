@@ -282,6 +282,10 @@ export interface RecordDraft {
   readonly tagIds?: readonly string[]
   /** A page's parent in the handbook, on create only. Null for the top. */
   readonly parentId?: string | null
+  /** What the change does, for its revision. Left out for none. */
+  readonly summary?: string
+  /** What the change was based on: URLs, file paths or ticket ids. Left out for none. */
+  readonly sources?: readonly string[]
 }
 
 export async function createRecord(workspaceSlug: string, type: string, draft: RecordDraft): Promise<WriteResult> {
@@ -387,4 +391,92 @@ export async function createLink(workspaceSlug: string, recordId: string, draft:
 
 export async function removeLink(workspaceSlug: string, recordId: string, linkId: string): Promise<ApiResult<null>> {
   return callApi({ method: 'DELETE', url: `${linksPath(workspaceSlug, recordId)}/${encodeURIComponent(linkId)}` }, null)
+}
+
+/**
+ * A record's history (`GET .../records/:id/revisions`, ADR-0013): each
+ * revision with who made it, where from, why, and a short envelope.
+ */
+const revisionSummarySchema = z.object({
+  revision: z.number().int().positive(),
+  createdAt: z.iso.datetime(),
+  // `name` is the account's name now. Null when there is no account, as for history kept before revisions.
+  actor: z.object({ kind: z.string().min(1), accountId: z.string().min(1).nullable(), name: z.string().nullable() }),
+  surface: z.string().min(1),
+  summary: z.string().nullable(),
+  sources: z.array(z.string()).readonly(),
+  revertedFrom: z.number().int().positive().nullable(),
+  title: z.string(),
+  status: z.string(),
+  archived: z.boolean(),
+})
+
+const revisionPageSchema = z.object({
+  revisions: z.array(revisionSummarySchema).readonly(),
+  nextCursor: z.string().nullable(),
+  // Revisions the person may not see: drafts, for a viewer.
+  hiddenCount: z.number().int().nonnegative(),
+})
+
+const revisionSchema = revisionSummarySchema.extend({
+  slug: z.string(),
+  // `name` is a current Person's name, or null when the owner is no longer a current Person.
+  owner: z.object({ id: z.string().min(1), name: z.string().nullable() }).nullable(),
+  body: z.string(),
+  fields: z.record(z.string(), z.unknown()),
+  classification: z.string().nullable(),
+  reviewBy: z.string().nullable(),
+  // With the names they had at the time.
+  tags: z.array(z.object({ id: z.string().min(1), name: z.string().min(1) })).readonly(),
+})
+
+const oneRevisionSchema = z.object({ revision: revisionSchema })
+
+export type RevisionSummary = Readonly<z.infer<typeof revisionSummarySchema>>
+export type RevisionPage = Readonly<z.infer<typeof revisionPageSchema>>
+export type Revision = Readonly<z.infer<typeof revisionSchema>>
+
+/** A page of the record's revisions, newest first. `limit` is 1 to 100; the server's default is 50. */
+export async function fetchRevisions(
+  workspaceSlug: string,
+  recordId: string,
+  query: { readonly cursor: string | null; readonly limit?: number },
+  signal?: AbortSignal,
+): Promise<ApiResult<RevisionPage>> {
+  const params = new URLSearchParams()
+
+  if (query.cursor !== null) {
+    params.set('cursor', query.cursor)
+  }
+
+  if (query.limit !== undefined) {
+    params.set('limit', String(query.limit))
+  }
+
+  const search = params.toString()
+
+  return callApiFor(
+    { method: 'GET', url: `${recordPath(workspaceSlug, recordId)}/revisions${search === '' ? '' : `?${search}`}`, ...(signal === undefined ? {} : { signal }) },
+    revisionPageSchema,
+  )
+}
+
+/** One revision in full. */
+export async function fetchRevision(workspaceSlug: string, recordId: string, revision: number, signal?: AbortSignal): Promise<ApiResult<Revision>> {
+  const result = await callApiFor(
+    { method: 'GET', url: `${recordPath(workspaceSlug, recordId)}/revisions/${revision}`, ...(signal === undefined ? {} : { signal }) },
+    oneRevisionSchema,
+  )
+
+  return result.kind === 'ok' ? { ...result, value: result.value.revision } : result
+}
+
+/** Restores revision `toRevision` as a new revision, based on the record at `revision`. Never overwrites a newer save: that answers `stale`. */
+export async function revertRecord(workspaceSlug: string, recordId: string, revision: number, toRevision: number): Promise<WriteResult> {
+  return writeResult(
+    await callApiFor(
+      { method: 'POST', url: `${recordPath(workspaceSlug, recordId)}/revert`, headers: { 'if-match': `"${revision}"` }, body: { toRevision } },
+      oneSchema,
+    ),
+  )
 }
