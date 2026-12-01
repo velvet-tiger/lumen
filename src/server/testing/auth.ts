@@ -191,7 +191,7 @@ export function testApiKeyService(db: Database, config: AuthConfig = testAuthCon
 /**
  * Per-credential limits over a test database, writing real audit entries.
  * `limits` defaults to production's; `now` to the real clock. A test of the
- * limits passes small ones and a fake clock.
+ * limits passes small ones and a fake clock to `createTestApp`.
  */
 export function testRateLimits(
   db: Database,
@@ -204,16 +204,16 @@ export function testRateLimits(
 /**
  * The app with real sign-in over a test database, serving the API only.
  * Record routes run with `recordTypes`, the production registry unless a test
- * passes another, such as `testRecordTypes` from `testing/records.ts`. Each
- * app counts requests on its own, with production limits unless a test passes
- * `rateLimits`.
+ * passes another, such as `testRecordTypes` from `testing/records.ts`.
+ * Requests are not limited unless a test passes `rateLimits`, so a test that
+ * loops on requests never meets a 429 it did not ask for.
  */
 export function createTestApp(
   db: Database,
   logger: Logger,
   config: AuthConfig = testAuthConfig,
   recordTypes: RecordTypeRegistry = RECORD_TYPES,
-  rateLimits: RateLimiting = testRateLimits(db),
+  rateLimits: RateLimiting = noRateLimits,
 ): Hono {
   const auth = createTestAuth(db, logger, config)
 
@@ -436,7 +436,7 @@ export const noApiKeys: ApiKeyService = {
  * nothing is ever recorded. Pairs with signedOutAuthenticator.
  */
 export const noRateLimits: RateLimiting = {
-  limiter: { take: () => ({ kind: 'allowed' }), trackedCounters: () => 0 },
+  limiter: { take: () => ({ kind: 'allowed' }) },
   recordExceeded: () => Promise.reject(new Error('noRateLimits: nothing is ever over its limit, so nothing can be recorded')),
 }
 

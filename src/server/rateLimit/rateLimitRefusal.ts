@@ -1,4 +1,3 @@
-import { DrizzleQueryError } from 'drizzle-orm'
 import type { Context } from 'hono'
 
 import type { Actor } from '../actor.ts'
@@ -51,7 +50,18 @@ export function databaseRateLimitRecorder(db: Database): RateLimiting['recordExc
 
 /** The credential an actor is counted against. A person's sessions share one count; each key has its own. */
 export function credentialOf(actor: Actor): Credential {
-  return actor.kind === 'account' ? { kind: 'account', id: actor.account.id } : { kind: 'api_key', id: actor.key.keyId }
+  switch (actor.kind) {
+    case 'account':
+      return { kind: 'account', id: actor.account.id }
+    case 'api_key':
+      return { kind: 'api_key', id: actor.key.keyId }
+    default: {
+      // A new kind of actor, such as an OAuth grant (LIT-44), must say which
+      // credential it is counted against, so this fails to typecheck until it does.
+      const unhandled: never = actor
+      throw new Error(`No rate limit credential for actor ${JSON.stringify(unhandled)}`)
+    }
+  }
 }
 
 /**
@@ -86,9 +96,9 @@ export function takeRequest(limiter: CredentialLimiter, actor: Actor, write: boo
  * Logs the refusal, writes its audit entry when it is the first of its
  * window, and builds the 429.
  *
- * A failed audit write still answers 429. The limit exists to protect Lumen
- * under load, and that is when a write is most likely to fail; a 500 would
- * tell the caller to retry at once. The failure is logged instead.
+ * The first refusal in a window is logged as a warning. Later ones in the
+ * same window are logged at debug, so a client that ignores 429 cannot flood
+ * the log.
  */
 export async function refuseRateLimited(
   c: Context,
@@ -106,26 +116,28 @@ export async function refuseRateLimited(
     retry_after_seconds: refusal.retryAfterSeconds,
   }
 
+  if (!refusal.firstRefusalInWindow) {
+    dependencies.logger.debug('rate limit exceeded', fields)
+    return rateLimitedResponse(c, refusal.retryAfterSeconds)
+  }
+
   dependencies.logger.warn('rate limit exceeded', fields)
 
-  if (refusal.firstRefusalInWindow) {
-    try {
-      await dependencies.rateLimits.recordExceeded({ ...event, limit: refusal.limit })
-    } catch (error: unknown) {
-      // Only a database failure is expected. Anything else, such as an entry
-      // the registry refuses, is a bug and fails the request.
-      if (!(error instanceof DrizzleQueryError)) {
-        throw error
-      }
-
-      dependencies.logger.error('rate limit audit entry not written', { ...fields, error: safeErrorMessage(error) })
-    }
+  try {
+    await dependencies.rateLimits.recordExceeded({ ...event, limit: refusal.limit })
+  } catch (error: unknown) {
+    // Deliberately wide. The entry is a side record of a refusal, not a change
+    // that must commit. The limit protects Lumen under load, which is when the
+    // write is most likely to fail, and not always as a Drizzle query error:
+    // postgres.js reports a failed connect or COMMIT unwrapped. Whatever the
+    // failure, the caller must get 429, not a 500 that invites a retry now.
+    dependencies.logger.error('rate limit audit entry not written', { ...fields, error: safeErrorMessage(error) })
   }
 
   return rateLimitedResponse(c, refusal.retryAfterSeconds)
 }
 
-export function rateLimitedResponse(c: Context, retryAfterSeconds: number): Response {
+function rateLimitedResponse(c: Context, retryAfterSeconds: number): Response {
   c.header('Cache-Control', 'no-store')
   c.header('Retry-After', String(retryAfterSeconds))
 

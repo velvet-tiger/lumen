@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest'
 
 // The UI's messages, imported here so the two cannot drift apart. The file is
 // pure TypeScript with no browser imports, so it loads in Node.
-import { KNOWN_REFUSAL_CODES } from '../../web/api/refusalMessages.ts'
+import { KNOWN_REFUSAL_CODES, refusalMessage } from '../../web/api/refusalMessages.ts'
 import {
   handbookRefusalMessage,
   KNOWN_HANDBOOK_REFUSAL_CODES,
@@ -26,9 +26,19 @@ describe('refusal messages in the UI', () => {
       'invalid_request',
       'forbidden_origin',
       'unauthenticated',
+      'rate_limited',
     ]
 
     expect(KNOWN_REFUSAL_CODES).toEqual(expect.arrayContaining(codes))
+  })
+
+  it('tell a person over their rate limit to wait, on every screen', () => {
+    const message = 'Too many requests. Wait a minute and try again.'
+
+    expect(refusalMessage('rate_limited')).toBe(message)
+    // The record, tag, link and handbook screens fall back to the shared messages.
+    expect(handbookRefusalMessage('rate_limited')).toBe(message)
+    expect(linkRefusalMessage('rate_limited')).toBe(message)
   })
 
   it('cover every refusal the record routes answer with', () => {

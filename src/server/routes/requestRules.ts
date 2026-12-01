@@ -46,6 +46,16 @@ export function invalidRequest(c: Context): Response {
 const SAFE_METHODS = new Set(['GET', 'HEAD', 'OPTIONS'])
 
 /**
+ * True for a change, made with a session cookie, whose Origin is not
+ * `ownOrigin`: what `requireSameOriginForCookies` refuses. The session guards
+ * use it too, so a change about to be refused is not counted against the
+ * person's rate limits (LIT-43).
+ */
+export function refusesCookieChange(method: string, originHeader: string | undefined, ownOrigin: string): boolean {
+  return !SAFE_METHODS.has(method) && originHeader !== ownOrigin
+}
+
+/**
  * Refuses a change made with a session cookie unless its Origin is Lumen's
  * own. A browser sends the cookie whatever page started the request, so the
  * Origin is what shows the page was Lumen's. A missing Origin, or the literal
@@ -56,9 +66,7 @@ export function requireSameOriginForCookies(publicOrigin: string) {
   const origin = new URL(publicOrigin).origin
 
   return createMiddleware<Env>(async (c, next) => {
-    const isChange = !SAFE_METHODS.has(c.req.method)
-
-    if (isChange && c.get('credential') === 'session_cookie' && c.req.header('origin') !== origin) {
+    if (c.get('credential') === 'session_cookie' && refusesCookieChange(c.req.method, c.req.header('origin'), origin)) {
       c.header('Cache-Control', 'no-store')
       return c.json({ error: 'forbidden_origin' }, 403)
     }

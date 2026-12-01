@@ -9,8 +9,18 @@ import type { Logger } from '../logger.ts'
 import { MCP_PATH, MCP_REQUEST_TIMEOUT_MS, mcpRoutes } from '../mcp/mcpRoutes.ts'
 import { defineMcpTool } from '../mcp/mcpServer.ts'
 import { createWorkspaceService } from '../services/workspaces.ts'
+import { createInvitation } from '../auth/invitations.ts'
 import { failAuditEntries } from '../testing/audit.ts'
-import { createTestApp, createTestAuth, testApiKeyService, testAuthConfig, testRateLimits } from '../testing/auth.ts'
+import {
+  createTestApp,
+  createTestAuth,
+  signInWithGoogle,
+  testApiKeyService,
+  testAuthConfig,
+  testRateLimits,
+  uniqueEmail,
+  workspaceClaims,
+} from '../testing/auth.ts'
 import { connectTestDatabase } from '../testing/database.ts'
 import type { TestDatabase } from '../testing/database.ts'
 import { createRecordingLogger, silentLogger } from '../testing/logger.ts'
@@ -19,7 +29,7 @@ import type { RecordTeam } from '../testing/records.ts'
 import { RECORD_TYPES } from '../records/registry.ts'
 import { addMembership, as, signInPerson } from '../testing/workspaces.ts'
 import type { SignedInPerson } from '../testing/workspaces.ts'
-import { RATE_LIMIT_WINDOW_MS } from './credentialLimiter.ts'
+import { RATE_LIMIT_WINDOW_MS, createCredentialLimiter } from './credentialLimiter.ts'
 import type { CredentialLimitTable } from './credentialLimiter.ts'
 import type { RateLimiting } from './rateLimitRefusal.ts'
 
@@ -245,9 +255,12 @@ describe('rate limits on /v1 (LIT-43)', () => {
     expect(await exceededEntriesFor(key.id)).toHaveLength(0)
 
     const parsed = lines.map((line) => z.record(z.string(), z.unknown()).parse(JSON.parse(line)))
-    const warnings = parsed.filter((line) => line['message'] === 'rate limit exceeded')
-    expect(warnings).toHaveLength(2)
-    expect(warnings[0]).toMatchObject({
+    const refusals = parsed.filter((line) => line['message'] === 'rate limit exceeded')
+    // The first refusal of the window is a warning; later ones are debug, so a
+    // client ignoring 429 cannot flood the log.
+    expect(refusals.map((line) => line['level'])).toEqual(['warn', 'debug'])
+    expect(refusals[1]).toMatchObject({ credential_id: key.id, limit: 'write' })
+    expect(refusals[0]).toMatchObject({
       level: 'warn',
       credential_kind: 'api_key',
       credential_id: key.id,
@@ -260,20 +273,106 @@ describe('rate limits on /v1 (LIT-43)', () => {
     expect(lines.join('\n')).not.toContain(person.email)
   })
 
-  it('answers a refused key 401 without counting it, and leaves /healthz and sign-in alone', async () => {
-    const limits: CredentialLimitTable = { ...SMALL_LIMITS, account: { requests: 1, writes: 1 } }
-    const app = appWithLimits(testRateLimits(database.db, limits, fakeClock().now))
+  it('does not count /healthz, Better Auth’s own paths, or a request whose key is refused', async () => {
+    const clock = fakeClock()
+    const limits: CredentialLimitTable = { ...SMALL_LIMITS, account: { requests: 2, writes: 2 } }
+    const app = appWithLimits(testRateLimits(database.db, limits, clock.now))
+    const email = uniqueEmail('rateuncounted')
+    await createInvitation(database.db, { email, invitedBy: null })
+    const claims = workspaceClaims(email)
+
+    // Sign-in runs on Better Auth's paths, several requests each time.
+    const attempt = await signInWithGoogle(app, claims)
+    const cookie = attempt.jar.header()
 
     for (let index = 0; index < 10; index += 1) {
-      expect((await app.request('/v1/workspaces/any/records', { headers: bearer('lum_not-a-real-key') })).status).toBe(401)
       expect((await app.request('/healthz')).status).toBe(200)
+      expect((await app.request('/v1/auth/get-session', { headers: { cookie } })).status).toBe(200)
+      expect((await app.request('/v1/workspaces/any/records', { headers: bearer('lum_not-a-real-key') })).status).toBe(401)
     }
 
-    // Signing in goes through Better Auth's own paths. Its /v1/session read
-    // is the account's one request.
-    const team = await createRecordTeam(database.db, 'rateauth')
-    const person = await editorWithSession(app, team, 'rateauth-person')
-    expect((await app.request('/v1/session', as(person))).status).toBe(429)
+    // The account's whole budget of two is still there.
+    expect((await app.request('/v1/session', { headers: { cookie } })).status).toBe(200)
+    expect((await app.request('/v1/session', { headers: { cookie } })).status).toBe(200)
+    await expectRateLimited(await app.request('/v1/session', { headers: { cookie } }), 60)
+  })
+
+  it('counts two sessions of the same person as one credential', async () => {
+    const clock = fakeClock()
+    const limits: CredentialLimitTable = { ...SMALL_LIMITS, account: { requests: 4, writes: 4 } }
+    const app = appWithLimits(testRateLimits(database.db, limits, clock.now))
+    const email = uniqueEmail('ratetwosessions')
+    await createInvitation(database.db, { email, invitedBy: null })
+    const claims = workspaceClaims(email)
+    const laptop = (await signInWithGoogle(app, claims)).jar.header()
+    const phone = (await signInWithGoogle(app, claims)).jar.header()
+    expect(laptop).not.toBe(phone)
+
+    expect((await app.request('/v1/session', { headers: { cookie: laptop } })).status).toBe(200)
+    expect((await app.request('/v1/session', { headers: { cookie: phone } })).status).toBe(200)
+    expect((await app.request('/v1/session', { headers: { cookie: laptop } })).status).toBe(200)
+    expect((await app.request('/v1/session', { headers: { cookie: phone } })).status).toBe(200)
+    await expectRateLimited(await app.request('/v1/session', { headers: { cookie: laptop } }), 60)
+    await expectRateLimited(await app.request('/v1/session', { headers: { cookie: phone } }), 60)
+  })
+
+  it('counts a request once when several route groups guard its path', async () => {
+    const app = appWithLimits(testRateLimits(database.db, SMALL_LIMITS, fakeClock().now))
+    const team = await createRecordTeam(database.db, 'rateonce')
+    const person = await editorWithSession(app, team, 'rateonce-person')
+    const key = await keyOf(person, 'Guarded twice')
+    // The workspace, record and link routes all guard a record's links.
+    const linksPath = `${recordsPath(team)}/00000000-0000-4000-8000-000000000000/links`
+
+    for (let index = 0; index < 6; index += 1) {
+      expect((await app.request(linksPath, { headers: bearer(key.secret) })).status).not.toBe(429)
+    }
+
+    await expectRateLimited(await app.request(linksPath, { headers: bearer(key.secret) }), 60)
+  })
+
+  it('does not count a cookie change from another origin, which is refused 403', async () => {
+    const app = appWithLimits(testRateLimits(database.db, SMALL_LIMITS, fakeClock().now))
+    const team = await createRecordTeam(database.db, 'rateorigin')
+    const person = await editorWithSession(app, team, 'rateorigin-person')
+    const foreign = { ...as(person, { method: 'POST', body: pageBody(team.person.id, 'From elsewhere') }) }
+    const headers = new Headers(foreign.headers)
+    headers.set('origin', 'https://elsewhere.example')
+
+    // Past both the write limit (4) and the request limit (10).
+    for (let index = 0; index < 12; index += 1) {
+      const response = await app.request(recordsPath(team), { ...foreign, headers })
+      expect(response.status, `attempt ${index}`).toBe(403)
+      expect(await response.json()).toEqual({ error: 'forbidden_origin' })
+    }
+
+    const sameOrigin = await app.request(recordsPath(team), as(person, { method: 'POST', body: pageBody(team.person.id, 'From Lumen') }))
+    expect(sameOrigin.status).toBe(201)
+    expect(await exceededEntriesBy(person.accountId)).toHaveLength(0)
+  })
+
+  it('still answers 429 when the audit write fails with an error that is not a query error', async () => {
+    const { logger, lines } = createRecordingLogger()
+    const rateLimits: RateLimiting = {
+      limiter: createCredentialLimiter({ limits: SMALL_LIMITS, now: fakeClock().now }),
+      recordExceeded: () => Promise.reject(new Error('connect ECONNREFUSED 127.0.0.1:5432')),
+    }
+    const app = appWithLimits(rateLimits, logger)
+    const team = await createRecordTeam(database.db, 'rateconnect')
+    const person = await editorWithSession(app, team, 'rateconnect-person')
+    const key = await keyOf(person, 'Connection lost')
+
+    for (let index = 0; index < 3; index += 1) {
+      expect((await writeWithKey(app, team, key.secret, `Write ${index}`)).status).toBe(201)
+    }
+
+    await expectRateLimited(await writeWithKey(app, team, key.secret, 'Refused'), 60)
+
+    const failures = lines
+      .map((line) => z.record(z.string(), z.unknown()).parse(JSON.parse(line)))
+      .filter((line) => line['message'] === 'rate limit audit entry not written')
+    expect(failures).toHaveLength(1)
+    expect(failures[0]).toMatchObject({ level: 'error', credential_id: key.id, error: expect.stringContaining('ECONNREFUSED') })
   })
 })
 

@@ -95,6 +95,7 @@ export function createApp(dependencies: AppDependencies): Hono {
     logger: dependencies.logger,
     apiKeys: dependencies.apiKeys,
     rateLimits: dependencies.rateLimits,
+    publicOrigin: dependencies.publicOrigin,
   }
 
   app.route('/', sessionRoutes({ ...sessionChecks, workspaces: dependencies.workspaces, audit: dependencies.audit, admin: dependencies.admin }))

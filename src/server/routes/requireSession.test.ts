@@ -193,6 +193,7 @@ describe('two route groups guarding one path', () => {
       logger: silentLogger,
       apiKeys: noApiKeys,
       rateLimits: noRateLimits,
+      publicOrigin: testAuthConfig.url,
     }
     const outer = new Hono<{ Variables: SessionVariables }>()
     outer.use('/v1/things/*', requireSession(dependencies))

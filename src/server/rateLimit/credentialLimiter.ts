@@ -81,8 +81,6 @@ export type LimitDecision =
 export interface CredentialLimiter {
   /** Counts one request, or one write, against `credential`, unless it is over the limit. */
   readonly take: (credential: Credential, limit: LimitKind) => LimitDecision
-  /** How many counters are held. Shows that expired windows are dropped. */
-  readonly trackedCounters: () => number
 }
 
 export interface CredentialLimiterOptions {
@@ -103,13 +101,23 @@ function limitFor(limits: CredentialLimits, limit: LimitKind): number {
   return limit === 'request' ? limits.requests : limits.writes
 }
 
+/** A limiter and the number of counters it holds, which only tests read. */
+export interface InspectableLimiter {
+  readonly limiter: CredentialLimiter
+  readonly trackedCounters: () => number
+}
+
 /**
- * Builds a limiter. Windows are aligned to the clock (`now - now % windowMs`),
- * so every counter in one window expires at the same moment. That lets the
- * limiter drop every expired counter in one pass, the first time it is used
- * in a new window, which keeps memory to the credentials active in one window.
+ * Windows are aligned to the clock (`now - now % windowMs`), so every counter
+ * in one window expires at the same moment. That lets the limiter drop every
+ * expired counter in one pass, the first time it is used in a new window,
+ * which keeps memory to the credentials active in one window.
+ *
+ * The window never moves backwards. If the system clock steps back, the
+ * limiter stays in the latest window it has seen, so a clock change cannot
+ * reset a credential's counts.
  */
-export function createCredentialLimiter(options: CredentialLimiterOptions): CredentialLimiter {
+function buildLimiter(options: CredentialLimiterOptions): InspectableLimiter {
   const windowMs = options.windowMs ?? RATE_LIMIT_WINDOW_MS
 
   if (!Number.isInteger(windowMs) || windowMs <= 0) {
@@ -117,10 +125,10 @@ export function createCredentialLimiter(options: CredentialLimiterOptions): Cred
   }
 
   const counters = new Map<string, Counter>()
-  let prunedWindow = Number.NEGATIVE_INFINITY
+  let currentWindow = Number.NEGATIVE_INFINITY
 
-  const prune = (windowStart: number): void => {
-    if (windowStart === prunedWindow) {
+  const enterWindow = (windowStart: number): void => {
+    if (windowStart <= currentWindow) {
       return
     }
 
@@ -130,35 +138,51 @@ export function createCredentialLimiter(options: CredentialLimiterOptions): Cred
       }
     }
 
-    prunedWindow = windowStart
+    currentWindow = windowStart
   }
 
-  return {
-    take: (credential, limit) => {
-      const now = options.now()
-      const windowStart = now - (now % windowMs)
-      prune(windowStart)
+  const take = (credential: Credential, limit: LimitKind): LimitDecision => {
+    const now = options.now()
+    enterWindow(now - (now % windowMs))
+    const windowStart = currentWindow
 
-      // JSON keeps the parts apart whatever an id holds.
-      const key = JSON.stringify([credential.kind, credential.id, limit])
-      const counter = counters.get(key) ?? { windowStart, count: 0, refused: false }
-      counters.set(key, counter)
+    // JSON keeps the parts apart whatever an id holds.
+    const key = JSON.stringify([credential.kind, credential.id, limit])
+    const counter = counters.get(key) ?? { windowStart, count: 0, refused: false }
+    counters.set(key, counter)
 
-      if (counter.count < limitFor(options.limits[credential.kind], limit)) {
-        counter.count += 1
-        return { kind: 'allowed' }
-      }
+    if (counter.count < limitFor(options.limits[credential.kind], limit)) {
+      counter.count += 1
+      return { kind: 'allowed' }
+    }
 
-      const firstRefusalInWindow = !counter.refused
-      counter.refused = true
+    const firstRefusalInWindow = !counter.refused
+    counter.refused = true
+    // After the clock steps back, the end of the window can be further off
+    // than one window. A caller is never told to wait longer than that.
+    const untilWindowEnds = Math.min(windowStart + windowMs - now, windowMs)
 
-      return {
-        kind: 'refused',
-        limit,
-        retryAfterSeconds: Math.max(1, Math.ceil((windowStart + windowMs - now) / 1000)),
-        firstRefusalInWindow,
-      }
-    },
-    trackedCounters: () => counters.size,
+    return {
+      kind: 'refused',
+      limit,
+      retryAfterSeconds: Math.max(1, Math.ceil(untilWindowEnds / 1000)),
+      firstRefusalInWindow,
+    }
   }
+
+  return { limiter: { take }, trackedCounters: () => counters.size }
+}
+
+/** Builds a limiter. See `buildLimiter` for how windows work. */
+export function createCredentialLimiter(options: CredentialLimiterOptions): CredentialLimiter {
+  return buildLimiter(options).limiter
+}
+
+/**
+ * For tests only: a limiter, and how many counters it holds, to show that
+ * expired windows are dropped. Production code gets a `CredentialLimiter`,
+ * which has no such count.
+ */
+export function createInspectableCredentialLimiter(options: CredentialLimiterOptions): InspectableLimiter {
+  return buildLimiter(options)
 }

@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 
-import { CREDENTIAL_RATE_LIMITS, RATE_LIMIT_WINDOW_MS, createCredentialLimiter } from './credentialLimiter.ts'
+import { CREDENTIAL_RATE_LIMITS, RATE_LIMIT_WINDOW_MS, createCredentialLimiter, createInspectableCredentialLimiter } from './credentialLimiter.ts'
 import type { Credential, CredentialLimitTable, LimitDecision } from './credentialLimiter.ts'
 
 /** The per-credential counter (LIT-43), with a fake clock. */
@@ -116,18 +116,35 @@ describe('the credential limiter', () => {
 
   it('drops the counters of past windows', () => {
     const clock = fakeClock()
-    const limiter = createCredentialLimiter({ limits: SMALL_LIMITS, now: clock.now })
+    const { limiter, trackedCounters } = createInspectableCredentialLimiter({ limits: SMALL_LIMITS, now: clock.now })
 
     for (let index = 0; index < 50; index += 1) {
       limiter.take({ kind: 'api_key', id: `key-${index}` }, 'request')
     }
 
-    expect(limiter.trackedCounters()).toBe(50)
+    expect(trackedCounters()).toBe(50)
 
     clock.advance(RATE_LIMIT_WINDOW_MS)
     limiter.take(key, 'request')
 
-    expect(limiter.trackedCounters()).toBe(1)
+    expect(trackedCounters()).toBe(1)
+  })
+
+  it('keeps counting in the latest window when the clock steps back', () => {
+    const clock = fakeClock(WINDOW_START + RATE_LIMIT_WINDOW_MS + 5_000)
+    const limiter = createCredentialLimiter({ limits: SMALL_LIMITS, now: clock.now })
+    takeTimes(() => limiter.take(key, 'request'), 3)
+
+    // Back into the previous window, then far into the past.
+    clock.advance(-10_000)
+    expect(limiter.take(key, 'request')).toMatchObject({ kind: 'refused', retryAfterSeconds: 60, firstRefusalInWindow: true })
+
+    clock.advance(-10 * RATE_LIMIT_WINDOW_MS)
+    expect(limiter.take(key, 'request')).toMatchObject({ kind: 'refused', retryAfterSeconds: 60, firstRefusalInWindow: false })
+
+    // Once the clock passes the end of the latest window, counting starts again.
+    clock.advance(11 * RATE_LIMIT_WINDOW_MS + 5_000)
+    expect(limiter.take(key, 'request').kind).toBe('allowed')
   })
 
   it('refuses a window that is not a positive whole number of milliseconds', () => {
@@ -135,11 +152,16 @@ describe('the credential limiter', () => {
     expect(() => createCredentialLimiter({ limits: SMALL_LIMITS, now: Date.now, windowMs: 1.5 })).toThrow(/positive whole number/u)
   })
 
-  it('sets keys and OAuth grants lower than a signed-in person, and writes lower than requests', () => {
-    expect(CREDENTIAL_RATE_LIMITS).toEqual({
-      api_key: { requests: 120, writes: 30 },
-      account: { requests: 600, writes: 120 },
-      oauth_grant: { requests: 120, writes: 30 },
-    })
+  it('sets keys lower than a signed-in person, OAuth grants the same as keys, and writes lower than requests', () => {
+    const { api_key: apiKey, account, oauth_grant: oauthGrant } = CREDENTIAL_RATE_LIMITS
+
+    expect(apiKey.requests).toBeLessThan(account.requests)
+    expect(apiKey.writes).toBeLessThan(account.writes)
+    expect(oauthGrant).toEqual(apiKey)
+
+    for (const limits of [apiKey, account, oauthGrant]) {
+      expect(limits.writes).toBeGreaterThan(0)
+      expect(limits.writes).toBeLessThan(limits.requests)
+    }
   })
 })

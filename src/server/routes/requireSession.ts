@@ -8,6 +8,7 @@ import type { Logger } from '../logger.ts'
 import { isWriteMethod, refuseRateLimited, takeRequest } from '../rateLimit/rateLimitRefusal.ts'
 import type { RateLimiting } from '../rateLimit/rateLimitRefusal.ts'
 import type { ApiKeyService } from '../services/apiKeys.ts'
+import { refusesCookieChange } from './requestRules.ts'
 import { assessSession, endRevokedSessions } from '../services/session.ts'
 import type { SessionAccessRules, SignedInAccount } from '../services/session.ts'
 
@@ -38,6 +39,8 @@ export interface SessionCheckDependencies {
   readonly apiKeys: Pick<ApiKeyService, 'authenticate'>
   /** Per-credential request limits (LIT-43). */
   readonly rateLimits: RateLimiting
+  /** Lumen's public origin. A cookie change from any other origin is refused, and not counted. */
+  readonly publicOrigin: string
 }
 
 /**
@@ -69,6 +72,15 @@ type SessionCheck =
   | { readonly kind: 'allowed'; readonly account: SignedInAccount; readonly setCookies: readonly string[] }
 
 /**
+ * A cookie change from another origin. `requireSameOriginForCookies`, which
+ * every route taking changes runs after the guard, answers it 403. It is not
+ * counted, so a page on another origin cannot spend a person's budget.
+ */
+function crossOriginCookieChange(c: Context, credential: RequestCredential, publicOrigin: string): boolean {
+  return credential === 'session_cookie' && refusesCookieChange(c.req.method, c.req.header('origin'), new URL(publicOrigin).origin)
+}
+
+/**
  * Counts the request against the actor's credential, then sets the actor and
  * goes on, or answers 429. A write is any method but GET, HEAD and OPTIONS.
  */
@@ -79,10 +91,12 @@ async function admit(
   credential: RequestCredential,
   dependencies: SessionCheckDependencies,
 ): Promise<Response | undefined> {
-  const decision = takeRequest(dependencies.rateLimits.limiter, actor, isWriteMethod(c.req.method))
+  if (!crossOriginCookieChange(c, credential, dependencies.publicOrigin)) {
+    const decision = takeRequest(dependencies.rateLimits.limiter, actor, isWriteMethod(c.req.method))
 
-  if (decision.kind === 'refused') {
-    return refuseRateLimited(c, decision, { actor, surface: surfaceOf(credential) }, dependencies)
+    if (decision.kind === 'refused') {
+      return refuseRateLimited(c, decision, { actor, surface: surfaceOf(credential) }, dependencies)
+    }
   }
 
   c.set('actor', actor)
