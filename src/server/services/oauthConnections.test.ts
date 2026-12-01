@@ -135,5 +135,9 @@ describe('the pure rules', () => {
     expect(isCodeRedirect('https://app.example/cb?error=access_denied', 'https://app.example/cb')).toBe(false)
     expect(isCodeRedirect('https://other.example/cb?code=c', 'https://app.example/cb')).toBe(false)
     expect(isCodeRedirect('http://localhost/error?error=x', 'https://app.example/cb')).toBe(false)
+    // A private-use scheme has origin "null", so the host is compared on its own.
+    expect(isCodeRedirect('x-claude://evil.example/callback?code=c', 'x-claude://claude.ai/callback')).toBe(false)
+    expect(isCodeRedirect('x-claude://claude.ai/callback?code=c', 'x-claude://claude.ai/callback')).toBe(true)
+    expect(isCodeRedirect('http://127.0.0.1:2/callback?code=c', 'http://127.0.0.1:1/callback')).toBe(false)
   })
 })

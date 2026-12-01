@@ -199,6 +199,7 @@ export function testOAuthConnectionService(db: Database, config: AuthConfig = te
     mcpResource: mcpResourceOf(new URL(config.url)),
     access: testSessionAccess(db, config),
     now: () => new Date(),
+    logger: silentLogger,
   })
 }
 

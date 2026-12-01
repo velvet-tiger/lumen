@@ -77,6 +77,7 @@ function main(): void {
       mcpResource: mcpResourceOf(new URL(config.auth.url)),
       access: sessionAccess,
       now,
+      logger,
     }),
     tags: createTagService({ db: connection.db, registry: RECORD_TYPES, logger, now }),
     handbook: createHandbookService({ db: connection.db, registry: RECORD_TYPES, logger, now }),

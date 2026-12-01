@@ -1,3 +1,5 @@
+import { randomUUID } from 'node:crypto'
+
 import { and, eq, sql } from 'drizzle-orm'
 import type { Hono } from 'hono'
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest'
@@ -5,10 +7,16 @@ import { z } from 'zod'
 
 import { OAUTH_ACCESS_TOKEN_PREFIX, oauthTokenHash } from '../auth/oauthProviderPlugin.ts'
 import { reinstateAccess, revokeAccess } from '../auth/revocation.ts'
-import { auditEntry, idempotencyKey, oauthClient, oauthClientResource, verification, oauthAccessToken, oauthConnection, oauthConnectionWorkspace, oauthConsent, workspaceMember } from '../db/schema/index.ts'
+import { auditEntry, record, idempotencyKey, oauthClient, oauthClientResource, verification, oauthAccessToken, oauthConnection, oauthConnectionWorkspace, oauthConsent, workspaceMember } from '../db/schema/index.ts'
 import { auditEntriesAbout, auditEntriesBy, failAuditEntries } from '../testing/audit.ts'
 import { createInvitation } from '../auth/invitations.ts'
 import { createOAuthConnectionService } from '../services/oauthConnections.ts'
+import type { OAuthAuthority } from '../auth/createAuth.ts'
+import type { Database } from '../db/connection.ts'
+import type { Logger } from '../logger.ts'
+import { RECORD_TYPES } from '../records/registry.ts'
+import { createRecordService } from '../services/records.ts'
+import { createRecordingLogger } from '../testing/logger.ts'
 import {
   CookieJar,
   createTestApp,
@@ -42,8 +50,8 @@ import {
   tokenRequest,
   workspacesReached,
 } from '../testing/oauth.ts'
-import { recordCaller, startTransactionOnOwnConnection } from '../testing/records.ts'
-import { addMembership, as, createTestWorkspace, signInPerson } from '../testing/workspaces.ts'
+import { okValue, recordCaller, startTransactionOnOwnConnection } from '../testing/records.ts'
+import { addMembership, as, createTestWorkspace, ensureDirectoryWorkspace, signInPerson } from '../testing/workspaces.ts'
 import type { SignedInPerson, TestWorkspace } from '../testing/workspaces.ts'
 import type { WorkspaceRole } from '../workspaceRole.ts'
 
@@ -398,7 +406,7 @@ describe('tokens on /mcp (LIT-44)', () => {
 
     expect(response.status).toBe(403)
     expect(response.headers.get('www-authenticate')).toBe(
-      'Bearer realm="lumen", error="insufficient_scope", scope="lumen:write", resource_metadata="http://localhost/.well-known/oauth-protected-resource/mcp"',
+      'Bearer realm="lumen", error="insufficient_scope", scope="lumen:read lumen:write offline_access", resource_metadata="http://localhost/.well-known/oauth-protected-resource/mcp"',
     )
   })
 
@@ -931,6 +939,7 @@ describe('approvals that fail (LIT-44 fix round 1, M2)', () => {
       mcpResource: TEST_MCP_RESOURCE,
       access: testSessionAccess(database.db),
       now: () => new Date(),
+      logger: silentLogger,
     })
     const caller = { actor: { kind: 'account' as const, account: { id: person.accountId, name: 'Refused', email: person.email } }, surface: 'ui' as const }
     const approvedBefore = (await auditEntriesBy(database.db, person.accountId)).filter((entry) => entry.action === 'oauth_grant.approved').length
@@ -1114,3 +1123,159 @@ describe('signing in from the consent page (LIT-44)', () => {
     }
   })
 })
+
+describe('fix round 2 (LIT-44)', () => {
+  /** A Person in Company to own records, written with the production types. */
+  async function ownerPerson(label: string) {
+    const directory = await ensureDirectoryWorkspace(database.db)
+    const directoryOwner = await recordCaller(database.db, `${label}-directory-owner`)
+    await addMembership(database.db, directory.id, directoryOwner.actor.account.id, 'owner')
+
+    return okValue(
+      await createRecordService({ db: database.db, registry: RECORD_TYPES, logger: silentLogger, now: () => new Date() }).create(directoryOwner, directory.slug, {
+        type: 'person',
+        title: `Owner ${label}`,
+        slug: `person-${randomUUID()}`,
+        status: 'active',
+        body: '',
+        fields: { email: uniqueEmail(`${label}-owner`) },
+        classification: 'personal_information',
+      }),
+    )
+  }
+
+  it('steps up from read to write with exactly the 403 challenge’s scope, and keeps a working refresh token', async () => {
+    const { person, first } = await personInTwo('oauth-step-up', ['editor', 'viewer'])
+    const owner = await ownerPerson('oauth-step-up')
+    const clientId = await registerClient(app)
+    const readPkce = newPkce()
+    const readQuery = consentQueryOf(await authorize(app, authorizeQuery(clientId, readPkce, { scope: 'lumen:read offline_access' }), person))
+    const readTokens = await exchangeCode(app, clientId, await codeOf(await approve(app, person, { oauthQuery: readQuery, workspaceIds: [first.id], access: 'read' })), readPkce)
+    const vendor = {
+      workspace_id: first.id,
+      type: 'vendor',
+      title: `Step-up vendor ${randomUUID()}`,
+      status: 'active',
+      owner_id: owner.id,
+      body: '# Step-up\n\nWhat we buy from them.',
+      fields: { contractingEntity: 'nextrad', renewalDate: '2027-07-01' },
+      classification: 'internal',
+      change_summary: 'Add a vendor after stepping up',
+      sources: ['LIT-44'],
+      idempotency_key: randomUUID(),
+    }
+
+    const refusedWrite = await callTool(app, readTokens.access_token, 'record_create', vendor)
+    expect(refusedWrite.status).toBe(403)
+    const scope = /scope="([^"]+)"/u.exec(refusedWrite.headers.get('www-authenticate') ?? '')?.[1] ?? ''
+    expect(scope).toBe('lumen:read lumen:write offline_access')
+
+    const writePkce = newPkce()
+    const writeQuery = consentQueryOf(await authorize(app, authorizeQuery(clientId, writePkce, { scope }), person))
+    const writeTokens = await exchangeCode(app, clientId, await codeOf(await approve(app, person, { oauthQuery: writeQuery, workspaceIds: [first.id], access: 'write' })), writePkce)
+    expect(writeTokens.refresh_token).toBeDefined()
+
+    const refreshed = await tokenRequest(app, { grant_type: 'refresh_token', refresh_token: writeTokens.refresh_token ?? '', client_id: clientId, resource: TEST_MCP_RESOURCE })
+    expect(refreshed.status).toBe(200)
+    const next = z.object({ access_token: z.string(), scope: z.string() }).parse(await refreshed.json())
+    expect(next.scope.split(' ')).toContain('lumen:write')
+
+    const written = await callTool(app, next.access_token, 'record_create', vendor)
+    expect(written.status).toBe(200)
+    const body = z.object({ result: z.object({ isError: z.boolean().optional() }) }).parse(await written.json())
+    expect(body.result.isError).not.toBe(true)
+    expect(await database.db.select().from(record).where(eq(record.title, vendor.title))).toHaveLength(1)
+  })
+
+  function refusingService(completeConsent: OAuthAuthority['completeConsent'], db: Database = database.db, logger: Logger = silentLogger) {
+    const auth = createTestAuth(database.db, silentLogger)
+
+    return createOAuthConnectionService({
+      db,
+      oauth: { readConsentRequest: auth.oauth.readConsentRequest, completeConsent },
+      mcpResource: TEST_MCP_RESOURCE,
+      access: testSessionAccess(database.db),
+      now: () => new Date(),
+      logger,
+    })
+  }
+
+  function callerOf(person: SignedInPerson) {
+    return { actor: { kind: 'account' as const, account: { id: person.accountId, name: 'Person', email: person.email } }, surface: 'ui' as const }
+  }
+
+  /** A plugin consent row for the person and client, as the plugin writes before it issues a code. */
+  async function pluginConsent(accountId: string, clientId: string): Promise<void> {
+    await database.db.insert(oauthConsent).values({ id: randomUUID(), clientId, userId: accountId, scopes: ['lumen:read'], createdAt: new Date(), updatedAt: new Date() })
+  }
+
+  it('refuses with not_found, not 500, when the client was deleted while it was being approved', async () => {
+    const { person, first } = await personInTwo('oauth-client-gone', ['editor', 'viewer'])
+    const clientId = await registerClient(app)
+    const oauthQuery = consentQueryOf(await authorize(app, authorizeQuery(clientId, newPkce()), person))
+    const service = refusingService(async () => {
+      // The purge job got there first.
+      await database.db.delete(oauthClient).where(eq(oauthClient.clientId, clientId))
+      return { kind: 'redirect', url: `${TEST_REDIRECT_URI}?code=c&state=test-state` }
+    })
+
+    const outcome = await service.approve(callerOf(person), { headers: new Headers({ cookie: person.cookie }) }, { oauthQuery, workspaceIds: [first.id], access: 'read' })
+
+    expect(outcome).toMatchObject({ kind: 'refused', refusal: 'not_found' })
+    expect(await liveConnections(person.accountId)).toEqual([])
+  })
+
+  it('deletes the plugin consent when the plugin throws after storing it, and rethrows', async () => {
+    const { person, first } = await personInTwo('oauth-plugin-throws', ['editor', 'viewer'])
+    const clientId = await registerClient(app)
+    const oauthQuery = consentQueryOf(await authorize(app, authorizeQuery(clientId, newPkce()), person))
+    const service = refusingService(async () => {
+      await pluginConsent(person.accountId, clientId)
+      throw new Error('plugin failed after storing consent')
+    })
+
+    await expect(service.approve(callerOf(person), { headers: new Headers({ cookie: person.cookie }) }, { oauthQuery, workspaceIds: [first.id], access: 'read' })).rejects.toThrow(
+      'plugin failed after storing consent',
+    )
+    expect(await database.db.select().from(oauthConsent).where(eq(oauthConsent.userId, person.accountId))).toEqual([])
+  })
+
+  it('keeps the approval’s own error, and logs both, when the consent cleanup fails too', async () => {
+    const { person, first } = await personInTwo('oauth-cleanup-fails', ['editor', 'viewer'])
+    const clientId = await registerClient(app)
+    const oauthQuery = consentQueryOf(await authorize(app, authorizeQuery(clientId, newPkce()), person))
+    const { logger, lines } = createRecordingLogger()
+    // The approval's transaction fails (audit refused), and every delete of oauth_consent fails.
+    const restoreAudit = await failAuditEntries(database.db, { action: 'oauth_grant.approved' })
+    const failingDeletes = new Proxy(database.db, {
+      get(target, property, receiver) {
+        if (property === 'delete') {
+          return (table: unknown) => {
+            if (table === oauthConsent) {
+              throw new Error('cleanup failed')
+            }
+
+            return target.delete(table as Parameters<typeof target.delete>[0])
+          }
+        }
+
+        return Reflect.get(target, property, receiver) as unknown
+      },
+    })
+    const service = refusingService(async () => ({ kind: 'redirect', url: `${TEST_REDIRECT_URI}?code=c&state=test-state` }), failingDeletes, logger)
+
+    try {
+      await expect(service.approve(callerOf(person), { headers: new Headers({ cookie: person.cookie }) }, { oauthQuery, workspaceIds: [first.id], access: 'read' })).rejects.toThrow(
+        /audit entry refused|oauth_grant/u,
+      )
+    } finally {
+      await restoreAudit()
+    }
+
+    const logged = lines.find((line) => line.includes('could not delete the plugin consent'))
+    expect(logged).toContain('cleanup failed')
+    expect(logged).toContain(clientId)
+    expect(logged).not.toContain(person.email)
+  })
+})
+

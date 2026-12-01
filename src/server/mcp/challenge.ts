@@ -33,9 +33,14 @@ export function bearerChallenge(reason: McpChallengeReason, resourceMetadataUrl:
   return parts.join(', ')
 }
 
-/** The `WWW-Authenticate` value for a token that may not write. Pure. */
+/**
+ * The `WWW-Authenticate` value for a token that may not write. Pure. It names
+ * every scope, not just `lumen:write`: a client steps up by asking for exactly
+ * what the challenge names, and re-approval ends its old refresh token, so
+ * without `offline_access` here it would be left with none.
+ */
 export function insufficientScopeChallenge(resourceMetadataUrl: string): string {
-  return `Bearer realm="lumen", error="insufficient_scope", scope="lumen:write", resource_metadata="${resourceMetadataUrl}"`
+  return `Bearer realm="lumen", error="insufficient_scope", scope="${MCP_CHALLENGE_SCOPES}", resource_metadata="${resourceMetadataUrl}"`
 }
 
 /** A 401 with the challenge. The body matches the REST routes' `unauthenticated` answer. */

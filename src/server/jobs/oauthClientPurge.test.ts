@@ -1,14 +1,14 @@
 import { randomUUID } from 'node:crypto'
 
-import { inArray } from 'drizzle-orm'
+import { eq, inArray } from 'drizzle-orm'
 import type { PgBoss } from 'pg-boss'
 import { afterAll, beforeAll, describe, expect, it } from 'vitest'
 
-import { oauthClient, oauthConnection } from '../db/schema/index.ts'
+import { oauthClient, oauthConnection, user } from '../db/schema/index.ts'
 import { connectTestDatabase } from '../testing/database.ts'
 import type { TestDatabase } from '../testing/database.ts'
 import { silentLogger } from '../testing/logger.ts'
-import { recordCaller } from '../testing/records.ts'
+import { recordCaller, startTransactionOnOwnConnection } from '../testing/records.ts'
 import { OAUTH_CLIENT_PURGE_JOB, oauthClientPurgeJob, purgeUnusedOAuthClients, UNUSED_OAUTH_CLIENT_LIFETIME_MS } from './oauthClientPurge.ts'
 import { registerJob, startJobQueue } from './queue.ts'
 
@@ -51,6 +51,53 @@ describe('purging unused OAuth clients', () => {
     expect(await remaining()).toEqual([newUnused, oldRevoked].sort())
     await purgeUnusedOAuthClients({ db: database.db, logger: silentLogger, now: () => now })
     expect(await remaining()).toEqual([newUnused, oldRevoked].sort())
+  })
+
+  it('skips a client another transaction has locked, such as one being approved, without waiting', async () => {
+    const now = new Date()
+    const locked = await client('locked', new Date(now.getTime() - UNUSED_OAUTH_CLIENT_LIFETIME_MS - 60_000))
+    let release: () => void = () => undefined
+    const held = new Promise<void>((resolve) => {
+      release = resolve
+    })
+    // An approval's connection insert takes a key-share lock on its client.
+    const approval = await startTransactionOnOwnConnection(database.db, async (tx) => {
+      await tx.select({ id: oauthClient.id }).from(oauthClient).where(eq(oauthClient.clientId, locked)).for('key share')
+      await held
+    })
+
+    try {
+      await purgeUnusedOAuthClients({ db: database.db, logger: silentLogger, now: () => now })
+      expect(await database.db.select({ id: oauthClient.id }).from(oauthClient).where(eq(oauthClient.clientId, locked))).toHaveLength(1)
+    } finally {
+      release()
+      await approval.done
+    }
+  })
+
+  it('cannot delete a client from under a connection', async () => {
+    const clientId = await client('connected', new Date())
+    const person = await recordCaller(database.db, 'purge-restrict')
+    await database.db.insert(oauthConnection).values({ id: randomUUID(), accountId: person.actor.account.id, clientId, access: 'read', createdAt: new Date() })
+
+    await expect(database.db.delete(oauthClient).where(eq(oauthClient.clientId, clientId))).rejects.toThrow()
+  })
+
+  it('still deletes an account with connections, and a client it registered and connected to', async () => {
+    const person = await recordCaller(database.db, 'purge-account')
+    const accountId = person.actor.account.id
+    const ownClient = `own-${randomUUID()}`
+    await database.db.insert(oauthClient).values({ id: ownClient, clientId: ownClient, userId: accountId, redirectUris: ['http://127.0.0.1:1/cb'], createdAt: new Date() })
+    const otherClient = await client('other', new Date())
+    await database.db.insert(oauthConnection).values([
+      { id: randomUUID(), accountId, clientId: ownClient, access: 'read', createdAt: new Date() },
+      { id: randomUUID(), accountId, clientId: otherClient, access: 'write', createdAt: new Date() },
+    ])
+
+    await database.db.delete(user).where(eq(user.id, accountId))
+
+    expect(await database.db.select().from(oauthConnection).where(eq(oauthConnection.accountId, accountId))).toEqual([])
+    expect(await database.db.select().from(oauthClient).where(eq(oauthClient.clientId, ownClient))).toEqual([])
   })
 
   it('is scheduled when the worker registers it', async () => {

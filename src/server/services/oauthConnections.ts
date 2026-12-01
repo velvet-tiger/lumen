@@ -7,7 +7,7 @@ import type { Caller, OAuthGrantPrincipal } from '../actor.ts'
 import { auditActorOf } from '../actor.ts'
 import type { AuditEntry, AuditSurface } from '../audit/events.ts'
 import { recordAuditEntry } from '../audit/record.ts'
-import type { CallerCredentials, OAuthAuthority, OAuthConsentRequest } from '../auth/createAuth.ts'
+import type { CallerCredentials, OAuthAuthority, OAuthConsentOutcome, OAuthConsentRequest } from '../auth/createAuth.ts'
 import { OAUTH_ACCESS_TOKEN_PREFIX, oauthTokenHash, redirectDisplayOf } from '../auth/oauthProviderPlugin.ts'
 import { drizzleAuditWriter } from '../db/auditWrites.ts'
 import type { Database, DatabaseExecutor } from '../db/connection.ts'
@@ -27,6 +27,8 @@ import { findPostgresError } from '../db/workspaceConstraints.ts'
 import { loadWorkspaceScope } from '../db/workspaceScope.ts'
 import { toRecordIssues } from '../records/recordRules.ts'
 import type { RecordIssue } from '../records/recordRules.ts'
+import type { Logger } from '../logger.ts'
+import { safeErrorMessage } from '../safeErrorMessage.ts'
 import type { WorkspaceRole } from '../workspaceRole.ts'
 import { assessSession } from './session.ts'
 import type { SessionAccessRules } from './session.ts'
@@ -156,6 +158,8 @@ export interface OAuthConnectionServiceDependencies {
   /** The same re-check a session cookie gets, applied to the token's person on every request. */
   readonly access: SessionAccessRules
   readonly now: () => Date
+  /** For a cleanup that failed after an approval failed. Ids only. */
+  readonly logger: Logger
 }
 
 const MAX_WORKSPACES = 100
@@ -311,11 +315,14 @@ export function isCodeRedirect(url: string, redirectUri: string): boolean {
   const answer = URL.parse(url)
   const expected = URL.parse(redirectUri)
 
+  // Scheme, host, port and path, each compared: `origin` is "null" for a
+  // private-use scheme, so it would match any host.
   return (
     answer !== null &&
     expected !== null &&
-    answer.origin === expected.origin &&
     answer.protocol === expected.protocol &&
+    answer.hostname === expected.hostname &&
+    answer.port === expected.port &&
     answer.pathname === expected.pathname &&
     answer.searchParams.has('code') &&
     !answer.searchParams.has('error')
@@ -327,6 +334,33 @@ function isLiveConnectionConflict(error: unknown): boolean {
   const database = findPostgresError(error)
 
   return database !== null && database.code === '23505' && database.constraint_name === 'oauth_connection_live_idx'
+}
+
+/** True for the foreign key failing because the client was deleted, by the purge job, while it was being approved. */
+function isClientGone(error: unknown): boolean {
+  const database = findPostgresError(error)
+
+  return database !== null && database.code === '23503' && database.constraint_name === 'oauth_connection_client_id_oauth_client_client_id_fk'
+}
+
+/**
+ * Deletes the plugin's stored consent after an approval failed (see
+ * `forgetPluginConsent`). If that fails too, both errors are logged, with
+ * ids only, and the caller still sees the first: it is the one that explains
+ * what went wrong. Deliberately wide: whatever the cleanup throws, the
+ * approval's own error must not be lost.
+ */
+async function forgetConsentAfterFailure(dependencies: OAuthConnectionServiceDependencies, accountId: string, clientId: string, failure: unknown): Promise<void> {
+  try {
+    await forgetPluginConsent(dependencies.db, accountId, clientId)
+  } catch (cleanup: unknown) {
+    dependencies.logger.error('oauth: could not delete the plugin consent after a failed approval; the client may skip /connect once', {
+      accountId,
+      clientId,
+      failure: safeErrorMessage(failure),
+      cleanup: safeErrorMessage(cleanup),
+    })
+  }
 }
 
 async function describeConsent(dependencies: OAuthConnectionServiceDependencies, caller: Caller, oauthQuery: unknown): Promise<OAuthConnectionOutcome<ConsentView>> {
@@ -477,29 +511,44 @@ async function approve(
   // failure of the transaction, changes nothing a client can use. The
   // plugin's stored consent is deleted in that transaction, so every later
   // authorisation comes back through /connect.
-  const finished = await dependencies.oauth.completeConsent(credentials, {
-    oauthQuery: parsed.data.oauthQuery,
-    accept: true,
-    scope: acceptedScopeFor(read.request.scopes, parsed.data.access),
-  })
+  const { accountId } = person
+  const { clientId } = read.client
+  let finished: OAuthConsentOutcome
+
+  try {
+    finished = await dependencies.oauth.completeConsent(credentials, {
+      oauthQuery: parsed.data.oauthQuery,
+      accept: true,
+      scope: acceptedScopeFor(read.request.scopes, parsed.data.access),
+    })
+  } catch (error: unknown) {
+    // The plugin stores its consent before it issues the code, so a failure
+    // after that leaves the consent behind. Wide on purpose: any failure.
+    await forgetConsentAfterFailure(dependencies, accountId, clientId, error)
+    throw error
+  }
 
   if (finished.kind !== 'redirect' || !isCodeRedirect(finished.url, read.request.redirectUri)) {
-    await forgetPluginConsent(dependencies.db, person.accountId, read.client.clientId)
+    await forgetPluginConsent(dependencies.db, accountId, clientId)
     return refused('consent_refused')
   }
 
   // The host the consent page showed for this same signed request.
-  const clientHost = clientHostOf(read.client.clientId, read.request.redirectUri)
+  const clientHost = clientHostOf(clientId, read.request.redirectUri)
 
   try {
-    await recordApproval(dependencies, caller, person.accountId, read.client.clientId, { ...parsed.data, clientHost })
+    await recordApproval(dependencies, caller, accountId, clientId, { ...parsed.data, clientHost })
   } catch (error: unknown) {
     // The plugin stored its consent outside the transaction that failed.
     // Left there, it would let the client skip /connect next time.
-    await forgetPluginConsent(dependencies.db, person.accountId, read.client.clientId)
+    await forgetConsentAfterFailure(dependencies, accountId, clientId, error)
 
     if (isLiveConnectionConflict(error)) {
       return refused('conflict')
+    }
+
+    if (isClientGone(error)) {
+      return refused('not_found')
     }
 
     throw error

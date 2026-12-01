@@ -187,3 +187,13 @@ describe('the connected apps page', () => {
     expect(await screen.findByText('You have not connected any apps.')).toBeInTheDocument()
   })
 })
+
+describe('a malformed /connect address (LIT-44 fix round 2)', () => {
+  it('shows the expired-request message instead of failing', async () => {
+    const api = stubApi({})
+    renderApp(fakeSessionSource({ session }), '/connect?client_id=abc&%E0%A4%A=bad')
+
+    expect(await screen.findByRole('alert')).toHaveTextContent('This request has expired or was changed.')
+    expect(api.requests).toHaveLength(0)
+  })
+})

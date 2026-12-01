@@ -218,9 +218,14 @@ export const oauthConnection = pgTable(
     accountId: text()
       .notNull()
       .references(() => user.id, { onDelete: 'cascade' }),
+    // No action, not cascade: a client someone approved is never deleted from
+    // under the connection (the purge job skips it; a race makes the delete
+    // fail). "No action" is checked at the end of the statement, so deleting
+    // an account still works when its cascade removes both the account's
+    // connection and a client it registered.
     clientId: text()
       .notNull()
-      .references(() => oauthClient.clientId, { onDelete: 'cascade' }),
+      .references(() => oauthClient.clientId, { onDelete: 'no action' }),
     access: text().notNull(),
     // The host the consent page showed and the person approved: the client id
     // URL's host for a CIMD client, or else the host of the redirect URI in
