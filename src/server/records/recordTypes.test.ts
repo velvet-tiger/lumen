@@ -5,7 +5,7 @@ import { TEST_NOTE_TYPE, TEST_PERSON_TYPE, testRecordTypes } from '../testing/re
 import { PERSON_PICKER } from './fieldWidgets.ts'
 import { addMonths, calendarDate } from './reviewDate.ts'
 import { RECORD_TYPES } from './registry.ts'
-import { createRecordTypeRegistry, describeRecordType, editorOnlyStatusesOf, InvalidRecordTypeError, listRecordTypes } from './recordTypes.ts'
+import { createRecordTypeRegistry, describeRecordType, editorOnlyStatusesOf, InvalidRecordTypeError, listRecordTypes, TYPE_DESCRIPTION_MAX_CHARACTERS } from './recordTypes.ts'
 import type { RecordTypeDefinition } from './recordTypes.ts'
 import { slugFromTitle } from './slug.ts'
 
@@ -47,6 +47,23 @@ describe('the record type registry', () => {
 
   it('runs in production with Project, Person, Vendor, System and Page (LIT-29, LIT-31, LIT-28, LIT-30, LIT-27)', () => {
     expect(listRecordTypes(RECORD_TYPES).map((type) => type.name)).toEqual(['project', 'person', 'vendor', 'system', 'page'])
+  })
+
+  it('gives every production type a description, which agents choose a type from (LIT-38)', () => {
+    for (const type of listRecordTypes(RECORD_TYPES)) {
+      expect(type.description.trim(), type.name).not.toBe('')
+      expect(type.description.length, type.name).toBeLessThanOrEqual(TYPE_DESCRIPTION_MAX_CHARACTERS)
+    }
+  })
+
+  it('refuses a blank description, one with spaces at either end, or one too long (LIT-38)', () => {
+    const build = (description: string) => () => createRecordTypeRegistry([{ ...TEST_PERSON_TYPE, description }])
+
+    expect(build('')).toThrow(InvalidRecordTypeError)
+    expect(build('   ')).toThrow(InvalidRecordTypeError)
+    expect(build(' A person. ')).toThrow(InvalidRecordTypeError)
+    expect(build('x'.repeat(TYPE_DESCRIPTION_MAX_CHARACTERS + 1))).toThrow(InvalidRecordTypeError)
+    expect(build('A person.')).not.toThrow()
   })
 
   it('gives a type with no sorts or columns of its own the built-in order and no columns', () => {

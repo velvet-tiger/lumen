@@ -7,13 +7,14 @@ import type { Caller } from '../actor.ts'
 import { reinstateAccess, revokeAccess } from '../auth/revocation.ts'
 import { auditEntry, workspaceMember } from '../db/schema/index.ts'
 import type { Logger } from '../logger.ts'
+import { RECORD_TYPES } from '../records/registry.ts'
 import type { WorkspaceView } from '../services/workspaces.ts'
 import { createWorkspaceService } from '../services/workspaces.ts'
 import { createTestApp, createTestAuth, FROM_COMMAND_LINE, testApiKeyService, testAuthConfig, noRateLimits } from '../testing/auth.ts'
 import { connectTestDatabase } from '../testing/database.ts'
 import type { TestDatabase } from '../testing/database.ts'
 import { createRecordingLogger, silentLogger } from '../testing/logger.ts'
-import { recordCaller } from '../testing/records.ts'
+import { recordCaller, testLinkService, testRecordService } from '../testing/records.ts'
 import type { AccountRecordCaller } from '../testing/records.ts'
 import { addMembership, createTestWorkspace, signInPerson } from '../testing/workspaces.ts'
 import type { TestWorkspace } from '../testing/workspaces.ts'
@@ -76,15 +77,20 @@ async function rpcResult(response: Response): Promise<Record<string, unknown>> {
   return rpcResultSchema.parse(await response.json()).result
 }
 
-const workspacesResultSchema = z.object({
-  structuredContent: z.object({
-    workspaces: z.array(z.object({ id: z.string(), slug: z.string(), name: z.string(), role: z.enum(['owner', 'editor', 'viewer']) })),
-  }),
-  content: z.array(z.object({ type: z.literal('text'), text: z.string() })),
+/** A tool's answer: compact JSON in one text block, and nothing else (decision 83). */
+const textResultSchema = z.object({ content: z.tuple([z.object({ type: z.literal('text'), text: z.string() })]) }).strict()
+
+/** The JSON a successful tool call answered with. */
+function toolJson(result: Record<string, unknown>): unknown {
+  return JSON.parse(textResultSchema.parse(result).content[0].text)
+}
+
+const workspacesAnswerSchema = z.object({
+  workspaces: z.array(z.object({ id: z.string(), slug: z.string(), name: z.string(), role: z.enum(['owner', 'editor', 'viewer']) })),
 })
 
 async function listWorkspaces(app: Hono, secret: string) {
-  return workspacesResultSchema.parse(await rpcResult(await post(app, bearer(secret), toolCallBody('workspaces_list'))))
+  return workspacesAnswerSchema.parse(toolJson(await rpcResult(await post(app, bearer(secret), toolCallBody('workspaces_list')))))
 }
 
 /** A new workspace with an owner of its own, since the database requires one before any other member. */
@@ -306,16 +312,17 @@ describe('a whole MCP exchange with an API key (LIT-37)', () => {
     // Requests after initialisation carry the negotiated version.
     const followUp = bearer(viewer.secret, { 'mcp-protocol-version': '2025-06-18' })
     const tools = z
-      .object({ tools: z.array(z.object({ name: z.string(), inputSchema: z.unknown(), outputSchema: z.unknown() })) })
+      .object({ tools: z.array(z.object({ name: z.string(), inputSchema: z.unknown(), outputSchema: z.unknown().optional() })) })
       .parse(await rpcResult(await post(app, followUp, rpcBody('tools/list'))))
     expect(tools.tools.map((tool) => tool.name)).toContain('workspaces_list')
+    // Text answers only, so no tool advertises an output schema (decision 83).
+    expect(tools.tools.map((tool) => tool.outputSchema)).toEqual(tools.tools.map(() => undefined))
 
-    const listed = workspacesResultSchema.parse(await rpcResult(await post(app, followUp, toolCallBody('workspaces_list'))))
-    const byId = new Map(listed.structuredContent.workspaces.map((entry) => [entry.id, entry]))
+    const listed = workspacesAnswerSchema.parse(toolJson(await rpcResult(await post(app, followUp, toolCallBody('workspaces_list')))))
+    const byId = new Map(listed.workspaces.map((entry) => [entry.id, entry]))
     expect(byId.get(viewer.first.id)).toEqual({ id: viewer.first.id, slug: viewer.first.slug, name: viewer.first.name, role: 'viewer' })
     expect(byId.get(viewer.second.id)?.role).toBe('viewer')
-    expect(listed.structuredContent.workspaces).toHaveLength(2)
-    expect(JSON.parse(listed.content[0]?.text ?? '')).toEqual(listed.structuredContent)
+    expect(listed.workspaces).toHaveLength(2)
 
     // One line per call, with ids only: no email address, no arguments.
     const lines = toolCallLines(recording.lines)
@@ -328,7 +335,7 @@ describe('a whole MCP exchange with an API key (LIT-37)', () => {
     const app = createTestApp(database.db, silentLogger)
     const editor = await personInTwoWorkspaces('mcpcap', ['owner', 'viewer'], 'editor')
 
-    const roles = new Map((await listWorkspaces(app, editor.secret)).structuredContent.workspaces.map((entry) => [entry.id, entry.role]))
+    const roles = new Map((await listWorkspaces(app, editor.secret)).workspaces.map((entry) => [entry.id, entry.role]))
 
     expect(roles.get(editor.first.id)).toBe('editor')
     expect(roles.get(editor.second.id)).toBe('viewer')
@@ -337,13 +344,13 @@ describe('a whole MCP exchange with an API key (LIT-37)', () => {
   it('stops listing a workspace on the next request once the person is removed from it', async () => {
     const app = createTestApp(database.db, silentLogger)
     const team = await personInTwoWorkspaces('mcpremoved', ['editor', 'editor'], 'editor')
-    expect((await listWorkspaces(app, team.secret)).structuredContent.workspaces).toHaveLength(2)
+    expect((await listWorkspaces(app, team.secret)).workspaces).toHaveLength(2)
 
     await database.db
       .delete(workspaceMember)
       .where(and(eq(workspaceMember.workspaceId, team.second.id), eq(workspaceMember.userId, team.person.actor.account.id)))
 
-    const after = (await listWorkspaces(app, team.secret)).structuredContent.workspaces
+    const after = (await listWorkspaces(app, team.secret)).workspaces
     expect(after.map((entry) => entry.id)).toEqual([team.first.id])
   })
 })
@@ -356,7 +363,6 @@ function globalProbe(name: string, behaviour: 'ok' | 'refused' | 'throws' | 'slo
     title: name,
     description: 'A tool for tests.',
     inputShape: {},
-    outputShape: {},
     readOnly: true,
     run: async ({ caller }) => {
       seen.push(caller)
@@ -442,8 +448,22 @@ describe('the tool runner (LIT-37)', () => {
     expect(toolCallLines(recording.lines)).toMatchObject([{ tool: 'slow', outcome: 'timeout' }])
   })
 
-  it('ships workspaces_list as its only tool', () => {
-    expect(shippedMcpTools({ listForActor: () => Promise.resolve([]) }).map((tool) => tool.name)).toEqual(['workspaces_list'])
+  it('ships the workspace and read tools, and no search until LIT-32', () => {
+    const services = {
+      workspaces: { listForActor: () => Promise.resolve([]) },
+      registry: RECORD_TYPES,
+      records: testRecordService(database.db),
+      links: testLinkService(database.db),
+    }
+
+    expect(shippedMcpTools(services).map((tool) => tool.name)).toEqual([
+      'workspaces_list',
+      'types_list',
+      'type_describe',
+      'records_list',
+      'record_get',
+      'record_history',
+    ])
   })
 })
 
@@ -456,7 +476,6 @@ describe('a workspace-scoped tool (LIT-37, ADR-0016)', () => {
       title: 'Workspace probe',
       description: 'A tool for tests.',
       inputShape: { note: z.string().optional() },
-      outputShape: { slug: z.string() },
       readOnly: true,
       run: ({ workspace }) => {
         seen.push(workspace)
@@ -487,7 +506,7 @@ describe('a workspace-scoped tool (LIT-37, ADR-0016)', () => {
     expect(seen).toEqual([])
 
     const reached = await rpcResult(await post(app, bearer(team.secret), toolCallBody('workspace_probe', { workspace_id: team.first.id, note: 'hello' })))
-    expect(reached).toMatchObject({ structuredContent: { slug: team.first.slug } })
+    expect(toolJson(reached)).toEqual({ slug: team.first.slug })
     expect(seen).toEqual([{ id: team.first.id, slug: team.first.slug, name: team.first.name, role: 'viewer' }])
 
     expect(toolCallLines(recording.lines).map((line) => [line.outcome, line.workspace_id])).toEqual([
@@ -561,7 +580,6 @@ describe('LIT-37 review round 2', () => {
       title: 'Doubling',
       description: 'A tool for tests.',
       inputShape: { count: z.string().transform(Number) },
-      outputShape: { doubled: z.number() },
       readOnly: true,
       run: (_context, args) => Promise.resolve({ kind: 'ok', value: { doubled: args.count * 2 } }),
     })
@@ -571,15 +589,15 @@ describe('LIT-37 review round 2', () => {
       title: 'Scoped doubling',
       description: 'A tool for tests.',
       inputShape: { count: z.string().transform(Number) },
-      outputShape: { doubled: z.number(), slug: z.string() },
       readOnly: true,
       run: ({ workspace }, args) => Promise.resolve({ kind: 'ok', value: { doubled: args.count * 2, slug: workspace.slug } }),
     })
     const app = mcpOnlyApp([doubling, scopedDoubling])
 
-    expect(await rpcResult(await post(app, bearer(secret), toolCallBody('doubling', { count: '21' })))).toMatchObject({ structuredContent: { doubled: 42 } })
-    expect(await rpcResult(await post(app, bearer(secret), toolCallBody('scoped_doubling', { count: '4', workspace_id: first.id })))).toMatchObject({
-      structuredContent: { doubled: 8, slug: first.slug },
+    expect(toolJson(await rpcResult(await post(app, bearer(secret), toolCallBody('doubling', { count: '21' }))))).toEqual({ doubled: 42 })
+    expect(toolJson(await rpcResult(await post(app, bearer(secret), toolCallBody('scoped_doubling', { count: '4', workspace_id: first.id }))))).toEqual({
+      doubled: 8,
+      slug: first.slug,
     })
   })
 
@@ -593,7 +611,6 @@ describe('LIT-37 review round 2', () => {
       title: 'Patient',
       description: 'Waits for its signal.',
       inputShape: {},
-      outputShape: {},
       readOnly: true,
       run: async ({ signal }) => {
         await new Promise((resolve) => signal.addEventListener('abort', resolve, { once: true }))

@@ -21,6 +21,10 @@ import { WORKSPACE_ID_ARGUMENT, resolveWorkspaceArgument, workspaceArgumentShape
  * tool the workspace. So every workspace tool asks for it, checks it and refuses
  * it the same way (ADR-0016).
  *
+ * A tool answers with compact JSON as text, and nothing else: no
+ * `structuredContent` and no `outputSchema`. Agents pay for every token, and
+ * the same answer twice would double the cost (decision 83).
+ *
  * The server is stateless. Each request gets a fresh `McpServer` whose tools
  * close over that request's caller, so nothing about a caller outlives its
  * request.
@@ -53,13 +57,12 @@ export interface McpWorkspaceToolContext extends McpToolContext {
 /** A tool's answer. `refused` is an answer the agent can act on, sent as a tool error. */
 export type McpToolOutcome<Output> = { readonly kind: 'ok'; readonly value: Output } | { readonly kind: 'refused'; readonly message: string }
 
-interface McpToolSpecBase<Input extends z.ZodRawShape, Output extends z.ZodRawShape> {
+interface McpToolSpecBase<Input extends z.ZodRawShape> {
   readonly name: string
   readonly title: string
   readonly description: string
   /** The tool's own arguments. Never `workspace_id`: a workspace tool gets that from its scope. */
   readonly inputShape: Input
-  readonly outputShape: Output
   /** True for a tool that changes nothing. Sent to clients as `readOnlyHint`. */
   readonly readOnly: boolean
 }
@@ -70,15 +73,16 @@ type WorkspaceArgumentShape = typeof workspaceArgumentShape
 /** The schema a workspace tool advertises: its own arguments and `workspace_id`. */
 type WorkspaceInput<Input extends z.ZodRawShape> = z.ZodObject<WorkspaceArgumentShape & Input, z.core.$strict>
 
-type ToolResult<Output extends z.ZodRawShape> = Promise<McpToolOutcome<z.output<z.ZodObject<Output>>>>
+/** What a tool answers with. It is sent as JSON, so it holds JSON values only: no dates, no `undefined` it relies on. */
+type ToolResult<Output> = Promise<McpToolOutcome<Output>>
 
-export interface GlobalMcpToolSpec<Input extends z.ZodRawShape, Output extends z.ZodRawShape> extends McpToolSpecBase<Input, Output> {
+export interface GlobalMcpToolSpec<Input extends z.ZodRawShape, Output> extends McpToolSpecBase<Input> {
   readonly scope: 'global'
   /** `args` are the SDK's parse of the advertised schema, so transforms have run. */
   readonly run: (context: McpToolContext, args: z.output<GlobalInput<Input>>) => ToolResult<Output>
 }
 
-export interface WorkspaceMcpToolSpec<Input extends z.ZodRawShape, Output extends z.ZodRawShape> extends McpToolSpecBase<Input, Output> {
+export interface WorkspaceMcpToolSpec<Input extends z.ZodRawShape, Output> extends McpToolSpecBase<Input> {
   readonly scope: 'workspace'
   /**
    * `args` are the SDK's parse of the advertised schema, so transforms have
@@ -88,7 +92,7 @@ export interface WorkspaceMcpToolSpec<Input extends z.ZodRawShape, Output extend
   readonly run: (context: McpWorkspaceToolContext, args: z.output<WorkspaceInput<Input>>) => ToolResult<Output>
 }
 
-export type McpToolSpec<Input extends z.ZodRawShape, Output extends z.ZodRawShape> = GlobalMcpToolSpec<Input, Output> | WorkspaceMcpToolSpec<Input, Output>
+export type McpToolSpec<Input extends z.ZodRawShape, Output> = GlobalMcpToolSpec<Input, Output> | WorkspaceMcpToolSpec<Input, Output>
 
 /** Everything one request's tools share. */
 export interface McpRequestContext {
@@ -117,13 +121,13 @@ function toolError(message: string): CallToolResult {
  * Runs `work`, logs its outcome, and turns it into a tool result. The tool
  * call's one log line is written here when the call reaches a tool.
  */
-async function settleTool<Output extends z.ZodRawShape>(
+async function settleTool<Output>(
   name: string,
   context: McpRequestContext,
   work: (setWorkspace: (workspace: WorkspaceView) => void) => ToolResult<Output>,
 ): Promise<CallToolResult> {
   let workspaceId: string | null = null
-  let outcome: McpToolOutcome<z.output<z.ZodObject<Output>>>
+  let outcome: McpToolOutcome<Output>
 
   try {
     outcome = await work((workspace) => {
@@ -143,10 +147,10 @@ async function settleTool<Output extends z.ZodRawShape>(
     return toolError(outcome.message)
   }
 
-  return { content: [{ type: 'text', text: JSON.stringify(outcome.value) }], structuredContent: outcome.value }
+  return { content: [{ type: 'text', text: JSON.stringify(outcome.value) }] }
 }
 
-function registerGlobalTool<Input extends z.ZodRawShape, Output extends z.ZodRawShape>(
+function registerGlobalTool<Input extends z.ZodRawShape, Output>(
   spec: GlobalMcpToolSpec<Input, Output>,
   server: McpServer,
   context: McpRequestContext,
@@ -155,7 +159,7 @@ function registerGlobalTool<Input extends z.ZodRawShape, Output extends z.ZodRaw
 
   server.registerTool(
     spec.name,
-    { title: spec.title, description: spec.description, inputSchema: advertised, outputSchema: z.object(spec.outputShape), annotations: { readOnlyHint: spec.readOnly } },
+    { title: spec.title, description: spec.description, inputSchema: advertised, annotations: { readOnlyHint: spec.readOnly } },
     // The SDK has parsed `args` with `advertised`. They pass through unchanged,
     // so a transform in the schema runs once.
     (args) => settleTool(spec.name, context, () => spec.run({ caller: context.caller, signal: context.signal }, args)),
@@ -165,7 +169,7 @@ function registerGlobalTool<Input extends z.ZodRawShape, Output extends z.ZodRaw
 /** Reads `workspace_id` alone. A plain z.object ignores the tool's other arguments. */
 const workspaceArgumentSchema = z.object(workspaceArgumentShape)
 
-function registerWorkspaceTool<Input extends z.ZodRawShape, Output extends z.ZodRawShape>(
+function registerWorkspaceTool<Input extends z.ZodRawShape, Output>(
   spec: WorkspaceMcpToolSpec<Input, Output>,
   server: McpServer,
   context: McpRequestContext,
@@ -174,7 +178,7 @@ function registerWorkspaceTool<Input extends z.ZodRawShape, Output extends z.Zod
 
   server.registerTool(
     spec.name,
-    { title: spec.title, description: spec.description, inputSchema: advertised, outputSchema: z.object(spec.outputShape), annotations: { readOnlyHint: spec.readOnly } },
+    { title: spec.title, description: spec.description, inputSchema: advertised, annotations: { readOnlyHint: spec.readOnly } },
     (args) =>
       settleTool(spec.name, context, async (setWorkspace) => {
         // The SDK has parsed `args` with `advertised`, and they pass through
@@ -194,7 +198,7 @@ function registerWorkspaceTool<Input extends z.ZodRawShape, Output extends z.Zod
   )
 }
 
-export function defineMcpTool<Input extends z.ZodRawShape, Output extends z.ZodRawShape>(spec: McpToolSpec<Input, Output>): McpTool {
+export function defineMcpTool<Input extends z.ZodRawShape, Output>(spec: McpToolSpec<Input, Output>): McpTool {
   return {
     name: spec.name,
     declaredShape: spec.inputShape,

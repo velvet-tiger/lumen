@@ -158,6 +158,7 @@ const vendorFieldsSchema = z
 
 export const VENDOR_TYPE: RecordTypeDefinition = {
   name: 'vendor',
+  description: 'A system or service provider we buy from or outsource to, with its contract, the data it handles and its due diligence.',
   fields: vendorFieldsSchema,
   statuses: ['evaluating', 'active', 'ending', 'ended'],
   // A yearly due-diligence review, as the record's review date (decision 43). A proposal to confirm.

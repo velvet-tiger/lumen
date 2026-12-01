@@ -453,6 +453,8 @@ describe('listing with filters, sorts and pages', () => {
     const second = await ids(`?type=test_note&sort=title&limit=2&cursor=${first.nextCursor ?? ''}`)
     expect(second.records.map((row) => row.title)).toEqual(['Privacy policy'])
     expect(second.nextCursor).toBeNull()
+
+    expect((await ids('?type=test_note&title=PRIV')).records.map((row) => row.id)).toEqual([privacy.id])
   })
 
   it('refuses a malformed query, a bad cursor and a filter the type cannot answer', async () => {
@@ -476,6 +478,7 @@ describe('listing with filters, sorts and pages', () => {
     expect(await answer('?type=test_note&sort=field:topic')).toMatchObject({ status: 400, body: { error: 'invalid_input', issues: [{ path: 'sort' }] } })
     expect(await answer('?includeHidden=yes')).toEqual({ status: 400, body: { error: 'invalid_request' } })
     expect(await answer('?includeHidden=true')).toMatchObject({ status: 400, body: { error: 'invalid_input', issues: [{ path: 'includeHidden' }] } })
+    expect(await answer('?title=%20%20')).toMatchObject({ body: { error: 'invalid_title' } })
   })
 
   it('sorts on a type’s date field, soonest first, with records that have none last', async () => {
@@ -532,6 +535,8 @@ describe('the list query', () => {
     expect(listInputFromQuery(new URLSearchParams('field.kind=a&field.kind=b'))).toBeNull()
     expect(listInputFromQuery(new URLSearchParams('type=vendor&sort=field:renewalDate'))).toEqual({ type: 'vendor', sort: 'field:renewalDate' })
     expect(listInputFromQuery(new URLSearchParams('type=vendor&includeHidden=true'))).toEqual({ type: 'vendor', includeHidden: true })
+    expect(listInputFromQuery(new URLSearchParams('type=vendor&title=acme'))).toEqual({ type: 'vendor', title: 'acme' })
+    expect(listInputFromQuery(new URLSearchParams('title=a&title=b'))).toBeNull()
   })
 
   it('refuses a parameter named __proto__, bare or as a field, rather than dropping it', () => {
@@ -609,6 +614,43 @@ describe('input Postgres would refuse', () => {
     )
     expect(update.status).toBe(400)
     expect(await storedRevision(w.note.id)).toBe(1)
+  })
+
+  it('answers 404, never 500, for a record id holding a NUL (LIT-38)', async () => {
+    const w = await world('rec-nul-id')
+    const paths = [
+      recordsPath(w.workspace.slug, '/a%00b'),
+      recordsPath(w.workspace.slug, '/a%00b/revisions'),
+      recordsPath(w.workspace.slug, '/a%00b/revisions/1'),
+      recordsPath(w.workspace.slug, '/a%00b/links'),
+      '/v1/people/a%00b',
+    ]
+
+    for (const path of paths) {
+      const response = await w.app.request(path, as(w.viewer))
+      expect(response.status, path).toBe(404)
+    }
+
+    const archive = await w.app.request(recordsPath(w.workspace.slug, '/a%00b/archive'), as(w.editor, { method: 'POST', body: {}, headers: ifMatch(1) }))
+    expect(archive.status).toBe(404)
+  })
+
+  it('filters by a tag’s name with tagName=, and answers 422 tag_invalid for a name with no tag (LIT-38)', async () => {
+    const w = await world('rec-tag-name')
+    const tagged = await w.app.request(`/v1/workspaces/${w.workspace.slug}/tags`, as(w.editor, { method: 'POST', body: { name: 'Legal' } }))
+    expect(tagged.status).toBe(201)
+    const legal = z.object({ tag: z.object({ id: z.string() }) }).parse(await tagged.json()).tag
+    const note = await created(
+      await w.app.request(recordsPath(w.workspace.slug), as(w.editor, { method: 'POST', body: noteBody(w.person.id, { slug: 'tagged', tagIds: [legal.id] }) })),
+    )
+
+    const found = await w.app.request(`${recordsPath(w.workspace.slug)}?tagName=legal`, as(w.viewer))
+    expect(found.status).toBe(200)
+    expect(pageSchema.parse(await found.json()).records.map((row) => row.id)).toEqual([note.id])
+
+    const unknown = await w.app.request(`${recordsPath(w.workspace.slug)}?tagName=nothing`, as(w.viewer))
+    expect(unknown.status).toBe(422)
+    expect(await unknown.json()).toMatchObject({ error: 'tag_invalid', issues: [{ path: 'tagName' }] })
   })
 })
 

@@ -122,6 +122,19 @@ export function findTextProblem(input: unknown): TextProblem | null {
   return null
 }
 
+/** The longest id Lumen accepts from a caller. Every stored id is far shorter. */
+export const STORED_ID_MAX_CHARACTERS = 200
+
+/**
+ * True for an id that could name a stored row: 1 to
+ * STORED_ID_MAX_CHARACTERS characters Postgres can hold. An id from a path or
+ * a tool argument that fails this names nothing, so a service answers
+ * `not_found` without asking Postgres, which would fail on a NUL. Pure.
+ */
+export function isStorableId(id: string): boolean {
+  return id.length >= 1 && id.length <= STORED_ID_MAX_CHARACTERS && findTextProblem(id) === null
+}
+
 /**
  * A `YYYY-MM-DD` date Postgres can store. `z.iso.date()` allows year 0000,
  * which Postgres refuses: there is no year 0.

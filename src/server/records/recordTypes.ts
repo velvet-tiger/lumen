@@ -56,9 +56,18 @@ export const OWNED_BY_LINK_KIND = 'owned_by'
 /** The longest label a link may show. */
 const LINK_LABEL_MAX_CHARACTERS = 100
 
+/** The longest description a type may have. Agents read it on every tool list, so it stays short. */
+export const TYPE_DESCRIPTION_MAX_CHARACTERS = 300
+
 export interface RecordTypeDefinition {
   /** Lower-case letters and underscores, such as `vendor`. Stored in `record.type`. */
   readonly name: string
+  /**
+   * What a record of this type is, in one or two short sentences. Agents
+   * choose a type from it, through `types_list` and the MCP tool
+   * descriptions, so it must say what belongs here and what does not.
+   */
+  readonly description: string
   /** The typed fields. Use `z.object`, with JSON values only: the registry refuses a schema JSON Schema cannot describe. */
   readonly fields: z.ZodType<RecordFields>
   /** Every status a record of this type may have. The caller always names one; there is no default. */
@@ -105,6 +114,7 @@ export interface RecordTypeDefinition {
 /** What `types_list` shows for a type, without its fields. */
 export interface RecordTypeSummary {
   readonly name: string
+  readonly description: string
   readonly statuses: readonly string[]
   readonly reviewIntervalMonths: number
   readonly hasClassification: boolean
@@ -308,6 +318,12 @@ function checkDefinition(definition: RecordTypeDefinition): void {
     throw problem('the name must be lower-case letters and underscores')
   }
 
+  const { description } = definition
+
+  if (description.trim() !== description || description.length === 0 || description.length > TYPE_DESCRIPTION_MAX_CHARACTERS) {
+    throw problem(`the description must be 1 to ${TYPE_DESCRIPTION_MAX_CHARACTERS} characters, with no space at either end`)
+  }
+
   if (definition.statuses.length === 0 || new Set(definition.statuses).size !== definition.statuses.length) {
     throw problem('the statuses must be at least one, with no repeats')
   }
@@ -370,6 +386,7 @@ export function createRecordTypeRegistry(definitions: readonly RecordTypeDefinit
 function summarise(definition: RecordTypeDefinition): RecordTypeSummary {
   return {
     name: definition.name,
+    description: definition.description,
     statuses: [...definition.statuses],
     reviewIntervalMonths: definition.reviewIntervalMonths,
     hasClassification: definition.hasClassification,

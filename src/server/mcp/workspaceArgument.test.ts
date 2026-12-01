@@ -39,7 +39,7 @@ afterAll(async () => {
 })
 
 function toolWith(name: string, inputShape: z.ZodRawShape, scope: 'global' | 'workspace' = 'global'): McpTool {
-  const base = { name, title: name, description: name, inputShape, outputShape: {}, readOnly: true }
+  const base = { name, title: name, description: name, inputShape, readOnly: true }
   const ok = { kind: 'ok', value: {} } as const
 
   return scope === 'global'

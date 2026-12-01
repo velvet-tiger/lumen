@@ -11,7 +11,7 @@ import { auditEntriesAbout } from '../testing/audit.ts'
 import { connectTestDatabase } from '../testing/database.ts'
 import type { TestDatabase } from '../testing/database.ts'
 import { createRecordingLogger } from '../testing/logger.ts'
-import { createRecordTeam, okValue, recordCaller, testNote, testRecordService, testRecordTypes, startTransactionOnOwnConnection, waitUntilWaitingOnLock, withStepBeforeTransaction, withTransactionSteps } from '../testing/records.ts'
+import { createRecordTeam, okValue, recordCaller, testLinkService, testNote, testRecordService, testRecordTypes, startTransactionOnOwnConnection, waitUntilWaitingOnLock, withStepBeforeTransaction, withTransactionSteps } from '../testing/records.ts'
 import type { BlockedTransaction } from '../testing/records.ts'
 import { addMembership, archiveDirectoryPersons, createTestWorkspace } from '../testing/workspaces.ts'
 import { createRecordService, encodeRecordCursor, StoredRecordMismatchError } from './records.ts'
@@ -397,6 +397,38 @@ describe('listing with filters and sorts', () => {
     expect(byReview.slice(3).sort()).toEqual([alpha, echo].sort())
   })
 
+  it('finds records by part of the title, ignoring case, with % and _ and \\ matching themselves (LIT-38)', async () => {
+    const t = await team('list-title')
+    const elsewhere = await team('list-title-elsewhere')
+    const records = service()
+    const make = async (title: string) => okValue(await records.create(t.editor, t.workspace.slug, testNote(t, { title }))).id
+    const hosting = await make('Acme Hosting')
+    const mail = await make('acme mail')
+    const percent = await make('100% uptime')
+    const underscore = await make('snake_case vendor')
+    const backslash = await make('C:\\backups')
+    await make('Other vendor')
+    okValue(await records.create(elsewhere.editor, elsewhere.workspace.slug, testNote(elsewhere, { title: 'Acme elsewhere' })))
+    const ids = async (title: string) =>
+      okValue(await records.list(t.viewer, t.workspace.slug, { type: 'test_note', title, sort: 'title' })).records.map((row) => row.id)
+
+    expect(await ids('ACME')).toEqual([hosting, mail])
+    expect(await ids('  hosting ')).toEqual([hosting])
+    expect(await ids('%')).toEqual([percent])
+    expect(await ids('e_c')).toEqual([underscore])
+    expect(await ids('_')).toEqual([underscore])
+    expect(await ids('\\b')).toEqual([backslash])
+    expect(await ids('no such title')).toEqual([])
+  })
+
+  it('refuses a title filter that is blank or too long (LIT-38)', async () => {
+    const t = await team('list-title-refuse')
+    const records = service()
+
+    expect(refusalOf(await records.list(t.viewer, t.workspace.slug, { type: 'test_note', title: '   ' }))).toBe('invalid_title')
+    expect(refusalOf(await records.list(t.viewer, t.workspace.slug, { type: 'test_note', title: 'x'.repeat(201) }))).toBe('invalid_title')
+  })
+
   it('refuses a cursor from a page in another order', async () => {
     const t = await team('list-sort-cursor')
     const records = service()
@@ -408,6 +440,54 @@ describe('listing with filters and sorts', () => {
     const byTitle = okValue(await records.list(t.viewer, t.workspace.slug, { type: 'test_note', sort: 'title', limit: 1 }))
 
     expect(refusalOf(await records.list(t.viewer, t.workspace.slug, { type: 'test_note', cursor: byTitle.nextCursor ?? '' }))).toBe('invalid_cursor')
+  })
+})
+
+describe('owner names (LIT-38)', () => {
+  it('names a current Person to any member, and an archived one only to a caller who can read it', async () => {
+    const t = await team('owner-names')
+    const records = service()
+    const madeUp = randomUUID()
+
+    expect(await records.ownerNames(t.viewer, [t.person.id, madeUp, 'bad\u0000id'])).toEqual(new Map([[t.person.id, 'Alex Example']]))
+    expect(await records.ownerNames(t.directoryOwner, [t.person.id])).toEqual(new Map([[t.person.id, 'Alex Example']]))
+    expect(await records.ownerNames(t.viewer, [])).toEqual(new Map())
+
+    okValue(await records.archive(t.directoryOwner, t.directory.slug, t.person.id, { expectedRevision: t.person.revision }))
+
+    // Outside Company only a current Person's name may be seen (decision 31). A Company member reads the record.
+    expect(await records.ownerNames(t.viewer, [t.person.id])).toEqual(new Map())
+    expect(await records.ownerNames(t.directoryOwner, [t.person.id])).toEqual(new Map([[t.person.id, 'Alex Example']]))
+  })
+
+  it('names only Persons, never another record the caller can read', async () => {
+    const t = await team('owner-names-type')
+    const records = service()
+    const note = okValue(await records.create(t.editor, t.workspace.slug, testNote(t)))
+
+    expect(await records.ownerNames(t.viewer, [note.id])).toEqual(new Map())
+  })
+})
+
+describe('record ids Postgres cannot store (LIT-38)', () => {
+  it('answers not_found for an id holding a NUL, on every call that takes a record id, without asking Postgres', async () => {
+    const t = await team('nul-ids')
+    const records = service()
+    const links = testLinkService(database.db)
+    const bad = 'a\u0000b'
+
+    expect(refusalOf(await records.get(t.viewer, t.workspace.slug, bad))).toBe('not_found')
+    expect(refusalOf(await records.getPerson(t.directoryOwner, bad))).toBe('not_found')
+    expect(refusalOf(await records.listRevisions(t.viewer, t.workspace.slug, bad, {}))).toBe('not_found')
+    expect(refusalOf(await records.getRevision(t.viewer, t.workspace.slug, bad, 1))).toBe('not_found')
+    expect(refusalOf(await records.update(t.editor, t.workspace.slug, bad, { expectedRevision: 1, changes: { title: 'x' } }))).toBe('not_found')
+    expect(refusalOf(await records.archive(t.editor, t.workspace.slug, bad, { expectedRevision: 1 }))).toBe('not_found')
+    expect(refusalOf(await records.restore(t.editor, t.workspace.slug, bad, { expectedRevision: 1 }))).toBe('not_found')
+    expect(refusalOf(await records.revert(t.editor, t.workspace.slug, bad, { expectedRevision: 2, toRevision: 1 }))).toBe('not_found')
+    expect(refusalOf(await records.get(t.viewer, t.workspace.slug, 'x'.repeat(201)))).toBe('not_found')
+
+    expect(await links.listForRecord(t.viewer, t.workspace.slug, bad)).toMatchObject({ kind: 'refused', refusal: 'not_found' })
+    expect(await links.create(t.editor, t.workspace.slug, bad, { targetId: t.person.id, kind: 'about' })).toMatchObject({ kind: 'refused', refusal: 'not_found' })
   })
 })
 

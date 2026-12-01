@@ -22,7 +22,7 @@ import { toRecordIssues } from '../records/recordRules.ts'
 import type { RecordIssue } from '../records/recordRules.ts'
 import { editorOnlyStatusesOf, OWNED_BY_LINK_KIND, PERSON_RECORD_TYPE } from '../records/recordTypes.ts'
 import type { RecordLinkDefinition, RecordTypeRegistry } from '../records/recordTypes.ts'
-import { findTextProblem, visibleText } from '../records/textRules.ts'
+import { findTextProblem, isStorableId, visibleText } from '../records/textRules.ts'
 import type { WorkspaceRole } from '../workspaceRole.ts'
 import type { RecordCaller } from './records.ts'
 
@@ -232,6 +232,11 @@ async function reachRecord(
   access: 'read' | 'write',
 ): Promise<LinkOutcome<Reached>> {
   const { workspaceSlug, recordId } = target
+
+  if (!isStorableId(recordId)) {
+    return refused('not_found')
+  }
+
   const scope = await loadWorkspaceScope(db, caller.actor, editorOnlyStatusesOf(registry))
   const workspace = findReachableWorkspace(scope, workspaceSlug)
 

@@ -117,7 +117,12 @@ export function createApp(dependencies: AppDependencies): Hono {
       logger: dependencies.logger,
       apiKeys: dependencies.apiKeys,
       workspaces: dependencies.workspaces,
-      tools: shippedMcpTools(dependencies.workspaces),
+      tools: shippedMcpTools({
+        workspaces: dependencies.workspaces,
+        registry: dependencies.recordTypes,
+        records: dependencies.records,
+        links: dependencies.links,
+      }),
       publicOrigin: dependencies.publicOrigin,
       requestTimeoutMs: MCP_REQUEST_TIMEOUT_MS,
       rateLimits: dependencies.rateLimits,

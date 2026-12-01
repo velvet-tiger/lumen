@@ -1,7 +1,4 @@
-import { z } from 'zod'
-
 import type { WorkspaceService } from '../../services/workspaces.ts'
-import { workspaceRoleSchema } from '../../workspaceRole.ts'
 import { defineMcpTool } from '../mcpServer.ts'
 import type { McpTool } from '../mcpServer.ts'
 
@@ -14,21 +11,14 @@ import type { McpTool } from '../mcpServer.ts'
 
 const WORKSPACES_LIST_TOOL = 'workspaces_list'
 
-const workspaceSchema = z.object({
-  id: z.string().describe('Pass this as workspace_id to workspace-scoped tools.'),
-  slug: z.string(),
-  name: z.string(),
-  role: workspaceRoleSchema.describe('What this credential may do in the workspace: owner, editor or viewer.'),
-})
-
 export function workspacesListTool(workspaces: Pick<WorkspaceService, 'listForActor'>): McpTool {
   return defineMcpTool({
     name: WORKSPACES_LIST_TOOL,
     scope: 'global',
     title: 'List workspaces',
-    description: 'Lists the workspaces this credential can reach, with its role in each. Use an id from here as workspace_id in other tools.',
+    description:
+      'Lists the workspaces this credential can reach: id, slug, name, and its role there (owner, editor or viewer). Pass an id as workspace_id to the other tools.',
     inputShape: {},
-    outputShape: { workspaces: z.array(workspaceSchema) },
     readOnly: true,
     run: async ({ caller }) => {
       const reached = await workspaces.listForActor(caller.actor)

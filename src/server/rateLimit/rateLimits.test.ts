@@ -396,7 +396,6 @@ describe('rate limits on /mcp (LIT-43)', () => {
     title: 'Test write',
     description: 'A tool for tests that would change something.',
     inputShape: {},
-    outputShape: {},
     readOnly: false,
     run: () => Promise.resolve({ kind: 'ok', value: {} }),
   })
@@ -407,7 +406,6 @@ describe('rate limits on /mcp (LIT-43)', () => {
     title: 'Test read',
     description: 'A tool for tests that changes nothing.',
     inputShape: {},
-    outputShape: {},
     readOnly: true,
     run: () => Promise.resolve({ kind: 'ok', value: {} }),
   })
