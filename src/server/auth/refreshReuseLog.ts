@@ -40,6 +40,9 @@ import { OAUTH_REFRESH_TOKEN_PREFIX, oauthTokenHash } from './oauthProviderPlugi
 const refreshRequestSchema = z.looseObject({ grant_type: z.literal('refresh_token'), refresh_token: z.string().min(1), client_id: z.string().optional() })
 const revokeRequestSchema = z.looseObject({ token: z.string().min(1), token_type_hint: z.string().optional(), client_id: z.string().optional() })
 
+/** The longest request client id a log line carries. Real client ids are far shorter. */
+const LOGGED_CLIENT_ID_MAX_LENGTH = 200
+
 export interface RefreshReuseLogDependencies {
   readonly db: Database
   readonly logger: Logger
@@ -106,7 +109,8 @@ async function logRefreshReuse(dependencies: RefreshReuseLogDependencies, path: 
     account_id: row.userId,
     connection_id: connection?.id ?? null,
     revocation: presented.revocation,
-    ...(clientMismatch ? { client_mismatch: true, request_client_id: presented.clientId } : {}),
+    // The request's client id is caller text, so it is cut short before it reaches the log.
+    ...(clientMismatch ? { client_mismatch: true, request_client_id: presented.clientId?.slice(0, LOGGED_CLIENT_ID_MAX_LENGTH) } : {}),
   }
 
   if (!clientMismatch && !presented.revocation && row.replayEndsAt !== null && row.replayEndsAt >= dependencies.now()) {
