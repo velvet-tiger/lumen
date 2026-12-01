@@ -19,7 +19,7 @@ related:
 
 ## Status
 
-Accepted on 2026-12-01 (LIT-44). The scopes, the role ceilings, the registration modes and "OAuth on `/mcp` only" are owner decisions (plan §12, decisions 92 to 100). Not yet tried with Claude.ai or ChatGPT; the owner tests Claude.ai through a tunnel. Amended the same day after the QA and security reviews (fix rounds 1 to 3), and after the owner's decisions of 2026-12-01 on encrypted client secrets, one connection per approval, the one-host rule, the 30-second refresh replay window and step-up (the consent page lists earlier connections): decisions 5, 7, 8, 9, 10, 11, 14 and 15 to 21.
+Accepted on 2026-12-01 (LIT-44). The scopes, the role ceilings, the registration modes and "OAuth on `/mcp` only" are owner decisions (plan §12, decisions 92 to 100). Not yet tried with Claude.ai or ChatGPT; the owner tests Claude.ai through a tunnel. Amended the same day after the QA and security reviews (fix rounds 1 to 3), and after the owner's decisions of 2026-12-01 on encrypted client secrets, one connection per approval, the one-host rule, the 30-second refresh replay window and step-up (the consent page lists earlier connections): decisions 2, 5, 7, 8, 9, 10, 11, 14 and 15 to 21.
 
 ## Context
 
