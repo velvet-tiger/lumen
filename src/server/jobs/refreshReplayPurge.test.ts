@@ -3,6 +3,7 @@ import { randomUUID } from 'node:crypto'
 import { eq, inArray } from 'drizzle-orm'
 import type { PgBoss } from 'pg-boss'
 import { afterAll, beforeAll, describe, expect, it } from 'vitest'
+import { z } from 'zod'
 
 import { OAUTH_REFRESH_TOKEN_PREFIX, oauthTokenHash } from '../auth/oauthProviderPlugin.ts'
 import { oauthClient, oauthRefreshToken, user } from '../db/schema/index.ts'
@@ -81,7 +82,7 @@ describe('purging expired refresh replays', () => {
     expect(again.get(open)).toBe('encrypted-answer')
   })
 
-  it('leaves reuse after the window ending the family, once the answer is cleared', async () => {
+  it('leaves reuse after the window ending the connection’s family, once the answer is cleared', async () => {
     const app = createTestApp(database.db, silentLogger)
     const person = await signInPerson(database.db, app, 'replay-purge')
     const workspace = await createTestWorkspace(database.db, 'replay-purge')
@@ -93,7 +94,9 @@ describe('purging expired refresh replays', () => {
     const oldRefresh = a.tokens.refresh_token ?? ''
     const oldRow = eq(oauthRefreshToken.token, oauthTokenHash(oldRefresh.slice(OAUTH_REFRESH_TOKEN_PREFIX.length)))
 
-    expect((await tokenRequest(app, { grant_type: 'refresh_token', refresh_token: oldRefresh, client_id: a.clientId, resource: TEST_MCP_RESOURCE })).status).toBe(200)
+    const rotated = await tokenRequest(app, { grant_type: 'refresh_token', refresh_token: oldRefresh, client_id: a.clientId, resource: TEST_MCP_RESOURCE })
+    expect(rotated.status).toBe(200)
+    const aNext = z.object({ access_token: z.string(), refresh_token: z.string() }).parse(await rotated.json())
     expect((await database.db.select({ response: oauthRefreshToken.rotationReplayResponse }).from(oauthRefreshToken).where(oldRow))[0]?.response).not.toBeNull()
 
     // The window passes, and the job clears the stored answer.
@@ -104,7 +107,9 @@ describe('purging expired refresh replays', () => {
     const reused = await tokenRequest(app, { grant_type: 'refresh_token', refresh_token: oldRefresh, client_id: a.clientId, resource: TEST_MCP_RESOURCE })
 
     expect(reused.status).toBe(400)
-    expect((await callTool(app, b.tokens.access_token, 'workspaces_list')).status).toBe(401)
+    // A's rotated tokens end. B, another approval of the same client, keeps working (LIT-76).
+    expect((await callTool(app, aNext.access_token, 'workspaces_list')).status).toBe(401)
+    expect((await callTool(app, b.tokens.access_token, 'workspaces_list')).status).toBe(200)
   })
 
   it('is one of the jobs the worker runs, with the other two', () => {

@@ -24,7 +24,8 @@
     "test": "vitest run",
     "test:watch": "vitest",
     "typecheck": "tsc --project tsconfig.server.json && tsc --project tsconfig.web.json",
-    "lint": "oxlint"
+    "lint": "oxlint",
+    "postinstall": "patch-package --error-on-fail --error-on-warn"
   },
   "dependencies": {
     "@better-auth/api-key": "1.7.28",
@@ -68,6 +69,7 @@
     "drizzle-kit": "^0.31.11",
     "jsdom": "^31.0.1",
     "oxlint": "^1.95.0",
+    "patch-package": "8.0.1",
     "tailwindcss": "^4.3.5",
     "typescript": "^7.0.2",
     "vite": "^8.4.0",

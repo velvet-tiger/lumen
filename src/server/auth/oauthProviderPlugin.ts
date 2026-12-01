@@ -245,7 +245,8 @@ export function oauthProviderPlugins(publicUrl: URL) {
     // again within this many seconds and gets the same answer back, with no
     // new tokens (owner decision, 2026-12-01). Used again after that, or with
     // other scopes or resources, it is refused; after the window the plugin
-    // also ends every refresh-linked token of the person and client (ADR-0019).
+    // also ends every refresh-linked token of that token's connection, through
+    // the patch in patches/ (LIT-76, ADR-0019).
     refreshTokenReuseInterval: OAUTH_REFRESH_REPLAY_SECONDS,
     allowDynamicClientRegistration: true,
     allowUnauthenticatedClientRegistration: true,

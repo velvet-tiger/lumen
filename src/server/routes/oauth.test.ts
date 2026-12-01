@@ -51,6 +51,7 @@ import {
   tokenRequest,
   workspacesReached,
 } from '../testing/oauth.ts'
+import type { ConnectedClient } from '../testing/oauth.ts'
 import { okValue, recordCaller } from '../testing/records.ts'
 import { addMembership, as, createTestWorkspace, ensureDirectoryWorkspace, signInPerson } from '../testing/workspaces.ts'
 import type { SignedInPerson, TestWorkspace } from '../testing/workspaces.ts'
@@ -192,7 +193,7 @@ describe('the whole flow (LIT-44)', () => {
     expect(next.refresh_token).not.toBe(refreshToken)
     expect(await workspacesReached(app, next.access_token)).toEqual([{ id: first.id, role: 'viewer' }])
 
-    // After the replay window, reuse is refused and ends the whole family, the new tokens included.
+    // After the replay window, reuse is refused and ends the connection's whole family, the new tokens included.
     await endReplayWindow(refreshToken)
     const reused = await tokenRequest(app, { grant_type: 'refresh_token', refresh_token: refreshToken, client_id: clientId, resource: TEST_MCP_RESOURCE })
     expect(reused.status).toBe(400)
@@ -1386,21 +1387,124 @@ describe('after the owner decisions, review fixes (LIT-44)', () => {
     return listSchema.parse(await (await app.request('/v1/oauth/connections', as(person))).json()).connections
   }
 
-  it('pins the plugin: reusing a rotated refresh token ends every refresh-linked token of the person and client, across connections', async () => {
+  const refreshAnswer = z.object({ access_token: z.string(), refresh_token: z.string() })
+
+  async function refresh(refreshToken: string, clientId: string) {
+    return tokenRequest(app, { grant_type: 'refresh_token', refresh_token: refreshToken, client_id: clientId, resource: TEST_MCP_RESOURCE })
+  }
+
+  async function revokeRefresh(refreshToken: string, clientId: string) {
+    return app.request('/v1/auth/oauth2/revoke', {
+      method: 'POST',
+      headers: { 'content-type': 'application/x-www-form-urlencoded', 'x-forwarded-for': testClientIp() },
+      body: new URLSearchParams({ token: refreshToken, client_id: clientId, token_type_hint: 'refresh_token' }).toString(),
+    })
+  }
+
+  /** The authorisation code hash a connection's tokens carry, read from one of its access tokens. */
+  async function codeOfToken(accessToken: string): Promise<string> {
+    const [token] = await database.db
+      .select({ authorizationCodeId: oauthAccessToken.authorizationCodeId })
+      .from(oauthAccessToken)
+      .where(eq(oauthAccessToken.token, oauthTokenHash(accessToken.slice(OAUTH_ACCESS_TOKEN_PREFIX.length))))
+    expect(token?.authorizationCodeId).toEqual(expect.any(String))
+
+    return token?.authorizationCodeId ?? ''
+  }
+
+  async function refreshRowsOfCode(codeId: string): Promise<number> {
+    return (await database.db.select({ id: oauthRefreshToken.id }).from(oauthRefreshToken).where(eq(oauthRefreshToken.authorizationCodeId, codeId))).length
+  }
+
+  /** B still works: its access token reaches its workspace, and its refresh token refreshes into a working one. */
+  async function expectStillWorking(b: ConnectedClient, workspaceId: string) {
+    expect(await workspacesReached(app, b.tokens.access_token)).toEqual([{ id: workspaceId, role: 'viewer' }])
+    const refreshed = await refresh(b.tokens.refresh_token ?? '', b.clientId)
+    expect(refreshed.status).toBe(200)
+    expect(await workspacesReached(app, refreshAnswer.parse(await refreshed.json()).access_token)).toEqual([{ id: workspaceId, role: 'viewer' }])
+  }
+
+  // LIT-76: the plugin's family wipe is scoped to the reused token's connection by the patch in
+  // patches/@better-auth+oauth-provider+1.7.28.patch. Without it these tests fail on connection B.
+  it('reusing a rotated refresh token after the window ends only that connection: another connection to the same client keeps working', async () => {
     const { person, first, second } = await personInTwo('oauth-family-wipe', ['editor', 'editor'])
     const a = await connectClient(app, person, { workspaceIds: [first.id], access: 'read' })
     const b = await connectClient(app, person, { workspaceIds: [second.id], access: 'read' }, a.clientId)
+    const aConnection = await connectionOfToken(a.tokens.access_token)
+    const bConnection = await connectionOfToken(b.tokens.access_token)
 
-    expect((await tokenRequest(app, { grant_type: 'refresh_token', refresh_token: a.tokens.refresh_token ?? '', client_id: a.clientId, resource: TEST_MCP_RESOURCE })).status).toBe(200)
+    const rotated = await refresh(a.tokens.refresh_token ?? '', a.clientId)
+    expect(rotated.status).toBe(200)
+    const aNext = refreshAnswer.parse(await rotated.json())
     // Reuse after the 30-second replay window.
     await endReplayWindow(a.tokens.refresh_token ?? '')
-    expect((await tokenRequest(app, { grant_type: 'refresh_token', refresh_token: a.tokens.refresh_token ?? '', client_id: a.clientId, resource: TEST_MCP_RESOURCE })).status).toBe(400)
+    expect((await refresh(a.tokens.refresh_token ?? '', a.clientId)).status).toBe(400)
 
-    // A plugin upgrade that changes this should fail here, so ADR-0019's Risks get updated.
+    // A's whole family ends: the rotated refresh token and its access token.
+    expect((await callTool(app, aNext.access_token, 'workspaces_list')).status).toBe(401)
+    expect((await refresh(aNext.refresh_token, a.clientId)).status).toBe(400)
+    // B, a second approval of the same client by the same person, keeps working.
+    await expectStillWorking(b, second.id)
+
+    const connections = await listed(person)
+    expect(connections.map((connection) => [connection.id, connection.status])).toEqual([
+      [bConnection, 'live'],
+      [aConnection, 'ended'],
+    ])
+  })
+
+  it('revoking an already-rotated refresh token at the revocation endpoint ends only that connection', async () => {
+    const { person, first, second } = await personInTwo('oauth-revoke-rotated', ['editor', 'editor'])
+    const a = await connectClient(app, person, { workspaceIds: [first.id], access: 'read' })
+    const b = await connectClient(app, person, { workspaceIds: [second.id], access: 'read' }, a.clientId)
+    const rotated = await refresh(a.tokens.refresh_token ?? '', a.clientId)
+    expect(rotated.status).toBe(200)
+    const aNext = refreshAnswer.parse(await rotated.json())
+
+    const revoked = await revokeRefresh(a.tokens.refresh_token ?? '', a.clientId)
+
+    expect(revoked.status).toBe(400)
+    expect((await callTool(app, aNext.access_token, 'workspaces_list')).status).toBe(401)
+    expect((await refresh(aNext.refresh_token, a.clientId)).status).toBe(400)
+    await expectStillWorking(b, second.id)
+  })
+
+  it('revoking an already-revoked refresh token at the revocation endpoint ends only that connection', async () => {
+    const { person, first, second } = await personInTwo('oauth-revoke-twice', ['editor', 'editor'])
+    const a = await connectClient(app, person, { workspaceIds: [first.id], access: 'read' })
+    const b = await connectClient(app, person, { workspaceIds: [second.id], access: 'read' }, a.clientId)
+    const aCode = await codeOfToken(a.tokens.access_token)
+    const bCode = await codeOfToken(b.tokens.access_token)
+
+    // The first revoke of a live refresh token marks it revoked and keeps the row.
+    expect((await revokeRefresh(a.tokens.refresh_token ?? '', a.clientId)).status).toBe(200)
+    expect(await refreshRowsOfCode(aCode)).toBe(1)
+
+    // Revoking it again takes the plugin's already-revoked path, which ends the family.
+    expect((await revokeRefresh(a.tokens.refresh_token ?? '', a.clientId)).status).toBe(400)
+
+    expect(await refreshRowsOfCode(aCode)).toBe(0)
+    expect(await refreshRowsOfCode(bCode)).toBe(1)
+    await expectStillWorking(b, second.id)
+  })
+
+  it('still ends every refresh-linked token of the person and client when the reused token carries no code', async () => {
+    const { person, first, second } = await personInTwo('oauth-family-wipe-unbound', ['editor', 'editor'])
+    const a = await connectClient(app, person, { workspaceIds: [first.id], access: 'read' })
+    const b = await connectClient(app, person, { workspaceIds: [second.id], access: 'read' }, a.clientId)
+    expect((await refresh(a.tokens.refresh_token ?? '', a.clientId)).status).toBe(200)
+    // Lumen never issues such a row (migration 0027 deleted the last ones), so it is made here directly.
+    // The patch falls back to the plugin's own (client, user) wipe for it.
+    await database.db
+      .update(oauthRefreshToken)
+      .set({ authorizationCodeId: null })
+      .where(eq(oauthRefreshToken.token, oauthTokenHash((a.tokens.refresh_token ?? '').slice(OAUTH_REFRESH_TOKEN_PREFIX.length))))
+    await endReplayWindow(a.tokens.refresh_token ?? '')
+
+    expect((await refresh(a.tokens.refresh_token ?? '', a.clientId)).status).toBe(400)
+
     expect((await callTool(app, b.tokens.access_token, 'workspaces_list')).status).toBe(401)
-    expect((await tokenRequest(app, { grant_type: 'refresh_token', refresh_token: b.tokens.refresh_token ?? '', client_id: a.clientId })).status).toBe(400)
-
-    // Both connections now show as ended, not live.
+    expect((await refresh(b.tokens.refresh_token ?? '', a.clientId)).status).toBe(400)
     expect((await listed(person)).map((connection) => connection.status)).toEqual(['ended', 'ended'])
   })
 
@@ -1680,7 +1784,7 @@ describe('more refresh logging and body caps (LIT-44)', () => {
     const logged = createTestApp(database.db, logger)
     const { person, first } = await personInTwo('oauth-revoke-log', ['editor', 'viewer'])
     const a = await connectClient(logged, person, { workspaceIds: [first.id], access: 'read' })
-    // Read before the revoke ends the family and its tokens.
+    // Read before the revoke ends the connection's family and its tokens.
     const connectionId = await connectionOfToken(a.tokens.access_token)
     expect((await tokenRequest(logged, { grant_type: 'refresh_token', refresh_token: a.tokens.refresh_token ?? '', client_id: a.clientId, resource: TEST_MCP_RESOURCE })).status).toBe(200)
 

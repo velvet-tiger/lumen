@@ -59,7 +59,7 @@ Built means the scaffold uses it. The stack is still a proposal in the plan's §
 | UI | React, Vite, React Router, Tailwind, shadcn/ui on Radix. Design tokens in `src/web/styles.css`, kit in `src/web/components/ui/`. Markdown through react-markdown, with raw HTML never rendered. Drag and drop in the handbook tree through `@dnd-kit/core` | Built |
 | Tests | Vitest. Server tests against real Postgres in Docker. UI tests in jsdom with Testing Library | Built |
 | Lint | oxlint. No formatter | Built |
-| Auth | Better Auth, pinned at exactly 1.7.28 (LIT-7 still open). Google sign-in only, mounted at `/v1/auth`. The organization plugin holds workspaces, with its HTTP paths disabled (ADR-0003). The API key plugin hashes and checks API keys, with its HTTP paths disabled (ADR-0014). `@better-auth/oauth-provider` and `@better-auth/cimd`, pinned at exactly 1.7.28, make Lumen an OAuth 2.1 authorisation server for MCP clients, with opaque access tokens and no JWT plugin; every plugin path except authorize, token, register and revoke is closed (ADR-0019) | Built for sign-in, workspaces, API keys and OAuth for MCP. Claude.ai not yet tried (LIT-44) |
+| Auth | Better Auth, pinned at exactly 1.7.28 (LIT-7 still open). Google sign-in only, mounted at `/v1/auth`. The organization plugin holds workspaces, with its HTTP paths disabled (ADR-0003). The API key plugin hashes and checks API keys, with its HTTP paths disabled (ADR-0014). `@better-auth/oauth-provider` and `@better-auth/cimd`, pinned at exactly 1.7.28, make Lumen an OAuth 2.1 authorisation server for MCP clients, with opaque access tokens and no JWT plugin; every plugin path except authorize, token, register and revoke is closed (ADR-0019). `patch-package` patches the OAuth provider on every `npm install` so refresh token reuse ends only that token's connection; the install fails if the patch no longer applies or the version changes (LIT-76, ADR-0019 decision 22) | Built for sign-in, workspaces, API keys and OAuth for MCP. Claude.ai not yet tried (LIT-44) |
 | MCP | Official TypeScript MCP SDK v2 (`@modelcontextprotocol/server`, pinned at exactly 2.4.0), stateless Streamable HTTP at `/mcp`, bearer tokens only | Built for the endpoint and the read and write tools, with API keys (LIT-37 to LIT-39) and OAuth access tokens (LIT-44) |
 | Hosting | Pending the region decision (LIT-5) | Not built |
 
@@ -96,6 +96,7 @@ lumen/
 ├── README.md
 ├── Makefile           # The commands above
 ├── docker-compose.yml # Local Postgres only
+├── patches/           # patch-package patches to pinned dependencies, applied by `postinstall`. Redo or drop one when its package is upgraded
 ├── src/
 │   ├── server/
 │   │   ├── config.ts      # Parses the environment. The only reader of process.env
