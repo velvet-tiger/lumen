@@ -16,6 +16,7 @@ import { failAuditEntries } from '../testing/audit.ts'
 import {
   createTestApp,
   createTestAuth,
+  noOAuthConnections,
   signInWithGoogle,
   testApiKeyService,
   testAuthConfig,
@@ -425,6 +426,7 @@ describe('rate limits on /mcp (LIT-43)', () => {
       mcpRoutes({
         logger,
         apiKeys: testApiKeyService(database.db),
+        oauthConnections: noOAuthConnections,
         workspaces,
         tools:
           tools === 'test'

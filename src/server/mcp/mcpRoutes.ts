@@ -13,10 +13,12 @@ import type { RateLimiting } from '../rateLimit/rateLimitRefusal.ts'
 import { RECORD_REQUEST_MAX_BYTES } from '../routes/records.ts'
 import { noStore } from '../routes/requestRules.ts'
 import { safeErrorMessage } from '../safeErrorMessage.ts'
+import { protectedResourceMetadataUrlOf } from '../auth/oauthProviderPlugin.ts'
 import type { ApiKeyService } from '../services/apiKeys.ts'
+import type { OAuthConnectionService } from '../services/oauthConnections.ts'
 import type { WorkspaceService } from '../services/workspaces.ts'
-import { mcpUnauthenticated } from './challenge.ts'
-import { apiKeyVerifier, authenticateMcpRequest } from './mcpCredential.ts'
+import { mcpInsufficientScope, mcpUnauthenticated } from './challenge.ts'
+import { apiKeyVerifier, authenticateMcpRequest, oauthGrantVerifier } from './mcpCredential.ts'
 import type { BearerTokenVerifier } from './mcpCredential.ts'
 import { checkMcpTools, createLumenMcpServer } from './mcpServer.ts'
 import type { McpTool } from './mcpServer.ts'
@@ -58,6 +60,8 @@ export const MCP_CLOSE_GRACE_MS = 5_000
 export interface McpRouteDependencies {
   readonly logger: Logger
   readonly apiKeys: Pick<ApiKeyService, 'authenticate'>
+  /** Checks OAuth access tokens issued to MCP clients (LIT-44). */
+  readonly oauthConnections: Pick<OAuthConnectionService, 'authenticate'>
   /** Resolves a workspace tool's `workspace_id`. */
   readonly workspaces: Pick<WorkspaceService, 'listForActor'>
   /** Checked at boot by `checkMcpTools`. */
@@ -80,6 +84,7 @@ type McpEnv = { Variables: { readonly mcpActor: Actor } }
 function requireMcpCaller(
   ownOrigin: string,
   verifiers: readonly BearerTokenVerifier[],
+  resourceMetadataUrl: string,
   dependencies: { readonly rateLimits: RateLimiting; readonly logger: Logger },
 ) {
   return createMiddleware<McpEnv>(async (c, next) => {
@@ -94,7 +99,7 @@ function requireMcpCaller(
     const authentication = await authenticateMcpRequest(c.req.header('authorization'), verifiers)
 
     if (authentication.kind !== 'authenticated') {
-      return mcpUnauthenticated(c, authentication.kind)
+      return mcpUnauthenticated(c, authentication.kind, resourceMetadataUrl)
     }
 
     // Counted before the body is read, so a caller over its limit cannot make
@@ -233,7 +238,9 @@ export function mcpRoutes(dependencies: McpRouteDependencies): Hono<McpEnv> {
   const tools = checkMcpTools(dependencies.tools)
   const knownTools = new Set(tools.map((tool) => tool.name))
   const writeTools = new Set(tools.filter((tool) => !tool.readOnly).map((tool) => tool.name))
-  const verifiers = [apiKeyVerifier(dependencies.apiKeys)]
+  // An OAuth token is tried first: it is told apart by its prefix, so a key skips it at once.
+  const verifiers = [oauthGrantVerifier(dependencies.oauthConnections), apiKeyVerifier(dependencies.apiKeys)]
+  const resourceMetadataUrl = protectedResourceMetadataUrlOf(new URL(dependencies.publicOrigin))
   const { logger } = dependencies
   const routes = new Hono<McpEnv>()
 
@@ -242,7 +249,7 @@ export function mcpRoutes(dependencies: McpRouteDependencies): Hono<McpEnv> {
 
   routes.post(
     MCP_PATH,
-    requireMcpCaller(new URL(dependencies.publicOrigin).origin, verifiers, dependencies),
+    requireMcpCaller(new URL(dependencies.publicOrigin).origin, verifiers, resourceMetadataUrl, dependencies),
     bodyLimit({ maxSize: MCP_REQUEST_MAX_BYTES, onError: (c) => c.json({ error: 'too_large' }, 413) }),
     async (c) => {
       let message: unknown
@@ -270,6 +277,12 @@ export function mcpRoutes(dependencies: McpRouteDependencies): Hono<McpEnv> {
 
       // Before the server is built, so a refused write leaves nothing to close.
       if (tool !== null && writeTools.has(tool)) {
+        // A client the person allowed to read only may not write, whatever its role (ADR-0019).
+        if (caller.actor.kind === 'oauth_grant' && caller.actor.grant.access !== 'write') {
+          callLog.record(tool, 'rejected', null)
+          return mcpInsufficientScope(c, resourceMetadataUrl)
+        }
+
         const decision = dependencies.rateLimits.limiter.take(credentialOf(caller.actor), 'write')
 
         if (decision.kind === 'refused') {

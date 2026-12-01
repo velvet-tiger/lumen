@@ -3,6 +3,7 @@ import { z } from 'zod'
 import { SIGN_IN_REFUSALS } from '../auth/signInPolicy.ts'
 import { API_KEY_ROLES } from '../db/schema/apiKeys.ts'
 import { AUDIT_ACTOR_KINDS, AUDIT_SURFACES } from '../db/schema/audit.ts'
+import { OAUTH_ACCESS_LEVELS } from '../db/schema/oauth.ts'
 import { workspaceRoleSchema } from '../workspaceRole.ts'
 
 const apiKeyRoleSchema = z.enum(API_KEY_ROLES)
@@ -38,6 +39,7 @@ export const AUDIT_TARGET_TYPES = [
   'record_link',
   'tag',
   'api_key',
+  'oauth_connection',
 ] as const
 
 export type AuditTargetType = (typeof AUDIT_TARGET_TYPES)[number]
@@ -163,6 +165,22 @@ export const AUDIT_EVENTS = {
   // same statement that sets `first_used_at` (services/apiKeys.ts).
   'api_key.first_used': { target: 'api_key', details: z.object({}).strict() },
 
+  // MCP clients connected with OAuth (LIT-44, ADR-0019). The target id is the
+  // connection's id, the person's approval of one client. Details hold the
+  // client's id and, for an approval, the workspace ids ticked (comma-separated:
+  // details hold flat values only) and the access level. Never a token.
+  'oauth_grant.approved': {
+    target: 'oauth_connection',
+    details: z.object({ clientId: z.string().min(1), workspaceIds: z.string().min(1), access: z.enum(OAUTH_ACCESS_LEVELS) }).strict(),
+  },
+  // Each approval is its own connection, revoked on its own by its person (ADR-0019).
+  'oauth_grant.revoked': {
+    target: 'oauth_connection',
+    details: z.object({ clientId: z.string().min(1), reason: z.enum(['revoked']) }).strict(),
+  },
+  // The first request a token of the connection authenticates. Written once per connection.
+  'oauth_grant.first_used': { target: 'oauth_connection', details: z.object({ clientId: z.string().min(1) }).strict() },
+
   // A credential went over its request or write limit (LIT-43). The actor is
   // the credential. Written once per credential, per limit, per one-minute
   // window, on the first refused request, not on every refusal
@@ -187,14 +205,13 @@ export type RecordedAuditAction = Exclude<AuditAction, DatabaseRecordedAction>
 
 export type AuditDetails<Action extends AuditAction> = z.input<(typeof AUDIT_EVENTS)[Action]['details']>
 
-/**
- * Who acted. API keys and OAuth clients acting for an account (L2) will add
- * their own kinds here; the database already allows them.
- */
+/** Who acted. Each kind matches one in `AUDIT_ACTOR_KINDS`, which the database checks. */
 export type AuditActor =
   | { readonly kind: 'account'; readonly accountId: string; readonly email: string }
   /** A person's API key (LIT-36, ADR-0015). It acts for its person, whose id is recorded; the key's address is not. */
   | { readonly kind: 'api_key'; readonly keyId: string; readonly accountId: string }
+  /** An MCP client acting through a person's approval (LIT-44, ADR-0019). The connection id is the credential. */
+  | { readonly kind: 'oauth_grant'; readonly connectionId: string; readonly accountId: string }
   /** Someone at the command line. The `make` commands have no account. */
   | { readonly kind: 'operator' }
   /** Nobody signed in, such as a refused sign-in. The email is the address tried, if any. */

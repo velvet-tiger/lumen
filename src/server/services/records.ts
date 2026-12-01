@@ -2,7 +2,7 @@ import { randomUUID } from 'node:crypto'
 
 import { z } from 'zod'
 
-import { actorId, auditActorOf } from '../actor.ts'
+import { actorId, auditActorOf, credentialIdOf } from '../actor.ts'
 import type { Caller } from '../actor.ts'
 import { recordAuditEntry } from '../audit/record.ts'
 import { isPlatformAdmin, lockPlatformAdminForShare } from '../auth/platformAdmins.ts'
@@ -1144,8 +1144,11 @@ async function createRecordOnce(
   }
 
   // TODO(LIT-25): REST will take an Idempotency-Key header. A session has no credential id to key it by, so it needs one first.
-  if (caller.actor.kind !== 'api_key') {
-    return refused('invalid_input', [{ path: IDEMPOTENCY_KEY_PATH, message: 'Only an API key can send an idempotency key for now' }])
+  // An API key keys by its id; an OAuth grant by its connection's (ADR-0019).
+  const credentialId = credentialIdOf(caller.actor)
+
+  if (credentialId === null) {
+    return refused('invalid_input', [{ path: IDEMPOTENCY_KEY_PATH, message: 'Only an API key or an MCP client can send an idempotency key for now' }])
   }
 
   // As in `createRecord`: a blank summary or source is refused as missing before the input's own checks.
@@ -1161,7 +1164,7 @@ async function createRecordOnce(
     return parsed
   }
 
-  const claim: IdempotencyClaim = { credentialId: caller.actor.key.keyId, key: key.data }
+  const claim: IdempotencyClaim = { credentialId, key: key.data }
   const earlier = await answerFromKey(dependencies, caller, workspaceSlug, claim, parsed.value)
 
   if (earlier !== null) {

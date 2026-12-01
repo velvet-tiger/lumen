@@ -5,6 +5,9 @@ import { AdminPage } from './admin/AdminPage.tsx'
 import { ADMIN_PAGE_PATH } from './admin/adminPaths.ts'
 import { AdminWorkspacePage } from './admin/AdminWorkspacePage.tsx'
 import { AuditLogPage } from './audit/AuditLogPage.tsx'
+import { ConnectedAppsPage } from './connect/ConnectedAppsPage.tsx'
+import { ConnectPage } from './connect/ConnectPage.tsx'
+import { CONNECT_PAGE_PATH, CONNECTED_APPS_PAGE_PATH } from './connect/connectPaths.ts'
 import { AUDIT_LOG_PATH } from './audit/auditLog.ts'
 import { ApiKeysPage } from './keys/ApiKeysPage.tsx'
 import { API_KEYS_PAGE_PATH } from './keys/apiKeysPaths.ts'
@@ -33,6 +36,9 @@ export function createRoutes(): RouteObject[] {
         { path: `${ADMIN_PAGE_PATH.slice(1)}/workspaces/:workspaceSlug`, element: <AdminWorkspacePage /> },
         { path: INVITATIONS_PAGE_PATH.slice(1), element: <InvitationsPage /> },
         { path: API_KEYS_PAGE_PATH.slice(1), element: <ApiKeysPage /> },
+        { path: CONNECTED_APPS_PAGE_PATH.slice(1), element: <ConnectedAppsPage /> },
+        // Where an MCP client sends a person to approve it (LIT-44). A signed-out person signs in here first.
+        { path: CONNECT_PAGE_PATH.slice(1), element: <ConnectPage /> },
         // The API keys page moved under /account. The old address still works, for bookmarks.
         { path: 'api-keys', element: <Navigate replace to={API_KEYS_PAGE_PATH} /> },
         { path: 'w/:workspaceSlug', element: <WorkspaceRedirect /> },

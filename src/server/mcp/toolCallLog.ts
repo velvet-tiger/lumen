@@ -59,6 +59,7 @@ export function createToolCallLog(logger: Logger, actor: Actor): ToolCallLog {
       actor_kind: actor.kind,
       account_id: accountIdOf(actor),
       key_id: actor.kind === 'api_key' ? actorId(actor) : null,
+      connection_id: actor.kind === 'oauth_grant' ? actorId(actor) : null,
       workspace_id: workspaceId,
       outcome,
     }

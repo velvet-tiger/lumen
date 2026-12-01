@@ -61,7 +61,7 @@ Conditions for the MCP capability:
 - The `mcp()` plugin needs the JWT plugin. Tokens bound to a resource are JWTs. Kelpie's spec rules out JWT access tokens, so this difference needs a decision.
 - The resource URL must use HTTPS, with no query, fragment or credentials. Local testing needs TLS or a tunnel.
 - Dynamic client registration is off by default. Turning it on lets anyone register a client. Client ID metadata documents are the recommended route.
-- Refresh tokens rotate. A replayed token can succeed within 30 seconds by default. Setting `refreshTokenReuseInterval` to 0 disables that window.
+- Refresh tokens rotate. A replayed token can succeed within 30 seconds by default. Setting `refreshTokenReuseInterval` to 0 disables that window. *Amended 2026-12-01 (LIT-44, ADR-0019):* in `@better-auth/oauth-provider` 1.7.28 the default is 0; Lumen sets 30 seconds, by the owner's decision.
 - The docs require the MCP 2026-07-28 profile and SDK v2. They also set `legacy: "reject"`. Whether Claude Code supports that profile is not checked.
 - If a JWKS refetch fails, a key set under 10 minutes old still verifies tokens.
 - DPoP replay records stay in memory by default. That is unsafe across several server instances.

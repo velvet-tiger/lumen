@@ -1,16 +1,19 @@
 import { randomUUID } from 'node:crypto'
-import { readFile } from 'node:fs/promises'
+import { copyFile, mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises'
+import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 
 import { eq, sql } from 'drizzle-orm'
+import { migrate } from 'drizzle-orm/postgres-js/migrator'
 import { afterAll, beforeAll, describe, expect, it } from 'vitest'
+import { z } from 'zod'
 
-import { connectTestDatabase } from '../testing/database.ts'
+import { connectTestDatabase, createScratchDatabase } from '../testing/database.ts'
 import type { TestDatabase } from '../testing/database.ts'
 import { silentLogger } from '../testing/logger.ts'
 import { createTestWorkspace } from '../testing/workspaces.ts'
 import { MIGRATIONS_FOLDER, runMigrations } from './migrations.ts'
-import { record, recordRevision, recordTag, tag } from './schema/index.ts'
+import { oauthAccessToken, oauthClient, oauthConnection, oauthRefreshToken, record, recordRevision, recordTag, tag, user } from './schema/index.ts'
 
 let database: TestDatabase
 
@@ -170,5 +173,80 @@ describe('revisions (migration 0015)', () => {
         createdAt: updatedAt,
       }),
     ])
+  })
+})
+
+describe('OAuth connection data fixes (migrations 0026 and 0027, LIT-44)', () => {
+  /**
+   * A copy of the migrations folder holding only migrations 0000 to `last`,
+   * so the real migrator stops there. Removed by the caller.
+   */
+  async function migrationsUpTo(last: number): Promise<string> {
+    const folder = await mkdtemp(join(tmpdir(), 'lumen-migrations-'))
+    const journal = journalSchema.parse(JSON.parse(await readFile(join(MIGRATIONS_FOLDER, 'meta', '_journal.json'), 'utf8')))
+    const kept = journal.entries.filter((entry) => entry.idx <= last)
+
+    await mkdir(join(folder, 'meta'))
+    await writeFile(join(folder, 'meta', '_journal.json'), JSON.stringify({ ...journal, entries: kept }))
+
+    for (const entry of kept) {
+      await copyFile(join(MIGRATIONS_FOLDER, `${entry.tag}.sql`), join(folder, `${entry.tag}.sql`))
+    }
+
+    return folder
+  }
+
+  const journalSchema = z.looseObject({ entries: z.array(z.looseObject({ idx: z.number().int(), tag: z.string() })) })
+
+  it('revokes live code-less connections, and keeps only tokens a live connection’s code issued', async () => {
+    // A database of its own, migrated to 0025, so the rows can be seeded as they were before 0026's CHECK.
+    const scratch = await createScratchDatabase('oauthfix')
+    const upTo0025 = await migrationsUpTo(25)
+    const upTo0026 = await migrationsUpTo(26)
+
+    try {
+      const { db } = scratch
+      const id = (label: string) => `${label}-${randomUUID()}`
+      const accountId = id('account')
+      const clientId = id('client')
+      const connection = { liveUnbound: id('live-unbound'), revokedUnbound: id('revoked-unbound'), liveBound: id('live-bound'), revokedBound: id('revoked-bound') }
+      const codes = { live: id('code-live'), revoked: id('code-revoked') }
+      const tokens = { unbound: id('token-unbound'), revokedConnection: id('token-revoked'), bound: id('token-bound') }
+      const revokedAt = new Date('2026-11-30T00:00:00Z')
+
+      await migrate(db, { migrationsFolder: upTo0025 })
+      await db.insert(user).values({ id: accountId, name: 'Migration', email: `${accountId}@example.com` })
+      await db.insert(oauthClient).values({ id: clientId, clientId, redirectUris: ['http://127.0.0.1:1/cb'] })
+      await db.insert(oauthConnection).values([
+        { id: connection.liveUnbound, accountId, clientId, access: 'read', createdAt: revokedAt },
+        { id: connection.revokedUnbound, accountId, clientId, access: 'read', createdAt: revokedAt, revokedAt },
+        { id: connection.liveBound, accountId, clientId, access: 'read', createdAt: revokedAt, authorizationCodeId: codes.live },
+        { id: connection.revokedBound, accountId, clientId, access: 'read', createdAt: revokedAt, revokedAt, authorizationCodeId: codes.revoked },
+      ])
+      const token = (tokenId: string, authorizationCodeId: string | null) => ({ id: tokenId, token: tokenId, clientId, userId: accountId, authorizationCodeId, scopes: ['lumen:read'] })
+      await db.insert(oauthRefreshToken).values([token(tokens.unbound, null), token(tokens.revokedConnection, codes.revoked), token(tokens.bound, codes.live)])
+      await db.insert(oauthAccessToken).values([token(tokens.unbound, null), token(tokens.revokedConnection, codes.revoked), token(tokens.bound, codes.live)])
+
+      await migrate(db, { migrationsFolder: upTo0026 })
+
+      // 0026 deletes by person and client: this pair has a bound connection, so the revoked connection's tokens survive it.
+      const after0026 = (await db.select({ id: oauthRefreshToken.id }).from(oauthRefreshToken)).map((row) => row.id).sort()
+      expect(after0026).toEqual([tokens.bound, tokens.revokedConnection, tokens.unbound].sort())
+
+      await migrate(db, { migrationsFolder: MIGRATIONS_FOLDER })
+
+      const rows = await db.select({ id: oauthConnection.id, revokedAt: oauthConnection.revokedAt }).from(oauthConnection)
+      const byId = new Map(rows.map((row) => [row.id, row.revokedAt]))
+      expect(byId.get(connection.liveUnbound)).not.toBeNull()
+      expect(byId.get(connection.revokedUnbound)).toEqual(revokedAt)
+      expect(byId.get(connection.liveBound)).toBeNull()
+      expect(byId.get(connection.revokedBound)).toEqual(revokedAt)
+      expect((await db.select({ id: oauthRefreshToken.id }).from(oauthRefreshToken)).map((row) => row.id)).toEqual([tokens.bound])
+      expect((await db.select({ id: oauthAccessToken.id }).from(oauthAccessToken)).map((row) => row.id)).toEqual([tokens.bound])
+    } finally {
+      await scratch.drop()
+      await rm(upTo0025, { recursive: true, force: true })
+      await rm(upTo0026, { recursive: true, force: true })
+    }
   })
 })

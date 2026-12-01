@@ -7,6 +7,7 @@ import { z } from 'zod'
 import { createApp } from '../app.ts'
 import { createAuth } from '../auth/createAuth.ts'
 import type { Authenticator } from '../auth/createAuth.ts'
+import { mcpResourceOf } from '../auth/oauthProviderPlugin.ts'
 import { createInvitationLookup } from '../auth/invitations.ts'
 import type { AccessChangeActor } from '../auth/revocation.ts'
 import type { AuthConfig } from '../config.ts'
@@ -30,6 +31,8 @@ import { createHandbookService } from '../services/handbook.ts'
 import type { HandbookService } from '../services/handbook.ts'
 import { createLinkService } from '../services/links.ts'
 import type { LinkService } from '../services/links.ts'
+import { createOAuthConnectionService } from '../services/oauthConnections.ts'
+import type { OAuthConnectionService } from '../services/oauthConnections.ts'
 import { createRecordService } from '../services/records.ts'
 import type { RecordService } from '../services/records.ts'
 import type { SessionAccessRules } from '../services/session.ts'
@@ -188,6 +191,18 @@ export function testApiKeyService(db: Database, config: AuthConfig = testAuthCon
   return createApiKeyService({ db, auth: createTestAuth(db, silentLogger, config), access: testSessionAccess(db, config), now: () => new Date() })
 }
 
+/** The OAuth connection service over a test database, with the real authenticator and access rules. */
+export function testOAuthConnectionService(db: Database, config: AuthConfig = testAuthConfig, auth: Authenticator = createTestAuth(db, silentLogger, config)): OAuthConnectionService {
+  return createOAuthConnectionService({
+    db,
+    oauth: auth.oauth,
+    mcpResource: mcpResourceOf(new URL(config.url)),
+    access: testSessionAccess(db, config),
+    now: () => new Date(),
+    logger: silentLogger,
+  })
+}
+
 /**
  * Per-credential limits over a test database, writing real audit entries.
  * `limits` defaults to production's; `now` to the real clock. A test of the
@@ -237,6 +252,7 @@ export function createTestApp(
     recordTypes,
     links: createLinkService({ db, registry: recordTypes, logger, now: linkClock }),
     apiKeys: createApiKeyService({ db, auth, access: testSessionAccess(db, config), now: () => new Date() }),
+    oauthConnections: testOAuthConnectionService(db, config, auth),
     tags: createTagService({ db, registry: recordTypes, logger, now: () => new Date() }),
     handbook: createHandbookService({ db, registry: recordTypes, logger, now: () => new Date() }),
     rateLimits,
@@ -330,6 +346,11 @@ export const signedOutAuthenticator: Authenticator = {
   guardsPath: () => false,
   expiredSessionCookies: [],
   verifyApiKey: () => Promise.resolve({ kind: 'refused' }),
+  oauth: {
+    readConsentRequest: () => Promise.resolve(null),
+    completeConsent: () => Promise.reject(new Error('signedOutAuthenticator: nobody is signed in, so nobody can give consent')),
+    serverMetadata: () => Promise.resolve({}),
+  },
   workspaces: {
     addMember: noWorkspaceChanges,
     updateMemberRole: noWorkspaceChanges,
@@ -424,6 +445,16 @@ export const noTags: TagService = {
   archive: () => Promise.resolve(notFound),
   restore: () => Promise.resolve(notFound),
   remove: () => Promise.resolve(notFound),
+}
+
+/** An OAuth connection service for tests that never reach one: every call answers as a stranger would, and no token is accepted. */
+export const noOAuthConnections: OAuthConnectionService = {
+  describeConsent: () => Promise.resolve(notFound),
+  approve: () => Promise.resolve(notFound),
+  deny: () => Promise.resolve(notFound),
+  listMine: () => Promise.resolve(notFound),
+  revokeMine: () => Promise.resolve(notFound),
+  authenticate: () => Promise.resolve(null),
 }
 
 /** A key service for tests that never reach a key: every call answers as a stranger would. */

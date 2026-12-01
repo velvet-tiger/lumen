@@ -10,7 +10,7 @@ import type { Logger } from '../logger.ts'
 import { RECORD_TYPES } from '../records/registry.ts'
 import type { WorkspaceView } from '../services/workspaces.ts'
 import { createWorkspaceService } from '../services/workspaces.ts'
-import { createTestApp, createTestAuth, FROM_COMMAND_LINE, testApiKeyService, testAuthConfig, noRateLimits } from '../testing/auth.ts'
+import { createTestApp, createTestAuth, FROM_COMMAND_LINE, testApiKeyService, testAuthConfig, testOAuthConnectionService, noRateLimits } from '../testing/auth.ts'
 import { connectTestDatabase } from '../testing/database.ts'
 import type { TestDatabase } from '../testing/database.ts'
 import { createRecordingLogger, silentLogger } from '../testing/logger.ts'
@@ -128,21 +128,25 @@ function mcpOnlyApp(tools: readonly McpTool[], logger: Logger = silentLogger, re
     now: () => new Date(),
   })
   const app = new Hono()
-  app.route('/', mcpRoutes({ logger, apiKeys: testApiKeyService(database.db), workspaces, tools, publicOrigin: testAuthConfig.url, requestTimeoutMs, rateLimits: noRateLimits }))
+  app.route('/', mcpRoutes({ logger, apiKeys: testApiKeyService(database.db), oauthConnections: testOAuthConnectionService(database.db), workspaces, tools, publicOrigin: testAuthConfig.url, requestTimeoutMs, rateLimits: noRateLimits }))
 
   return app
 }
+
+/** The challenges with the protected resource metadata and scopes (LIT-44, ADR-0019). */
+const BARE_CHALLENGE = 'Bearer realm="lumen", resource_metadata="http://localhost/.well-known/oauth-protected-resource/mcp", scope="lumen:read lumen:write offline_access"'
+const INVALID_TOKEN_CHALLENGE = 'Bearer realm="lumen", error="invalid_token", resource_metadata="http://localhost/.well-known/oauth-protected-resource/mcp", scope="lumen:read lumen:write offline_access"'
 
 function toolCallLines(lines: readonly string[]): readonly Record<string, unknown>[] {
   return lines.filter((line) => line.includes('"mcp tool call"')).map((line) => z.record(z.string(), z.unknown()).parse(JSON.parse(line)))
 }
 
 describe('the MCP endpoint refuses what it should (LIT-37)', () => {
-  it('answers 401 with a bare Bearer challenge when no credential is sent', async () => {
+  it('answers 401 with a Bearer challenge naming the resource metadata when no credential is sent', async () => {
     const response = await post(createTestApp(database.db, silentLogger), mcpHeaders())
 
     expect(response.status).toBe(401)
-    expect(response.headers.get('www-authenticate')).toBe('Bearer realm="lumen"')
+    expect(response.headers.get('www-authenticate')).toBe(BARE_CHALLENGE)
     expect(response.headers.get('cache-control')).toBe('no-store')
     expect(await response.json()).toEqual({ error: 'unauthenticated' })
   })
@@ -163,7 +167,7 @@ describe('the MCP endpoint refuses what it should (LIT-37)', () => {
       const response = await post(app, header)
 
       expect(response.status, header.authorization).toBe(401)
-      expect(response.headers.get('www-authenticate'), header.authorization).toBe('Bearer realm="lumen", error="invalid_token"')
+      expect(response.headers.get('www-authenticate'), header.authorization).toBe(INVALID_TOKEN_CHALLENGE)
       expect(await response.json()).toEqual({ error: 'unauthenticated' })
     }
   })
@@ -183,7 +187,7 @@ describe('the MCP endpoint refuses what it should (LIT-37)', () => {
     const response = await post(app, mcpHeaders({ cookie: person.cookie, origin: testAuthConfig.url }))
 
     expect(response.status).toBe(401)
-    expect(response.headers.get('www-authenticate')).toBe('Bearer realm="lumen"')
+    expect(response.headers.get('www-authenticate')).toBe(BARE_CHALLENGE)
   })
 
   it('refuses a foreign Origin with 403, and allows its own origin or none', async () => {
@@ -267,7 +271,7 @@ describe('API keys of a person who lost access (LIT-37 review, ADR-0015)', () =>
     expect((await app.request(recordsPath, { headers: bearer(team.secret) })).status).toBe(401)
     const refused = await post(app, bearer(team.secret))
     expect(refused.status).toBe(401)
-    expect(refused.headers.get('www-authenticate')).toBe('Bearer realm="lumen", error="invalid_token"')
+    expect(refused.headers.get('www-authenticate')).toBe(INVALID_TOKEN_CHALLENGE)
 
     await reinstateAccess(database.db, { email, ...FROM_COMMAND_LINE })
 

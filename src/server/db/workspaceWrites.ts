@@ -1,4 +1,4 @@
-import { and, eq } from 'drizzle-orm'
+import { and, eq, isNull } from 'drizzle-orm'
 
 import type { Actor } from '../actor.ts'
 import { z } from 'zod'
@@ -6,8 +6,9 @@ import { z } from 'zod'
 import { workspaceRoleSchema } from '../workspaceRole.ts'
 import type { WorkspaceRole } from '../workspaceRole.ts'
 import type { DatabaseExecutor } from './connection.ts'
-import { API_KEY_ROLES, apiKeyTable, workspaceMember } from './schema/index.ts'
-import { roleWithinKey } from './workspaceScope.ts'
+import { API_KEY_ROLES, apiKeyTable, oauthConnection, oauthConnectionWorkspace, workspaceMember } from './schema/index.ts'
+import type { OAuthAccessLevel } from './schema/index.ts'
+import { oauthRoleCeiling, roleWithinKey } from './workspaceScope.ts'
 
 const apiKeyRoleSchema = z.enum(API_KEY_ROLES)
 
@@ -51,10 +52,16 @@ export async function lockMembershipForShare(
  * ends (LIT-36, ADR-0015). For a key, its row is locked first and then its person's
  * membership, so a revoke, a removal or a demotion waits for the write. A key
  * that is disabled, or whose person is not in the workspace, holds no role.
+ * An OAuth grant locks its connection and the workspace's place on it the
+ * same way (ADR-0019): a revoke or a re-approval waits for the write.
  */
 export async function lockActorForShare(tx: DatabaseExecutor, workspaceId: string, actor: Actor): Promise<WorkspaceRole | null> {
   if (actor.kind === 'account') {
     return lockMembershipForShare(tx, workspaceId, actor.account.id)
+  }
+
+  if (actor.kind === 'oauth_grant') {
+    return lockGrantForShare(tx, workspaceId, actor.grant)
   }
 
   const [keyRow] = await tx
@@ -70,6 +77,36 @@ export async function lockActorForShare(tx: DatabaseExecutor, workspaceId: strin
   const memberRole = await lockMembershipForShare(tx, workspaceId, actor.key.accountId)
 
   return memberRole === null ? null : roleWithinKey(memberRole, apiKeyRoleSchema.parse(keyRow.role))
+}
+
+async function lockGrantForShare(
+  tx: DatabaseExecutor,
+  workspaceId: string,
+  grant: { readonly connectionId: string; readonly accountId: string; readonly access: OAuthAccessLevel },
+): Promise<WorkspaceRole | null> {
+  const [connectionRow] = await tx
+    .select({ id: oauthConnection.id })
+    .from(oauthConnection)
+    .where(and(eq(oauthConnection.id, grant.connectionId), eq(oauthConnection.accountId, grant.accountId), isNull(oauthConnection.revokedAt)))
+    .for('share')
+
+  if (connectionRow === undefined) {
+    return null
+  }
+
+  const [ticked] = await tx
+    .select({ workspaceId: oauthConnectionWorkspace.workspaceId })
+    .from(oauthConnectionWorkspace)
+    .where(and(eq(oauthConnectionWorkspace.connectionId, grant.connectionId), eq(oauthConnectionWorkspace.workspaceId, workspaceId)))
+    .for('share')
+
+  if (ticked === undefined) {
+    return null
+  }
+
+  const memberRole = await lockMembershipForShare(tx, workspaceId, grant.accountId)
+
+  return memberRole === null ? null : roleWithinKey(memberRole, oauthRoleCeiling(grant.access))
 }
 
 /**

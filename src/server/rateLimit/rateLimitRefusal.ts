@@ -49,7 +49,7 @@ export function databaseRateLimitRecorder(db: Database): RateLimiting['recordExc
     })
 }
 
-/** The credential an actor is counted against. A person's sessions share one count; each key has its own. */
+/** The credential an actor is counted against. A person's sessions share one count; each key and each OAuth connection has its own. */
 export function credentialOf(actor: Actor): Credential {
   // Only the kind goes in an error message. An account's actor holds an email.
   const kind: string = actor.kind
@@ -59,8 +59,10 @@ export function credentialOf(actor: Actor): Credential {
       return { kind: 'account', id: actor.account.id }
     case 'api_key':
       return { kind: 'api_key', id: actor.key.keyId }
+    case 'oauth_grant':
+      return { kind: 'oauth_grant', id: actor.grant.connectionId }
     default: {
-      // A new kind of actor, such as an OAuth grant (LIT-44), must say which
+      // A new kind of actor must say which
       // credential it is counted against, so this fails to typecheck until it does.
       const unhandled: never = actor
       void unhandled

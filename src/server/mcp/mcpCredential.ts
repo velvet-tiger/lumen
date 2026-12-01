@@ -1,6 +1,7 @@
 import type { Actor } from '../actor.ts'
 import { bearerSecret } from '../routes/requireSession.ts'
 import type { ApiKeyService } from '../services/apiKeys.ts'
+import type { OAuthConnectionService } from '../services/oauthConnections.ts'
 
 /**
  * Who an MCP request is, from its `Authorization` header alone.
@@ -8,8 +9,9 @@ import type { ApiKeyService } from '../services/apiKeys.ts'
  * MCP takes a bearer token only. A session cookie is never read here: a
  * browser sends it on its own, and an agent has no reason to hold one.
  *
- * Today a token is a person's API key (ADR-0015). OAuth access tokens
- * (LIT-44) will be a second `BearerTokenVerifier` in the list, tried in turn.
+ * A token is either an OAuth access token an MCP client got with a person's
+ * approval (LIT-44, ADR-0019), or a person's API key (ADR-0015). Each kind has
+ * a `BearerTokenVerifier`, tried in turn.
  */
 
 export type McpAuthentication =
@@ -28,6 +30,19 @@ export function apiKeyVerifier(apiKeys: Pick<ApiKeyService, 'authenticate'>): Be
     const authentication = await apiKeys.authenticate(token, 'mcp')
 
     return authentication.kind === 'valid' ? { kind: 'api_key', key: authentication.key } : null
+  }
+}
+
+/**
+ * Accepts an OAuth access token issued for `/mcp`, as the client acting
+ * through its person's live approval. Passes on a token without the access
+ * token prefix, so the next verifier tries it.
+ */
+export function oauthGrantVerifier(connections: Pick<OAuthConnectionService, 'authenticate'>): BearerTokenVerifier {
+  return async (token) => {
+    const authentication = await connections.authenticate(token, 'mcp')
+
+    return authentication?.kind === 'valid' ? { kind: 'oauth_grant', grant: authentication.grant } : null
   }
 }
 

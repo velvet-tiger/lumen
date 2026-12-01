@@ -6,7 +6,7 @@ import { afterAll, beforeAll, describe, expect, it } from 'vitest'
 
 import { createApp } from './app.ts'
 import type { DatabaseProbe } from './services/health.ts'
-import { noAuditLog, noLinks, noPlatformAdmins, noRecords, noRecordTypes, noSessionAccess, noHandbook, noTags, noWorkspaces, noApiKeys, noRateLimits, signedOutAuthenticator, testAuthConfig } from './testing/auth.ts'
+import { noAuditLog, noLinks, noPlatformAdmins, noRecords, noRecordTypes, noSessionAccess, noHandbook, noTags, noWorkspaces, noApiKeys, noOAuthConnections, noRateLimits, signedOutAuthenticator, testAuthConfig } from './testing/auth.ts'
 import { silentLogger } from './testing/logger.ts'
 import { WebBundleError } from './webBundle.ts'
 
@@ -27,7 +27,7 @@ afterAll(() => {
 })
 
 function app() {
-  return createApp({ logger: silentLogger, probe: healthyProbe, auth: signedOutAuthenticator, sessionAccess: noSessionAccess, workspaces: noWorkspaces, audit: noAuditLog, admin: noPlatformAdmins, records: noRecords, recordTypes: noRecordTypes, links: noLinks, tags: noTags, handbook: noHandbook, apiKeys: noApiKeys, rateLimits: noRateLimits, publicOrigin: testAuthConfig.url, webDirectory: bundle })
+  return createApp({ logger: silentLogger, probe: healthyProbe, auth: signedOutAuthenticator, sessionAccess: noSessionAccess, workspaces: noWorkspaces, audit: noAuditLog, admin: noPlatformAdmins, records: noRecords, recordTypes: noRecordTypes, links: noLinks, tags: noTags, handbook: noHandbook, apiKeys: noApiKeys, oauthConnections: noOAuthConnections, rateLimits: noRateLimits, publicOrigin: testAuthConfig.url, webDirectory: bundle })
 }
 
 describe('serving the built UI', () => {
@@ -45,8 +45,15 @@ describe('serving the built UI', () => {
     expect(await response.text()).toContain('Lumen shell')
   })
 
+  it('refuses to let another site frame a page, the consent page included (LIT-44)', async () => {
+    const response = await app().request('/connect?client_id=x')
+
+    expect(response.headers.get('x-frame-options')).toBe('DENY')
+    expect(response.headers.get('content-security-policy')).toBe("frame-ancestors 'none'")
+  })
+
   it('answers a JSON 404, not the shell, under an API prefix', async () => {
-    for (const path of ['/v1/nothing', '/mcp/nothing', '/.well-known/oauth-protected-resource']) {
+    for (const path of ['/v1/nothing', '/mcp/nothing', '/.well-known/nothing']) {
       const response = await app().request(path)
 
       expect(response.status, path).toBe(404)
@@ -64,7 +71,7 @@ describe('serving the built UI', () => {
     const empty = mkdtempSync(join(tmpdir(), 'lumen-empty-'))
 
     try {
-      expect(() => createApp({ logger: silentLogger, probe: healthyProbe, auth: signedOutAuthenticator, sessionAccess: noSessionAccess, workspaces: noWorkspaces, audit: noAuditLog, admin: noPlatformAdmins, records: noRecords, recordTypes: noRecordTypes, links: noLinks, tags: noTags, handbook: noHandbook, apiKeys: noApiKeys, rateLimits: noRateLimits, publicOrigin: testAuthConfig.url, webDirectory: empty })).toThrow(WebBundleError)
+      expect(() => createApp({ logger: silentLogger, probe: healthyProbe, auth: signedOutAuthenticator, sessionAccess: noSessionAccess, workspaces: noWorkspaces, audit: noAuditLog, admin: noPlatformAdmins, records: noRecords, recordTypes: noRecordTypes, links: noLinks, tags: noTags, handbook: noHandbook, apiKeys: noApiKeys, oauthConnections: noOAuthConnections, rateLimits: noRateLimits, publicOrigin: testAuthConfig.url, webDirectory: empty })).toThrow(WebBundleError)
     } finally {
       rmSync(empty, { recursive: true, force: true })
     }
@@ -73,7 +80,7 @@ describe('serving the built UI', () => {
 
 describe('without a UI bundle', () => {
   it('answers a JSON 404 for any unknown path', async () => {
-    const response = await createApp({ logger: silentLogger, probe: healthyProbe, auth: signedOutAuthenticator, sessionAccess: noSessionAccess, workspaces: noWorkspaces, audit: noAuditLog, admin: noPlatformAdmins, records: noRecords, recordTypes: noRecordTypes, links: noLinks, tags: noTags, handbook: noHandbook, apiKeys: noApiKeys, rateLimits: noRateLimits, publicOrigin: testAuthConfig.url, webDirectory: null }).request('/')
+    const response = await createApp({ logger: silentLogger, probe: healthyProbe, auth: signedOutAuthenticator, sessionAccess: noSessionAccess, workspaces: noWorkspaces, audit: noAuditLog, admin: noPlatformAdmins, records: noRecords, recordTypes: noRecordTypes, links: noLinks, tags: noTags, handbook: noHandbook, apiKeys: noApiKeys, oauthConnections: noOAuthConnections, rateLimits: noRateLimits, publicOrigin: testAuthConfig.url, webDirectory: null }).request('/')
 
     expect(response.status).toBe(404)
     expect(await response.json()).toEqual({ error: 'not_found' })

@@ -1,4 +1,4 @@
-import { ActivityIcon, KeyRoundIcon, LogOutIcon, MailIcon, ScrollTextIcon, ShieldIcon } from 'lucide-react'
+import { ActivityIcon, KeyRoundIcon, LogOutIcon, MailIcon, PlugIcon, ScrollTextIcon, ShieldIcon } from 'lucide-react'
 import { useRef } from 'react'
 import { Link, useLocation } from 'react-router'
 
@@ -13,6 +13,7 @@ import {
   DropdownMenuSeparator,
   DropdownMenuTrigger,
 } from '../components/ui/dropdown-menu.tsx'
+import { CONNECTED_APPS_PAGE_PATH } from '../connect/connectPaths.ts'
 import { API_KEYS_PAGE_PATH } from '../keys/apiKeysPaths.ts'
 import { INVITATIONS_PAGE_PATH } from '../invitations/invitationsPaths.ts'
 import { initialsOf } from '../lib/initials.ts'
@@ -82,6 +83,12 @@ export function AccountMenu({ account, canViewAuditLog, platformAdmin, onSignOut
           <Link to={API_KEYS_PAGE_PATH} state={linkState}>
             <KeyRoundIcon aria-hidden="true" />
             API keys
+          </Link>
+        </DropdownMenuItem>
+        <DropdownMenuItem asChild onSelect={followLink(CONNECTED_APPS_PAGE_PATH)}>
+          <Link to={CONNECTED_APPS_PAGE_PATH} state={linkState}>
+            <PlugIcon aria-hidden="true" />
+            Connected apps
           </Link>
         </DropdownMenuItem>
         <DropdownMenuItem asChild onSelect={followLink('/status')}>

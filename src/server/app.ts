@@ -1,7 +1,9 @@
 import { Hono } from 'hono'
+import { bodyLimit } from 'hono/body-limit'
 
 import { AUTH_BASE_PATH } from './auth/createAuth.ts'
 import type { Authenticator } from './auth/createAuth.ts'
+import { OAUTH_REGISTRATION_MAX_BYTES, OAUTH_TOKEN_REQUEST_MAX_BYTES } from './auth/oauthProviderPlugin.ts'
 import type { Logger } from './logger.ts'
 import { MCP_REQUEST_TIMEOUT_MS, mcpRoutes } from './mcp/mcpRoutes.ts'
 import { shippedMcpTools } from './mcp/tools/shippedTools.ts'
@@ -13,6 +15,7 @@ import { auditRoutes } from './routes/audit.ts'
 import { handbookRoutes } from './routes/handbook.ts'
 import { healthRoutes } from './routes/health.ts'
 import { linkRoutes } from './routes/links.ts'
+import { oauthRoutes } from './routes/oauth.ts'
 import { recordRoutes } from './routes/records.ts'
 import { guardAuthEndpoints } from './routes/requireSession.ts'
 import { sessionRoutes } from './routes/session.ts'
@@ -24,6 +27,7 @@ import type { AuditService } from './services/audit.ts'
 import type { HandbookService } from './services/handbook.ts'
 import type { DatabaseProbe } from './services/health.ts'
 import type { LinkService } from './services/links.ts'
+import type { OAuthConnectionService } from './services/oauthConnections.ts'
 import type { PlatformAdminService } from './services/platformAdmin.ts'
 import type { RecordService } from './services/records.ts'
 import type { SessionAccessRules } from './services/session.ts'
@@ -45,6 +49,8 @@ export interface AppDependencies {
   readonly workspaces: WorkspaceService
   /** Workspace API keys: created by owners, checked on each request that carries one (LIT-36). */
   readonly apiKeys: ApiKeyService
+  /** MCP clients a person connected with OAuth: consent, connected apps, and token checks on `/mcp` (LIT-44). */
+  readonly oauthConnections: OAuthConnectionService
   /** Reading the audit log. Writing it is part of each change, never a route. */
   readonly audit: AuditService
   /** What a platform admin does from the admin screens. */
@@ -102,6 +108,10 @@ export function createApp(dependencies: AppDependencies): Hono {
   app.route('/', auditRoutes({ ...sessionChecks, audit: dependencies.audit }))
   app.route('/', workspaceRoutes({ ...sessionChecks, workspaces: dependencies.workspaces, publicOrigin: dependencies.publicOrigin }))
   app.route('/', apiKeyRoutes({ ...sessionChecks, apiKeys: dependencies.apiKeys, publicOrigin: dependencies.publicOrigin }))
+  app.route(
+    '/',
+    oauthRoutes({ ...sessionChecks, oauthConnections: dependencies.oauthConnections, oauth: dependencies.auth.oauth, publicOrigin: dependencies.publicOrigin }),
+  )
   app.route('/', adminRoutes({ ...sessionChecks, admin: dependencies.admin, publicOrigin: dependencies.publicOrigin }))
   app.route(
     '/',
@@ -116,6 +126,7 @@ export function createApp(dependencies: AppDependencies): Hono {
     mcpRoutes({
       logger: dependencies.logger,
       apiKeys: dependencies.apiKeys,
+      oauthConnections: dependencies.oauthConnections,
       workspaces: dependencies.workspaces,
       tools: shippedMcpTools({
         workspaces: dependencies.workspaces,
@@ -131,6 +142,12 @@ export function createApp(dependencies: AppDependencies): Hono {
   // Better Auth routes its own paths: sign-in, the Google callback, sign-out,
   // and its session endpoints. The guard first ends any session whose access
   // was withdrawn, which Better Auth itself would still accept.
+  // Open client registration needs no sign-in, so its body is capped before Better Auth reads it (LIT-44).
+  app.use(`${AUTH_BASE_PATH}/oauth2/register`, bodyLimit({ maxSize: OAUTH_REGISTRATION_MAX_BYTES, onError: (c) => c.json({ error: 'invalid_client_metadata', error_description: 'The request is too large.' }, 413) }))
+  // The token and revocation endpoints need no sign-in either, so their bodies are capped the same way.
+  for (const path of ['oauth2/token', 'oauth2/revoke']) {
+    app.use(`${AUTH_BASE_PATH}/${path}`, bodyLimit({ maxSize: OAUTH_TOKEN_REQUEST_MAX_BYTES, onError: (c) => c.json({ error: 'invalid_request', error_description: 'The request is too large.' }, 413) }))
+  }
   app.on(['GET', 'POST'], `${AUTH_BASE_PATH}/*`, guardAuthEndpoints(sessionChecks), (c) => dependencies.auth.handle(c.req.raw))
 
   if (dependencies.webDirectory === null) {

@@ -2,7 +2,7 @@ import { and, eq, inArray, isNotNull, isNull, not, or, sql } from 'drizzle-orm'
 import type { SQL } from 'drizzle-orm'
 import { z } from 'zod'
 
-import type { Actor, ApiKeyPrincipal } from '../actor.ts'
+import type { Actor, ApiKeyPrincipal, OAuthGrantPrincipal } from '../actor.ts'
 import type { EditorOnlyStatus } from '../records/recordTypes.ts'
 import type { WorkspaceRole } from '../workspaceRole.ts'
 import { workspaceRoleSchema } from '../workspaceRole.ts'
@@ -12,6 +12,8 @@ import {
   auditEntry,
   apiKeyTable,
   idempotencyKey,
+  oauthConnection,
+  oauthConnectionWorkspace,
   pageTree,
   record,
   recordLink,
@@ -23,7 +25,7 @@ import {
   workspaceInvitation,
   workspaceMember,
 } from './schema/index.ts'
-import type { ApiKeyRole } from './schema/index.ts'
+import type { ApiKeyRole, OAuthAccessLevel } from './schema/index.ts'
 
 /**
  * Workspace isolation, in one place (plan §3).
@@ -82,6 +84,8 @@ export const WORKSPACE_OWNED_TABLES = [
   recordLinkChange,
   // Read by credential and key, never by workspace: a replay then reads its record through the caller's scope.
   idempotencyKey,
+  // Read by connection, never by workspace: it narrows what a connection reaches (ADR-0019), in `grantWorkspaceRows`.
+  oauthConnectionWorkspace,
 ] as const
 
 export type WorkspaceOwnedTable = (typeof WORKSPACE_OWNED_TABLES)[number]
@@ -118,9 +122,18 @@ export async function loadWorkspaceScope(
   actor: Actor,
   editorOnlyStatuses: readonly EditorOnlyStatus[] | null = null,
 ): Promise<WorkspaceScope> {
-  const rows = actor.kind === 'account' ? await memberWorkspaceRows(db, actor.account.id) : await keyWorkspaceRows(db, actor.key)
+  return scopeOf(await actorWorkspaceRows(db, actor), editorOnlyStatuses)
+}
 
-  return scopeOf(rows, editorOnlyStatuses)
+function actorWorkspaceRows(db: DatabaseExecutor, actor: Actor): Promise<readonly ScopeRow[]> {
+  switch (actor.kind) {
+    case 'account':
+      return memberWorkspaceRows(db, actor.account.id)
+    case 'api_key':
+      return keyWorkspaceRows(db, actor.key)
+    case 'oauth_grant':
+      return grantWorkspaceRows(db, actor.grant)
+  }
 }
 
 /**
@@ -154,7 +167,8 @@ function memberWorkspaceRows(db: DatabaseExecutor, accountId: string): Promise<r
 
 /**
  * What a key gives in a workspace where its person has `memberRole`: the lower of
- * the two, so a key never grants more than its person has there (ADR-0015).
+ * the two, so a key never grants more than its person has there (ADR-0015). An
+ * OAuth grant uses the same rule with its approval's ceiling (ADR-0019).
  */
 export function roleWithinKey(memberRole: WorkspaceRole, keyRole: ApiKeyRole): WorkspaceRole {
   return ROLE_RANK[keyRole] < ROLE_RANK[memberRole] ? keyRole : memberRole
@@ -186,6 +200,54 @@ async function keyWorkspaceRows(db: DatabaseExecutor, key: ApiKeyPrincipal): Pro
     ...row,
     role: row.role === null ? null : roleWithinKey(workspaceRoleSchema.parse(row.role), keyRole),
   }))
+}
+
+/**
+ * The role ceiling an OAuth approval gives (ADR-0019): read access acts as a
+ * viewer, write access as an editor. Never owner. Pure.
+ */
+export function oauthRoleCeiling(access: OAuthAccessLevel): ApiKeyRole {
+  return access === 'write' ? 'editor' : 'viewer'
+}
+
+/**
+ * An OAuth grant reaches only the workspaces ticked on its connection that its
+ * person is still a member of, at `roleWithinKey` of the person's role there
+ * and the approval's ceiling. A connection that is revoked, or belongs to
+ * someone else, reaches nothing, so revoking stops the client at its next read.
+ * The person's membership is read each time, so removing them from a ticked
+ * workspace takes that workspace away at once.
+ */
+async function grantWorkspaceRows(db: DatabaseExecutor, grant: OAuthGrantPrincipal): Promise<readonly ScopeRow[]> {
+  const [connectionRow] = await db
+    .select({ id: oauthConnection.id })
+    .from(oauthConnection)
+    .where(
+      and(
+        eq(oauthConnection.id, grant.connectionId),
+        eq(oauthConnection.accountId, grant.accountId),
+        eq(oauthConnection.clientId, grant.clientId),
+        isNull(oauthConnection.revokedAt),
+      ),
+    )
+
+  if (connectionRow === undefined) {
+    return []
+  }
+
+  const ceiling = oauthRoleCeiling(grant.access)
+  const rows = await db
+    .select({ id: workspace.id, slug: workspace.slug, name: workspace.name, role: workspaceMember.role })
+    .from(workspaceMember)
+    .innerJoin(workspace, eq(workspace.id, workspaceMember.workspaceId))
+    .innerJoin(
+      oauthConnectionWorkspace,
+      and(eq(oauthConnectionWorkspace.workspaceId, workspaceMember.workspaceId), eq(oauthConnectionWorkspace.connectionId, grant.connectionId)),
+    )
+    .where(eq(workspaceMember.userId, grant.accountId))
+    .orderBy(workspace.name)
+
+  return rows.map((row) => ({ ...row, role: roleWithinKey(workspaceRoleSchema.parse(row.role), ceiling) }))
 }
 
 function scopeOf(rows: readonly ScopeRow[], editorOnlyStatuses: readonly EditorOnlyStatus[] | null): WorkspaceScope {

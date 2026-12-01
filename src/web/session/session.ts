@@ -80,8 +80,10 @@ export interface SessionSource {
   /**
    * Starts Google sign-in. On success the browser leaves the app for Google,
    * so the promise may never settle. Rejects if sign-in could not start.
+   * `oauthQuery` is the signed query of an MCP client's authorisation request
+   * (LIT-44), so that after Google the browser comes back to its consent page.
    */
-  signIn(): Promise<void>
+  signIn(oauthQuery?: string): Promise<void>
 
   /** Ends the session. Resolves once the person is signed out. */
   signOut(): Promise<void>

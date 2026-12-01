@@ -312,11 +312,11 @@ Design matters (goal 3). Proposal: start from a component kit (shadcn/ui on Tail
 
 ### 7.2 REST API
 
-`/v1`, JSON, cursor pagination, idempotency keys on create, `If-Match` on update. OpenAPI generated from the Zod schemas. Accepts API keys and OAuth access tokens.
+`/v1`, JSON, cursor pagination, idempotency keys on create, `If-Match` on update. OpenAPI generated from the Zod schemas. Accepts session cookies and API keys. OAuth access tokens work on `/mcp` only, and `/v1` refuses them (decision 92, ADR-0019).
 
 ### 7.3 MCP server
 
-Streamable HTTP at `/mcp` on the same service, using the official TypeScript MCP SDK. Stateless, with bearer tokens only: API keys now, OAuth access tokens with LIT-44. A session cookie is not accepted (decisions 75 and 76, ADR-0016).
+Streamable HTTP at `/mcp` on the same service, using the official TypeScript MCP SDK. Stateless, with bearer tokens only: API keys, and OAuth access tokens issued for `<public URL>/mcp` (LIT-44, ADR-0019). A session cookie is not accepted (decisions 75 and 76, ADR-0016).
 
 Proposed tools:
 
@@ -344,7 +344,7 @@ Better Auth (the user's suggestion, proposed for D2), with these plugins:
 
 - **organization**: workspaces, members, roles, invitations.
 - **api-key**: workspace-owned keys, hashed at rest, shown once.
-- **MCP / OAuth 2.1 provider** with the **JWT** plugin: Lumen is its own authorisation server for MCP clients, with protected resource metadata, PKCE, dynamic client registration and client ID metadata documents.
+- **OAuth 2.1 provider** (`@better-auth/oauth-provider`) and **CIMD** (`@better-auth/cimd`), both pinned at exactly 1.7.28: Lumen is its own authorisation server for MCP clients, with protected resource metadata, PKCE, dynamic client registration and client ID metadata documents. Access tokens are opaque and looked up on each request; there is no JWT plugin (LIT-44, ADR-0019).
 - **Google** as the only sign-in provider (decided), limited to the company's Google Workspace domain or domains and to invited addresses. No email and password. The one exception is the platform admin's break-glass passkey (§3).
 
 Caution: Better Auth's MCP and OAuth provider plugins changed shape between 1.5, 1.6 and the 1.8 beta. The 1.8 beta docs say the `mcp()` plugin *is* the OAuth provider and must not be combined with `oauthProvider()`. Pin a version at the start of L0, in the LIT-7 spike, and test against real clients (Claude Code, Claude.ai connectors, ChatGPT) before relying on it.
@@ -549,6 +549,15 @@ L1 and L2 can overlap: an early read-only MCP server helps seed content.
 | 89 | **MCP link writes need a change summary and sources**, like record writes (decision 63). Every link created or removed, from any surface, writes a row in the append-only `record_link_change` table in the same transaction (LIT-39, §9.1, ADR-0018) |
 | 90 | **MCP writes check the exchange's abort signal just before commit; an aborted one rolls back and answers `cancelled`.** So an abandoned MCP exchange leaves nothing behind unless it had already committed (LIT-39, §7.3, ADR-0018) |
 | 91 | **A record's link history follows the source and the far end.** Provenance belongs to the link's source: a change made to the record from a source the caller cannot see shows no id, actor, surface, summary or sources. A far end kept from the caller in their own workspace, such as a draft page a viewer cannot see, leaves the change out. A far end that no longer exists is shown, as deleted, only to a caller who is editor or owner in every workspace they reach, by effective role, so a viewer-level key counts as a viewer: a deleted record keeps no status or workspace, so Lumen cannot tell whether the caller could have seen it. A viewer role anywhere leaves those changes out. The owner kept this broad rule on 2026-12-01, since hard deletes are rare; storing the target's workspace on each change would narrow it to viewers of that workspace, if people miss those rows. The label falls back to the stored kind when the registry no longer declares the pair. A link change keeps no status, so a viewer sees the link changes made while the record was a draft, though not its draft revisions: an accepted limit (LIT-75, §9.1, ADR-0018) |
+| 92 | **OAuth access tokens work on `/mcp` only.** `/v1` keeps sessions and API keys. The only resource a token may be issued for is `<public URL>/mcp` (LIT-44, §7.2, §7.4, ADR-0019) |
+| 93 | **MCP clients register by Client ID Metadata Documents and by open dynamic client registration** (RFC 7591), limited per client IP. Registering grants no access (LIT-44, §7.4, ADR-0019) |
+| 94 | **OAuth scopes are `lumen:read`, `lumen:write` and `offline_access`.** One access level per approval, for every workspace ticked; write includes read. Read acts at most as a viewer, write at most as an editor, and never above the person's own role. A workspace not ticked is not found (LIT-44, ADR-0019) |
+| 95 | **Each approval keeps its own connection.** Approving the same client again, from another device or to step up to write, makes a new connection and leaves the earlier one working; each is listed and revoked on its own. A token is bound to the connection whose approval issued its code. A step-up keeps the earlier connection (decision 100) (LIT-44, owner decision 2026-12-01, ADR-0019) |
+| 96 | **Only the person sees and revokes their own connected apps.** An owner or admin view waits for LIT-46. Claude.ai is tried later by the owner through a tunnel (LIT-44, ADR-0019) |
+| 97 | **Confidential clients' secrets are stored encrypted, not hashed.** The OAuth plugin refuses hashed client secrets without its JWT plugin; Lumen issues no ID tokens and a secret alone grants nothing (LIT-44, owner decision 2026-12-01, ADR-0019) |
+| 98 | **A client's redirect URIs must all send codes to one host**, loopback on any port counting as one. Kept until the owner's Claude.ai test through a tunnel; if Claude.ai is refused, the rule becomes several hosts with every host shown on the consent page (LIT-44, owner decision 2026-12-01, ADR-0019) |
+| 99 | **A rotated refresh token may be sent again for 30 seconds** and gets the same answer, with no new tokens, when the request matches. A different request inside the window is refused and ends nothing. Outside the window, reuse is refused and ends every refresh-linked token of the person and client. Cost: a stolen refresh token used within 30 seconds of its rotation is not detected as reuse (LIT-44, owner decision 2026-12-01, ADR-0019). *Implementation measures, not owner decisions:* the plugin keeps each rotation's answer encrypted on the old refresh token row, so a job of Lumen's clears it a minute or so after the window; every replay and reuse is logged, with ids only |
+| 100 | **A step-up keeps the earlier connection.** The consent page lists the person's live connections to the same app (the same client registration: an app that registers again is a new client, listed separately), with access, workspaces and times, says approving adds a connection, and links to Connected apps to revoke an earlier one. It offers no revoke itself (LIT-44, owner decision 2026-12-01, ADR-0019) |
 
 ### To decide
 

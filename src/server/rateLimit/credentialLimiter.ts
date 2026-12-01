@@ -30,9 +30,9 @@ export type CredentialKind =
   /** A signed-in person, by account id. All their sessions share one count. */
   | 'account'
   /**
-   * An OAuth grant, by grant id.
-   * TODO(LIT-44): nothing produces this kind yet. Wire it where an OAuth access
-   * token is verified (mcp/mcpCredential.ts) once grants exist.
+   * An MCP client's OAuth grant, by connection id (LIT-44, ADR-0019). Every
+   * token issued under one approval shares its count, so refreshing a token
+   * does not reset it.
    */
   | 'oauth_grant'
 

@@ -155,6 +155,55 @@
       "when": 1796099016476,
       "tag": "0021_link_change_target_index",
       "breakpoints": true
+    },
+    {
+      "idx": 22,
+      "version": "7",
+      "when": 1796106962724,
+      "tag": "0022_oauth_for_mcp",
+      "breakpoints": true
+    },
+    {
+      "idx": 23,
+      "version": "7",
+      "when": 1796108962158,
+      "tag": "0023_oauth_connection_client_no_cascade",
+      "breakpoints": true
+    },
+    {
+      "idx": 24,
+      "version": "7",
+      "when": 1796109334833,
+      "tag": "0024_oauth_client_owner_set_null",
+      "breakpoints": true
+    },
+    {
+      "idx": 25,
+      "version": "7",
+      "when": 1796110948442,
+      "tag": "0025_oauth_connection_per_approval",
+      "breakpoints": true
+    },
+    {
+      "idx": 26,
+      "version": "7",
+      "when": 1796111688141,
+      "tag": "0026_oauth_connection_bound",
+      "breakpoints": true
+    },
+    {
+      "idx": 27,
+      "version": "7",
+      "when": 1796112249208,
+      "tag": "0027_oauth_tokens_bound_by_code",
+      "breakpoints": true
+    },
+    {
+      "idx": 28,
+      "version": "7",
+      "when": 1796116488586,
+      "tag": "0028_refresh_replay_index",
+      "breakpoints": true
     }
   ]
 }
