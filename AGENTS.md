@@ -74,7 +74,7 @@ Run `make help` for the full list. Docker must be running.
 | `make test` | Starts Postgres, then runs Vitest. Fails without a test database; it never skips |
 | `make typecheck` | `tsc` for the server and for the UI |
 | `make lint` | oxlint |
-| `make worker` | Runs the background job worker. It runs the `idempotency.purge` job every hour, which deletes idempotency keys older than 24 hours, and the `oauth.client_purge` job daily at 03:41, which deletes OAuth clients older than 30 days that no connection names |
+| `make worker` | Runs the background job worker. It runs the `idempotency.purge` job every hour, which deletes idempotency keys older than 24 hours, the `oauth.client_purge` job daily at 03:41, which deletes OAuth clients older than 30 days that no connection names, and the `oauth.refresh_replay_purge` job every minute, which clears the OAuth plugin's encrypted copy of a rotated refresh answer once its 30-second replay window has passed |
 | `make migrate` | Applies Drizzle migrations and installs pg-boss's schema. Safe to re-run |
 | `make invite EMAIL=...` | Invites an address to sign in, like "Invite to sign in" on `/admin`. Refuses an address outside `AUTH_ALLOWED_DOMAINS`. Inviting again changes nothing. Also `npm run invite -- <email>` |
 | `make seed` | Creates the Company, Nextrad and Literad workspaces, and their starter tags, if they are missing. Safe to re-run. A starter tag is matched by name, so a renamed one is created again. Also `npm run seed` |
