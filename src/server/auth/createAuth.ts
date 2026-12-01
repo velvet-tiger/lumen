@@ -1,9 +1,11 @@
 import { getCurrentAdapter, getCurrentDBAdapterAsyncLocalStorage, runWithTransaction } from '@better-auth/core/context'
 import { DrizzleQueryError, eq } from 'drizzle-orm'
+import { z } from 'zod'
 import { betterAuth } from 'better-auth'
 import type { BetterAuthAdvancedOptions } from 'better-auth'
+import { verifyOAuthQueryParams } from '@better-auth/oauth-provider'
 import { drizzleAdapter } from 'better-auth/adapters/drizzle'
-import { getIP } from 'better-auth/api'
+import { APIError, getIP } from 'better-auth/api'
 import { getCookies, parseCookies } from 'better-auth/cookies'
 
 import type { AuditEntry } from '../audit/events.ts'
@@ -19,6 +21,13 @@ import {
   verification,
   workspace,
   apiKeyTable,
+  oauthAccessToken,
+  oauthClient,
+  oauthClientAssertion,
+  oauthClientResource,
+  oauthConsent,
+  oauthRefreshToken,
+  oauthResource,
   workspaceInvitation,
   workspaceMember,
 } from '../db/schema/index.ts'
@@ -29,6 +38,7 @@ import { apiKeyPlugin, apiKeyPluginPaths } from './apiKeyPlugin.ts'
 import { adapterAuditWriter, AUDIT_MODEL, auditLogPlugin } from './auditLogPlugin.ts'
 import { createBetterAuthLogger } from './betterAuthLogger.ts'
 import type { InvitationLookup } from './invitations.ts'
+import { oauthClosedPaths, oauthProviderPlugins } from './oauthProviderPlugin.ts'
 import { isPlatformAdmin } from './platformAdmins.ts'
 import { revokeAccountSessions } from './sessions.ts'
 import { createSignInGate } from './signInGate.ts'
@@ -276,6 +286,41 @@ export interface Authenticator {
   readonly workspaces: WorkspaceChanges
   /** Checks a key's secret. Refuses a key that is disabled, deleted or unknown. */
   readonly verifyApiKey: (secret: string) => Promise<ApiKeyCheck>
+  /** The OAuth provider plugin's part of consent and discovery (LIT-44, ADR-0019). */
+  readonly oauth: OAuthAuthority
+}
+
+/**
+ * An authorisation request the plugin sent to the consent page, read from the
+ * signed query it carries. The signature and expiry are checked, so nothing
+ * here came from the browser unchecked.
+ */
+export interface OAuthConsentRequest {
+  readonly clientId: string
+  /** The scopes the client asked for, in the order it sent them. */
+  readonly scopes: readonly string[]
+  /** The resources it asked for (RFC 8707). */
+  readonly resources: readonly string[]
+  readonly redirectUri: string
+}
+
+/** Where the browser goes after consent, or why the plugin refused to finish it. */
+export type OAuthConsentOutcome = { readonly kind: 'redirect'; readonly url: string } | { readonly kind: 'refused'; readonly error: string }
+
+export interface OAuthAuthority {
+  /** Reads a signed query from the consent page. Null when the signature is wrong or it has expired. Changes nothing. */
+  readonly readConsentRequest: (oauthQuery: string) => Promise<OAuthConsentRequest | null>
+  /**
+   * Finishes the consent the signed query is for: accepts with `scope` (null:
+   * every scope asked for), or denies. The plugin stores its consent and an
+   * authorisation code, outside Lumen's transactions (ADR-0019).
+   */
+  readonly completeConsent: (
+    caller: CallerCredentials,
+    input: { readonly oauthQuery: string; readonly accept: boolean; readonly scope: string | null },
+  ) => Promise<OAuthConsentOutcome>
+  /** The authorisation server metadata (RFC 8414), as the plugin builds it. */
+  readonly serverMetadata: () => Promise<Readonly<Record<string, unknown>>>
 }
 
 /** Whether a secret names a live key, and if so which key and workspace it belongs to. */
@@ -316,6 +361,7 @@ function authOptions(dependencies: AuthDependencies) {
   const publicUrl = new URL(config.url)
   const workspaces = workspacePlugin({ mayCreateWorkspace: (accountId) => isPlatformAdmin(db, accountId) })
   const apiKeys = apiKeyPlugin()
+  const oauth = oauthProviderPlugins(publicUrl)
 
   return {
     appName: 'Lumen',
@@ -325,17 +371,35 @@ function authOptions(dependencies: AuthDependencies) {
     trustedOrigins: [publicUrl.origin],
     database: drizzleAdapter(db, {
       provider: 'pg',
-      schema: { user, session, account, verification, workspace, workspaceMember, workspaceInvitation, apiKey: apiKeyTable, [AUDIT_MODEL]: auditEntry },
+      schema: {
+        user,
+        session,
+        account,
+        verification,
+        workspace,
+        workspaceMember,
+        workspaceInvitation,
+        apiKey: apiKeyTable,
+        [AUDIT_MODEL]: auditEntry,
+        oauthClient,
+        oauthResource,
+        oauthClientResource,
+        oauthRefreshToken,
+        oauthAccessToken,
+        oauthConsent,
+        oauthClientAssertion,
+      },
       // Creating an account writes a user and its Google account. Without a
       // transaction a failure between the two leaves a user who cannot sign in.
       transaction: true,
     }),
-    plugins: [workspaces, apiKeys, auditLogPlugin()],
+    plugins: [workspaces, apiKeys, auditLogPlugin(), oauth.provider, oauth.clientMetadataDocuments],
     // The plugin's HTTP paths answer 404. Lumen's routes are the only way in
     // to workspaces, and they call the plugin server-side (ADR-0003).
     // update-user is closed too: a person's name comes from Google, and
     // other members see it, so nobody may set their own.
-    disabledPaths: [...workspacePluginPaths(workspaces), ...apiKeyPluginPaths(apiKeys), ...CLOSED_CORE_PATHS],
+    // The OAuth plugin keeps only the paths an MCP client needs (LIT-44).
+    disabledPaths: [...workspacePluginPaths(workspaces), ...apiKeyPluginPaths(apiKeys), ...oauthClosedPaths(oauth.provider), ...CLOSED_CORE_PATHS],
     emailAndPassword: { enabled: false },
     session: {
       expiresIn: SESSION_LIFETIME_SECONDS,
@@ -612,6 +676,59 @@ async function verifyApiKey(auth: BetterAuthInstance, secret: string): Promise<A
   return { kind: 'valid', keyId: result.key.id, accountId: result.key.referenceId }
 }
 
+/** Reads the plugin's signed query. The values are the plugin's own, so each is a plain string. Pure apart from the signature check. */
+async function readConsentRequest(secret: string, oauthQuery: string): Promise<OAuthConsentRequest | null> {
+  if (!(await verifyOAuthQueryParams(oauthQuery, secret))) {
+    return null
+  }
+
+  const query = new URLSearchParams(oauthQuery)
+  const clientId = query.get('client_id')
+  const redirectUri = query.get('redirect_uri')
+
+  if (clientId === null || redirectUri === null) {
+    return null
+  }
+
+  return {
+    clientId,
+    scopes: (query.get('scope') ?? '').split(' ').filter((scope) => scope.length > 0),
+    resources: query.getAll('resource'),
+    redirectUri,
+  }
+}
+
+const consentAnswerSchema = z.object({ url: z.string().min(1) })
+
+/**
+ * Calls the plugin's consent endpoint in-process. Its HTTP path is closed, so
+ * Lumen's route, which records the approval first, is the only way in. A
+ * refusal the plugin raises (an expired query, a session gone) comes back as
+ * `refused`; anything else is a bug and is thrown.
+ */
+async function completeConsent(
+  auth: BetterAuthInstance,
+  caller: CallerCredentials,
+  input: { readonly oauthQuery: string; readonly accept: boolean; readonly scope: string | null },
+): Promise<OAuthConsentOutcome> {
+  try {
+    const answer = await auth.api.oauth2Consent({
+      headers: caller.headers,
+      body: { accept: input.accept, oauth_query: input.oauthQuery, ...(input.scope === null ? {} : { scope: input.scope }) },
+    })
+
+    return { kind: 'redirect', url: consentAnswerSchema.parse(answer).url }
+  } catch (error: unknown) {
+    if (!(error instanceof APIError)) {
+      throw error
+    }
+
+    const body = z.object({ error: z.string() }).safeParse(error.body)
+
+    return { kind: 'refused', error: body.success ? body.data.error : 'invalid_request' }
+  }
+}
+
 function workspaceChanges(auth: BetterAuthInstance): WorkspaceChanges {
   return {
     addMember: (input, audit) =>
@@ -780,5 +897,10 @@ export function createAuth(dependencies: AuthDependencies): Authenticator {
 
     workspaces: workspaceChanges(auth),
     verifyApiKey: (secret) => verifyApiKey(auth, secret),
+    oauth: {
+      readConsentRequest: (oauthQuery) => readConsentRequest(dependencies.config.secret, oauthQuery),
+      completeConsent: (caller, input) => completeConsent(auth, caller, input),
+      serverMetadata: async () => z.record(z.string(), z.unknown()).parse(await auth.api.getOAuthServerConfig()),
+    },
   }
 }

@@ -17,8 +17,12 @@ import { check, index, jsonb, pgTable, text, timestamp } from 'drizzle-orm/pg-co
  * CHECK constraint and later phases add events without a migration.
  */
 
-/** Who acted. `operator` is someone at the command line, with no account. */
-export const AUDIT_ACTOR_KINDS = ['account', 'api_key', 'oauth_client', 'operator', 'anonymous'] as const
+/**
+ * Who acted. `operator` is someone at the command line, with no account.
+ * `oauth_grant` is an MCP client acting through a person's approval (LIT-44,
+ * ADR-0019); it replaced `oauth_client`, which nothing ever wrote.
+ */
+export const AUDIT_ACTOR_KINDS = ['account', 'api_key', 'oauth_grant', 'operator', 'anonymous'] as const
 
 /** Where a change came from. `cli` is the `make` commands. */
 export const AUDIT_SURFACES = ['ui', 'api', 'mcp', 'cli'] as const

@@ -1,7 +1,6 @@
 import { sql } from 'drizzle-orm'
 import { check, index, pgTable, primaryKey, text, timestamp } from 'drizzle-orm/pg-core'
 
-import { apiKeyTable } from './apiKeys.ts'
 import { workspace } from './workspaces.ts'
 
 /**
@@ -34,10 +33,11 @@ const oneOfOperations = sql.raw(`operation in (${IDEMPOTENT_OPERATIONS.map((oper
 export const idempotencyKey = pgTable(
   'idempotency_key',
   {
-    // The API key that sent it. A deleted API key takes its idempotency keys with it.
-    credentialId: text()
-      .notNull()
-      .references(() => apiKeyTable.id, { onDelete: 'cascade' }),
+    // The credential that sent it: an API key's id, or an OAuth connection's
+    // id (LIT-44, ADR-0019). Both are random UUIDs, so they never collide. No
+    // foreign key, since it names one of two tables. Triggers (migration 0022)
+    // delete a credential's keys with it, as the old cascade did.
+    credentialId: text().notNull(),
     key: text().notNull(),
     operation: text().notNull(),
     // Hex SHA-256 of the arguments as canonical JSON, without the key.

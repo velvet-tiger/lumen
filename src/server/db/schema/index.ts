@@ -11,6 +11,19 @@ export { account, invitation, session, user, verification } from './auth.ts'
 export { IDEMPOTENCY_KEY_MAX_CHARACTERS, IDEMPOTENT_OPERATIONS, idempotencyKey } from './idempotencyKeys.ts'
 export { LINK_CHANGE_ACTIONS, LINK_CHANGE_ACTOR_KINDS, recordLinkChange } from './linkChanges.ts'
 export { RECORD_LINK_KIND_PATTERN, RECORD_LINK_NOTE_MAX_CHARACTERS, recordLink } from './links.ts'
+export {
+  OAUTH_ACCESS_LEVELS,
+  oauthAccessToken,
+  oauthClient,
+  oauthClientAssertion,
+  oauthClientResource,
+  oauthConnection,
+  oauthConnectionWorkspace,
+  oauthConsent,
+  oauthRefreshToken,
+  oauthResource,
+} from './oauth.ts'
+export type { OAuthAccessLevel } from './oauth.ts'
 export { pageTree } from './pageTree.ts'
 export { RECORD_CLASSIFICATIONS, RECORD_SLUG_PATTERN, record } from './records.ts'
 export {

@@ -22,7 +22,7 @@ export function surfaceLabel(surface: string): string {
 const ACTOR_KIND_LABELS: ReadonlyMap<string, string> = new Map([
   ['account', 'An account that no longer exists'],
   ['api_key', 'An API key'],
-  ['oauth_client', 'An OAuth client'],
+  ['oauth_grant', 'A connected app'],
   ['operator', 'Someone at the command line'],
   ['system', 'Lumen'],
 ])
@@ -30,7 +30,7 @@ const ACTOR_KIND_LABELS: ReadonlyMap<string, string> = new Map([
 /** How a credential acting for an account is named after the account. */
 const CREDENTIAL_SUFFIXES: ReadonlyMap<string, string> = new Map([
   ['api_key', ' (API key)'],
-  ['oauth_client', ' (OAuth client)'],
+  ['oauth_grant', ' (connected app)'],
 ])
 
 /** The API key a revision was made through, in words: its name now, or that it was deleted. */

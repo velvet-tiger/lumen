@@ -11,7 +11,7 @@ import { createRecordService } from '../../services/records.ts'
 import type { RecordService, RecordView } from '../../services/records.ts'
 import { auditEntriesAbout } from '../../testing/audit.ts'
 import { createWorkspaceService } from '../../services/workspaces.ts'
-import { createTestApp, createTestAuth, noRateLimits, testApiKeyService, testAuthConfig, uniqueEmail } from '../../testing/auth.ts'
+import { createTestApp, createTestAuth, noOAuthConnections, noRateLimits, testApiKeyService, testAuthConfig, uniqueEmail } from '../../testing/auth.ts'
 import { connectTestDatabase } from '../../testing/database.ts'
 import type { TestDatabase } from '../../testing/database.ts'
 import { silentLogger } from '../../testing/logger.ts'
@@ -607,6 +607,7 @@ describe('a write whose links cannot be read afterwards (LIT-39)', () => {
       mcpRoutes({
         logger: silentLogger,
         apiKeys: testApiKeyService(database.db),
+        oauthConnections: noOAuthConnections,
         workspaces,
         tools: [recordCreateTool(RECORD_TYPES, records(), noLinkRead), recordUpdateTool(records(), noLinkRead), recordArchiveTool(records(), noLinkRead)],
         publicOrigin: testAuthConfig.url,

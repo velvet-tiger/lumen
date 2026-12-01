@@ -14,6 +14,7 @@ import {
   testAuthConfig,
   testClientIp,
   noApiKeys,
+  noOAuthConnections,
   noRateLimits,
   uniqueEmail,
   workspaceClaims,
@@ -325,7 +326,7 @@ describe('Google sign-in', () => {
         },
         now: () => new Date(),
       }),
-      sessionAccess: noSessionAccess, workspaces: noWorkspaces, audit: noAuditLog, admin: noPlatformAdmins, records: noRecords, recordTypes: noRecordTypes, links: noLinks, tags: noTags, handbook: noHandbook, apiKeys: noApiKeys, rateLimits: noRateLimits, publicOrigin: testAuthConfig.url,
+      sessionAccess: noSessionAccess, workspaces: noWorkspaces, audit: noAuditLog, admin: noPlatformAdmins, records: noRecords, recordTypes: noRecordTypes, links: noLinks, tags: noTags, handbook: noHandbook, apiKeys: noApiKeys, oauthConnections: noOAuthConnections, rateLimits: noRateLimits, publicOrigin: testAuthConfig.url,
       webDirectory: null,
     })
 

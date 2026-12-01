@@ -5,6 +5,7 @@ import { serve } from '@hono/node-server'
 
 import { createApp } from './app.ts'
 import { createAuth } from './auth/createAuth.ts'
+import { mcpResourceOf } from './auth/oauthProviderPlugin.ts'
 import { createInvitationLookup } from './auth/invitations.ts'
 import { ConfigError, parseServerConfig } from './config.ts'
 import { connectDatabase } from './db/connection.ts'
@@ -18,6 +19,7 @@ import { createAuditService } from './services/audit.ts'
 import { createPlatformAdminService } from './services/platformAdmin.ts'
 import { createHandbookService } from './services/handbook.ts'
 import { createLinkService } from './services/links.ts'
+import { createOAuthConnectionService } from './services/oauthConnections.ts'
 import { createRecordService } from './services/records.ts'
 import { createTagService } from './services/tags.ts'
 import { createWorkspaceService } from './services/workspaces.ts'
@@ -69,6 +71,13 @@ function main(): void {
     recordTypes: RECORD_TYPES,
     links: createLinkService({ db: connection.db, registry: RECORD_TYPES, logger, now }),
     apiKeys: createApiKeyService({ db: connection.db, auth, access: sessionAccess, now }),
+    oauthConnections: createOAuthConnectionService({
+      db: connection.db,
+      oauth: auth.oauth,
+      mcpResource: mcpResourceOf(new URL(config.auth.url)),
+      access: sessionAccess,
+      now,
+    }),
     tags: createTagService({ db: connection.db, registry: RECORD_TYPES, logger, now }),
     handbook: createHandbookService({ db: connection.db, registry: RECORD_TYPES, logger, now }),
     rateLimits: {

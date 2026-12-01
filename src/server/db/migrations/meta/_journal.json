@@ -155,6 +155,13 @@
       "when": 1796099016476,
       "tag": "0021_link_change_target_index",
       "breakpoints": true
+    },
+    {
+      "idx": 22,
+      "version": "7",
+      "when": 1796106962724,
+      "tag": "0022_oauth_for_mcp",
+      "breakpoints": true
     }
   ]
 }
