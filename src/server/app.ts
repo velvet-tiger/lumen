@@ -4,7 +4,7 @@ import { AUTH_BASE_PATH } from './auth/createAuth.ts'
 import type { Authenticator } from './auth/createAuth.ts'
 import type { Logger } from './logger.ts'
 import { MCP_REQUEST_TIMEOUT_MS, mcpRoutes } from './mcp/mcpRoutes.ts'
-import { workspacesListTool } from './mcp/tools/workspacesList.ts'
+import { shippedMcpTools } from './mcp/tools/shippedTools.ts'
 import type { RecordTypeRegistry } from './records/recordTypes.ts'
 import { adminRoutes } from './routes/admin.ts'
 import { apiKeyRoutes } from './routes/apiKeys.ts'
@@ -103,7 +103,7 @@ export function createApp(dependencies: AppDependencies): Hono {
       logger: dependencies.logger,
       apiKeys: dependencies.apiKeys,
       workspaces: dependencies.workspaces,
-      tools: [workspacesListTool(dependencies.workspaces)],
+      tools: shippedMcpTools(dependencies.workspaces),
       publicOrigin: dependencies.publicOrigin,
       requestTimeoutMs: MCP_REQUEST_TIMEOUT_MS,
     }),

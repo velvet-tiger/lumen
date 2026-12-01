@@ -1,6 +1,6 @@
 import { and, eq } from 'drizzle-orm'
 import { Hono } from 'hono'
-import { afterAll, beforeAll, describe, expect, it } from 'vitest'
+import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest'
 import { z } from 'zod'
 
 import type { Caller } from '../actor.ts'
@@ -21,7 +21,7 @@ import type { WorkspaceRole } from '../workspaceRole.ts'
 import { MCP_PATH, MCP_REQUEST_MAX_BYTES, MCP_REQUEST_TIMEOUT_MS, mcpRoutes } from './mcpRoutes.ts'
 import { defineMcpTool } from './mcpServer.ts'
 import type { McpTool } from './mcpServer.ts'
-import { workspacesListTool } from './tools/workspacesList.ts'
+import { shippedMcpTools } from './tools/shippedTools.ts'
 import { UNKNOWN_WORKSPACE_MESSAGE } from './workspaceArgument.ts'
 
 /**
@@ -443,7 +443,7 @@ describe('the tool runner (LIT-37)', () => {
   })
 
   it('ships workspaces_list as its only tool', () => {
-    expect(workspacesListTool({ listForActor: () => Promise.resolve([]) }).name).toBe('workspaces_list')
+    expect(shippedMcpTools({ listForActor: () => Promise.resolve([]) }).map((tool) => tool.name)).toEqual(['workspaces_list'])
   })
 })
 
@@ -496,5 +496,150 @@ describe('a workspace-scoped tool (LIT-37, ADR-0016)', () => {
       ['refused', null],
       ['ok', team.first.id],
     ])
+  })
+})
+
+/** A chunked body of `totalBytes` with no Content-Length, counting the bytes anyone pulled from it. */
+function countedStream(totalBytes: number): { readonly body: ReadableStream<Uint8Array>; readonly pulled: () => number } {
+  const chunk = new Uint8Array(64 * 1024).fill(120)
+  let sent = 0
+
+  return {
+    body: new ReadableStream<Uint8Array>({
+      pull: (controller) => {
+        if (sent >= totalBytes) {
+          controller.close()
+          return
+        }
+
+        sent += chunk.length
+        controller.enqueue(chunk)
+      },
+    }),
+    pulled: () => sent,
+  }
+}
+
+function levelsOf(lines: readonly string[]): readonly string[] {
+  return lines.map((line) => z.object({ level: z.string() }).parse(JSON.parse(line)).level)
+}
+
+describe('LIT-37 review round 2', () => {
+  it('refuses a stranger before reading any of a large chunked body', async () => {
+    const app = createTestApp(database.db, silentLogger)
+    const unauthenticated = countedStream(MCP_REQUEST_MAX_BYTES + 1024 * 1024)
+    const foreign = countedStream(MCP_REQUEST_MAX_BYTES + 1024 * 1024)
+
+    const refused = await app.request(MCP_PATH, { method: 'POST', headers: mcpHeaders(), body: unauthenticated.body, duplex: 'half' })
+    const forbidden = await app.request(MCP_PATH, { method: 'POST', headers: mcpHeaders({ origin: 'https://evil.example' }), body: foreign.body, duplex: 'half' })
+
+    expect(refused.status).toBe(401)
+    expect(forbidden.status).toBe(403)
+    // A stream may be asked for a chunk or two up front, never the whole body.
+    expect(unauthenticated.pulled()).toBeLessThanOrEqual(2 * 64 * 1024)
+    expect(foreign.pulled()).toBeLessThanOrEqual(2 * 64 * 1024)
+  })
+
+  it('answers an oversized chunked body from a known caller with 413 and no error-level log line', async () => {
+    const recording = createRecordingLogger()
+    const app = createTestApp(database.db, recording.logger)
+    const { secret } = await personInTwoWorkspaces('mcpchunked', ['editor', 'editor'], 'editor')
+    const oversized = countedStream(MCP_REQUEST_MAX_BYTES + 1024 * 1024)
+
+    const response = await app.request(MCP_PATH, { method: 'POST', headers: bearer(secret), body: oversized.body, duplex: 'half' })
+
+    expect(response.status).toBe(413)
+    expect(await response.json()).toEqual({ error: 'too_large' })
+    expect(levelsOf(recording.lines)).not.toContain('error')
+  })
+
+  it('hands a tool its arguments as the SDK parsed them, so a transform runs once', async () => {
+    const { secret, first } = await personInTwoWorkspaces('mcptransform', ['editor', 'editor'], 'editor')
+    const doubling = defineMcpTool({
+      name: 'doubling',
+      scope: 'global',
+      title: 'Doubling',
+      description: 'A tool for tests.',
+      inputShape: { count: z.string().transform(Number) },
+      outputShape: { doubled: z.number() },
+      readOnly: true,
+      run: (_context, args) => Promise.resolve({ kind: 'ok', value: { doubled: args.count * 2 } }),
+    })
+    const scopedDoubling = defineMcpTool({
+      name: 'scoped_doubling',
+      scope: 'workspace',
+      title: 'Scoped doubling',
+      description: 'A tool for tests.',
+      inputShape: { count: z.string().transform(Number) },
+      outputShape: { doubled: z.number(), slug: z.string() },
+      readOnly: true,
+      run: ({ workspace }, args) => Promise.resolve({ kind: 'ok', value: { doubled: args.count * 2, slug: workspace.slug } }),
+    })
+    const app = mcpOnlyApp([doubling, scopedDoubling])
+
+    expect(await rpcResult(await post(app, bearer(secret), toolCallBody('doubling', { count: '21' })))).toMatchObject({ structuredContent: { doubled: 42 } })
+    expect(await rpcResult(await post(app, bearer(secret), toolCallBody('scoped_doubling', { count: '4', workspace_id: first.id })))).toMatchObject({
+      structuredContent: { doubled: 8, slug: first.slug },
+    })
+  })
+
+  it('aborts the tool’s signal on a timeout, and logs the tool’s real outcome as a late line', async () => {
+    const { secret } = await personInTwoWorkspaces('mcplate', ['editor', 'editor'], 'editor')
+    const recording = createRecordingLogger()
+    const sawAbort: boolean[] = []
+    const patient = defineMcpTool({
+      name: 'patient',
+      scope: 'global',
+      title: 'Patient',
+      description: 'Waits for its signal.',
+      inputShape: {},
+      outputShape: {},
+      readOnly: true,
+      run: async ({ signal }) => {
+        await new Promise((resolve) => signal.addEventListener('abort', resolve, { once: true }))
+        sawAbort.push(signal.aborted)
+        return { kind: 'ok', value: {} }
+      },
+    })
+    const app = mcpOnlyApp([patient], recording.logger, 50)
+
+    const response = await post(app, bearer(secret), toolCallBody('patient'))
+    expect(response.status).toBe(504)
+
+    await vi.waitFor(() => expect(toolCallLines(recording.lines)).toHaveLength(2))
+    expect(sawAbort).toEqual([true])
+    expect(toolCallLines(recording.lines).map((line) => line.outcome)).toEqual(['timeout', 'late_ok'])
+  })
+
+  it('logs a call the transport turned away as rejected', async () => {
+    const { secret } = await personInTwoWorkspaces('mcprejected', ['editor', 'editor'], 'editor')
+    const cases = [
+      { headers: bearer(secret, { accept: 'application/json' }), body: toolCallBody('probe_ok'), status: 406 },
+      { headers: bearer(secret, { 'content-type': 'text/plain' }), body: toolCallBody('probe_ok'), status: 415 },
+      { headers: bearer(secret, { 'mcp-protocol-version': '1999-01-01' }), body: toolCallBody('probe_ok'), status: 400 },
+      { headers: bearer(secret), body: JSON.stringify({ jsonrpc: '2.0', method: 'tools/call', params: { name: 'probe_ok', arguments: {} } }), status: 202 },
+    ] as const
+
+    for (const testCase of cases) {
+      const recording = createRecordingLogger()
+      const app = mcpOnlyApp([globalProbe('probe_ok', 'ok')], recording.logger)
+
+      const response = await post(app, testCase.headers, testCase.body)
+
+      expect(response.status, String(testCase.status)).toBe(testCase.status)
+      expect(toolCallLines(recording.lines), String(testCase.status)).toMatchObject([{ tool: 'probe_ok', outcome: 'rejected' }])
+    }
+  })
+
+  it('logs a protocol version it does not speak as a warning, not an error', async () => {
+    const { secret } = await personInTwoWorkspaces('mcpversion', ['editor', 'editor'], 'editor')
+    const recording = createRecordingLogger()
+    const app = createTestApp(database.db, recording.logger)
+
+    const response = await post(app, bearer(secret, { 'mcp-protocol-version': '2026-07-28' }), rpcBody('tools/list'))
+
+    expect(response.status).toBe(400)
+    expect(recording.lines.some((line) => line.includes('"mcp request refused"') && line.includes('"level":"warn"'))).toBe(true)
+    expect(levelsOf(recording.lines)).not.toContain('error')
   })
 })

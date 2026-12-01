@@ -3,7 +3,6 @@ import type { CallToolResult } from '@modelcontextprotocol/server'
 import { z } from 'zod'
 
 import type { Caller } from '../actor.ts'
-import type { Logger } from '../logger.ts'
 import { safeErrorMessage } from '../safeErrorMessage.ts'
 import type { WorkspaceService, WorkspaceView } from '../services/workspaces.ts'
 import type { ToolCallLog } from './toolCallLog.ts'
@@ -36,6 +35,14 @@ const MCP_INSTRUCTIONS =
 export interface McpToolContext {
   /** Always on the `mcp` surface, so writes record where they came from. */
   readonly caller: Caller
+  /**
+   * Aborts when the exchange runs past its deadline or the client hangs up.
+   * The client has then been answered already, with 504 or nothing, and will
+   * not see this tool's result. A write tool must check it before it commits,
+   * and commit nothing once it has aborted (ADR-0016). It cannot undo a commit
+   * that already happened, so write tools also need idempotency keys (LIT-25).
+   */
+  readonly signal: AbortSignal
 }
 
 /** What a workspace tool's `run` gets: the workspace its `workspace_id` named, already checked. */
@@ -57,19 +64,28 @@ interface McpToolSpecBase<Input extends z.ZodRawShape, Output extends z.ZodRawSh
   readonly readOnly: boolean
 }
 
-type ToolRun<Context, Input extends z.ZodRawShape, Output extends z.ZodRawShape> = (
-  context: Context,
-  args: z.output<z.ZodObject<Input>>,
-) => Promise<McpToolOutcome<z.output<z.ZodObject<Output>>>>
+/** The schema a global tool advertises, and what it hands `run`. */
+type GlobalInput<Input extends z.ZodRawShape> = z.ZodObject<Input, z.core.$strict>
+type WorkspaceArgumentShape = typeof workspaceArgumentShape
+/** The schema a workspace tool advertises: its own arguments and `workspace_id`. */
+type WorkspaceInput<Input extends z.ZodRawShape> = z.ZodObject<WorkspaceArgumentShape & Input, z.core.$strict>
+
+type ToolResult<Output extends z.ZodRawShape> = Promise<McpToolOutcome<z.output<z.ZodObject<Output>>>>
 
 export interface GlobalMcpToolSpec<Input extends z.ZodRawShape, Output extends z.ZodRawShape> extends McpToolSpecBase<Input, Output> {
   readonly scope: 'global'
-  readonly run: ToolRun<McpToolContext, Input, Output>
+  /** `args` are the SDK's parse of the advertised schema, so transforms have run. */
+  readonly run: (context: McpToolContext, args: z.output<GlobalInput<Input>>) => ToolResult<Output>
 }
 
 export interface WorkspaceMcpToolSpec<Input extends z.ZodRawShape, Output extends z.ZodRawShape> extends McpToolSpecBase<Input, Output> {
   readonly scope: 'workspace'
-  readonly run: ToolRun<McpWorkspaceToolContext, Input, Output>
+  /**
+   * `args` are the SDK's parse of the advertised schema, so transforms have
+   * run. They still hold `workspace_id` as sent; use `context.workspace`,
+   * which is the checked one.
+   */
+  readonly run: (context: McpWorkspaceToolContext, args: z.output<WorkspaceInput<Input>>) => ToolResult<Output>
 }
 
 export type McpToolSpec<Input extends z.ZodRawShape, Output extends z.ZodRawShape> = GlobalMcpToolSpec<Input, Output> | WorkspaceMcpToolSpec<Input, Output>
@@ -79,6 +95,8 @@ export interface McpRequestContext {
   readonly caller: Caller
   readonly workspaces: Pick<WorkspaceService, 'listForActor'>
   readonly callLog: ToolCallLog
+  /** Given to each tool as `McpToolContext.signal`. */
+  readonly signal: AbortSignal
 }
 
 /** A tool with its types sealed in, so tools of different shapes fit in one list. */
@@ -89,77 +107,103 @@ export interface McpTool {
   readonly register: (server: McpServer, context: McpRequestContext) => void
 }
 
-export function defineMcpTool<Input extends z.ZodRawShape, Output extends z.ZodRawShape>(spec: McpToolSpec<Input, Output>): McpTool {
-  const advertised = spec.scope === 'workspace' ? z.object({ ...workspaceArgumentShape, ...spec.inputShape }).strict() : z.object(spec.inputShape).strict()
-
-  return {
-    name: spec.name,
-    declaredShape: spec.inputShape,
-    register: (server, context) => {
-      server.registerTool(
-        spec.name,
-        {
-          title: spec.title,
-          description: spec.description,
-          inputSchema: advertised,
-          outputSchema: z.object(spec.outputShape),
-          annotations: { readOnlyHint: spec.readOnly },
-        },
-        // The SDK has already checked `args` against `advertised`. They are
-        // parsed again in `runTool`, by schema, to get their types back.
-        (args: unknown) => runTool(spec, context, args),
-      )
-    },
-  }
-}
-
 function toolError(message: string): CallToolResult {
   return { content: [{ type: 'text', text: message }], isError: true }
 }
 
-const workspaceArgumentSchema = z.object(workspaceArgumentShape)
-
-async function runTool<Input extends z.ZodRawShape, Output extends z.ZodRawShape>(
-  spec: McpToolSpec<Input, Output>,
+/**
+ * Runs `work`, logs its outcome, and turns it into a tool result. The tool
+ * call's one log line is written here when the call reaches a tool.
+ */
+async function settleTool<Output extends z.ZodRawShape>(
+  name: string,
   context: McpRequestContext,
-  args: unknown,
+  work: (setWorkspace: (workspace: WorkspaceView) => void) => ToolResult<Output>,
 ): Promise<CallToolResult> {
-  const { caller, callLog } = context
-  let workspace: WorkspaceView | null = null
+  let workspaceId: string | null = null
   let outcome: McpToolOutcome<z.output<z.ZodObject<Output>>>
 
   try {
-    // A plain z.object drops keys it does not name, so this leaves out `workspace_id`.
-    const ownArgs = z.object(spec.inputShape).parse(args)
-
-    if (spec.scope === 'workspace') {
-      const resolution = await resolveWorkspaceArgument(context.workspaces, caller.actor, workspaceArgumentSchema.parse(args).workspace_id)
-
-      if (resolution.kind === 'refused') {
-        callLog.record(spec.name, 'refused', null)
-        return toolError(resolution.message)
-      }
-
-      workspace = resolution.workspace
-      outcome = await spec.run({ caller, workspace }, ownArgs)
-    } else {
-      outcome = await spec.run({ caller }, ownArgs)
-    }
+    outcome = await work((workspace) => {
+      workspaceId = workspace.id
+    })
   } catch (error: unknown) {
     // The request's last stop, like `app.onError`. The SDK would put the raw
     // message in the tool result, and a failed query's message holds its
     // parameters. So log a safe message and tell the agent nothing more.
-    callLog.record(spec.name, 'error', workspace?.id ?? null, safeErrorMessage(error))
+    context.callLog.record(name, 'error', workspaceId, safeErrorMessage(error))
     return toolError('internal_error')
   }
 
-  callLog.record(spec.name, outcome.kind, workspace?.id ?? null)
+  context.callLog.record(name, outcome.kind, workspaceId)
 
   if (outcome.kind === 'refused') {
     return toolError(outcome.message)
   }
 
   return { content: [{ type: 'text', text: JSON.stringify(outcome.value) }], structuredContent: outcome.value }
+}
+
+function registerGlobalTool<Input extends z.ZodRawShape, Output extends z.ZodRawShape>(
+  spec: GlobalMcpToolSpec<Input, Output>,
+  server: McpServer,
+  context: McpRequestContext,
+): void {
+  const advertised: GlobalInput<Input> = z.object(spec.inputShape).strict()
+
+  server.registerTool(
+    spec.name,
+    { title: spec.title, description: spec.description, inputSchema: advertised, outputSchema: z.object(spec.outputShape), annotations: { readOnlyHint: spec.readOnly } },
+    // The SDK has parsed `args` with `advertised`. They pass through unchanged,
+    // so a transform in the schema runs once.
+    (args) => settleTool(spec.name, context, () => spec.run({ caller: context.caller, signal: context.signal }, args)),
+  )
+}
+
+/** Reads `workspace_id` alone. A plain z.object ignores the tool's other arguments. */
+const workspaceArgumentSchema = z.object(workspaceArgumentShape)
+
+function registerWorkspaceTool<Input extends z.ZodRawShape, Output extends z.ZodRawShape>(
+  spec: WorkspaceMcpToolSpec<Input, Output>,
+  server: McpServer,
+  context: McpRequestContext,
+): void {
+  const advertised: WorkspaceInput<Input> = z.object({ ...workspaceArgumentShape, ...spec.inputShape }).strict()
+
+  server.registerTool(
+    spec.name,
+    { title: spec.title, description: spec.description, inputSchema: advertised, outputSchema: z.object(spec.outputShape), annotations: { readOnlyHint: spec.readOnly } },
+    (args) =>
+      settleTool(spec.name, context, async (setWorkspace) => {
+        // The SDK has parsed `args` with `advertised`, and they pass through
+        // unchanged, so a transform runs once. TypeScript cannot take a key
+        // off this generic object's type, so the id is read with a schema of
+        // its own: a plain string, so reading it again changes nothing.
+        const { workspace_id: workspaceId } = workspaceArgumentSchema.parse(args)
+        const resolution = await resolveWorkspaceArgument(context.workspaces, context.caller.actor, workspaceId)
+
+        if (resolution.kind === 'refused') {
+          return { kind: 'refused', message: resolution.message }
+        }
+
+        setWorkspace(resolution.workspace)
+        return spec.run({ caller: context.caller, signal: context.signal, workspace: resolution.workspace }, args)
+      }),
+  )
+}
+
+export function defineMcpTool<Input extends z.ZodRawShape, Output extends z.ZodRawShape>(spec: McpToolSpec<Input, Output>): McpTool {
+  return {
+    name: spec.name,
+    declaredShape: spec.inputShape,
+    register: (server, context) => {
+      if (spec.scope === 'workspace') {
+        registerWorkspaceTool(spec, server, context)
+      } else {
+        registerGlobalTool(spec, server, context)
+      }
+    },
+  }
 }
 
 /**
@@ -185,16 +229,17 @@ export function checkMcpTools(tools: readonly McpTool[]): readonly McpTool[] {
   return tools
 }
 
-/** A fresh server for one request, offering `tools` as the context's caller. */
-export function createLumenMcpServer(tools: readonly McpTool[], context: McpRequestContext, logger: Logger): McpServer {
+/**
+ * A fresh server for one request, offering `tools` as the context's caller.
+ * `onError` gets failures the SDK reports, such as a request it refuses; the
+ * route decides how loudly to log them.
+ */
+export function createLumenMcpServer(tools: readonly McpTool[], context: McpRequestContext, onError: (error: Error) => void): McpServer {
   // `listChanged` is off: the tool list is fixed at boot, and a stateless
   // server has no stream to announce a change on.
   const server = new McpServer(MCP_SERVER_INFO, { instructions: MCP_INSTRUCTIONS, capabilities: { tools: { listChanged: false } } })
 
-  // Failures inside the SDK, such as a message it cannot handle. Never the raw message.
-  server.server.onerror = (error) => {
-    logger.error('mcp server error', { error: safeErrorMessage(error) })
-  }
+  server.server.onerror = onError
 
   for (const tool of tools) {
     tool.register(server, context)
