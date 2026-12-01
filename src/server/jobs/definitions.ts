@@ -2,6 +2,7 @@ import type { Database } from '../db/connection.ts'
 import type { Logger } from '../logger.ts'
 import { idempotencyKeyPurgeJob } from './idempotencyKeyPurge.ts'
 import { oauthClientPurgeJob } from './oauthClientPurge.ts'
+import { refreshReplayPurgeJob } from './refreshReplayPurge.ts'
 import type { JobDefinition } from './queue.ts'
 
 /** What the jobs use. Built once by the worker. */
@@ -17,5 +18,5 @@ export interface JobDependencies {
  * (LIT-64) and PDF text extraction (LIT-67).
  */
 export function jobDefinitions(dependencies: JobDependencies): readonly JobDefinition<object>[] {
-  return [idempotencyKeyPurgeJob(dependencies), oauthClientPurgeJob(dependencies)]
+  return [idempotencyKeyPurgeJob(dependencies), oauthClientPurgeJob(dependencies), refreshReplayPurgeJob(dependencies)]
 }

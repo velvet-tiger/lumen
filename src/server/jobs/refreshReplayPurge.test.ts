@@ -1,0 +1,102 @@
+import { randomUUID } from 'node:crypto'
+
+import { eq, inArray } from 'drizzle-orm'
+import type { PgBoss } from 'pg-boss'
+import { afterAll, beforeAll, describe, expect, it } from 'vitest'
+
+import { OAUTH_REFRESH_TOKEN_PREFIX, oauthTokenHash } from '../auth/oauthProviderPlugin.ts'
+import { oauthClient, oauthRefreshToken, user } from '../db/schema/index.ts'
+import { createTestApp } from '../testing/auth.ts'
+import { connectTestDatabase } from '../testing/database.ts'
+import type { TestDatabase } from '../testing/database.ts'
+import { silentLogger } from '../testing/logger.ts'
+import { callTool, connectClient, TEST_MCP_RESOURCE, tokenRequest } from '../testing/oauth.ts'
+import { recordCaller } from '../testing/records.ts'
+import { addMembership, createTestWorkspace, signInPerson } from '../testing/workspaces.ts'
+import { registerJob, startJobQueue } from './queue.ts'
+import { purgeExpiredRefreshReplays, REFRESH_REPLAY_PURGE_JOB, refreshReplayPurgeJob } from './refreshReplayPurge.ts'
+
+/** The job that clears the OAuth plugin's stored refresh answers after their replay window (LIT-44, ADR-0019). */
+
+let database: TestDatabase
+let boss: PgBoss
+
+beforeAll(async () => {
+  database = await connectTestDatabase()
+  boss = await startJobQueue({ databaseUrl: database.url, logger: silentLogger, maintenance: false })
+})
+
+afterAll(async () => {
+  await boss.stop({ graceful: false, close: true })
+  await database.close()
+})
+
+describe('purging expired refresh replays', () => {
+  it('clears answers whose window has passed, and leaves ones still in their window', async () => {
+    const accountId = randomUUID()
+    const clientId = `replay-${randomUUID()}`
+    const now = new Date()
+    await database.db.insert(user).values({ id: accountId, name: 'Replay', email: `${accountId}@example.com` })
+    await database.db.insert(oauthClient).values({ id: clientId, clientId, redirectUris: ['http://127.0.0.1:1/cb'] })
+    const row = (id: string, windowEnds: Date) => ({
+      id,
+      token: id,
+      clientId,
+      userId: accountId,
+      scopes: ['lumen:read'],
+      revoked: now,
+      rotatedAt: now,
+      rotationReplayResponse: 'encrypted-answer',
+      rotationReplayExpiresAt: windowEnds,
+    })
+    const expired = `expired-${randomUUID()}`
+    const open = `open-${randomUUID()}`
+    await database.db.insert(oauthRefreshToken).values([row(expired, new Date(now.getTime() - 1000)), row(open, new Date(now.getTime() + 30_000))])
+
+    expect(await purgeExpiredRefreshReplays({ db: database.db, logger: silentLogger, now: () => now })).toBeGreaterThanOrEqual(1)
+
+    const rows = await database.db
+      .select({ id: oauthRefreshToken.id, response: oauthRefreshToken.rotationReplayResponse, expiresAt: oauthRefreshToken.rotationReplayExpiresAt, revoked: oauthRefreshToken.revoked })
+      .from(oauthRefreshToken)
+      .where(inArray(oauthRefreshToken.id, [expired, open]))
+    const byId = new Map(rows.map((entry) => [entry.id, entry]))
+    expect(byId.get(expired)).toMatchObject({ response: null, expiresAt: null, revoked: now })
+    expect(byId.get(open)).toMatchObject({ response: 'encrypted-answer' })
+
+    // Again: nothing left to clear for these rows.
+    await purgeExpiredRefreshReplays({ db: database.db, logger: silentLogger, now: () => now })
+    expect((await database.db.select({ response: oauthRefreshToken.rotationReplayResponse }).from(oauthRefreshToken).where(eq(oauthRefreshToken.id, open)))[0]?.response).toBe('encrypted-answer')
+  })
+
+  it('leaves reuse after the window ending the family, once the answer is cleared', async () => {
+    const app = createTestApp(database.db, silentLogger)
+    const person = await signInPerson(database.db, app, 'replay-purge')
+    const workspace = await createTestWorkspace(database.db, 'replay-purge')
+    const owner = await recordCaller(database.db, 'replay-purge-owner')
+    await addMembership(database.db, workspace.id, owner.actor.account.id, 'owner')
+    await addMembership(database.db, workspace.id, person.accountId, 'editor')
+    const a = await connectClient(app, person, { workspaceIds: [workspace.id], access: 'read' })
+    const b = await connectClient(app, person, { workspaceIds: [workspace.id], access: 'read' }, a.clientId)
+    const oldRefresh = a.tokens.refresh_token ?? ''
+    const oldRow = eq(oauthRefreshToken.token, oauthTokenHash(oldRefresh.slice(OAUTH_REFRESH_TOKEN_PREFIX.length)))
+
+    expect((await tokenRequest(app, { grant_type: 'refresh_token', refresh_token: oldRefresh, client_id: a.clientId, resource: TEST_MCP_RESOURCE })).status).toBe(200)
+    expect((await database.db.select({ response: oauthRefreshToken.rotationReplayResponse }).from(oauthRefreshToken).where(oldRow))[0]?.response).not.toBeNull()
+
+    // The window passes, and the job clears the stored answer.
+    await database.db.update(oauthRefreshToken).set({ rotationReplayExpiresAt: new Date(Date.now() - 1000) }).where(oldRow)
+    await purgeExpiredRefreshReplays({ db: database.db, logger: silentLogger, now: () => new Date() })
+    expect((await database.db.select({ response: oauthRefreshToken.rotationReplayResponse }).from(oauthRefreshToken).where(oldRow))[0]?.response).toBeNull()
+
+    const reused = await tokenRequest(app, { grant_type: 'refresh_token', refresh_token: oldRefresh, client_id: a.clientId, resource: TEST_MCP_RESOURCE })
+
+    expect(reused.status).toBe(400)
+    expect((await callTool(app, b.tokens.access_token, 'workspaces_list')).status).toBe(401)
+  })
+
+  it('is scheduled every minute when the worker registers it', async () => {
+    await registerJob(boss, refreshReplayPurgeJob({ db: database.db, logger: silentLogger, now: () => new Date() }), { pollingIntervalSeconds: 0.5 })
+
+    expect((await boss.getSchedules(REFRESH_REPLAY_PURGE_JOB)).map((schedule) => [schedule.name, schedule.cron])).toEqual([[REFRESH_REPLAY_PURGE_JOB, '* * * * *']])
+  })
+})
