@@ -1,5 +1,6 @@
 import { z } from 'zod'
 
+import { REVISION_SOURCE_MAX_CHARACTERS, REVISION_SOURCES_MAX } from '../../records/provenance.ts'
 import type { RecordIssue } from '../../records/recordRules.ts'
 import type { RecordTypeRegistry } from '../../records/recordTypes.ts'
 import type { LinkEndView, LinkRefusal, LinkView, RecordLinks } from '../../services/links.ts'
@@ -32,10 +33,40 @@ export type ServiceRefusal = RecordRefusal | LinkRefusal
 /** Words for the refusals an agent can act on. Any other refusal is sent as its code. */
 const REFUSAL_WORDS: Readonly<Partial<Record<ServiceRefusal, string>>> = {
   not_found: 'No record with that id is available to this credential in this workspace. records_list finds records.',
+  forbidden: 'This credential may only read in this workspace. Writing needs an editor key, used by a person who is an editor or owner there.',
+  provenance_required: 'Every write over MCP needs change_summary, saying what the change does, and sources, at least one real URL, file path or ticket id it is based on.',
+  cancelled: 'The request was cancelled or ran out of time before the change was saved, so nothing was saved. Check with record_get before trying again.',
+  idempotency_key_reused: 'This idempotency_key was used in the last 24 hours for a different create. Use a new key for each new record.',
+  archived: 'An archived record cannot be changed, and gains or loses no links. A person can restore it in Lumen.',
+  already_archived: 'The record is already archived.',
+  unknown_type: 'That is not a record type. types_list lists them.',
+  unknown_link_kind: 'The source record’s type declares no link of that kind to the target’s type. type_describe lists each type’s links.',
+  link_exists: 'These two records are already linked with that kind.',
+  self_link: 'A record cannot link to itself.',
+  invalid_owner: 'The owner must be the id of a current Person in Company. records_list with type person finds them, in a workspace where they can be read.',
+  owner_required: 'This type needs an owner_id: the id of a current Person in Company.',
+  slug_taken: 'Another record of this type in this workspace has that slug. Pass another slug, or change the title.',
   invalid_status: 'That status is not one of the type’s. type_describe lists them.',
   invalid_cursor: 'Pass back a next_cursor from the same list, with the same type and sort.',
   invalid_title: `The title filter needs 1 to ${RECORD_TITLE_MAX_CHARACTERS} characters besides spaces.`,
   tag_invalid: 'This workspace has no tag with that name. Tag names match ignoring case.',
+}
+
+/**
+ * An issue's path under the tool's argument names. The first segment is
+ * renamed. A wrapper the tool does not have, which maps to '', is dropped,
+ * and the segment after it is renamed in its place: an update's
+ * `changes.reviewBy` is the tool's `review_by`. Pure.
+ */
+function toolPath(path: string, argumentNames: Readonly<Record<string, string>>): string {
+  const [first = '', ...rest] = path.split('.')
+  const renamed = argumentNames[first] ?? first
+
+  if (renamed === '' && first !== '' && rest.length > 0) {
+    return toolPath(rest.join('.'), argumentNames)
+  }
+
+  return [renamed, ...rest].filter((part) => part !== '').join('.')
 }
 
 /**
@@ -53,14 +84,64 @@ export function refusalText(refusal: ServiceRefusal, issues: readonly RecordIssu
   }
 
   const listed = issues.map((issue) => {
-    const [first = '', ...rest] = issue.path.split('.')
-    const path = [argumentNames[first] ?? first, ...rest].filter((part) => part !== '').join('.')
+    const path = toolPath(issue.path, argumentNames)
 
     return path === '' ? issue.message : `${path}: ${issue.message}`
   })
 
   return `${head} ${listed.join('; ')}`
 }
+
+/**
+ * The service input names a write tool's issues can name, as the write tools
+ * call them. `changes` is an update's wrapper: its issues name the changed
+ * argument itself.
+ */
+export const WRITE_ARGUMENT_NAMES: Readonly<Record<string, string>> = {
+  summary: 'change_summary',
+  ownerId: 'owner_id',
+  tagIds: 'tag_ids',
+  reviewBy: 'review_by',
+  parentId: 'parent_id',
+  expectedRevision: 'expected_revision',
+  targetId: 'target_id',
+  idempotencyKey: 'idempotency_key',
+  changes: '',
+}
+
+/** A required argument's message when it is left out, so the SDK's refusal says what it is for. */
+function requiredMessage(what: string) {
+  return (issue: { readonly input: unknown }) => (issue.input === undefined ? `Required: ${what}` : undefined)
+}
+
+/**
+ * The provenance every write tool takes (decision 63). Both are required, so
+ * an agent's change always says what it did and what it was based on. The
+ * service checks their content: a summary or a source of spaces only, or an
+ * empty list, is refused as `provenance_required`, naming the argument, as a
+ * left-out one would be by the SDK.
+ */
+export const provenanceArguments = {
+  change_summary: z
+    .string({ error: requiredMessage('say what this change does, in one line') })
+    .describe('Required. What this change does and why, in one line of up to 500 characters. People read it in the record’s history.'),
+  sources: z
+    // Bounded here as the service bounds them, so the SDK refuses an oversized list before the tool runs.
+    .array(
+      z
+        .string()
+        .trim()
+        .max(REVISION_SOURCE_MAX_CHARACTERS, { message: `Keep each source to ${REVISION_SOURCE_MAX_CHARACTERS} characters` }),
+      { error: requiredMessage('cite at least one URL, file path or ticket id this change is based on') },
+    )
+    .max(REVISION_SOURCES_MAX, { message: `Cite at most ${REVISION_SOURCES_MAX} sources` })
+    .describe(
+      'Required. At least one, at most 20: the URLs, file paths or ticket ids this change is based on, each up to 2,000 characters. Cite only sources you read. Never invent a source or a fact.',
+    ),
+}
+
+/** A record's id, as the write tools take it. */
+export const recordIdArgument = z.string().min(1).max(200)
 
 /** A record's owner, by id, with their name when it is known. */
 export interface OwnerAnswer {
@@ -80,10 +161,12 @@ export function tagNames(tags: readonly RecordTagView[]): readonly string[] {
 /**
  * The record at a link's far end. A restricted end keeps only what the link
  * service gives: its workspace and, for a current Person, the name. Never a
- * title.
+ * title. `link_id` is there for a stored link whose source the caller can
+ * read: link_delete takes it, from an editor of that source.
  */
 export type LinkEndAnswer =
   | {
+      readonly link_id?: string
       readonly id: string
       readonly workspace_id: string
       readonly type: string
@@ -93,6 +176,7 @@ export type LinkEndAnswer =
       readonly note?: string
     }
   | {
+      readonly link_id?: string
       readonly restricted: true
       readonly workspace_id: string
       readonly workspace_name: string
@@ -109,14 +193,16 @@ export interface LinkGroupAnswer {
   readonly records: readonly LinkEndAnswer[]
 }
 
-function farEndAnswer(far: LinkEndView, note: string | null): LinkEndAnswer {
+function farEndAnswer(far: LinkEndView, linkId: string | null, note: string | null): LinkEndAnswer {
   const noted = note === null ? {} : { note }
+  // The link service gives an id only for a link the caller can act on: never for an owner link, or one from a record out of reach.
+  const identified = linkId === null ? {} : { link_id: linkId }
 
   if (far.restricted) {
-    return { restricted: true, workspace_id: far.workspace.id, workspace_name: far.workspace.name, person_name: far.personName, ...noted }
+    return { ...identified, restricted: true, workspace_id: far.workspace.id, workspace_name: far.workspace.name, person_name: far.personName, ...noted }
   }
 
-  return { id: far.id, workspace_id: far.workspace.id, type: far.type, title: far.title, status: far.status, archived: far.archived, ...noted }
+  return { ...identified, id: far.id, workspace_id: far.workspace.id, type: far.type, title: far.title, status: far.status, archived: far.archived, ...noted }
 }
 
 /** The record's links, grouped by direction, kind and label, in the order the link service gives them. */
@@ -128,7 +214,7 @@ export function linkGroups(links: RecordLinks): readonly LinkGroupAnswer[] {
     const key = `${direction} ${link.kind} ${link.label}`
     const group = groups.get(key) ?? { head: { label: link.label, kind: link.kind, direction, derived: link.derived }, records: [] }
 
-    group.records.push(farEndAnswer(link.far, link.note))
+    group.records.push(farEndAnswer(link.far, link.id, link.note))
     groups.set(key, group)
   }
 

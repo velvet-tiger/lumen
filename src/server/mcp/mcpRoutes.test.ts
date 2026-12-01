@@ -448,7 +448,7 @@ describe('the tool runner (LIT-37)', () => {
     expect(toolCallLines(recording.lines)).toMatchObject([{ tool: 'slow', outcome: 'timeout' }])
   })
 
-  it('ships the workspace and read tools, and no search until LIT-32', () => {
+  it('ships the workspace, read and write tools, and no search until LIT-32', () => {
     const services = {
       workspaces: { listForActor: () => Promise.resolve([]) },
       registry: RECORD_TYPES,
@@ -463,6 +463,19 @@ describe('the tool runner (LIT-37)', () => {
       'records_list',
       'record_get',
       'record_history',
+      'record_create',
+      'record_update',
+      'record_archive',
+      'link_create',
+      'link_delete',
+    ])
+    // Every write tool counts against the write limit (LIT-43), and every read tool does not.
+    expect(shippedMcpTools(services).filter((tool) => !tool.readOnly).map((tool) => tool.name)).toEqual([
+      'record_create',
+      'record_update',
+      'record_archive',
+      'link_create',
+      'link_delete',
     ])
   })
 })

@@ -3,6 +3,7 @@ import { Hono } from 'hono'
 import { bodyLimit } from 'hono/body-limit'
 import { z } from 'zod'
 
+import { RECORD_LINK_NOTE_MAX_CHARACTERS, REVISION_SOURCE_MAX_CHARACTERS, REVISION_SOURCES_MAX, REVISION_SUMMARY_MAX_CHARACTERS } from '../db/schema/index.ts'
 import type { RecordIssue } from '../records/recordRules.ts'
 import type { LinkEndView, LinkRefusal, LinkService, LinkView, RecordLinks } from '../services/links.ts'
 import type { RecordCaller } from '../services/records.ts'
@@ -16,7 +17,7 @@ import { WORKSPACES_PATH } from './workspaces.ts'
  *
  *   GET    /v1/workspaces/:slug/records/:id/links            every link touching the record, both ways
  *   POST   /v1/workspaces/:slug/records/:id/links            link the record to another
- *   DELETE /v1/workspaces/:slug/records/:id/links/:linkId    remove a link the record makes
+ *   DELETE /v1/workspaces/:slug/records/:id/links/:linkId    remove a link the record makes; a body is optional
  *   GET    /v1/link-targets?type=…                            records a link of that type could point at
  *
  * Like the record routes: a live session, no caching, and a change made with
@@ -24,6 +25,9 @@ import { WORKSPACES_PATH } from './workspaces.ts'
  * link the caller cannot reach answers 404, the same as one that does not
  * exist. A far end the caller cannot see is a restricted record in its
  * workspace, with nothing else about it. A link from such a record has no id.
+ *
+ * A create, and a removal's optional JSON body, may carry `summary` and
+ * `sources`, which the link's change row keeps (ADR-0018).
  */
 
 export const LINK_TARGETS_PATH = '/v1/link-targets'
@@ -37,8 +41,17 @@ export interface LinkRouteDependencies extends SessionCheckDependencies {
 
 type Env = { Variables: SessionVariables }
 
-/** A link body is a target id, a kind and a short note. Anything near this size is not one. */
-export const LINK_REQUEST_MAX_BYTES = 16 * 1024
+/**
+ * The largest link body: a target id, a kind, a note, and the most
+ * provenance a write may carry (ADR-0018). JSON can write one character as
+ * up to six bytes (`\u0001`), so each allowed character counts six. The ids,
+ * the kind and the keys fit in the margin.
+ */
+const JSON_BYTES_PER_CHARACTER = 6
+const LINK_BODY_MARGIN_BYTES = 16 * 1024
+export const LINK_REQUEST_MAX_BYTES =
+  (REVISION_SUMMARY_MAX_CHARACTERS + REVISION_SOURCES_MAX * REVISION_SOURCE_MAX_CHARACTERS + RECORD_LINK_NOTE_MAX_CHARACTERS) * JSON_BYTES_PER_CHARACTER +
+  LINK_BODY_MARGIN_BYTES
 
 /** The HTTP status for each refusal. Exported so a test can check the UI has a message for each. */
 export const LINK_REFUSAL_STATUSES = {
@@ -50,6 +63,9 @@ export const LINK_REFUSAL_STATUSES = {
   self_link: 422,
   archived: 409,
   unknown_type: 422,
+  provenance_required: 422,
+  // Only a write given an abort signal can be cancelled. The routes pass none yet, so this is unused here.
+  cancelled: 408,
 } as const satisfies Record<LinkRefusal, number>
 
 /** Codes the link routes answer with besides the service's refusals. Exported for the UI messages test. */
@@ -61,6 +77,17 @@ const createBodySchema = z
     targetId: z.string(),
     kind: z.string(),
     note: z.string().nullable().exactOptional(),
+    // What the change does and what it was based on (ADR-0018). Optional here; MCP needs both.
+    summary: z.string().exactOptional(),
+    sources: z.array(z.string()).exactOptional(),
+  })
+  .strict()
+
+/** The shape of a removal body, which may be left out. The service checks the values. */
+const removeBodySchema = z
+  .object({
+    summary: z.string().exactOptional(),
+    sources: z.array(z.string()).exactOptional(),
   })
   .strict()
 
@@ -176,7 +203,14 @@ export function linkRoutes(dependencies: LinkRouteDependencies): Hono<Env> {
       return refusal(c, 'not_found')
     }
 
-    const outcome = await links.remove(caller(c), target.slug, target.id, linkId.data)
+    // A removal needs no body. One that is sent must be the shape above.
+    const body = (await c.req.text()) === '' ? {} : await readBody(c, removeBodySchema)
+
+    if (body === null) {
+      return invalidRequest(c)
+    }
+
+    const outcome = await links.remove(caller(c), target.slug, target.id, linkId.data, body)
 
     return outcome.kind === 'refused' ? refusal(c, outcome.refusal, outcome.issues) : c.body(null, 204)
   })

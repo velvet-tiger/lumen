@@ -1,9 +1,11 @@
 import { randomUUID } from 'node:crypto'
 
+import { eq } from 'drizzle-orm'
 import type { Hono } from 'hono'
 import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from 'vitest'
 import { z } from 'zod'
 
+import { RECORD_LINK_NOTE_MAX_CHARACTERS, recordLinkChange, REVISION_SOURCE_MAX_CHARACTERS, REVISION_SOURCES_MAX, REVISION_SUMMARY_MAX_CHARACTERS } from '../db/schema/index.ts'
 import { createTestApp, testAuthConfig } from '../testing/auth.ts'
 import { connectTestDatabase } from '../testing/database.ts'
 import type { TestDatabase } from '../testing/database.ts'
@@ -11,6 +13,7 @@ import { silentLogger } from '../testing/logger.ts'
 import { testRecordTypes } from '../testing/records.ts'
 import { addMembership, as, createTestWorkspace, ensureDirectoryWorkspace, signInPerson } from '../testing/workspaces.ts'
 import type { SignedInPerson, TestWorkspace } from '../testing/workspaces.ts'
+import { LINK_REQUEST_MAX_BYTES } from './links.ts'
 
 let database: TestDatabase
 
@@ -178,6 +181,33 @@ describe('making, reading and removing a link', () => {
     expect(await again.json()).toEqual({ error: 'not_found' })
   })
 
+  it('keeps a summary and sources sent with a create or a removal, and refuses a removal body of the wrong shape (LIT-39)', async () => {
+    const w = await world('link-provenance')
+    const provenance = { summary: 'They share a backup plan', sources: ['https://example.com/backups'] }
+    const created = await w.app.request(
+      linksPath(w.workspace.slug, w.noteA),
+      as(w.editor, { method: 'POST', body: { targetId: w.secondA, kind: 'relates_to', ...provenance } }),
+    )
+    expect(created.status, await created.clone().text()).toBe(201)
+    const { link } = createdLinkSchema.parse(await created.json())
+    const linkPath = linksPath(w.workspace.slug, w.noteA, `/${link.id ?? ''}`)
+
+    const wrongShape = await w.app.request(linkPath, as(w.editor, { method: 'DELETE', body: { reason: 'no longer related' } }))
+    expect(wrongShape.status).toBe(400)
+    expect(await wrongShape.json()).toEqual({ error: 'invalid_request' })
+
+    const removed = await w.app.request(linkPath, as(w.editor, { method: 'DELETE', body: { summary: 'Not related after all', sources: ['LIT-39'] } }))
+    expect(removed.status).toBe(204)
+
+    const rows = await database.db.select().from(recordLinkChange).where(eq(recordLinkChange.linkId, link.id ?? ''))
+    expect(rows.map((row) => [row.action, row.surface, row.summary, row.sources]).sort()).toEqual(
+      [
+        ['created', 'ui', provenance.summary, provenance.sources],
+        ['deleted', 'ui', 'Not related after all', ['LIT-39']],
+      ].sort(),
+    )
+  })
+
   it('links across workspaces for an editor of the source who only views the target', async () => {
     const w = await world('link-cross')
     const created = await w.app.request(linksPath(w.workspace.slug, w.noteA), as(w.cross, { method: 'POST', body: { targetId: w.noteB, kind: 'relates_to' } }))
@@ -228,11 +258,29 @@ describe('link refusals', () => {
     const w = await world('link-too-large')
     const response = await w.app.request(
       linksPath(w.workspace.slug, w.noteA),
-      as(w.editor, { method: 'POST', body: { targetId: w.secondA, kind: 'relates_to', note: 'n'.repeat(20_000) } }),
+      as(w.editor, { method: 'POST', body: { targetId: w.secondA, kind: 'relates_to', note: 'n'.repeat(LINK_REQUEST_MAX_BYTES) } }),
     )
 
     expect(response.status).toBe(413)
     expect(await response.json()).toEqual({ error: 'too_large' })
+  })
+
+  it('accepts the most provenance a write may carry, on a create and a removal, in three-byte characters (LIT-39)', async () => {
+    const w = await world('link-max-provenance')
+    // '€' is three bytes in UTF-8: the largest of these bodies is well over the old 16 KiB limit.
+    const provenance = {
+      summary: '€'.repeat(REVISION_SUMMARY_MAX_CHARACTERS),
+      sources: Array.from({ length: REVISION_SOURCES_MAX }, () => '€'.repeat(REVISION_SOURCE_MAX_CHARACTERS)),
+    }
+    const created = await w.app.request(
+      linksPath(w.workspace.slug, w.noteA),
+      as(w.editor, { method: 'POST', body: { targetId: w.secondA, kind: 'relates_to', note: '€'.repeat(RECORD_LINK_NOTE_MAX_CHARACTERS), ...provenance } }),
+    )
+    expect(created.status, await created.clone().text()).toBe(201)
+    const { link } = createdLinkSchema.parse(await created.json())
+
+    const removed = await w.app.request(linksPath(w.workspace.slug, w.noteA, `/${link.id ?? ''}`), as(w.editor, { method: 'DELETE', body: provenance }))
+    expect(removed.status).toBe(204)
   })
 })
 

@@ -1,4 +1,4 @@
-import { and, asc, count, eq, or } from 'drizzle-orm'
+import { and, asc, count, eq, ne, or } from 'drizzle-orm'
 import type { SQL } from 'drizzle-orm'
 
 import type { DatabaseExecutor } from './connection.ts'
@@ -15,6 +15,9 @@ import type { VisibleRecord, WorkspaceScope } from './workspaceScope.ts'
  */
 
 export type LinkRow = typeof recordLink.$inferSelect
+
+/** What a link change row needs of a link: never its note. */
+export type LinkChangeSubject = Pick<LinkRow, 'id' | 'workspaceId' | 'sourceId' | 'targetId' | 'kind'>
 
 /** Which way a link points, seen from the record being read. */
 export type LinkDirection = 'outgoing' | 'incoming'
@@ -91,6 +94,18 @@ export async function listOwnedEnds(db: DatabaseExecutor, scope: WorkspaceScope,
 
 function touching(recordId: string): SQL | undefined {
   return or(eq(recordLink.sourceId, recordId), eq(recordLink.targetId, recordId))
+}
+
+/**
+ * The links to the record from other records, in any workspace. For a
+ * platform admin's hard delete only, which records each one's removal for
+ * the source that keeps its history (ADR-0018).
+ */
+export async function listLinksFromOthersForPlatformAdmin(db: DatabaseExecutor, recordId: string): Promise<readonly LinkChangeSubject[]> {
+  return db
+    .select({ id: recordLink.id, workspaceId: recordLink.workspaceId, sourceId: recordLink.sourceId, targetId: recordLink.targetId, kind: recordLink.kind })
+    .from(recordLink)
+    .where(and(eq(recordLink.targetId, recordId), ne(recordLink.sourceId, recordId)))
 }
 
 /**

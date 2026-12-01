@@ -40,7 +40,14 @@ const summarySchema = z
   .object({
     revision: z.number(),
     createdAt: z.iso.datetime(),
-    actor: z.object({ kind: z.string(), accountId: z.string().nullable(), name: z.string().nullable() }).strict(),
+    actor: z
+      .object({
+        kind: z.string(),
+        accountId: z.string().nullable(),
+        name: z.string().nullable(),
+        credential: z.object({ name: z.string().nullable(), deleted: z.boolean() }).strict().nullable(),
+      })
+      .strict(),
     surface: z.string(),
     summary: z.string().nullable(),
     sources: z.array(z.string()),

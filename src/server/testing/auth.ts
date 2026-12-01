@@ -390,6 +390,7 @@ const notFound = { kind: 'refused', refusal: 'not_found', issues: [] } as const
 /** A record service for tests that never reach a record: every call is not_found, and nobody can own anything. */
 export const noRecords: RecordService = {
   create: () => Promise.resolve(notFound),
+  createIdempotent: () => Promise.resolve(notFound),
   get: () => Promise.resolve(notFound),
   list: () => Promise.resolve(notFound),
   listOwnerCandidates: () => Promise.resolve([]),

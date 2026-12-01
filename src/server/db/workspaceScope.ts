@@ -7,7 +7,22 @@ import type { EditorOnlyStatus } from '../records/recordTypes.ts'
 import type { WorkspaceRole } from '../workspaceRole.ts'
 import { workspaceRoleSchema } from '../workspaceRole.ts'
 import type { DatabaseExecutor } from './connection.ts'
-import { API_KEY_ROLES, auditEntry, apiKeyTable, pageTree, record, recordLink, recordRevision, recordTag, tag, workspace, workspaceInvitation, workspaceMember } from './schema/index.ts'
+import {
+  API_KEY_ROLES,
+  auditEntry,
+  apiKeyTable,
+  idempotencyKey,
+  pageTree,
+  record,
+  recordLink,
+  recordLinkChange,
+  recordRevision,
+  recordTag,
+  tag,
+  workspace,
+  workspaceInvitation,
+  workspaceMember,
+} from './schema/index.ts'
 import type { ApiKeyRole } from './schema/index.ts'
 
 /**
@@ -26,6 +41,21 @@ import type { ApiKeyRole } from './schema/index.ts'
  * Each exception to that rule is here too, named for what it lets through:
  * Person names for choosing an owner, the ends of a visible record's links,
  * and invitations addressed to the caller.
+ *
+ * Two kinds of read sit outside `withinScope` elsewhere.
+ *
+ * The `…ForPlatformAdmin` reads (`findRecordForPlatformAdmin`,
+ * `countLinksForPlatformAdmin`, `hasChildPagesForPlatformAdmin`,
+ * `listLinksFromOthersForPlatformAdmin`, and the record lock taken for the
+ * delete) serve the platform admin's hard delete (ADR-0005), which needs no
+ * membership. The record service runs them only after it has checked that
+ * the caller is a platform admin, and checks that again inside the delete's
+ * transaction.
+ *
+ * `idempotency_key` (`db/idempotencyKeyReads.ts`, ADR-0018) is read by key. A key is read by the credential
+ * that sent it and the key itself, so a caller only ever reads their own
+ * credential's rows. The record a replay answers with is then read through
+ * the scope, so a key never shows a record the caller cannot reach.
  */
 
 /**
@@ -38,7 +68,20 @@ import type { ApiKeyRole } from './schema/index.ts'
  * equals, so those entries are outside every scope. Only a platform admin
  * reads them (services/audit.ts).
  */
-export const WORKSPACE_OWNED_TABLES = [workspaceMember, workspaceInvitation, auditEntry, record, recordLink, tag, recordTag, pageTree, recordRevision] as const
+export const WORKSPACE_OWNED_TABLES = [
+  workspaceMember,
+  workspaceInvitation,
+  auditEntry,
+  record,
+  recordLink,
+  tag,
+  recordTag,
+  pageTree,
+  recordRevision,
+  recordLinkChange,
+  // Read by credential and key, never by workspace: a replay then reads its record through the caller's scope.
+  idempotencyKey,
+] as const
 
 export type WorkspaceOwnedTable = (typeof WORKSPACE_OWNED_TABLES)[number]
 

@@ -6,6 +6,7 @@ import { accountIdOf, actorId, auditActorOf } from '../actor.ts'
 import { recordAuditEntry } from '../audit/record.ts'
 import { drizzleAuditWriter } from '../db/auditWrites.ts'
 import type { Database, DatabaseExecutor } from '../db/connection.ts'
+import { insertLinkChange } from '../db/linkChangeWrites.ts'
 import { classifyLinkConstraint } from '../db/linkConstraints.ts'
 import { findOwnerEnd, listLinkEnds, listOwnedEnds } from '../db/linkReads.ts'
 import type { LinkDirection, LinkEndRow, LinkFarEnd, LinkRow } from '../db/linkReads.ts'
@@ -18,13 +19,19 @@ import { lockActorForShare } from '../db/workspaceWrites.ts'
 import { findReachableWorkspace, loadWorkspaceScope } from '../db/workspaceScope.ts'
 import type { ScopedWorkspace, WorkspaceScope } from '../db/workspaceScope.ts'
 import type { Logger } from '../logger.ts'
+import { missingProvenanceIssues, provenanceShape } from '../records/provenance.ts'
+import type { Provenance } from '../records/provenance.ts'
 import { toRecordIssues } from '../records/recordRules.ts'
 import type { RecordIssue } from '../records/recordRules.ts'
 import { editorOnlyStatusesOf, OWNED_BY_LINK_KIND, PERSON_RECORD_TYPE } from '../records/recordTypes.ts'
 import type { RecordLinkDefinition, RecordTypeRegistry } from '../records/recordTypes.ts'
 import { findTextProblem, isStorableId, visibleText } from '../records/textRules.ts'
 import type { WorkspaceRole } from '../workspaceRole.ts'
+import { linkChangeRow } from './linkChangeRows.ts'
 import type { RecordCaller } from './records.ts'
+import { runCancellable, throwIfCancelled } from './writeCancellation.ts'
+import type { WriteOptions } from './writeCancellation.ts'
+import { writeRoute } from './writeRoute.ts'
 
 /**
  * Links between records (LIT-22, plan §5.4, ADR-0008). Knows nothing about
@@ -56,8 +63,12 @@ import type { RecordCaller } from './records.ts'
  * workspace the caller cannot reach goes ahead, since refusing would tell
  * them the target is archived.
  *
- * Every write commits with its audit entry. The log stream carries ids and
- * the kind only.
+ * Every write commits with its audit entry, and with a row in
+ * `record_link_change` saying who made the change, where from, why and from
+ * what (ADR-0018). A write may carry a summary and sources; one from MCP must
+ * carry both, or it is refused as `provenance_required`, as for records. A
+ * write may also take an abort signal: one aborted before the commit rolls
+ * the write back as `cancelled`. The log stream carries ids and the kind only.
  */
 
 export type LinkRefusal =
@@ -77,6 +88,10 @@ export type LinkRefusal =
   | 'archived'
   /** Link targets: the registry has no such type. */
   | 'unknown_type'
+  /** A write from a surface that needs a summary and sources (MCP) left one out (decision 63). */
+  | 'provenance_required'
+  /** The write's signal aborted before it committed. Nothing was written. */
+  | 'cancelled'
 
 type Refused = { readonly kind: 'refused'; readonly refusal: LinkRefusal; readonly issues: readonly RecordIssue[] }
 
@@ -129,12 +144,15 @@ export interface RecordLinks {
   readonly truncated: boolean
 }
 
-export interface CreateLinkInput {
+export interface CreateLinkInput extends Provenance {
   readonly targetId: string
   readonly kind: string
   /** Up to RECORD_LINK_NOTE_MAX_CHARACTERS after trimming. Blank or null for none. */
   readonly note?: string | null
 }
+
+/** What a removal may say about itself. Needed from MCP. */
+export type RemoveLinkInput = Provenance
 
 /** A record a caller may choose as a link's target. */
 export interface LinkTargetView {
@@ -170,9 +188,16 @@ export interface LinkService {
   /** Every link touching a record the caller can see, both ways, with owner links. */
   readonly listForRecord: (caller: RecordCaller, workspaceSlug: string, recordId: string) => Promise<LinkOutcome<RecordLinks>>
   /** Links the source record to a target in any workspace the caller reaches. */
-  readonly create: (caller: RecordCaller, workspaceSlug: string, sourceId: string, input: CreateLinkInput) => Promise<LinkOutcome<LinkView>>
+  readonly create: (caller: RecordCaller, workspaceSlug: string, sourceId: string, input: CreateLinkInput, options?: WriteOptions) => Promise<LinkOutcome<LinkView>>
   /** Removes a link the source record makes. */
-  readonly remove: (caller: RecordCaller, workspaceSlug: string, sourceId: string, linkId: string) => Promise<LinkOutcome<null>>
+  readonly remove: (
+    caller: RecordCaller,
+    workspaceSlug: string,
+    sourceId: string,
+    linkId: string,
+    input?: RemoveLinkInput,
+    options?: WriteOptions,
+  ) => Promise<LinkOutcome<null>>
   /** Current records of a type in every workspace the caller reaches, by workspace name, then title. */
   readonly listTargets: (caller: RecordCaller, type: string) => Promise<LinkOutcome<LinkTargets>>
 }
@@ -189,8 +214,11 @@ const createInputSchema = z
     targetId: idSchema,
     kind: z.string().min(1).max(100),
     note: visibleText(z.string().trim().max(RECORD_LINK_NOTE_MAX_CHARACTERS)).nullable().optional(),
+    ...provenanceShape,
   })
   .strict()
+
+const removeInputSchema = z.object(provenanceShape).strict()
 
 function refused(refusal: LinkRefusal, issues: readonly RecordIssue[] = []): Refused {
   return { kind: 'refused', refusal, issues }
@@ -211,6 +239,13 @@ function parseInput<Output>(schema: z.ZodType<Output>, input: unknown): LinkOutc
   const parsed = schema.safeParse(input)
 
   return parsed.success ? ok(parsed.data) : refused('invalid_input', toRecordIssues(parsed.error, null))
+}
+
+/** Refuses a write from a surface that needs a summary and sources, such as MCP, when it left either out (decision 63). Null when it may go ahead. Pure. */
+function provenanceRefusal(caller: RecordCaller, provenance: Provenance): Refused | null {
+  const issues = missingProvenanceIssues(caller.surface, provenance)
+
+  return issues.length === 0 ? null : refused('provenance_required', issues)
 }
 
 function canWrite(role: WorkspaceRole): boolean {
@@ -257,8 +292,9 @@ async function reachRecord(
 export function createLinkService(dependencies: LinkServiceDependencies): LinkService {
   return {
     listForRecord: (caller, workspaceSlug, recordId) => listForRecord(dependencies, caller, workspaceSlug, recordId),
-    create: (caller, workspaceSlug, sourceId, input) => createLink(dependencies, caller, workspaceSlug, sourceId, input),
-    remove: (caller, workspaceSlug, sourceId, linkId) => removeLink(dependencies, caller, workspaceSlug, sourceId, linkId),
+    create: (caller, workspaceSlug, sourceId, input, options = {}) => createLink(dependencies, caller, workspaceSlug, sourceId, input, options),
+    remove: (caller, workspaceSlug, sourceId, linkId, input = {}, options = {}) =>
+      removeLink(dependencies, caller, { workspaceSlug, sourceId, linkId }, input, options),
     listTargets: (caller, type) => listTargets(dependencies, caller, type),
   }
 }
@@ -414,6 +450,7 @@ interface PreparedLink {
   readonly target: RecordRow
   readonly declared: RecordLinkDefinition
   readonly note: string | null
+  readonly provenance: Provenance
 }
 
 async function prepareCreate(
@@ -423,6 +460,13 @@ async function prepareCreate(
   sourceId: string,
   input: CreateLinkInput,
 ): Promise<LinkOutcome<PreparedLink>> {
+  // Before the input's own checks, so a blank summary or source from a surface that needs them is refused as missing, not as malformed.
+  const unexplained = provenanceRefusal(caller, input)
+
+  if (unexplained !== null) {
+    return unexplained
+  }
+
   const parsed = parseInput(createInputSchema, input)
 
   if (parsed.kind === 'refused') {
@@ -458,7 +502,7 @@ async function prepareCreate(
 
   const note = parsed.value.note ?? null
 
-  return ok({ reached: reached.value, target, declared, note: note === '' ? null : note })
+  return ok({ reached: reached.value, target, declared, note: note === '' ? null : note, provenance: parsed.value })
 }
 
 /** What a write transaction gives back: what it wrote, or why it wrote nothing. */
@@ -548,6 +592,7 @@ async function createLink(
   workspaceSlug: string,
   sourceId: string,
   input: CreateLinkInput,
+  options: WriteOptions,
 ): Promise<LinkOutcome<LinkView>> {
   const { db, logger } = dependencies
   const prepared = await prepareCreate(dependencies, caller, workspaceSlug, sourceId, input)
@@ -556,30 +601,41 @@ async function createLink(
     return prepared
   }
 
-  const { reached, target, declared, note } = prepared.value
-  const written = await refusingOnConstraint(() =>
-    db.transaction(async (tx): Promise<Committed<LinkRow>> => {
-      const denied = (await writeAccessRefusal(tx, caller, reached.record.workspaceId)) ?? (await endsRefusal(tx, caller, prepared.value))
+  const { reached, target, declared, note, provenance } = prepared.value
 
-      if (denied !== null) {
-        return { kind: 'refused', refusal: denied }
-      }
+  if (writeRoute(caller, reached.record.type) !== 'direct') {
+    throw new Error(`Only direct writes exist until proposals (LIT-63); a link from record ${reached.record.id} was routed elsewhere`)
+  }
 
-      const link = await insertLink(tx, {
-        id: randomUUID(),
-        workspaceId: reached.record.workspaceId,
-        sourceId: reached.record.id,
-        targetId: target.id,
-        kind: declared.kind,
-        note,
-        createdAt: dependencies.now(),
-        createdBy: accountIdOf(caller.actor),
-      })
+  const write = (): Promise<Committed<LinkRow>> =>
+    refusingOnConstraint(() =>
+      db.transaction(async (tx): Promise<Committed<LinkRow>> => {
+        const denied = (await writeAccessRefusal(tx, caller, reached.record.workspaceId)) ?? (await endsRefusal(tx, caller, prepared.value))
 
-      await recordAuditEntry(drizzleAuditWriter(tx), auditEntryFor(caller, 'link.created', link))
-      return { kind: 'written', value: link }
-    }),
-  )
+        if (denied !== null) {
+          return { kind: 'refused', refusal: denied }
+        }
+
+        const now = dependencies.now()
+        const link = await insertLink(tx, {
+          id: randomUUID(),
+          workspaceId: reached.record.workspaceId,
+          sourceId: reached.record.id,
+          targetId: target.id,
+          kind: declared.kind,
+          note,
+          createdAt: now,
+          createdBy: accountIdOf(caller.actor),
+        })
+
+        await recordAuditEntry(drizzleAuditWriter(tx), auditEntryFor(caller, 'link.created', link))
+        await insertLinkChange(tx, linkChangeRow(caller, 'created', link, provenance, now))
+        throwIfCancelled(options.signal)
+        return { kind: 'written', value: link }
+      }),
+    )
+
+  const written = await runCancellable(write, (): Committed<LinkRow> => ({ kind: 'refused', refusal: 'cancelled' }))
 
   if (written.kind === 'refused') {
     return refused(written.refusal)
@@ -613,8 +669,35 @@ async function createLink(
   })
 }
 
-async function removeLink(dependencies: LinkServiceDependencies, caller: RecordCaller, workspaceSlug: string, sourceId: string, linkId: string): Promise<LinkOutcome<null>> {
+/** The link a removal is for: its source record, in its workspace, and the link's id. */
+interface LinkRemoval {
+  readonly workspaceSlug: string
+  readonly sourceId: string
+  readonly linkId: string
+}
+
+async function removeLink(
+  dependencies: LinkServiceDependencies,
+  caller: RecordCaller,
+  removal: LinkRemoval,
+  input: RemoveLinkInput,
+  options: WriteOptions,
+): Promise<LinkOutcome<null>> {
   const { db, logger } = dependencies
+  const { workspaceSlug, sourceId, linkId } = removal
+  // Before the input's own checks, so a blank summary or source from a surface that needs them is refused as missing, not as malformed.
+  const unexplained = provenanceRefusal(caller, input)
+
+  if (unexplained !== null) {
+    return unexplained
+  }
+
+  const parsed = parseInput(removeInputSchema, input)
+
+  if (parsed.kind === 'refused') {
+    return parsed
+  }
+
   const id = idSchema.safeParse(linkId)
 
   if (!id.success || findTextProblem(linkId) !== null) {
@@ -634,7 +717,11 @@ async function removeLink(dependencies: LinkServiceDependencies, caller: RecordC
     return refused('archived')
   }
 
-  const deleted = await db.transaction(async (tx): Promise<Committed<LinkRow>> => {
+  if (writeRoute(caller, record.type) !== 'direct') {
+    throw new Error(`Only direct writes exist until proposals (LIT-63); a link removal from record ${record.id} was routed elsewhere`)
+  }
+
+  const write = (): Promise<Committed<LinkRow>> => db.transaction(async (tx): Promise<Committed<LinkRow>> => {
     const denied = await writeAccessRefusal(tx, caller, record.workspaceId)
 
     if (denied !== null) {
@@ -673,8 +760,12 @@ async function removeLink(dependencies: LinkServiceDependencies, caller: RecordC
     }
 
     await recordAuditEntry(drizzleAuditWriter(tx), auditEntryFor(caller, 'link.deleted', link))
+    await insertLinkChange(tx, linkChangeRow(caller, 'deleted', link, parsed.value, dependencies.now()))
+    throwIfCancelled(options.signal)
     return { kind: 'written', value: link }
   })
+
+  const deleted = await runCancellable(write, (): Committed<LinkRow> => ({ kind: 'refused', refusal: 'cancelled' }))
 
   if (deleted.kind === 'refused') {
     return refused(deleted.refusal)

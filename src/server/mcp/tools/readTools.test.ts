@@ -101,8 +101,28 @@ const listAnswerSchema = z.object({
 })
 
 const farEndSchema = z.union([
-  z.object({ id: z.string(), workspace_id: z.string(), type: z.string(), title: z.string(), status: z.string(), archived: z.boolean(), note: z.string().optional() }).strict(),
-  z.object({ restricted: z.literal(true), workspace_id: z.string(), workspace_name: z.string(), person_name: z.string().nullable(), note: z.string().optional() }).strict(),
+  z
+    .object({
+      link_id: z.string().optional(),
+      id: z.string(),
+      workspace_id: z.string(),
+      type: z.string(),
+      title: z.string(),
+      status: z.string(),
+      archived: z.boolean(),
+      note: z.string().optional(),
+    })
+    .strict(),
+  z
+    .object({
+      link_id: z.string().optional(),
+      restricted: z.literal(true),
+      workspace_id: z.string(),
+      workspace_name: z.string(),
+      person_name: z.string().nullable(),
+      note: z.string().optional(),
+    })
+    .strict(),
 ])
 
 const getAnswerSchema = z.object({
@@ -248,7 +268,8 @@ describe('the read tools describe themselves from the registry (LIT-38)', () => 
     const byName = new Map(listed.tools.map((tool) => [tool.name, tool]))
     const typeNames = RECORD_TYPES.types.map((type) => type.name)
 
-    expect([...byName.keys()]).toEqual(['workspaces_list', 'types_list', 'type_describe', 'records_list', 'record_get', 'record_history'])
+    // The write tools (LIT-39) follow the read tools.
+    expect([...byName.keys()].slice(0, 6)).toEqual(['workspaces_list', 'types_list', 'type_describe', 'records_list', 'record_get', 'record_history'])
     expect(byName.has('search')).toBe(false)
 
     for (const tool of listed.tools) {
@@ -453,7 +474,7 @@ describe('record_get (LIT-38)', () => {
     const w = await world('mcpread-get')
     const hosted = await createIn(w.person, w.home, vendor(w, 'Acme Hosting'))
     const app = await createIn(w.person, w.home, { type: 'system', title: 'Rota app', status: 'live', ownerId: w.owner.id, body: '', fields: {}, classification: 'internal' })
-    okValue(await links().create(w.person, w.home.slug, app.id, { targetId: hosted.id, kind: 'hosted_on', note: 'production' }))
+    const hostedOn = okValue(await links().create(w.person, w.home.slug, app.id, { targetId: hosted.id, kind: 'hosted_on', note: 'production' }))
 
     // An editor of both the unreachable workspace and home links a secret project to the vendor.
     const secretTitle = `Secret project ${randomUUID()}`
@@ -485,7 +506,8 @@ describe('record_get (LIT-38)', () => {
         kind: 'hosted_on',
         direction: 'in',
         derived: false,
-        records: [{ id: app.id, workspace_id: w.home.id, type: 'system', title: 'Rota app', status: 'live', archived: false, note: 'production' }],
+        // The link's source is in reach, so it carries the id link_delete takes on that source (LIT-39).
+        records: [{ link_id: hostedOn.id, id: app.id, workspace_id: w.home.id, type: 'system', title: 'Rota app', status: 'live', archived: false, note: 'production' }],
       },
       {
         label: 'Projects that depend on it',

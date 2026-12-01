@@ -1,4 +1,5 @@
 import { ConfigError, parseDatabaseConfig } from './config.ts'
+import { connectDatabase } from './db/connection.ts'
 import { jobDefinitions } from './jobs/definitions.ts'
 import { JobQueueStartError, registerJob, startJobQueue } from './jobs/queue.ts'
 import { createLogger, stdoutSink } from './logger.ts'
@@ -11,15 +12,20 @@ const POLLING_INTERVAL_SECONDS = 2
 async function main(): Promise<void> {
   const config = parseDatabaseConfig(process.env)
   const logger = createLogger(config.logLevel, stdoutSink)
+  const database = connectDatabase(config.databaseUrl)
   const boss = await startJobQueue({ databaseUrl: config.databaseUrl, logger, maintenance: true })
+  const definitions = jobDefinitions({ db: database.db, logger, now: () => new Date() })
 
-  for (const definition of jobDefinitions) {
+  for (const definition of definitions) {
     await registerJob(boss, definition, { pollingIntervalSeconds: POLLING_INTERVAL_SECONDS })
   }
 
-  logger.info('worker started', { jobs: jobDefinitions.length })
+  logger.info('worker started', { jobs: definitions.length })
 
-  onShutdown(logger, () => boss.stop({ graceful: true, close: true }))
+  onShutdown(logger, async () => {
+    await boss.stop({ graceful: true, close: true })
+    await database.close()
+  })
 }
 
 try {

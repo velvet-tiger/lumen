@@ -44,7 +44,8 @@ export interface McpToolContext {
    * The client has then been answered already, with 504 or nothing, and will
    * not see this tool's result. A write tool must check it before it commits,
    * and commit nothing once it has aborted (ADR-0016). It cannot undo a commit
-   * that already happened, so write tools also need idempotency keys (LIT-25).
+   * that already happened, so `record_create` also takes an idempotency key
+   * (ADR-0018).
    */
   readonly signal: AbortSignal
 }
