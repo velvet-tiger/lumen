@@ -179,12 +179,47 @@ describe('the connected apps page', () => {
     expect(within(row).getByText('Alpha')).toBeInTheDocument()
 
     api.on('GET', '/v1/oauth/connections', () => Response.json({ connections: [] }))
-    await user.click(within(row).getByRole('button', { name: 'Revoke Claude' }))
+    await user.click(within(row).getByRole('button', { name: /^Revoke Claude, connected /u }))
     await user.click(await screen.findByRole('button', { name: 'Revoke' }))
 
     expect(await screen.findByText('Revoked Claude.')).toBeInTheDocument()
     expect(api.sent('DELETE', '/v1/oauth/connections/conn-1')).toHaveLength(1)
     expect(await screen.findByText('You have not connected any apps.')).toBeInTheDocument()
+  })
+})
+
+describe('several connections to one app (LIT-44 owner decision 2)', () => {
+  it('lists each with its own access, workspaces and times, and revokes only the one chosen', async () => {
+    const readOne = {
+      id: 'conn-read',
+      client: { clientId: 'abc', name: 'Claude', host: 'claude.ai', logoUri: null },
+      access: 'read',
+      workspaces: [{ id: 'ws-1', slug: 'alpha', name: 'Alpha' }],
+      createdAt: '2026-11-01T00:00:00.000Z',
+      lastUsedAt: '2026-11-02T00:00:00.000Z',
+    }
+    const writeOne = { ...readOne, id: 'conn-write', access: 'write', workspaces: [{ id: 'ws-2', slug: 'beta', name: 'Beta' }], createdAt: '2026-11-05T00:00:00.000Z', lastUsedAt: null }
+    const api = stubApi({
+      'GET /v1/oauth/connections': () => Response.json({ connections: [writeOne, readOne] }),
+      'DELETE /v1/oauth/connections/conn-write': () => noContent(),
+    })
+    const { user } = renderApp(fakeSessionSource({ session }), '/account/connected-apps')
+
+    const rows = (await screen.findAllByText('Claude')).map((cell) => cell.closest('tr') as HTMLElement)
+    expect(rows).toHaveLength(2)
+    expect(within(rows[0] as HTMLElement).getByText('Read and write')).toBeInTheDocument()
+    expect(within(rows[0] as HTMLElement).getByText('Beta')).toBeInTheDocument()
+    expect(within(rows[1] as HTMLElement).getByText('Read')).toBeInTheDocument()
+    expect(within(rows[1] as HTMLElement).getByText('Alpha')).toBeInTheDocument()
+
+    const revokeButtons = screen.getAllByRole('button', { name: /^Revoke Claude, connected /u })
+    expect(new Set(revokeButtons.map((button) => button.getAttribute('aria-label'))).size).toBe(2)
+    await user.click(revokeButtons[0] as HTMLElement)
+    await user.click(await screen.findByRole('button', { name: 'Revoke' }))
+
+    expect(await screen.findByText(/^Revoked Claude/u)).toBeInTheDocument()
+    expect(api.sent('DELETE', '/v1/oauth/connections/conn-write')).toHaveLength(1)
+    expect(api.sent('DELETE', '/v1/oauth/connections/conn-read')).toHaveLength(0)
   })
 })
 

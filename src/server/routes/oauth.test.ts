@@ -1,6 +1,6 @@
 import { randomUUID } from 'node:crypto'
 
-import { and, eq, sql } from 'drizzle-orm'
+import { and, eq } from 'drizzle-orm'
 import type { Hono } from 'hono'
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest'
 import { z } from 'zod'
@@ -50,7 +50,7 @@ import {
   tokenRequest,
   workspacesReached,
 } from '../testing/oauth.ts'
-import { okValue, recordCaller, startTransactionOnOwnConnection } from '../testing/records.ts'
+import { okValue, recordCaller } from '../testing/records.ts'
 import { addMembership, as, createTestWorkspace, ensureDirectoryWorkspace, signInPerson } from '../testing/workspaces.ts'
 import type { SignedInPerson, TestWorkspace } from '../testing/workspaces.ts'
 import type { WorkspaceRole } from '../workspaceRole.ts'
@@ -92,6 +92,23 @@ async function personInTwo(label: string, roles: readonly [WorkspaceRole, Worksp
   await addMembership(database.db, second.id, person.accountId, roles[1])
 
   return { person, first, second }
+}
+
+/** The connection a token resolves to: the one whose approval issued the token's code. */
+async function connectionOfToken(accessToken: string): Promise<string | null> {
+  const [token] = await database.db
+    .select({ authorizationCodeId: oauthAccessToken.authorizationCodeId })
+    .from(oauthAccessToken)
+    .where(eq(oauthAccessToken.token, oauthTokenHash(accessToken.slice(OAUTH_ACCESS_TOKEN_PREFIX.length))))
+  const codeId = token?.authorizationCodeId ?? null
+
+  if (codeId === null) {
+    return null
+  }
+
+  const [connection] = await database.db.select({ id: oauthConnection.id }).from(oauthConnection).where(eq(oauthConnection.authorizationCodeId, codeId))
+
+  return connection?.id ?? null
 }
 
 async function liveConnections(accountId: string) {
@@ -592,26 +609,73 @@ describe('consent (LIT-44)', () => {
     expect(await database.db.select().from(oauthConsent).where(eq(oauthConsent.userId, person.accountId))).toEqual([])
   })
 
-  it('replaces the connection when the person approves the same client again, ending the old tokens', async () => {
-    const { person, first, second } = await personInTwo('oauth-reapprove', ['editor', 'editor'])
-    const before = await connectClient(app, person, { workspaceIds: [first.id, second.id], access: 'write' })
+  it('keeps each approval as its own connection: a second approval of the same client leaves the first working', async () => {
+    const { person, first, second } = await personInTwo('oauth-two-approvals', ['editor', 'editor'])
+    const a = await connectClient(app, person, { workspaceIds: [first.id], access: 'write' })
+    const b = await connectClient(app, person, { workspaceIds: [second.id], access: 'read' }, a.clientId)
 
-    // A narrower choice: read only, one workspace.
-    const pkce = newPkce()
-    const oauthQuery = consentQueryOf(await authorize(app, authorizeQuery(before.clientId, pkce, { prompt: 'consent' }), person))
-    const code = await codeOf(await approve(app, person, { oauthQuery, workspaceIds: [second.id], access: 'read' }))
-    const after = await exchangeCode(app, before.clientId, code, pkce)
-
-    expect((await callTool(app, before.tokens.access_token, 'workspaces_list')).status).toBe(401)
-    expect(await workspacesReached(app, after.access_token)).toEqual([{ id: second.id, role: 'viewer' }])
-
+    expect(await workspacesReached(app, a.tokens.access_token)).toEqual([{ id: first.id, role: 'editor' }])
+    expect(await workspacesReached(app, b.tokens.access_token)).toEqual([{ id: second.id, role: 'viewer' }])
     const rows = await liveConnections(person.accountId)
-    expect(rows.filter((row) => row.revokedAt === null)).toHaveLength(1)
-    const old = rows.find((row) => row.revokedAt !== null)
-    expect((await auditEntriesAbout(database.db, old?.id ?? '')).map((entry) => [entry.action, entry.details])).toContainEqual([
-      'oauth_grant.revoked',
-      { clientId: before.clientId, reason: 'replaced' },
-    ])
+    expect(rows.filter((row) => row.revokedAt === null)).toHaveLength(2)
+  })
+
+  it('revokes one connection and leaves the other working', async () => {
+    const { person, first, second } = await personInTwo('oauth-revoke-one', ['editor', 'editor'])
+    const a = await connectClient(app, person, { workspaceIds: [first.id], access: 'read' })
+    const b = await connectClient(app, person, { workspaceIds: [second.id], access: 'read' }, a.clientId)
+    const connectionA = await connectionOfToken(a.tokens.access_token)
+
+    expect((await app.request(`/v1/oauth/connections/${connectionA}`, as(person, { method: 'DELETE' }))).status).toBe(204)
+
+    expect((await callTool(app, a.tokens.access_token, 'workspaces_list')).status).toBe(401)
+    expect((await tokenRequest(app, { grant_type: 'refresh_token', refresh_token: a.tokens.refresh_token ?? '', client_id: a.clientId })).status).toBe(400)
+    expect(await workspacesReached(app, b.tokens.access_token)).toEqual([{ id: second.id, role: 'viewer' }])
+    const refreshedB = await tokenRequest(app, { grant_type: 'refresh_token', refresh_token: b.tokens.refresh_token ?? '', client_id: a.clientId, resource: TEST_MCP_RESOURCE })
+    expect(refreshedB.status).toBe(200)
+  })
+
+  it('keeps a refreshed token under the connection that approved it', async () => {
+    const { person, first, second } = await personInTwo('oauth-refresh-stays', ['editor', 'editor'])
+    const a = await connectClient(app, person, { workspaceIds: [first.id], access: 'read' })
+    const b = await connectClient(app, person, { workspaceIds: [second.id], access: 'write' }, a.clientId)
+    const connectionA = await connectionOfToken(a.tokens.access_token)
+
+    const refreshed = z
+      .object({ access_token: z.string() })
+      .parse(await (await tokenRequest(app, { grant_type: 'refresh_token', refresh_token: a.tokens.refresh_token ?? '', client_id: a.clientId, resource: TEST_MCP_RESOURCE })).json())
+
+    expect(await connectionOfToken(refreshed.access_token)).toBe(connectionA)
+    expect(await workspacesReached(app, refreshed.access_token)).toEqual([{ id: first.id, role: 'viewer' }])
+    expect(await workspacesReached(app, b.tokens.access_token)).toEqual([{ id: second.id, role: 'editor' }])
+  })
+
+  it('never lets a code issued under one approval act under another', async () => {
+    const { person, first, second } = await personInTwo('oauth-code-binding', ['editor', 'editor'])
+    const clientId = await registerClient(app)
+    // Approval A issues a code that is held back, then approval B is given and used.
+    const pkceA = newPkce()
+    const queryA = consentQueryOf(await authorize(app, authorizeQuery(clientId, pkceA), person))
+    const codeA = await codeOf(await approve(app, person, { oauthQuery: queryA, workspaceIds: [first.id], access: 'read' }))
+    const b = await connectClient(app, person, { workspaceIds: [second.id], access: 'write' }, clientId)
+    const connectionA = (await liveConnections(person.accountId)).find((row) => row.authorizationCodeId === oauthTokenHash(codeA))?.id ?? ''
+
+    const tokensA = await exchangeCode(app, clientId, codeA, pkceA)
+    expect(await workspacesReached(app, tokensA.access_token)).toEqual([{ id: first.id, role: 'viewer' }])
+
+    // Revoking A ends A's code's tokens; B's are untouched.
+    expect((await app.request(`/v1/oauth/connections/${connectionA}`, as(person, { method: 'DELETE' }))).status).toBe(204)
+    expect((await callTool(app, tokensA.access_token, 'workspaces_list')).status).toBe(401)
+    expect(await workspacesReached(app, b.tokens.access_token)).toEqual([{ id: second.id, role: 'editor' }])
+  })
+
+  it('refuses a token whose code no approval recorded', async () => {
+    const { person, first } = await personInTwo('oauth-unbound-code', ['editor', 'viewer'])
+    const { tokens } = await connectClient(app, person, { workspaceIds: [first.id], access: 'read' })
+    const hash = oauthTokenHash(tokens.access_token.slice(OAUTH_ACCESS_TOKEN_PREFIX.length))
+    await database.db.update(oauthAccessToken).set({ authorizationCodeId: 'not-a-recorded-code' }).where(eq(oauthAccessToken.token, hash))
+
+    expect((await callTool(app, tokens.access_token, 'workspaces_list')).status).toBe(401)
   })
 })
 
@@ -782,11 +846,14 @@ describe('discovery (LIT-44)', () => {
 })
 
 describe('the connection tables', () => {
-  it('keeps one live connection per person and client', async () => {
-    const { person, first } = await personInTwo('oauth-unique', ['editor', 'viewer'])
+  it('allows several live connections per person and client, each bound to its own code', async () => {
+    const { person, first } = await personInTwo('oauth-several', ['editor', 'viewer'])
     const { clientId } = await connectClient(app, person, { workspaceIds: [first.id], access: 'read' })
 
-    await expect(database.db.insert(oauthConnection).values({ id: 'second-live', accountId: person.accountId, clientId, access: 'read', createdAt: new Date() })).rejects.toThrow()
+    await database.db.insert(oauthConnection).values({ id: `second-${clientId}`, accountId: person.accountId, clientId, access: 'read', createdAt: new Date(), authorizationCodeId: `code-${clientId}` })
+    await expect(
+      database.db.insert(oauthConnection).values({ id: `third-${clientId}`, accountId: person.accountId, clientId, access: 'read', createdAt: new Date(), authorizationCodeId: `code-${clientId}` }),
+    ).rejects.toThrow()
     expect(await database.db.select().from(oauthConnectionWorkspace).where(eq(oauthConnectionWorkspace.workspaceId, first.id))).toHaveLength(1)
     expect(await database.db.select().from(auditEntry).where(eq(auditEntry.action, 'oauth_grant.approved'))).not.toHaveLength(0)
   })
@@ -951,29 +1018,19 @@ describe('approvals that fail (LIT-44 fix round 1, M2)', () => {
     expect((await auditEntriesBy(database.db, person.accountId)).filter((entry) => entry.action === 'oauth_grant.approved')).toHaveLength(approvedBefore)
   })
 
-  it('answers 409 for a second approval racing the first, never 500', async () => {
-    const { person, first } = await personInTwo('oauth-race', ['editor', 'viewer'])
+  it('lets two approvals of the same client at once both stand, each with its own connection', async () => {
+    const { person, first, second } = await personInTwo('oauth-race', ['editor', 'viewer'])
     const clientId = await registerClient(app)
-    const oauthQuery = consentQueryOf(await authorize(app, authorizeQuery(clientId, newPkce()), person))
+    const queryA = consentQueryOf(await authorize(app, authorizeQuery(clientId, newPkce()), person))
+    const queryB = consentQueryOf(await authorize(app, authorizeQuery(clientId, newPkce()), person))
 
-    let release: () => void = () => undefined
-    const held = new Promise<void>((resolve) => {
-      release = resolve
-    })
-    // Another approval's connection, inserted and not yet committed: the service's insert waits on it.
-    const blocker = await startTransactionOnOwnConnection(database.db, async (tx) => {
-      await tx.insert(oauthConnection).values({ id: `race-${clientId}`, accountId: person.accountId, clientId, access: 'read', createdAt: new Date() })
-      await held
-    })
-    const pending = approve(app, person, { oauthQuery, workspaceIds: [first.id], access: 'read' })
-    await waitForAnyLockWait(blocker.pid)
-    release()
-    await blocker.done
+    const responses = await Promise.all([
+      approve(app, person, { oauthQuery: queryA, workspaceIds: [first.id], access: 'read' }),
+      approve(app, person, { oauthQuery: queryB, workspaceIds: [second.id], access: 'read' }),
+    ])
 
-    const response = await pending
-    expect(response.status).toBe(409)
-    expect(await response.json()).toMatchObject({ error: 'conflict' })
-    expect((await liveConnections(person.accountId)).map((row) => row.id)).toEqual([`race-${clientId}`])
+    expect(responses.map((response) => response.status)).toEqual([200, 200])
+    expect((await liveConnections(person.accountId)).filter((row) => row.revokedAt === null)).toHaveLength(2)
     expect(await database.db.select().from(oauthConsent).where(eq(oauthConsent.userId, person.accountId))).toEqual([])
   })
 })
@@ -1037,22 +1094,6 @@ describe('the idempotency key trigger (LIT-44 fix round 1, L4)', () => {
   })
 })
 
-/** Waits until some backend other than `except` is blocked on a lock: the service's insert. */
-async function waitForAnyLockWait(except: number): Promise<void> {
-  const deadline = Date.now() + 5_000
-
-  while (Date.now() < deadline) {
-    const rows = await database.db.execute(sql`select count(*)::int as waiting from pg_stat_activity where wait_event_type = 'Lock' and pid <> ${except} and datname = current_database()`)
-
-    if (z.object({ waiting: z.number() }).parse(rows[0]).waiting > 0) {
-      return
-    }
-
-    await new Promise((resolve) => setTimeout(resolve, 10))
-  }
-
-  throw new Error('No backend waited on a lock within five seconds')
-}
 
 describe('signing in from the consent page (LIT-44)', () => {
   it('sends a refused sign-in back to /connect with the signed query and the reason', async () => {
@@ -1185,6 +1226,11 @@ describe('fix round 2 (LIT-44)', () => {
     const body = z.object({ result: z.object({ isError: z.boolean().optional() }) }).parse(await written.json())
     expect(body.result.isError).not.toBe(true)
     expect(await database.db.select().from(record).where(eq(record.title, vendor.title))).toHaveLength(1)
+
+    // The step-up is a new connection. The earlier read connection keeps its own reach, read only, until revoked.
+    expect(await workspacesReached(app, readTokens.access_token)).toEqual([{ id: first.id, role: 'viewer' }])
+    expect((await callTool(app, readTokens.access_token, 'record_create', { ...vendor, idempotency_key: randomUUID() })).status).toBe(403)
+    expect((await liveConnections(person.accountId)).filter((row) => row.revokedAt === null).map((row) => row.access).sort()).toEqual(['read', 'write'])
   })
 
   function refusingService(completeConsent: OAuthAuthority['completeConsent'], db: Database = database.db, logger: Logger = silentLogger) {

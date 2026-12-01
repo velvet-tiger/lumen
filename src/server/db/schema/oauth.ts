@@ -211,9 +211,9 @@ const oneOfAccessLevels = sql.raw(`access in (${OAUTH_ACCESS_LEVELS.map((level) 
  * `oauth_connection_workspace`, the workspaces ticked. A token the plugin
  * issued to that client for that person acts through the live connection.
  *
- * A person has at most one live connection to a client. Approving the client
- * again revokes the old connection, so a narrower choice takes effect at once.
- * Revoking keeps the row, so the history of who connected what stays.
+ * Each approval is its own connection, even of a client the person already
+ * approved (another device, or a step-up to write). Each is revoked on its
+ * own. Revoking keeps the row, so the history of who connected what stays.
  */
 export const oauthConnection = pgTable(
   'oauth_connection',
@@ -236,6 +236,12 @@ export const oauthConnection = pgTable(
     // that authorisation request. Kept so the connected apps page names the
     // same host, whatever else the client registered.
     clientHost: text(),
+    // The hash of the authorisation code this approval issued (the plugin's
+    // `authorizationCodeId`, SHA-256 base64url). The plugin copies it onto
+    // every access and refresh token descended from the code, refreshes
+    // included, so each token resolves to exactly this connection. Null only
+    // for a row made before migration 0025, which no token reaches.
+    authorizationCodeId: text(),
     createdAt: timestampColumn().notNull(),
     // Set by the first request a token of this connection authenticates.
     firstUsedAt: timestampColumn(),
@@ -245,8 +251,9 @@ export const oauthConnection = pgTable(
   (table) => [
     check('oauth_connection_access_check', oneOfAccessLevels),
     index('oauth_connection_account_id_idx').on(table.accountId),
-    // One live connection per person and client.
-    uniqueIndex('oauth_connection_live_idx').on(table.accountId, table.clientId).where(sql`revoked_at is null`),
+    // A person may have several connections to one client: each approval is its own (ADR-0019).
+    index('oauth_connection_account_client_idx').on(table.accountId, table.clientId),
+    uniqueIndex('oauth_connection_authorization_code_id_idx').on(table.authorizationCodeId),
   ],
 )
 

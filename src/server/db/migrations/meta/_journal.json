@@ -176,6 +176,13 @@
       "when": 1796109334833,
       "tag": "0024_oauth_client_owner_set_null",
       "breakpoints": true
+    },
+    {
+      "idx": 25,
+      "version": "7",
+      "when": 1796110948442,
+      "tag": "0025_oauth_connection_per_approval",
+      "breakpoints": true
     }
   ]
 }

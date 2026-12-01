@@ -30,7 +30,6 @@ const CONSENT_REFUSAL_MESSAGES: ReadonlyMap<string, string> = new Map([
   ['wrong_resource', 'The app did not ask for Lumen’s MCP address, so what it got would not work. Check the address the app is set up with ends in /mcp.'],
   ['unsupported_prompt', 'The app asked you to sign in again, which Lumen cannot do on this page. Sign out of Lumen, then connect again from the app.'],
   ['consent_refused', 'Lumen could not finish connecting the app. Nothing was changed. Go back to the app and start connecting again.'],
-  ['conflict', 'You approved this app in another window at the same moment. That approval stands; go back to the app.'],
   ['invalid_input', 'Choose at least one of your workspaces, then try again.'],
   ['invalid_request', 'Lumen could not read that request. Go back to the app and start connecting again.'],
   ['not_found', 'Lumen does not know this app. Go back to the app and start connecting again.'],

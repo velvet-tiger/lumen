@@ -51,7 +51,6 @@ export const OAUTH_REFUSAL_STATUSES = {
   wrong_resource: 400,
   unsupported_prompt: 400,
   consent_refused: 400,
-  conflict: 409,
 } as const satisfies Record<OAuthConnectionRefusal, number>
 
 export interface OAuthRouteDependencies extends SessionCheckDependencies {

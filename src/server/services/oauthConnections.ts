@@ -61,7 +61,6 @@ import type { SessionAccessRules } from './session.ts'
  * - `unsupported_prompt`: it asked for a fresh sign-in (`prompt=login`,
  *   `prompt=create`, `max_age`), which this page cannot give.
  * - `consent_refused`: the plugin would not finish the consent.
- * - `conflict`: another approval of the same client finished first.
  */
 export type OAuthConnectionRefusal =
   | 'not_found'
@@ -73,7 +72,6 @@ export type OAuthConnectionRefusal =
   | 'wrong_resource'
   | 'unsupported_prompt'
   | 'consent_refused'
-  | 'conflict'
 
 export interface OAuthConnectionRefused {
   readonly kind: 'refused'
@@ -329,13 +327,6 @@ export function isCodeRedirect(url: string, redirectUri: string): boolean {
   )
 }
 
-/** True for the unique violation of two live connections to one client: another approval finished first. */
-function isLiveConnectionConflict(error: unknown): boolean {
-  const database = findPostgresError(error)
-
-  return database !== null && database.code === '23505' && database.constraint_name === 'oauth_connection_live_idx'
-}
-
 /** True for the foreign key failing because the client was deleted, by the purge job, while it was being approved. */
 function isClientGone(error: unknown): boolean {
   const database = findPostgresError(error)
@@ -390,24 +381,6 @@ async function describeConsent(dependencies: OAuthConnectionServiceDependencies,
 }
 
 /**
- * Ends a person's live connection to a client, in `tx`: marks it revoked and
- * deletes the plugin's tokens and stored consent for that person and client,
- * so the client must ask again. Gives back the revoked connection's id, or
- * null when there was none.
- */
-async function endLiveConnection(tx: DatabaseExecutor, accountId: string, clientId: string, now: Date): Promise<string | null> {
-  const [live] = await tx
-    .update(oauthConnection)
-    .set({ revokedAt: now })
-    .where(and(eq(oauthConnection.accountId, accountId), eq(oauthConnection.clientId, clientId), isNull(oauthConnection.revokedAt)))
-    .returning({ id: oauthConnection.id })
-
-  await deletePluginGrants(tx, accountId, clientId)
-
-  return live?.id ?? null
-}
-
-/**
  * Deletes the plugin's stored consent for one person and client, so its
  * authorize endpoint sends the browser to /connect again. Lumen never keeps
  * it: an approval is a connection, and the plugin's consent would let the
@@ -417,45 +390,60 @@ async function forgetPluginConsent(db: DatabaseExecutor, accountId: string, clie
   await db.delete(oauthConsent).where(and(eq(oauthConsent.userId, accountId), eq(oauthConsent.clientId, clientId)))
 }
 
-/** Deletes every access token, refresh token and stored consent the plugin holds for one person and client. */
-async function deletePluginGrants(tx: DatabaseExecutor, accountId: string, clientId: string): Promise<void> {
-  // Access tokens first: one may point at a refresh token.
-  await tx.delete(oauthAccessToken).where(and(eq(oauthAccessToken.userId, accountId), eq(oauthAccessToken.clientId, clientId)))
-  await tx.delete(oauthRefreshToken).where(and(eq(oauthRefreshToken.userId, accountId), eq(oauthRefreshToken.clientId, clientId)))
-  await forgetPluginConsent(tx, accountId, clientId)
+/**
+ * Deletes the access and refresh tokens descended from one connection's
+ * authorisation code, refreshed ones included, and the plugin's stored
+ * consent. Other connections of the same person and client keep theirs.
+ */
+async function deleteConnectionTokens(tx: DatabaseExecutor, connection: { readonly accountId: string; readonly clientId: string; readonly authorizationCodeId: string | null }): Promise<void> {
+  if (connection.authorizationCodeId !== null) {
+    // Access tokens first: one may point at a refresh token.
+    await tx.delete(oauthAccessToken).where(eq(oauthAccessToken.authorizationCodeId, connection.authorizationCodeId))
+    await tx.delete(oauthRefreshToken).where(eq(oauthRefreshToken.authorizationCodeId, connection.authorizationCodeId))
+  }
+
+  await forgetPluginConsent(tx, connection.accountId, connection.clientId)
 }
 
-function revokedEntry(caller: Caller, connectionId: string, clientId: string, reason: 'revoked' | 'replaced'): AuditEntry {
+function revokedEntry(caller: Caller, connectionId: string, clientId: string): AuditEntry {
   return {
     action: 'oauth_grant.revoked',
     actor: auditActorOf(caller.actor),
     surface: caller.surface,
     workspaceId: null,
     targetId: connectionId,
-    details: { clientId, reason },
+    details: { clientId, reason: 'revoked' },
   }
 }
 
-/** Replaces any live connection to the client with a new one, and records both, in one transaction. */
+/**
+ * Records one approval as a new connection, bound to the authorisation code
+ * the plugin issued for it, in one transaction. Earlier connections to the
+ * same client are left as they are (ADR-0019): each approval is its own.
+ */
 async function recordApproval(
   dependencies: OAuthConnectionServiceDependencies,
   caller: Caller,
   accountId: string,
   clientId: string,
-  approval: { readonly workspaceIds: readonly string[]; readonly access: OAuthAccessLevel; readonly clientHost: string | null },
+  approval: { readonly workspaceIds: readonly string[]; readonly access: OAuthAccessLevel; readonly clientHost: string | null; readonly authorizationCodeId: string },
 ): Promise<string> {
   return dependencies.db.transaction(async (tx) => {
     const now = dependencies.now()
-    // Also deletes the plugin's stored consent, the new one included.
-    const replaced = await endLiveConnection(tx, accountId, clientId, now)
-
-    if (replaced !== null) {
-      await recordAuditEntry(drizzleAuditWriter(tx), revokedEntry(caller, replaced, clientId, 'replaced'))
-    }
+    // The plugin's stored consent, written just now, would let the client skip /connect next time.
+    await forgetPluginConsent(tx, accountId, clientId)
 
     const id = randomUUID()
 
-    await tx.insert(oauthConnection).values({ id, accountId, clientId, access: approval.access, clientHost: approval.clientHost, createdAt: now })
+    await tx.insert(oauthConnection).values({
+      id,
+      accountId,
+      clientId,
+      access: approval.access,
+      clientHost: approval.clientHost,
+      authorizationCodeId: approval.authorizationCodeId,
+      createdAt: now,
+    })
     await tx.insert(oauthConnectionWorkspace).values(approval.workspaceIds.map((workspaceId) => ({ connectionId: id, workspaceId })))
     await recordAuditEntry(drizzleAuditWriter(tx), {
       action: 'oauth_grant.approved',
@@ -528,7 +516,10 @@ async function approve(
     throw error
   }
 
-  if (finished.kind !== 'redirect' || !isCodeRedirect(finished.url, read.request.redirectUri)) {
+  const redirectUrl = finished.kind === 'redirect' && isCodeRedirect(finished.url, read.request.redirectUri) ? finished.url : null
+  const code = redirectUrl === null ? null : new URL(redirectUrl).searchParams.get('code')
+
+  if (redirectUrl === null || code === null) {
     await forgetPluginConsent(dependencies.db, accountId, clientId)
     return refused('consent_refused')
   }
@@ -537,15 +528,14 @@ async function approve(
   const clientHost = clientHostOf(clientId, read.request.redirectUri)
 
   try {
-    await recordApproval(dependencies, caller, accountId, clientId, { ...parsed.data, clientHost })
+    // The plugin stores the code's hash as `authorizationCodeId`, and copies
+    // it onto every token descended from the code (1.7.28,
+    // `createOpaqueAccessToken`, `createRefreshToken`, the refresh grant).
+    await recordApproval(dependencies, caller, accountId, clientId, { ...parsed.data, clientHost, authorizationCodeId: oauthTokenHash(code) })
   } catch (error: unknown) {
     // The plugin stored its consent outside the transaction that failed.
     // Left there, it would let the client skip /connect next time.
     await forgetConsentAfterFailure(dependencies, accountId, clientId, error)
-
-    if (isLiveConnectionConflict(error)) {
-      return refused('conflict')
-    }
 
     if (isClientGone(error)) {
       return refused('not_found')
@@ -554,7 +544,7 @@ async function approve(
     throw error
   }
 
-  return ok({ redirectUrl: finished.url })
+  return ok({ redirectUrl })
 }
 
 async function deny(
@@ -644,7 +634,7 @@ async function revokeMine(dependencies: OAuthConnectionServiceDependencies, call
   return dependencies.db.transaction(async (tx): Promise<OAuthConnectionOutcome<null>> => {
     // Only the person's own connection: anyone else's id answers not found.
     const [row] = await tx
-      .select({ id: oauthConnection.id, clientId: oauthConnection.clientId, revokedAt: oauthConnection.revokedAt })
+      .select({ id: oauthConnection.id, clientId: oauthConnection.clientId, revokedAt: oauthConnection.revokedAt, authorizationCodeId: oauthConnection.authorizationCodeId })
       .from(oauthConnection)
       .where(and(eq(oauthConnection.id, connectionId), eq(oauthConnection.accountId, person.accountId)))
       .for('update')
@@ -658,8 +648,9 @@ async function revokeMine(dependencies: OAuthConnectionServiceDependencies, call
     }
 
     await tx.update(oauthConnection).set({ revokedAt: dependencies.now() }).where(eq(oauthConnection.id, row.id))
-    await deletePluginGrants(tx, person.accountId, row.clientId)
-    await recordAuditEntry(drizzleAuditWriter(tx), revokedEntry(caller, row.id, row.clientId, 'revoked'))
+    // Only this connection's tokens: the person's other connections to the client keep working.
+    await deleteConnectionTokens(tx, { accountId: person.accountId, clientId: row.clientId, authorizationCodeId: row.authorizationCodeId })
+    await recordAuditEntry(drizzleAuditWriter(tx), revokedEntry(caller, row.id, row.clientId))
 
     return ok(null)
   })
@@ -669,10 +660,11 @@ async function revokeMine(dependencies: OAuthConnectionServiceDependencies, call
 async function findLiveToken(
   dependencies: OAuthConnectionServiceDependencies,
   token: string,
-): Promise<{ readonly userId: string; readonly clientId: string; readonly scopes: readonly string[] } | null> {
+): Promise<{ readonly userId: string; readonly clientId: string; readonly scopes: readonly string[]; readonly authorizationCodeId: string } | null> {
   const [row] = await dependencies.db
     .select({
       userId: oauthAccessToken.userId,
+      authorizationCodeId: oauthAccessToken.authorizationCodeId,
       clientId: oauthAccessToken.clientId,
       scopes: oauthAccessToken.scopes,
       resources: oauthAccessToken.resources,
@@ -691,6 +683,8 @@ async function findLiveToken(
   if (
     row === undefined ||
     row.userId === null ||
+    // Every token Lumen accepts descends from a code an approval recorded.
+    row.authorizationCodeId === null ||
     row.revoked !== null ||
     row.expiresAt === null ||
     row.expiresAt <= now ||
@@ -714,7 +708,7 @@ async function findLiveToken(
     }
   }
 
-  return { userId: row.userId, clientId: row.clientId, scopes: row.scopes }
+  return { userId: row.userId, clientId: row.clientId, scopes: row.scopes, authorizationCodeId: row.authorizationCodeId }
 }
 
 /** True while the person may still sign in: the same rule a session cookie is re-checked against. */
@@ -774,7 +768,16 @@ async function authenticate(dependencies: OAuthConnectionServiceDependencies, to
   const [connection] = await dependencies.db
     .select({ id: oauthConnection.id, access: oauthConnection.access, firstUsedAt: oauthConnection.firstUsedAt })
     .from(oauthConnection)
-    .where(and(eq(oauthConnection.accountId, found.userId), eq(oauthConnection.clientId, found.clientId), isNull(oauthConnection.revokedAt)))
+    .where(
+      and(
+        // The one connection whose approval issued the token's code. Its
+        // person and client must match too, as a second check.
+        eq(oauthConnection.authorizationCodeId, found.authorizationCodeId),
+        eq(oauthConnection.accountId, found.userId),
+        eq(oauthConnection.clientId, found.clientId),
+        isNull(oauthConnection.revokedAt),
+      ),
+    )
 
   if (connection === undefined) {
     return { kind: 'refused' }

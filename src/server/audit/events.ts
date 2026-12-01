@@ -173,10 +173,10 @@ export const AUDIT_EVENTS = {
     target: 'oauth_connection',
     details: z.object({ clientId: z.string().min(1), workspaceIds: z.string().min(1), access: z.enum(OAUTH_ACCESS_LEVELS) }).strict(),
   },
-  // `replaced`: the person approved the same client again, which ends the old approval.
+  // Each approval is its own connection, revoked on its own by its person (ADR-0019).
   'oauth_grant.revoked': {
     target: 'oauth_connection',
-    details: z.object({ clientId: z.string().min(1), reason: z.enum(['revoked', 'replaced']) }).strict(),
+    details: z.object({ clientId: z.string().min(1), reason: z.enum(['revoked']) }).strict(),
   },
   // The first request a token of the connection authenticates. Written once per connection.
   'oauth_grant.first_used': { target: 'oauth_connection', details: z.object({ clientId: z.string().min(1) }).strict() },

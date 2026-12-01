@@ -33,7 +33,7 @@ export function ConnectedAppsPage() {
             Connected apps
           </h1>
           <p className="mt-2 text-ink-muted">
-            Apps such as Claude or ChatGPT that you let use Lumen as you. Each reaches only the workspaces you chose, and never more than your own role there.
+            Apps such as Claude or ChatGPT that you let use Lumen as you. Each time you approve an app is a separate connection, with its own workspaces and access, revoked on its own. None reaches more than your own role.
           </p>
         </div>
         <Notice notice={notice} />
@@ -106,12 +106,12 @@ function ConnectionTable({ connections, onChanged, onFailed }: { readonly connec
               <TableCell className="text-right whitespace-nowrap">
                 <ConfirmDialog
                   trigger={
-                    <Button variant="ghost" size="sm" aria-label={`Revoke ${name}`} disabled={busy !== null} aria-busy={busy === connection.id}>
+                    <Button variant="ghost" size="sm" aria-label={`Revoke ${name}, connected ${formatDate(connection.createdAt)}`} disabled={busy !== null} aria-busy={busy === connection.id}>
                       Revoke
                     </Button>
                   }
-                  title={`Revoke ${name}?`}
-                  description="The app stops at its next request. To use it again, connect it again from the app."
+                  title={`Revoke ${name}, connected ${formatDate(connection.createdAt)}?`}
+                  description="This connection stops at its next request. Your other connections to the app, on other devices or with other access, keep working."
                   confirmLabel="Revoke"
                   onConfirm={revoke}
                 />
