@@ -2,7 +2,7 @@
 title: Architectural decision records
 description: The log of decisions that shape Lumen's architecture.
 status: active
-updated: 2026-11-30
+updated: 2026-12-01
 type: Index
 ---
 
@@ -27,6 +27,7 @@ Write an ADR for a decision that shapes the architecture and would be costly to 
 | [0013](0013-revisions-as-full-copies.md) | Revisions as full copies, in their own table | Accepted | 2026-11-30 |
 | [0014](0014-workspace-api-keys-on-the-api-key-plugin.md) | Workspace API keys on Better Auth's API key plugin (ownership superseded by 0015) | Accepted | 2026-11-30 |
 | [0015](0015-api-keys-belong-to-a-person.md) | API keys belong to a person | Accepted | 2026-11-30 |
+| [0016](0016-stateless-mcp-endpoint-with-bearer-tokens.md) | A stateless MCP endpoint that takes bearer tokens only | Accepted | 2026-12-01 |
 
 ## Expected next
 

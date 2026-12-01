@@ -319,6 +319,7 @@ export const noSessionAccess: SessionAccessRules = { allowedDomains: [], isInvit
  */
 export const noWorkspaces: WorkspaceService = {
   listForAccount: () => Promise.resolve([]),
+  listForActor: () => Promise.resolve([]),
   getWorkspace: noWorkspaceChanges,
   listMembers: noWorkspaceChanges,
   changeMemberRole: noWorkspaceChanges,
