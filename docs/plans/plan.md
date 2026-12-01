@@ -326,7 +326,7 @@ Proposed tools:
 | `workspaces_list` | Workspaces this credential can reach |
 | `types_list`, `type_describe` | Record types, what each is for, and their field schemas. Built (LIT-38) |
 | `search` | Full-text search with filters. Waits for LIT-32 (decision 82) |
-| `records_list` | Filtered list of one type, including by part of the title. Built (LIT-38) |
+| `records_list` | Filtered list of one type, including by part of the title and by tag name. Built (LIT-38) |
 | `record_get` | One record, with links and Kelpie refs. Built with links (LIT-38); Kelpie refs come with LIT-58 |
 | `record_create`, `record_update` | Update needs `expected_revision`. Both take `change_summary` and `sources` |
 | `record_archive` | Soft delete only. No hard delete over MCP |
@@ -540,6 +540,7 @@ L1 and L2 can overlap: an early read-only MCP server helps seed content.
 | 81 | **A record list filters by part of the title**, ignoring case, with `%`, `_` and `\` matching themselves. `title` in the service and on `records_list`, `title=` on the REST list (LIT-38, §7.3) |
 | 82 | **The MCP `search` tool waits for full-text search (LIT-32).** Until then `records_list` with `title` finds a record by name (LIT-38, §6, §7.3) |
 | 83 | **MCP tools answer with compact JSON as text only**, with no `structuredContent` and no `outputSchema`, since agents pay for every token. Keys are short and in snake_case (LIT-38, §7.3) |
+| 84 | **A record list filters by a tag's name** as well as its id: ignoring case, archived tags included. A name the workspace has no tag for is refused as `tag_invalid`, so an agent learns it guessed wrong. An unknown tag id still gives an empty page. `tag` on `records_list`, `tagName=` on the REST list (LIT-38, §5.2, §7.3) |
 
 ### To decide
 

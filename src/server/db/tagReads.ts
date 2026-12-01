@@ -58,6 +58,22 @@ export async function findTag(db: DatabaseExecutor, scope: WorkspaceScope, works
   return row ?? null
 }
 
+/**
+ * The tag with this name in this workspace, ignoring case, archived or not,
+ * if the caller's scope reaches it. `name` must already be normalised as
+ * names are stored (`normaliseName`). Names are unique ignoring case, so
+ * there is at most one.
+ */
+export async function findTagByName(db: DatabaseExecutor, scope: WorkspaceScope, workspaceId: string, name: string): Promise<TagRow | null> {
+  const [row] = await db
+    .select()
+    .from(tag)
+    .where(and(withinScope(scope, tag, workspaceId), sql`lower(${tag.name}) = lower(${name})`))
+    .limit(1)
+
+  return row ?? null
+}
+
 /** How many tags the workspace has, archived ones included. */
 export async function countWorkspaceTags(db: DatabaseExecutor, scope: WorkspaceScope, workspaceId: string): Promise<number> {
   const [row] = await db.select({ tags: count() }).from(tag).where(withinScope(scope, tag, workspaceId))

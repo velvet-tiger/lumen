@@ -3,6 +3,7 @@ import { createMiddleware } from 'hono/factory'
 import { z } from 'zod'
 
 import { WORKSPACE_SLUG_PATTERN } from '../db/schema/workspaces.ts'
+import { isStorableId, STORED_ID_MAX_CHARACTERS } from '../records/textRules.ts'
 import type { SessionVariables } from './requireSession.ts'
 
 /**
@@ -16,7 +17,8 @@ type Env = { Variables: SessionVariables }
 
 // The slug rule in src/web/session/session.ts is the same.
 export const slugSchema = z.string().regex(new RegExp(WORKSPACE_SLUG_PATTERN, 'u')).max(100)
-export const idSchema = z.string().min(1).max(200)
+/** An id from a path. One Postgres cannot store, such as one holding a NUL, is refused like a malformed one. */
+export const idSchema = z.string().min(1).max(STORED_ID_MAX_CHARACTERS).refine(isStorableId)
 
 /** The request's JSON body checked against `schema`, or null when it is not JSON or does not match. */
 export async function readBody<Schema extends z.ZodType>(c: Context, schema: Schema): Promise<z.infer<Schema> | null> {

@@ -9,6 +9,7 @@ import { createLinkService } from '../../services/links.ts'
 import type { LinkService } from '../../services/links.ts'
 import { createRecordService } from '../../services/records.ts'
 import type { CreateRecordInput, RecordService, RecordView } from '../../services/records.ts'
+import { createTagService } from '../../services/tags.ts'
 import { createTestApp, testApiKeyService, uniqueEmail } from '../../testing/auth.ts'
 import { connectTestDatabase } from '../../testing/database.ts'
 import type { TestDatabase } from '../../testing/database.ts'
@@ -167,6 +168,9 @@ interface ReadWorld {
   readonly person: AccountRecordCaller
   readonly elsewhereEditor: AccountRecordCaller
   readonly owner: RecordView
+  /** Company, where `owner` lives, and an owner of it. */
+  readonly directory: TestWorkspace
+  readonly directoryOwner: AccountRecordCaller
   readonly editorKey: string
   readonly viewerKey: string
 }
@@ -203,6 +207,8 @@ async function world(label: string): Promise<ReadWorld> {
     person,
     elsewhereEditor,
     owner,
+    directory,
+    directoryOwner,
     editorKey: await keyFor(person, 'editor'),
     viewerKey: await keyFor(person, 'viewer'),
   }
@@ -265,8 +271,9 @@ describe('the read tools describe themselves from the registry (LIT-38)', () => 
   it('answers types_list and type_describe from the registry', async () => {
     const w = await world('mcpread-types')
 
+    // The descriptions are in the tool's description, so the answer leaves them out.
     const types = z
-      .object({ types: z.array(z.object({ name: z.string(), description: z.string(), statuses: z.array(z.string()), links: z.array(z.unknown()) })) })
+      .object({ types: z.array(z.object({ name: z.string(), statuses: z.array(z.string()), links: z.array(z.unknown()) }).strict()) })
       .parse(await answer(w.app, w.viewerKey, 'types_list'))
     expect(types.types.map((type) => type.name)).toEqual(RECORD_TYPES.types.map((type) => type.name))
     expect(types.types.find((type) => type.name === 'system')?.links).toContainEqual({ kind: 'hosted_on', to: 'vendor', label: 'Hosted on' })
@@ -283,6 +290,11 @@ describe('the read tools describe themselves from the registry (LIT-38)', () => 
     expect(described.sorts).toEqual(expect.arrayContaining(['updated', 'title', 'field:renewalDate']))
     expect(described.linked_from).toContainEqual({ kind: 'hosted_on', from: 'system', label: 'Hosts' })
     expect(described.fields).not.toHaveProperty('$schema')
+    expect(described.description).toBe(RECORD_TYPES.find('vendor')?.description)
+    // A date field keeps its format and drops the long pattern that says the same.
+    const renewal = z.object({ properties: z.object({ renewalDate: z.record(z.string(), z.unknown()) }) }).parse(described.fields).properties.renewalDate
+    expect(renewal).toMatchObject({ type: 'string', format: 'date' })
+    expect(renewal).not.toHaveProperty('pattern')
 
     const page = z.record(z.string(), z.unknown()).parse(await answer(w.app, w.viewerKey, 'type_describe', { type: 'page' }))
     expect(page).toMatchObject({ editor_only_statuses: ['draft'], body_required: true })
@@ -341,6 +353,68 @@ describe('records_list (LIT-38)', () => {
     expect(await refused({ sort: 'field:contractingEntity' })).toMatch(/^invalid_input .*sort: /u)
     expect(await refused({ title: '   ' })).toMatch(/^invalid_title: /u)
     expect(await refused({ sort: 'newest' })).toMatch(/^invalid_input sort: /u)
+    // The two service inputs the tool's schema does not check first come back under the tool's own names.
+    expect(await refused({ owner_id: 'a\u0000b' })).toMatch(/^invalid_input owner_id: /u)
+    expect(await refused({ tag: 'a​b' })).toMatch(/^invalid_input tag: /u)
+  })
+
+  it('trims the title before its length check, as REST does (QA L4)', async () => {
+    const w = await world('mcpread-title-trim')
+    const padded = ` ${'x'.repeat(200)}`
+
+    expect(listAnswerSchema.parse(await answer(w.app, w.viewerKey, 'records_list', { workspace_id: w.home.id, type: 'vendor', title: padded })).records).toEqual([])
+    expect(await refusal(w.app, w.viewerKey, 'records_list', { workspace_id: w.home.id, type: 'vendor', title: 'x'.repeat(201) })).not.toBe('')
+  })
+
+  it('filters by a tag’s name, ignoring case, archived tags too, and refuses a name with no tag (M1)', async () => {
+    const w = await world('mcpread-tag')
+    const tagService = createTagService({ db: database.db, registry: RECORD_TYPES, logger: silentLogger, now: () => new Date() })
+    const tagged = await tagService.create(w.person, w.home.slug, { name: 'Software engineering' })
+    const old = await tagService.create(w.person, w.home.slug, { name: 'Old area' })
+
+    if (tagged.kind !== 'ok' || old.kind !== 'ok') {
+      throw new Error('Could not create the tags')
+    }
+
+    const hosting = await createIn(w.person, w.home, { ...vendor(w, 'Acme Hosting'), tagIds: [tagged.value.id, old.value.id] })
+    await createIn(w.person, w.home, vendor(w, 'Untagged'))
+    await tagService.archive(w.person, w.home.slug, old.value.id)
+    const byTag = async (tag: string) =>
+      listAnswerSchema.parse(await answer(w.app, w.viewerKey, 'records_list', { workspace_id: w.home.id, type: 'vendor', tag })).records
+
+    expect((await byTag('SOFTWARE engineering')).map((row) => row.id)).toEqual([hosting.id])
+    expect((await byTag('old area')).map((row) => row.id)).toEqual([hosting.id])
+    expect((await byTag('old area'))[0]?.tags).toEqual(['Old area', 'Software engineering'])
+    expect(await refusal(w.app, w.viewerKey, 'records_list', { workspace_id: w.home.id, type: 'vendor', tag: 'Finance' })).toBe(
+      'tag_invalid: This workspace has no tag with that name. Tag names match ignoring case. tag: No tag named "Finance" in this workspace',
+    )
+  })
+})
+
+describe('owner names in records_list and record_get (QA L1, L2)', () => {
+  it('name an archived owner only for a credential that can read the Person, the same in both tools', async () => {
+    const w = await world('mcpread-owner')
+    const hosted = await createIn(w.person, w.home, vendor(w, 'Acme Hosting'))
+    // A second person who is also in Company, so they can read the owner's record.
+    const companyMember = await member(w.home, 'mcpread-owner-company', 'viewer')
+    await addMembership(database.db, w.directory.id, companyMember.actor.account.id, 'viewer')
+    const companyKey = await keyFor(companyMember, 'viewer')
+    const ownerIn = async (secret: string) => {
+      const listed = listAnswerSchema.parse(await answer(w.app, secret, 'records_list', { workspace_id: w.home.id, type: 'vendor' })).records[0]?.owner
+      const got = getAnswerSchema.parse(await answer(w.app, secret, 'record_get', { workspace_id: w.home.id, record_id: hosted.id })).owner
+
+      expect(listed).toEqual(got)
+      return got
+    }
+
+    expect(await ownerIn(w.viewerKey)).toEqual({ id: w.owner.id, name: w.owner.title })
+    expect(await ownerIn(companyKey)).toEqual({ id: w.owner.id, name: w.owner.title })
+
+    okValue(await records().archive(w.directoryOwner, w.directory.slug, w.owner.id, { expectedRevision: w.owner.revision }))
+
+    // Outside Company only a current Person's name may be seen (decision 31).
+    expect(await ownerIn(w.viewerKey)).toEqual({ id: w.owner.id, name: null })
+    expect(await ownerIn(companyKey)).toEqual({ id: w.owner.id, name: w.owner.title })
   })
 })
 
@@ -433,6 +507,24 @@ describe('record_get (LIT-38)', () => {
 
     expect(await refusal(w.app, w.viewerKey, 'record_get', { workspace_id: w.second.id, record_id: hosted.id })).toMatch(/^not_found: /u)
   })
+
+  it('answers not_found, never internal_error, for a record id holding a NUL (Sec-L1)', async () => {
+    const w = await world('mcpread-nul')
+    const unknown = await refusal(w.app, w.viewerKey, 'record_get', { workspace_id: w.home.id, record_id: randomUUID() })
+
+    expect(await refusal(w.app, w.viewerKey, 'record_get', { workspace_id: w.home.id, record_id: 'a\u0000b' })).toBe(unknown)
+    expect(await refusal(w.app, w.viewerKey, 'record_history', { workspace_id: w.home.id, record_id: 'a\u0000b' })).toBe(unknown)
+  })
+
+  it('reads an archived record (QA L7)', async () => {
+    const w = await world('mcpread-archived')
+    const hosted = await createIn(w.person, w.home, vendor(w, 'Acme Hosting'))
+    okValue(await records().archive(w.person, w.home.slug, hosted.id, { expectedRevision: 1 }))
+
+    const got = getAnswerSchema.parse(await answer(w.app, w.viewerKey, 'record_get', { workspace_id: w.home.id, record_id: hosted.id }))
+    expect(got).toMatchObject({ id: hosted.id, archived: true, revision: 2 })
+    expect(got.links.map((group) => group.label)).toEqual(['Owner'])
+  })
 })
 
 describe('record_history (LIT-38)', () => {
@@ -473,6 +565,34 @@ describe('record_history (LIT-38)', () => {
     expect(second.revisions.map((row) => row.revision)).toEqual([1])
     expect(second.next_cursor).toBeNull()
   })
+
+  it('shows reverted_from on a revert (QA L7)', async () => {
+    const w = await world('mcpread-revert')
+    const hosted = await createIn(w.person, w.home, vendor(w, 'Acme Hosting'))
+    okValue(await records().update(w.person, w.home.slug, hosted.id, { expectedRevision: 1, changes: { body: '# Changed' } }))
+    okValue(await records().revert(w.person, w.home.slug, hosted.id, { expectedRevision: 2, toRevision: 1, summary: 'Undo the change' }))
+
+    const history = historyAnswerSchema.parse(await answer(w.app, w.viewerKey, 'record_history', { workspace_id: w.home.id, record_id: hosted.id }))
+    expect(history.revisions.map((row) => [row.revision, row.reverted_from, row.summary])).toEqual([
+      [3, 1, 'Undo the change'],
+      [2, null, null],
+      [1, null, null],
+    ])
+  })
+
+  it('counts the revisions a viewer may not see, made while a page was a draft (QA L7)', async () => {
+    const w = await world('mcpread-hidden')
+    const page = await createIn(w.person, w.home, { type: 'page', title: 'Leave policy', status: 'draft', ownerId: w.owner.id, body: '# Draft', fields: {}, classification: 'internal' })
+    okValue(await records().update(w.person, w.home.slug, page.id, { expectedRevision: 1, changes: { status: 'published' } }))
+
+    const viewer = historyAnswerSchema.parse(await answer(w.app, w.viewerKey, 'record_history', { workspace_id: w.home.id, record_id: page.id }))
+    expect(viewer.revisions.map((row) => row.revision)).toEqual([2])
+    expect(viewer.hidden_count).toBe(1)
+
+    const editor = historyAnswerSchema.parse(await answer(w.app, w.editorKey, 'record_history', { workspace_id: w.home.id, record_id: page.id }))
+    expect(editor.revisions.map((row) => row.revision)).toEqual([2, 1])
+    expect(editor.hidden_count).toBe(0)
+  })
 })
 
 describe('the LIT-38 done check', () => {
@@ -483,9 +603,15 @@ describe('the LIT-38 done check', () => {
     const workspaces = z.object({ workspaces: z.array(z.object({ id: z.string(), slug: z.string() })) }).parse(await answer(w.app, w.viewerKey, 'workspaces_list'))
     const workspaceId = workspaces.workspaces.find((entry) => entry.slug === w.home.slug)?.id
 
-    const types = z.object({ types: z.array(z.object({ name: z.string(), description: z.string() })) }).parse(await answer(w.app, w.viewerKey, 'types_list'))
-    const vendorType = types.types.find((type) => type.description.includes('buy from'))?.name
+    // What each type is for is in the types_list tool's description.
+    const tools = z
+      .object({ tools: z.array(z.object({ name: z.string(), description: z.string() })) })
+      .parse(await rpc(w.app, w.viewerKey, JSON.stringify({ jsonrpc: '2.0', id: nextId++, method: 'tools/list', params: {} })))
+    const typesDescription = tools.tools.find((tool) => tool.name === 'types_list')?.description ?? ''
+    const vendorType = /([a-z_]+): A system or service provider we buy from/u.exec(typesDescription)?.[1]
     expect(vendorType).toBe('vendor')
+    const types = z.object({ types: z.array(z.object({ name: z.string() })) }).parse(await answer(w.app, w.viewerKey, 'types_list'))
+    expect(types.types.map((type) => type.name)).toContain(vendorType)
 
     const found = listAnswerSchema.parse(await answer(w.app, w.viewerKey, 'records_list', { workspace_id: workspaceId, type: vendorType, title: 'northwind' }))
     const id = found.records[0]?.id

@@ -1,12 +1,13 @@
 import { z } from 'zod'
 
+import { TAG_NAME_MAX_CHARACTERS } from '../../db/schema/index.ts'
 import { isRecordSort, RECORD_SORTS } from '../../records/recordSorts.ts'
 import type { RecordTypeRegistry } from '../../records/recordTypes.ts'
 import type { ListRecordsInput, RecordService, RecordView } from '../../services/records.ts'
 import { RECORD_CURSOR_MAX_CHARACTERS, RECORD_PAGE_LIMIT_MAX, RECORD_TITLE_MAX_CHARACTERS } from '../../services/records.ts'
 import { defineMcpTool } from '../mcpServer.ts'
 import type { McpTool } from '../mcpServer.ts'
-import { ownerAnswer, ownerNamesById, recordTypeArgument, refusalText, tagNames, typeNames } from './recordAnswers.ts'
+import { ownerAnswer, recordTypeArgument, refusalText, tagNames, typeNames } from './recordAnswers.ts'
 
 /**
  * `records_list`: a page of one type's records in a workspace, through the
@@ -20,11 +21,15 @@ const RECORDS_LIST_TOOL = 'records_list'
 /** Smaller than the REST default: a row is read by a model, not scrolled past. */
 const RECORDS_LIST_LIMIT_DEFAULT = 25
 
-/** The service's input names, as this tool calls them. */
+/**
+ * The service's input names its issues can name, as this tool calls them.
+ * The tool's schema checks every other argument as the service would, so
+ * only these two reach the service with a problem: an owner id holding a
+ * NUL, and a tag name with a hidden character.
+ */
 const ARGUMENT_NAMES: Readonly<Record<string, string>> = {
   ownerId: 'owner_id',
-  includeArchived: 'include_archived',
-  includeHidden: 'include_hidden',
+  tagName: 'tag',
 }
 
 const idArgument = z.string().min(1).max(200)
@@ -42,17 +47,23 @@ function rowAnswer(view: RecordView, columns: readonly string[], ownerNames: Rea
   }
 }
 
-export function recordsListTool(registry: RecordTypeRegistry, records: Pick<RecordService, 'list' | 'listOwnerCandidates'>): McpTool {
+export function recordsListTool(registry: RecordTypeRegistry, records: Pick<RecordService, 'list' | 'ownerNames'>): McpTool {
   return defineMcpTool({
     name: RECORDS_LIST_TOOL,
     scope: 'workspace',
     title: 'List records',
-    description: `Lists records of one type (${typeNames(registry)}) in a workspace, in the type's own order unless sort says otherwise. Finds a record by part of its title with title. Each row has the id, title, status, owner, tags, review date and the type's list columns, but not the body. Pass next_cursor back as cursor for the next page. Next: record_get with an id for the whole record and its links.`,
+    description: `Lists records of one type (${typeNames(registry)}) in one workspace per call, in the type's own order unless sort says otherwise. Finds records by part of the title with title, and by business area with tag. To find a record by name in every workspace, call it once for each workspace from workspaces_list. Each row has the id, title, status, owner, tags, review date and the type's list columns, but not the body. Pass next_cursor back as cursor for the next page. Next: record_get with an id for the whole record and its links.`,
     inputShape: {
       type: recordTypeArgument(registry).describe('The record type to list. types_list says what each is for.'),
-      title: z.string().max(RECORD_TITLE_MAX_CHARACTERS).optional().describe('Only records whose title holds this text, ignoring case.'),
+      // Trimmed first, so a padded title is accepted here exactly as on REST, which trims in the service.
+      title: z.string().trim().max(RECORD_TITLE_MAX_CHARACTERS).optional().describe('Only records whose title holds this text, ignoring case.'),
       status: z.string().min(1).max(100).optional().describe('Only records with this status. type_describe lists each type’s statuses.'),
       owner_id: idArgument.optional().describe('Only records this Person owns, by their record id.'),
+      tag: z
+        .string()
+        .max(TAG_NAME_MAX_CHARACTERS * 2)
+        .optional()
+        .describe('Only records with the tag of this name, such as an area of the business, ignoring case. Archived tags match too. A name the workspace has no tag for is refused.'),
       include_archived: z.boolean().optional().describe('True to include archived records. Left out: current records only.'),
       include_hidden: z.boolean().optional().describe('True to include the statuses the type’s list hides, such as an ended vendor.'),
       sort: z
@@ -76,6 +87,7 @@ export function recordsListTool(registry: RecordTypeRegistry, records: Pick<Reco
         ...(args.title === undefined ? {} : { title: args.title }),
         ...(args.status === undefined ? {} : { status: args.status }),
         ...(args.owner_id === undefined ? {} : { ownerId: args.owner_id }),
+        ...(args.tag === undefined ? {} : { tagName: args.tag }),
         ...(args.include_archived === undefined ? {} : { includeArchived: args.include_archived }),
         ...(args.include_hidden === undefined ? {} : { includeHidden: args.include_hidden }),
         ...(sort === undefined ? {} : { sort }),
@@ -89,8 +101,10 @@ export function recordsListTool(registry: RecordTypeRegistry, records: Pick<Reco
       }
 
       const columns = registry.find(args.type)?.listColumns ?? []
-      // Names only when a row has an owner. Every member may see current Persons' names (decision 22).
-      const ownerNames = page.value.records.some((view) => view.ownerId !== null) ? ownerNamesById(await records.listOwnerCandidates(caller)) : new Map<string, string>()
+      const ownerNames = await records.ownerNames(
+        caller,
+        page.value.records.flatMap((view) => (view.ownerId === null ? [] : [view.ownerId])),
+      )
 
       return {
         kind: 'ok',

@@ -4,7 +4,7 @@ import type { LinkService } from '../../services/links.ts'
 import type { RecordService } from '../../services/records.ts'
 import { defineMcpTool } from '../mcpServer.ts'
 import type { McpTool } from '../mcpServer.ts'
-import { linkGroups, ownerNameFromLinks, refusalText, tagNames } from './recordAnswers.ts'
+import { linkGroups, ownerAnswer, refusalText, tagNames } from './recordAnswers.ts'
 
 /**
  * `record_get`: one record in full, with its links both ways, through the
@@ -15,7 +15,7 @@ import { linkGroups, ownerNameFromLinks, refusalText, tagNames } from './recordA
 
 const RECORD_GET_TOOL = 'record_get'
 
-export function recordGetTool(records: Pick<RecordService, 'get'>, links: Pick<LinkService, 'listForRecord'>): McpTool {
+export function recordGetTool(records: Pick<RecordService, 'get' | 'ownerNames'>, links: Pick<LinkService, 'listForRecord'>): McpTool {
   return defineMcpTool({
     name: RECORD_GET_TOOL,
     scope: 'workspace',
@@ -33,12 +33,15 @@ export function recordGetTool(records: Pick<RecordService, 'get'>, links: Pick<L
 
       const linked = await links.listForRecord(caller, workspace.slug, args.record_id)
 
-      // The record was there a moment ago, so this is a record archived away or a role lost since.
+      // The record was there a moment ago. An archived record still answers, so this is a hard
+      // delete since, a role lost since, or, for a viewer, a page turned back to a draft.
       if (linked.kind === 'refused') {
         return { kind: 'refused', message: refusalText(linked.refusal, linked.issues) }
       }
 
       const view = found.value
+      // Named by the owner id this answer shows, the same way records_list names owners.
+      const ownerNames = await records.ownerNames(caller, view.ownerId === null ? [] : [view.ownerId])
 
       return {
         kind: 'ok',
@@ -49,7 +52,7 @@ export function recordGetTool(records: Pick<RecordService, 'get'>, links: Pick<L
           title: view.title,
           slug: view.slug,
           status: view.status,
-          owner: view.ownerId === null ? null : { id: view.ownerId, name: ownerNameFromLinks(linked.value) },
+          owner: ownerAnswer(view.ownerId, ownerNames),
           tags: tagNames(view.tags),
           classification: view.classification,
           review_by: view.reviewBy,

@@ -205,6 +205,31 @@ describe('tags on records', () => {
     expect(okValue(await records().list(t.viewer, t.workspace.slug, { tag: 'no-such-tag' })).records).toEqual([])
   })
 
+  it('filters a list by a tag’s name, ignoring case, archived tags too, and refuses a name the workspace has no tag for (LIT-38)', async () => {
+    const t = await createRecordTeam(database.db, 'rtags-name')
+    const other = await createRecordTeam(database.db, 'rtags-name-b')
+    const hr = await newTag(t, 'Human resources')
+    const old = await newTag(t, 'Old area')
+    await newTag(other, 'Finance')
+    const tagged = okValue(await records().create(t.editor, t.workspace.slug, testNote(t, { title: 'Tagged', tagIds: [hr.id, old.id] })))
+    okValue(await records().create(t.editor, t.workspace.slug, testNote(t, { title: 'Untagged' })))
+    tagValue(await tags().archive(t.editor, t.workspace.slug, old.id))
+    const ids = async (tagName: string) => okValue(await records().list(t.viewer, t.workspace.slug, { tagName })).records.map((record) => record.id)
+
+    expect(await ids('human RESOURCES')).toEqual([tagged.id])
+    // Normalised as names are stored: spaces at the ends and runs of spaces do not matter.
+    expect(await ids('  Human   resources ')).toEqual([tagged.id])
+    expect(await ids('old area')).toEqual([tagged.id])
+
+    // Another workspace's tag is not this workspace's, so it is refused like a made-up name.
+    const finance = await records().list(t.viewer, t.workspace.slug, { tagName: 'Finance' })
+    expect(finance).toMatchObject({ kind: 'refused', refusal: 'tag_invalid', issues: [{ path: 'tagName', message: 'No tag named "Finance" in this workspace' }] })
+    expect(refusalOf(await records().list(t.viewer, t.workspace.slug, { tagName: 'Made up' }))).toBe('tag_invalid')
+    expect(refusalOf(await records().list(t.viewer, t.workspace.slug, { tagName: 'a​b' }))).toBe('invalid_input')
+    expect(refusalOf(await records().list(t.viewer, t.workspace.slug, { tagName: '   ' }))).toBe('invalid_input')
+    expect(refusalOf(await records().list(t.viewer, t.workspace.slug, { tag: hr.id, tagName: 'Human resources' }))).toBe('invalid_input')
+  })
+
   it('keeps tags off link far ends, owner candidates and a Person’s owned records', async () => {
     const t = await createRecordTeam(database.db, 'rtags-leak')
     const hr = await newTag(t, 'Hidden area')

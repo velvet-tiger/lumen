@@ -20,7 +20,7 @@ export function typesListTool(registry: RecordTypeRegistry): McpTool {
     name: TYPES_LIST_TOOL,
     scope: 'global',
     title: 'List record types',
-    description: `Lists the record types, what each is for, its statuses and the links it makes. The types: ${whatEachIs} Next: type_describe for a type's fields, or records_list to find records of a type.`,
+    description: `Lists the record types with their statuses and the links each makes. What each type is for: ${whatEachIs} Next: type_describe for a type's fields, or records_list to find records of a type.`,
     inputShape: {},
     readOnly: true,
     run: () =>
@@ -28,8 +28,8 @@ export function typesListTool(registry: RecordTypeRegistry): McpTool {
         kind: 'ok',
         value: {
           types: summaries.map((type) => ({
+            // The description is in the tool's own description, so the answer leaves it out.
             name: type.name,
-            description: type.description,
             statuses: type.statuses,
             links: type.links.map((link) => ({ kind: link.kind, to: link.targetType, label: link.label })),
           })),

@@ -25,9 +25,23 @@ function classificationAnswer(described: RecordTypeDescription) {
   return described.fixedClassification === null ? { choose_from: CLASSIFICATIONS } : { fixed: described.fixedClassification }
 }
 
-/** The fields' JSON Schema without `$schema`, which says nothing an agent needs. */
-function fieldsAnswer(described: RecordTypeDescription): Readonly<Record<string, unknown>> {
-  return Object.fromEntries(Object.entries(described.fieldsSchema).filter(([key]) => key !== '$schema'))
+/**
+ * A JSON Schema node without what an agent does not need: `$schema`, and the
+ * long `pattern` Zod puts beside `format: "date"`, which says the same. Pure.
+ */
+function withoutNoise(node: unknown): unknown {
+  if (Array.isArray(node)) {
+    return node.map(withoutNoise)
+  }
+
+  if (typeof node !== 'object' || node === null) {
+    return node
+  }
+
+  const entries = Object.entries(node)
+  const isDate = entries.some(([key, value]) => key === 'format' && value === 'date')
+
+  return Object.fromEntries(entries.filter(([key]) => key !== '$schema' && !(isDate && key === 'pattern')).map(([key, value]) => [key, withoutNoise(value)]))
 }
 
 /** Links other types declare to this one, as this type's records show them. */
@@ -70,7 +84,7 @@ export function typeDescribeTool(registry: RecordTypeRegistry): McpTool {
           list_columns: described.listColumns,
           links: described.links.map((link) => ({ kind: link.kind, to: link.targetType, label: link.label })),
           linked_from: linkedFrom(registry, described.name),
-          fields: fieldsAnswer(described),
+          fields: withoutNoise(described.fieldsSchema),
         },
       })
     },

@@ -224,7 +224,7 @@ function orderFor(sort: RecordSort): readonly SQL[] {
 const LIKE_ESCAPE = '\\'
 
 /** A LIKE pattern that matches `text` anywhere, with `%`, `_` and the escape character matching themselves. Pure. */
-export function containsPattern(text: string): string {
+function containsPattern(text: string): string {
   return `%${text.replace(/[\\%_]/gu, (character) => `${LIKE_ESCAPE}${character}`)}%`
 }
 

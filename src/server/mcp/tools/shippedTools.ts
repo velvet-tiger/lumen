@@ -14,7 +14,7 @@ import { workspacesListTool } from './workspacesList.ts'
 export interface ShippedToolServices {
   readonly workspaces: Pick<WorkspaceService, 'listForActor'>
   readonly registry: RecordTypeRegistry
-  readonly records: Pick<RecordService, 'get' | 'list' | 'listOwnerCandidates' | 'listRevisions'>
+  readonly records: Pick<RecordService, 'get' | 'list' | 'ownerNames' | 'listRevisions'>
   readonly links: Pick<LinkService, 'listForRecord'>
 }
 

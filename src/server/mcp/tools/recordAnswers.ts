@@ -2,8 +2,9 @@ import { z } from 'zod'
 
 import type { RecordIssue } from '../../records/recordRules.ts'
 import type { RecordTypeRegistry } from '../../records/recordTypes.ts'
-import type { LinkEndView, LinkView, RecordLinks } from '../../services/links.ts'
-import type { OwnerCandidateView, RecordTagView } from '../../services/records.ts'
+import type { LinkEndView, LinkRefusal, LinkView, RecordLinks } from '../../services/links.ts'
+import { RECORD_TITLE_MAX_CHARACTERS } from '../../services/records.ts'
+import type { RecordRefusal, RecordTagView } from '../../services/records.ts'
 
 /**
  * What the MCP record tools share: the `type` argument built from the
@@ -25,12 +26,16 @@ export function typeNames(registry: RecordTypeRegistry): string {
   return registry.types.map((type) => type.name).join(', ')
 }
 
+/** A refusal from the record or link service. */
+export type ServiceRefusal = RecordRefusal | LinkRefusal
+
 /** Words for the refusals an agent can act on. Any other refusal is sent as its code. */
-const REFUSAL_WORDS: Readonly<Record<string, string>> = {
+const REFUSAL_WORDS: Readonly<Partial<Record<ServiceRefusal, string>>> = {
   not_found: 'No record with that id is available to this credential in this workspace. records_list finds records.',
   invalid_status: 'That status is not one of the type’s. type_describe lists them.',
   invalid_cursor: 'Pass back a next_cursor from the same list, with the same type and sort.',
-  invalid_title: 'The title filter needs 1 to 200 characters besides spaces.',
+  invalid_title: `The title filter needs 1 to ${RECORD_TITLE_MAX_CHARACTERS} characters besides spaces.`,
+  tag_invalid: 'This workspace has no tag with that name. Tag names match ignoring case.',
 }
 
 /**
@@ -39,7 +44,7 @@ const REFUSAL_WORDS: Readonly<Record<string, string>> = {
  * tool's own, such as `ownerId` to `owner_id`, so the agent can find the
  * argument at fault.
  */
-export function refusalText(refusal: string, issues: readonly RecordIssue[], argumentNames: Readonly<Record<string, string>> = {}): string {
+export function refusalText(refusal: ServiceRefusal, issues: readonly RecordIssue[], argumentNames: Readonly<Record<string, string>> = {}): string {
   const words = REFUSAL_WORDS[refusal]
   const head = words === undefined ? refusal : `${refusal}: ${words}`
 
@@ -61,11 +66,6 @@ export function refusalText(refusal: string, issues: readonly RecordIssue[], arg
 export interface OwnerAnswer {
   readonly id: string
   readonly name: string | null
-}
-
-/** Current Persons' names by id, from the owner candidates every member may see (decision 22). */
-export function ownerNamesById(candidates: readonly OwnerCandidateView[]): ReadonlyMap<string, string> {
-  return new Map(candidates.map((candidate) => [candidate.id, candidate.title]))
 }
 
 export function ownerAnswer(ownerId: string | null, names: ReadonlyMap<string, string>): OwnerAnswer | null {
@@ -136,18 +136,4 @@ export function linkGroups(links: RecordLinks): readonly LinkGroupAnswer[] {
   links.incoming.forEach(add)
 
   return [...groups.values()].map(({ head, records }) => ({ ...head, records }))
-}
-
-/**
- * The owner's name as the record's owner link shows it: the title of a
- * Person the caller can see, or a current Person's name at a restricted end.
- */
-export function ownerNameFromLinks(links: RecordLinks): string | null {
-  const owner = links.outgoing.find((link) => link.derived)
-
-  if (owner === undefined) {
-    return null
-  }
-
-  return owner.far.restricted ? owner.far.personName : owner.far.title
 }

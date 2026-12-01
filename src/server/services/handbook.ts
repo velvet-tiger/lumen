@@ -24,7 +24,7 @@ import { toRecordIssues } from '../records/recordRules.ts'
 import type { RecordIssue } from '../records/recordRules.ts'
 import { editorOnlyStatusesOf } from '../records/recordTypes.ts'
 import type { RecordTypeRegistry } from '../records/recordTypes.ts'
-import { findTextProblem } from '../records/textRules.ts'
+import { findTextProblem, isStorableId } from '../records/textRules.ts'
 import type { WorkspaceRole } from '../workspaceRole.ts'
 import { placePage } from './pagePlacement.ts'
 import type { PlacementRefusal } from './pagePlacement.ts'
@@ -346,6 +346,10 @@ async function reachForMove(
   pageId: string,
   expectedRevision: number,
 ): Promise<HandbookMoveOutcome | { readonly kind: 'target'; readonly target: MoveTarget }> {
+  if (!isStorableId(pageId)) {
+    return refused('not_found')
+  }
+
   const reached = await reach(dependencies, caller, workspaceSlug, 'write')
 
   if (reached.kind === 'refused') {

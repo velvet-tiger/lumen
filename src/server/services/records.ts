@@ -19,6 +19,7 @@ import {
   findRecordForPlatformAdmin,
   isFieldPosition,
   listRecords,
+  listRecordSummaries,
   ownsOtherRecords,
   RECORD_POSITION_TIME_PATTERN,
 } from '../db/recordReads.ts'
@@ -28,11 +29,21 @@ import type { NewRecordRow, RecordChanges, RecordState } from '../db/recordWrite
 import { findRevision } from '../db/revisionReads.ts'
 import type { RevisionRow } from '../db/revisionReads.ts'
 import { insertRevision } from '../db/revisionWrites.ts'
-import { findPersonIdByEmail, hasAccountWithEmail, listDirectoryPersonLinks, listDirectoryPersonNames, listOwnedRecords, namesPersonAsManager, namesPersonInFields } from '../db/personReads.ts'
+import {
+  findPersonIdByEmail,
+  hasAccountWithEmail,
+  listDirectoryPersonLinks,
+  listDirectoryPersonNames,
+  listDirectoryPersonNamesById,
+  listOwnedRecords,
+  namesPersonAsManager,
+  namesPersonInFields,
+} from '../db/personReads.ts'
 import type { PersonFieldReference } from '../db/personReads.ts'
 import { lockPersonDirectory } from '../db/personWrites.ts'
+import { TAG_NAME_MAX_CHARACTERS } from '../db/schema/index.ts'
 import { classifyTagConstraint } from '../db/tagConstraints.ts'
-import { listTagsOnRecords } from '../db/tagReads.ts'
+import { findTagByName, listTagsOnRecords } from '../db/tagReads.ts'
 import { lockTagsForShare, replaceRecordTags } from '../db/tagWrites.ts'
 import { lockActorForShare } from '../db/workspaceWrites.ts'
 import { findReachableWorkspace, loadWorkspaceScope } from '../db/workspaceScope.ts'
@@ -54,7 +65,7 @@ import { editorOnlyStatusesOf, PERSON_RECORD_TYPE } from '../records/recordTypes
 import type { RecordFields, RecordTypeDefinition, RecordTypeRegistry } from '../records/recordTypes.ts'
 import { addMonths } from '../records/reviewDate.ts'
 import { recordSlugSchema, slugFromTitle } from '../records/slug.ts'
-import { findTextProblem, multilineText, storableDateSchema, visibleText } from '../records/textRules.ts'
+import { findTextProblem, isStorableId, multilineText, storableDateSchema, visibleNameSchema, visibleText } from '../records/textRules.ts'
 import { isRealTime } from './audit.ts'
 import { placePage } from './pagePlacement.ts'
 import type { PlacementRefusal } from './pagePlacement.ts'
@@ -183,7 +194,7 @@ export type RecordRefusal =
   | 'invalid_fields'
   /** Not a `YYYY-MM-DD` date. */
   | 'invalid_review_by'
-  /** A tag is not one of the workspace's, or one being added is archived. */
+  /** A tag is not one of the workspace's, or one being added is archived. A list: no tag has the name asked for. */
   | 'tag_invalid'
   /** An archived record cannot be changed. Restore it first. */
   | 'archived'
@@ -314,6 +325,13 @@ export interface ListRecordsInput {
   /** Only records with this tag, by id. A tag the workspace does not have matches nothing, like an unknown owner. */
   readonly tag?: string
   /**
+   * Only records with this tag, by name, ignoring case, archived tags
+   * included. Not with `tag`. A name the workspace has no tag for is refused
+   * as `tag_invalid`, since an agent that guessed a name needs to know it
+   * guessed wrong (decision 84).
+   */
+  readonly tagName?: string
+  /**
    * Typed fields that must equal these values, compared as text. Needs
    * `type`, and each key must be a top-level string or boolean field of it.
    */
@@ -349,6 +367,9 @@ export interface OwnerCandidateView {
  * over. Past this, the picker needs search (LIT-32).
  */
 export const OWNER_CANDIDATES_MAX = 1_000
+
+/** The most owner ids one `ownerNames` call takes: one page of records. */
+export const OWNER_NAMES_MAX = 100
 
 /** The most owned records a Person's page lists. Past this, the page says the list is cut short. */
 export const OWNED_RECORDS_MAX = 500
@@ -396,6 +417,13 @@ export interface RecordService {
    * Company membership (`getPerson`).
    */
   readonly listOwnerCandidates: (caller: RecordCaller) => Promise<readonly OwnerCandidateView[]>
+  /**
+   * The names of these owners, by id, as the record page shows them: the
+   * title of a Person the caller can read, archived or not, and otherwise a
+   * current Person's name, which every member may see (decision 31). An id
+   * with neither is left out. At most OWNER_NAMES_MAX ids.
+   */
+  readonly ownerNames: (caller: RecordCaller, ownerIds: readonly string[]) => Promise<ReadonlyMap<string, string>>
   /** A Person's record with what they own and whether they have an account. Company members only; anyone else gets `not_found`. */
   readonly getPerson: (caller: RecordCaller, recordId: string) => Promise<RecordOutcome<PersonPage>>
   readonly update: (
@@ -513,6 +541,7 @@ const listInputSchema = z
     status: z.string().min(1).max(100).optional(),
     ownerId: idSchema.optional(),
     tag: idSchema.optional(),
+    tagName: visibleNameSchema(TAG_NAME_MAX_CHARACTERS).optional(),
     fields: z
       .record(fieldKeySchema, z.string().max(500))
       .refine((fields) => Object.keys(fields).length <= FIELD_FILTERS_MAX, { message: `Filter on at most ${FIELD_FILTERS_MAX} fields` })
@@ -908,6 +937,7 @@ export function createRecordService(dependencies: RecordServiceDependencies): Re
     list: (caller, workspaceSlug, input) => listRecordPage(dependencies, caller, workspaceSlug, input),
     listOwnerCandidates: (caller) => listOwnerCandidates(dependencies, caller),
     getPerson: (caller, recordId) => getPerson(dependencies, caller, recordId),
+    ownerNames: (caller, ownerIds) => ownerNames(dependencies, caller, ownerIds),
     update: (caller, workspaceSlug, recordId, input) => updateRecord(dependencies, caller, workspaceSlug, recordId, input),
     revert: (caller, workspaceSlug, recordId, input) => revertRecord(dependencies, caller, workspaceSlug, recordId, input),
     listRevisions: (caller, workspaceSlug, recordId, input) => listRecordRevisions(dependencies, caller, workspaceSlug, recordId, input),
@@ -1154,6 +1184,10 @@ async function getRecord(
   workspaceSlug: string,
   recordId: string,
 ): Promise<RecordOutcome<RecordView>> {
+  if (!isStorableId(recordId)) {
+    return refused('not_found')
+  }
+
   const reached = await reach(dependencies, caller, workspaceSlug, 'read')
 
   if (reached.kind === 'refused') {
@@ -1349,6 +1383,12 @@ async function listRecordPage(
     return filters
   }
 
+  const tagId = await tagFilterOf(db, reached.value, parsed.value)
+
+  if (tagId.kind === 'refused') {
+    return tagId
+  }
+
   // One more than asked for says whether there is a next page.
   const rows = await listRecords(db, reached.value.scope, reached.value.workspace.id, {
     type: type ?? null,
@@ -1356,7 +1396,7 @@ async function listRecordPage(
     status: parsed.value.status ?? null,
     excludedStatuses: filters.value.excludedStatuses,
     ownerId: parsed.value.ownerId ?? null,
-    tagId: parsed.value.tag ?? null,
+    tagId: tagId.value,
     fieldEquals: filters.value.fieldEquals,
     includeArchived: includeArchived ?? false,
     sort,
@@ -1370,6 +1410,50 @@ async function listRecordPage(
     records: await toViews(db, registry, reached.value.scope, page.map(({ row }) => row)),
     nextCursor: rows.length > limit && last !== undefined ? encodeRecordCursor(last.position) : null,
   })
+}
+
+/** The tag a list filters on, by id or by name, or null for none. A name must be one of the workspace's tags. */
+async function tagFilterOf(
+  db: Database,
+  reached: Reached,
+  input: { readonly tag?: string | undefined; readonly tagName?: string | undefined },
+): Promise<RecordOutcome<string | null>> {
+  if (input.tagName === undefined) {
+    return ok(input.tag ?? null)
+  }
+
+  if (input.tag !== undefined) {
+    return refused('invalid_input', [{ path: 'tagName', message: 'Name the tag by id or by name, not both' }])
+  }
+
+  const found = await findTagByName(db, reached.scope, reached.workspace.id, input.tagName)
+
+  return found === null ? refused('tag_invalid', [{ path: 'tagName', message: `No tag named "${input.tagName}" in this workspace` }]) : ok(found.id)
+}
+
+async function ownerNames(dependencies: RecordServiceDependencies, caller: RecordCaller, ownerIds: readonly string[]): Promise<ReadonlyMap<string, string>> {
+  const ids = [...new Set(ownerIds)].filter(isStorableId)
+
+  // A caller passes one page's owners. More is a bug in the caller, not a request to refuse.
+  if (ids.length > OWNER_NAMES_MAX) {
+    throw new Error(`ownerNames: ${ids.length} ids, more than ${OWNER_NAMES_MAX}`)
+  }
+
+  if (ids.length === 0) {
+    return new Map()
+  }
+
+  const scope = await loadWorkspaceScope(dependencies.db, caller.actor, editorOnlyStatusesOf(dependencies.registry))
+  // Like a link's far end: what the scope reaches by its title, then a current Person's name for the rest.
+  const readable = (await listRecordSummaries(dependencies.db, scope, ids)).filter((row) => row.type === PERSON_RECORD_TYPE)
+  const names = new Map(readable.map((row) => [row.id, row.title]))
+  const rest = ids.filter((id) => !names.has(id))
+
+  for (const person of await listDirectoryPersonNamesById(dependencies.db, scope, rest)) {
+    names.set(person.id, person.title)
+  }
+
+  return names
 }
 
 async function listOwnerCandidates(dependencies: RecordServiceDependencies, caller: RecordCaller): Promise<readonly OwnerCandidateView[]> {
@@ -1386,6 +1470,11 @@ async function listOwnerCandidates(dependencies: RecordServiceDependencies, call
 /** A Person's record, what they own in the workspaces the caller reaches, and whether an account signs in with their address. */
 async function getPerson(dependencies: RecordServiceDependencies, caller: RecordCaller, recordId: string): Promise<RecordOutcome<PersonPage>> {
   const { db, registry } = dependencies
+
+  if (!isStorableId(recordId)) {
+    return refused('not_found')
+  }
+
   const reached = await reach(dependencies, caller, PERSON_DIRECTORY_SLUG, 'read')
 
   if (reached.kind === 'refused') {
@@ -1437,6 +1526,10 @@ async function reachForChange(
   recordId: string,
   expectedRevision: number,
 ): Promise<RecordWriteOutcome<ChangeTarget>> {
+  if (!isStorableId(recordId)) {
+    return refused('not_found')
+  }
+
   const reached = await reach(dependencies, caller, workspaceSlug, 'write')
 
   if (reached.kind === 'refused') {
@@ -1849,6 +1942,10 @@ async function reachHistory(
   caller: RecordCaller,
   location: { readonly workspaceSlug: string; readonly recordId: string },
 ): Promise<RecordOutcome<{ readonly scope: WorkspaceScope; readonly workspaceId: string; readonly recordId: string }>> {
+  if (!isStorableId(location.recordId)) {
+    return refused('not_found')
+  }
+
   const reached = await reach({ db, registry: dependencies.registry }, caller, location.workspaceSlug, 'read')
 
   if (reached.kind === 'refused') {
@@ -1948,6 +2045,11 @@ async function hardDeleteRecord(
   }
 
   const expectedRevision = parsed.value.expectedRevision
+
+  if (!isStorableId(recordId)) {
+    return refused('not_found')
+  }
+
   const refusal = deleteRefusal(await findRecordForPlatformAdmin(db, recordId), expectedRevision)
 
   if (refusal !== null) {
