@@ -397,6 +397,38 @@ describe('listing with filters and sorts', () => {
     expect(byReview.slice(3).sort()).toEqual([alpha, echo].sort())
   })
 
+  it('finds records by part of the title, ignoring case, with % and _ and \\ matching themselves (LIT-38)', async () => {
+    const t = await team('list-title')
+    const elsewhere = await team('list-title-elsewhere')
+    const records = service()
+    const make = async (title: string) => okValue(await records.create(t.editor, t.workspace.slug, testNote(t, { title }))).id
+    const hosting = await make('Acme Hosting')
+    const mail = await make('acme mail')
+    const percent = await make('100% uptime')
+    const underscore = await make('snake_case vendor')
+    const backslash = await make('C:\\backups')
+    await make('Other vendor')
+    okValue(await records.create(elsewhere.editor, elsewhere.workspace.slug, testNote(elsewhere, { title: 'Acme elsewhere' })))
+    const ids = async (title: string) =>
+      okValue(await records.list(t.viewer, t.workspace.slug, { type: 'test_note', title, sort: 'title' })).records.map((row) => row.id)
+
+    expect(await ids('ACME')).toEqual([hosting, mail])
+    expect(await ids('  hosting ')).toEqual([hosting])
+    expect(await ids('%')).toEqual([percent])
+    expect(await ids('e_c')).toEqual([underscore])
+    expect(await ids('_')).toEqual([underscore])
+    expect(await ids('\\b')).toEqual([backslash])
+    expect(await ids('no such title')).toEqual([])
+  })
+
+  it('refuses a title filter that is blank or too long (LIT-38)', async () => {
+    const t = await team('list-title-refuse')
+    const records = service()
+
+    expect(refusalOf(await records.list(t.viewer, t.workspace.slug, { type: 'test_note', title: '   ' }))).toBe('invalid_title')
+    expect(refusalOf(await records.list(t.viewer, t.workspace.slug, { type: 'test_note', title: 'x'.repeat(201) }))).toBe('invalid_title')
+  })
+
   it('refuses a cursor from a page in another order', async () => {
     const t = await team('list-sort-cursor')
     const records = service()

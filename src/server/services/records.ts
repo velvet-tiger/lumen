@@ -303,6 +303,11 @@ export interface RevertRecordInput extends Provenance {
 
 export interface ListRecordsInput {
   readonly type?: string
+  /**
+   * Only records whose title holds this text, ignoring case. Trimmed first,
+   * and refused when nothing is left. `%`, `_` and `\` match themselves.
+   */
+  readonly title?: string
   readonly status?: string
   /** Only records this Person owns. */
   readonly ownerId?: string
@@ -504,6 +509,7 @@ export const RECORD_CURSOR_MAX_CHARACTERS = Math.ceil(((RECORD_TITLE_MAX_CHARACT
 const listInputSchema = z
   .object({
     type: typeNameSchema.optional(),
+    title: z.string().trim().min(1).max(RECORD_TITLE_MAX_CHARACTERS).optional(),
     status: z.string().min(1).max(100).optional(),
     ownerId: idSchema.optional(),
     tag: idSchema.optional(),
@@ -1346,6 +1352,7 @@ async function listRecordPage(
   // One more than asked for says whether there is a next page.
   const rows = await listRecords(db, reached.value.scope, reached.value.workspace.id, {
     type: type ?? null,
+    titleContains: parsed.value.title ?? null,
     status: parsed.value.status ?? null,
     excludedStatuses: filters.value.excludedStatuses,
     ownerId: parsed.value.ownerId ?? null,

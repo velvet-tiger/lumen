@@ -100,6 +100,7 @@ const systemFieldsSchema = z
 
 export const SYSTEM_TYPE: RecordTypeDefinition = {
   name: 'system',
+  description: 'Something we build and deploy for a Project, such as an app or a service. The asset register.',
   fields: systemFieldsSchema,
   statuses: ['planned', 'building', 'live', 'deprecated', 'retired'],
   // A yearly check that the asset register entry is still right. A proposal to confirm.

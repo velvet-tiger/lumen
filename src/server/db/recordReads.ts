@@ -70,6 +70,8 @@ export interface RecordFieldEquals {
 export interface RecordPageQuery {
   /** Only records of this type, or every type when null. */
   readonly type: string | null
+  /** Only records whose title holds this text, ignoring case, or every title when null. Matched literally: no wildcards. */
+  readonly titleContains: string | null
   readonly status: string | null
   /** Statuses to leave out, such as a type's hidden ones. Empty: none. */
   readonly excludedStatuses: readonly string[]
@@ -219,11 +221,23 @@ function orderFor(sort: RecordSort): readonly SQL[] {
   }
 }
 
+const LIKE_ESCAPE = '\\'
+
+/** A LIKE pattern that matches `text` anywhere, with `%`, `_` and the escape character matching themselves. Pure. */
+export function containsPattern(text: string): string {
+  return `%${text.replace(/[\\%_]/gu, (character) => `${LIKE_ESCAPE}${character}`)}%`
+}
+
 function pageConditions(scope: WorkspaceScope, workspaceId: string, query: RecordPageQuery): SQL | undefined {
   const parts: SQL[] = [withinScope(scope, record, workspaceId)]
 
   if (query.type !== null) {
     parts.push(eq(record.type, query.type))
+  }
+
+  if (query.titleContains !== null) {
+    // A parameter, with the pattern's own characters escaped, so the caller's text never acts as a wildcard.
+    parts.push(sql`${record.title} ilike ${containsPattern(query.titleContains)} escape ${LIKE_ESCAPE}`)
   }
 
   if (query.status !== null) {

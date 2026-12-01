@@ -29,6 +29,7 @@ import type { TestWorkspace } from './workspaces.ts'
 /** A type with a classification and a required owner, fields with one required and one optional value, and links to Persons and to other notes. */
 export const TEST_NOTE_TYPE: RecordTypeDefinition = {
   name: 'test_note',
+  description: 'A note for tests.',
   fields: z
     .object({
       topic: z.string().min(1),
@@ -48,6 +49,7 @@ export const TEST_NOTE_TYPE: RecordTypeDefinition = {
 /** A stand-in Person, the type every owner must have. No classification, no owner. */
 export const TEST_PERSON_TYPE: RecordTypeDefinition = {
   name: PERSON_RECORD_TYPE,
+  description: 'A stand-in Person for tests.',
   fields: z.object({ role: z.string() }).strict(),
   statuses: ['current', 'former'],
   reviewIntervalMonths: 12,
@@ -62,6 +64,7 @@ export const TEST_PERSON_TYPE: RecordTypeDefinition = {
  */
 export const TEST_EVENT_TYPE: RecordTypeDefinition = {
   name: 'test_event',
+  description: 'An event for tests.',
   fields: z
     .object({
       startsOn: storableDateSchema.optional(),

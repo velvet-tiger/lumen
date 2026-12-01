@@ -96,6 +96,7 @@ const personFieldsSchema = z
 
 export const PERSON_TYPE: RecordTypeDefinition = {
   name: PERSON_RECORD_TYPE,
+  description: 'One of our internal people. Persons live in the Company workspace, and every record owner is a Person. Holds no HR data.',
   fields: personFieldsSchema,
   statuses: ['active', 'left'],
   // A proposal, still to confirm: once a year is enough to catch a change of email or someone who has left.

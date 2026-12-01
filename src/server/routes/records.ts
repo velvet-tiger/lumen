@@ -26,6 +26,7 @@ import { WORKSPACES_PATH } from './workspaces.ts'
  *   GET   /v1/owner-candidates                             Persons the caller may choose as an owner
  *   GET   /v1/people/:id                                   a Person, what they own and whether an account matches
  *   GET   /v1/workspaces/:slug/records                     a page of records; `tag=<id>` keeps those with that tag;
+ *                                                          `title=<text>` keeps titles holding the text, ignoring case;
  *                                                          `sort=field:<name>` sorts on a type's sortable date field;
  *                                                          `includeHidden=true` shows a type's hidden statuses
  *   POST  /v1/workspaces/:slug/records                     create one; a page may name `parentId`
@@ -186,6 +187,8 @@ const changesBodySchema = z
 const listQuerySchema = z
   .object({
     type: z.string().max(100).optional(),
+    // The service trims it and checks its length.
+    title: z.string().max(500).optional(),
     status: z.string().max(100).optional(),
     owner: z.string().max(200).optional(),
     tag: z.string().max(200).optional(),
@@ -392,6 +395,7 @@ export function listInputFromQuery(pairs: Iterable<readonly [string, string]>): 
 
   return {
     ...(query.type === undefined ? {} : { type: query.type }),
+    ...(query.title === undefined ? {} : { title: query.title }),
     ...(query.status === undefined ? {} : { status: query.status }),
     ...(query.owner === undefined ? {} : { ownerId: query.owner }),
     ...(query.tag === undefined ? {} : { tag: query.tag }),

@@ -324,14 +324,14 @@ Proposed tools:
 |---|---|
 | `lumen_guide` | Returns how to use Lumen: types, conventions, what not to store, how to cite sources. Also exposed as an MCP resource |
 | `workspaces_list` | Workspaces this credential can reach |
-| `types_list`, `type_describe` | Record types and their field schemas |
-| `search` | Full-text search with filters |
-| `records_list` | Filtered list of one type |
-| `record_get` | One record, with links and Kelpie refs |
+| `types_list`, `type_describe` | Record types, what each is for, and their field schemas. Built (LIT-38) |
+| `search` | Full-text search with filters. Waits for LIT-32 (decision 82) |
+| `records_list` | Filtered list of one type, including by part of the title. Built (LIT-38) |
+| `record_get` | One record, with links and Kelpie refs. Built with links (LIT-38); Kelpie refs come with LIT-58 |
 | `record_create`, `record_update` | Update needs `expected_revision`. Both take `change_summary` and `sources` |
 | `record_archive` | Soft delete only. No hard delete over MCP |
 | `link_create`, `link_delete` | |
-| `record_history` | Revisions of a record |
+| `record_history` | Revisions of a record. Built (LIT-38) |
 | `review_queue` | Records past review date, renewals due, pending proposals |
 | `record_verify` | Marks a record checked and still correct, and sets the next review date |
 
@@ -536,6 +536,10 @@ L1 and L2 can overlap: an early read-only MCP server helps seed content.
 | 77 | **Every workspace-scoped MCP tool takes `workspace_id`, for every credential**, not only one that reaches several workspaces. An unknown id and an unreachable id get the same answer. `workspaces_list` gives the ids (LIT-37, §7.3, ADR-0016) |
 | 78 | **MCP reads record no audit entry.** Each tool call writes one log line with ids only (LIT-37, §5.6, ADR-0016) |
 | 79 | **`workspaces_list` gives each workspace's id, slug, name and the credential's role there.** For an API key that is the lower of the key's role and its person's role (LIT-37, §7.3, ADR-0015) |
+| 80 | **Every record type declares a short description in the registry**, and the registry refuses a blank one. `types_list`, the MCP tool descriptions and the types API show it (LIT-38, §5, §7.3) |
+| 81 | **A record list filters by part of the title**, ignoring case, with `%`, `_` and `\` matching themselves. `title` in the service and on `records_list`, `title=` on the REST list (LIT-38, §7.3) |
+| 82 | **The MCP `search` tool waits for full-text search (LIT-32).** Until then `records_list` with `title` finds a record by name (LIT-38, §6, §7.3) |
+| 83 | **MCP tools answer with compact JSON as text only**, with no `structuredContent` and no `outputSchema`, since agents pay for every token. Keys are short and in snake_case (LIT-38, §7.3) |
 
 ### To decide
 

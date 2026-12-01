@@ -41,6 +41,7 @@ const projectFieldsSchema = z
 
 export const PROJECT_TYPE: RecordTypeDefinition = {
   name: 'project',
+  description: 'Something we run or operate, such as a service or a programme of work. Systems are built and deployed for a Project.',
   fields: projectFieldsSchema,
   statuses: ['idea', 'active', 'paused', 'retired'],
   // The plan sets no interval for projects. A yearly check that a project's

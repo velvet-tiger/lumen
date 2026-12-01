@@ -44,6 +44,7 @@ const pageFieldsSchema = z
 
 export const PAGE_TYPE: RecordTypeDefinition = {
   name: PAGE_RECORD_TYPE,
+  description: 'A handbook page, such as a policy, procedure or guide. Pages nest into the handbook tree.',
   fields: pageFieldsSchema,
   statuses: [PAGE_DRAFT_STATUS, 'published'],
   // A yearly check that a handbook page is still right. A proposal to confirm.
