@@ -377,7 +377,7 @@ We use **Kelpie Cloud** (decided), which runs on Fly.io in Sydney (`kelpie/docs/
 - **Optimistic concurrency.** Writes carry the revision they were based on. A stale write fails with the current version, so an agent re-reads rather than overwrites.
 - **Review dates and verification.** Each type has a default review interval (for example vendors 6 months, policies 12 months). `review_queue` lists what is due. A scheduled agent can work the queue and call `record_verify` or propose changes.
 - **Proposals.** Per workspace and type, agent writes can land as a **proposal** that an editor approves in the UI, instead of a direct change. Proposed default: proposals for Page kind "policy" and for Person; direct writes for everything else. Decision D5.
-- **Guardrails.** No hard delete over MCP. A content check rejects obvious secrets (API key patterns, private keys) and flags likely patient identifiers. Rate limits per credential.
+- **Guardrails.** No hard delete over MCP. A content check rejects obvious secrets (API key patterns, private keys) and flags likely patient identifiers. Rate limits per credential, tighter for writes (decisions 80 to 82, ADR-0017).
 - **Discoverability.** `lumen_guide`, `types_list` and `type_describe` mean an agent can work out the model without reading the code.
 
 ### 9.2 Agents build and maintain the code
@@ -525,7 +525,7 @@ L1 and L2 can overlap: an early read-only MCP server helps seed content.
 | 66 | **A key's rights are its role's rights in its workspace.** Scopes, which plan §3 mentions, are not built (LIT-36, ADR-0014) |
 | 67 | **Keys reach the record, link, tag and handbook routes, and the type list, owner candidates and link targets those routes need.** Every other route keeps the session cookie (LIT-36, ADR-0014) |
 | 68 | **A key's secret is stored as a hash only.** Lumen keeps the last four characters for lists. A hash is not the credential, so AGENTS.md's rule against holding credentials allows it (LIT-36, ADR-0014) |
-| 69 | **No per-key request limit until LIT-43.** The plugin's default limit of 10 requests a day is off (LIT-36, ADR-0014) |
+| 69 | **No per-key request limit until LIT-43.** The plugin's default limit of 10 requests a day is off (LIT-36, ADR-0014). Lumen's own per-credential limits replace this (decision 80) |
 | 70 | **LIT-7 and LIT-25 do not block LIT-36.** The API key part of LIT-7 is covered by the spike, and keys need neither the OpenAPI document nor idempotency keys (LIT-36) |
 | 71 | **API keys belong to a person.** A key is the person's credential, so it goes when the person goes, and it follows their access. Migration 0019 moves keys from workspaces to people (LIT-36, ADR-0015) |
 | 72 | **A key acts for its person in every workspace they are in, at the lower of the key's role and the person's role there.** The key's role is a ceiling of editor or viewer, so a key never grants more than its person has (LIT-36, ADR-0015) |
@@ -536,6 +536,9 @@ L1 and L2 can overlap: an early read-only MCP server helps seed content.
 | 77 | **Every workspace-scoped MCP tool takes `workspace_id`, for every credential**, not only one that reaches several workspaces. An unknown id and an unreachable id get the same answer. `workspaces_list` gives the ids (LIT-37, §7.3, ADR-0016) |
 | 78 | **MCP reads record no audit entry.** Each tool call writes one log line with ids only (LIT-37, §5.6, ADR-0016) |
 | 79 | **`workspaces_list` gives each workspace's id, slug, name and the credential's role there.** For an API key that is the lower of the key's role and its person's role (LIT-37, §7.3, ADR-0015) |
+| 80 | **Rate limits count per credential, in process memory, over a one-minute window.** An API key and an OAuth grant: 120 requests and 30 writes a minute. A signed-in person, across their sessions: 600 requests and 120 writes. A write also counts as a request. Over a limit: 429 with `Retry-After` (LIT-43, §9.1, ADR-0017) |
+| 81 | **The first refused request of each window writes one `rate_limit.exceeded` audit entry** per credential and limit. Later refusals in that window are logged only (LIT-43, §9.1, ADR-0017) |
+| 82 | **Rate limits are constants in code**, not configuration (LIT-43, ADR-0017) |
 
 ### To decide
 
