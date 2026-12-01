@@ -57,6 +57,39 @@ export function ConnectedAppsPage() {
   )
 }
 
+const secondFormat = new Intl.DateTimeFormat(undefined, { dateStyle: 'medium', timeStyle: 'medium' })
+
+/** A connection's name for its Revoke button and dialog: the app, its access, its workspaces and when it was made. Pure. */
+function connectionLabel(connection: OAuthConnection, time: (iso: string) => string): string {
+  const name = connection.client.name ?? 'Unnamed app'
+  const access = connection.access === 'write' ? 'Read and write' : 'Read'
+  const workspaces = connection.workspaces.length === 0 ? 'no workspaces' : connection.workspaces.map((workspace) => workspace.name).join(', ')
+
+  return `${name} (${access}: ${workspaces}), connected ${time(connection.createdAt)}`
+}
+
+/**
+ * Each connection's label, unique where it can be: two connections with the
+ * same app, access and workspaces made in the same minute get the time to the
+ * second. Pure.
+ */
+function connectionLabels(connections: readonly OAuthConnection[]): ReadonlyMap<string, string> {
+  const byMinute = connections.map((connection) => [connection.id, connectionLabel(connection, formatDate)] as const)
+  const counts = new Map<string, number>()
+
+  for (const [, label] of byMinute) {
+    counts.set(label, (counts.get(label) ?? 0) + 1)
+  }
+
+  return new Map(
+    byMinute.map(([id, label]) => {
+      const connection = connections.find((candidate) => candidate.id === id)
+
+      return [id, (counts.get(label) ?? 0) > 1 && connection !== undefined ? connectionLabel(connection, (iso) => secondFormat.format(new Date(iso))) : label]
+    }),
+  )
+}
+
 /** What a revoke notice adds when the person has other live connections to the same app. Pure. */
 function othersNotice(name: string, others: number): string {
   if (others === 0) {
@@ -70,6 +103,7 @@ type Reported = { readonly onChanged: (message: string) => void; readonly onFail
 
 function ConnectionTable({ connections, onChanged, onFailed }: { readonly connections: readonly OAuthConnection[] } & Reported) {
   const { busy, run } = useInFlight()
+  const labels = connectionLabels(connections)
 
   return (
     <Table>
@@ -91,7 +125,7 @@ function ConnectionTable({ connections, onChanged, onFailed }: { readonly connec
         {connections.map((connection) => {
           const name = connection.client.name ?? 'Unnamed app'
           const access = connection.access === 'write' ? 'Read and write' : 'Read'
-          const label = `${name} (${access}), connected ${formatDate(connection.createdAt)}`
+          const label = labels.get(connection.id) ?? name
           const others = connections.filter((other) => other.id !== connection.id && other.client.clientId === connection.client.clientId && other.status === 'live').length
           const revoke = (): Promise<void> =>
             run(connection.id, async () => {

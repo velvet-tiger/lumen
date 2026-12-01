@@ -10,6 +10,7 @@ import { reinstateAccess, revokeAccess } from '../auth/revocation.ts'
 import { auditEntry, record, user, idempotencyKey, oauthRefreshToken, oauthClient, oauthClientResource, verification, oauthAccessToken, oauthConnection, oauthConnectionWorkspace, oauthConsent, workspaceMember } from '../db/schema/index.ts'
 import { auditEntriesAbout, auditEntriesBy, failAuditEntries } from '../testing/audit.ts'
 import { createInvitation } from '../auth/invitations.ts'
+import { findPostgresError } from '../db/workspaceConstraints.ts'
 import { codeWasIssued, createOAuthConnectionService } from '../services/oauthConnections.ts'
 import type { OAuthAuthority } from '../auth/createAuth.ts'
 import type { Database } from '../db/connection.ts'
@@ -1397,6 +1398,8 @@ describe('after the owner decisions, review fixes (LIT-44)', () => {
     })
 
     expect(revoked.status).toBe(200)
+    // A's own access token, linked to that refresh token, ends with it.
+    expect((await callTool(app, a.tokens.access_token, 'workspaces_list')).status).toBe(401)
     expect(await workspacesReached(app, b.tokens.access_token)).toEqual([{ id: second.id, role: 'viewer' }])
     expect((await tokenRequest(app, { grant_type: 'refresh_token', refresh_token: b.tokens.refresh_token ?? '', client_id: a.clientId, resource: TEST_MCP_RESOURCE })).status).toBe(200)
   })
@@ -1487,7 +1490,15 @@ describe('after the owner decisions, review fixes (LIT-44)', () => {
     const person = await signInPerson(database.db, app, 'oauth-bound-check')
     const clientId = await registerClient(app)
 
-    await expect(database.db.insert(oauthConnection).values({ id: `unbound-${clientId}`, accountId: person.accountId, clientId, access: 'read', createdAt: new Date() })).rejects.toThrow()
+    const refusal = await database.db
+      .insert(oauthConnection)
+      .values({ id: `unbound-${clientId}`, accountId: person.accountId, clientId, access: 'read', createdAt: new Date() })
+      .then(
+        () => null,
+        (error: unknown) => findPostgresError(error),
+      )
+    expect(refusal?.code).toBe('23514')
+    expect(refusal?.constraint_name).toBe('oauth_connection_bound_check')
     await database.db.insert(oauthConnection).values({ id: `revoked-${clientId}`, accountId: person.accountId, clientId, access: 'read', createdAt: new Date(), revokedAt: new Date() })
   })
 })

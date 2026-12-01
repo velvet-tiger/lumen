@@ -2,7 +2,7 @@ import { randomUUID } from 'node:crypto'
 import { readFile } from 'node:fs/promises'
 import { join } from 'node:path'
 
-import { eq, sql } from 'drizzle-orm'
+import { eq, sql, TransactionRollbackError } from 'drizzle-orm'
 import { afterAll, beforeAll, describe, expect, it } from 'vitest'
 
 import { connectTestDatabase } from '../testing/database.ts'
@@ -10,7 +10,7 @@ import type { TestDatabase } from '../testing/database.ts'
 import { silentLogger } from '../testing/logger.ts'
 import { createTestWorkspace } from '../testing/workspaces.ts'
 import { MIGRATIONS_FOLDER, runMigrations } from './migrations.ts'
-import { record, recordRevision, recordTag, tag } from './schema/index.ts'
+import { oauthAccessToken, oauthClient, oauthConnection, oauthRefreshToken, record, recordRevision, recordTag, tag, user } from './schema/index.ts'
 
 let database: TestDatabase
 
@@ -170,5 +170,82 @@ describe('revisions (migration 0015)', () => {
         createdAt: updatedAt,
       }),
     ])
+  })
+})
+
+describe('OAuth connection data fixes (migrations 0026 and 0027, LIT-44)', () => {
+  /** A migration's statements, as the migrator splits them, less any that `skip` matches. */
+  async function statementsOf(file: string, skip: (statement: string) => boolean = () => false): Promise<readonly string[]> {
+    const migration = await readFile(join(MIGRATIONS_FOLDER, file), 'utf8')
+
+    return migration
+      .split('--> statement-breakpoint')
+      .map((statement) => statement.trim())
+      .filter((statement) => statement.length > 0 && !skip(statement))
+  }
+
+  it('revokes live code-less connections, and keeps only tokens a live connection’s code issued', async () => {
+    const fix0026 = await statementsOf('0026_oauth_connection_bound.sql', (statement) => statement.includes('ADD CONSTRAINT'))
+    const fix0027 = await statementsOf('0027_oauth_tokens_bound_by_code.sql')
+    const id = (label: string) => `${label}-${randomUUID()}`
+    const accountId = id('account')
+    const clientId = id('client')
+    const connection = { liveUnbound: id('live-unbound'), revokedUnbound: id('revoked-unbound'), liveBound: id('live-bound'), revokedBound: id('revoked-bound') }
+    const codes = { live: id('code-live'), revoked: id('code-revoked') }
+    const tokens = { unbound: id('token-unbound'), revokedConnection: id('token-revoked'), bound: id('token-bound') }
+    const revokedAt = new Date('2026-11-30T00:00:00Z')
+    const observed: Record<string, unknown> = {}
+
+    // Run on the shared test database inside a transaction, then roll back, so no other row is changed for good.
+    await database.db
+      .transaction(async (tx) => {
+        // Seeding a live code-less row needs the CHECK off, as before 0026.
+        await tx.execute(sql`alter table oauth_connection drop constraint oauth_connection_bound_check`)
+        await tx.insert(user).values({ id: accountId, name: 'Migration', email: `${accountId}@example.com` })
+        await tx.insert(oauthClient).values({ id: clientId, clientId, redirectUris: ['http://127.0.0.1:1/cb'] })
+        await tx.insert(oauthConnection).values([
+          { id: connection.liveUnbound, accountId, clientId, access: 'read', createdAt: revokedAt },
+          { id: connection.revokedUnbound, accountId, clientId, access: 'read', createdAt: revokedAt, revokedAt },
+          { id: connection.liveBound, accountId, clientId, access: 'read', createdAt: revokedAt, authorizationCodeId: codes.live },
+          { id: connection.revokedBound, accountId, clientId, access: 'read', createdAt: revokedAt, revokedAt, authorizationCodeId: codes.revoked },
+        ])
+        const token = (tokenId: string, authorizationCodeId: string | null) => ({ id: tokenId, token: tokenId, clientId, userId: accountId, authorizationCodeId, scopes: ['lumen:read'] })
+        await tx.insert(oauthRefreshToken).values([token(tokens.unbound, null), token(tokens.revokedConnection, codes.revoked), token(tokens.bound, codes.live)])
+        await tx.insert(oauthAccessToken).values([token(tokens.unbound, null), token(tokens.revokedConnection, codes.revoked), token(tokens.bound, codes.live)])
+
+        for (const statement of fix0026) {
+          await tx.execute(sql.raw(statement))
+        }
+
+        // 0026 deletes by person and client: this pair has a bound connection, so the revoked connection's tokens survive it.
+        observed.after0026 = (await tx.select({ id: oauthRefreshToken.id }).from(oauthRefreshToken).where(eq(oauthRefreshToken.clientId, clientId))).map((row) => row.id).sort()
+
+        for (const statement of fix0027) {
+          await tx.execute(sql.raw(statement))
+        }
+
+        observed.connections = await tx
+          .select({ id: oauthConnection.id, revokedAt: oauthConnection.revokedAt })
+          .from(oauthConnection)
+          .where(eq(oauthConnection.clientId, clientId))
+        observed.refresh = (await tx.select({ id: oauthRefreshToken.id }).from(oauthRefreshToken).where(eq(oauthRefreshToken.clientId, clientId))).map((row) => row.id)
+        observed.access = (await tx.select({ id: oauthAccessToken.id }).from(oauthAccessToken).where(eq(oauthAccessToken.clientId, clientId))).map((row) => row.id)
+        tx.rollback()
+      })
+      .catch((error: unknown) => {
+        // The rollback above ends the transaction on purpose.
+        if (!(error instanceof TransactionRollbackError)) {
+          throw error
+        }
+      })
+
+    const byId = new Map((observed.connections as { id: string; revokedAt: Date | null }[]).map((row) => [row.id, row.revokedAt]))
+    expect(byId.get(connection.liveUnbound)).not.toBeNull()
+    expect(byId.get(connection.revokedUnbound)).toEqual(revokedAt)
+    expect(byId.get(connection.liveBound)).toBeNull()
+    expect(byId.get(connection.revokedBound)).toEqual(revokedAt)
+    expect(observed.after0026).toEqual([tokens.bound, tokens.revokedConnection, tokens.unbound].sort())
+    expect(observed.refresh).toEqual([tokens.bound])
+    expect(observed.access).toEqual([tokens.bound])
   })
 })

@@ -123,10 +123,13 @@ export interface OAuthConnectionView {
   readonly createdAt: Date
   readonly lastUsedAt: Date | null
   /**
-   * `live` while any token or unexchanged code of the connection can still
-   * be used; `ended` once none can, such as after the plugin ended its
-   * refresh tokens or they expired. An ended connection reaches nothing, and
-   * revoking it removes it from the list.
+   * `live` while the connection has an unexpired, unrevoked access or refresh
+   * token, or an unexchanged code; `ended` once it has none, such as after
+   * the plugin ended its refresh tokens or they expired. An ended connection
+   * reaches nothing, and revoking it removes it from the list. Live is a
+   * hint: `/mcp` may still refuse every token of a live connection, such as
+   * one without `offline_access` whose browser session ended, one for the
+   * wrong resource, one bound to a key (`cnf`), or one of a disabled client.
    */
   readonly status: 'live' | 'ended'
 }

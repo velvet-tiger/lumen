@@ -180,10 +180,10 @@ describe('the connected apps page', () => {
     expect(within(row).getByText('Alpha')).toBeInTheDocument()
 
     api.on('GET', '/v1/oauth/connections', () => Response.json({ connections: [] }))
-    await user.click(within(row).getByRole('button', { name: /^Revoke Claude \(Read\), connected /u }))
+    await user.click(within(row).getByRole('button', { name: /^Revoke Claude \(Read: Alpha\), connected /u }))
     await user.click(await screen.findByRole('button', { name: 'Revoke' }))
 
-    expect(await screen.findByText(/^Revoked Claude \(Read\), connected .*\.$/u)).toBeInTheDocument()
+    expect(await screen.findByText(/^Revoked Claude \(Read: Alpha\), connected .*\.$/u)).toBeInTheDocument()
     expect(api.sent('DELETE', '/v1/oauth/connections/conn-1')).toHaveLength(1)
     expect(await screen.findByText('You have not connected any apps.')).toBeInTheDocument()
   })
@@ -214,16 +214,43 @@ describe('several connections to one app (LIT-44 owner decision 2)', () => {
     expect(within(rows[1] as HTMLElement).getByText('Read')).toBeInTheDocument()
     expect(within(rows[1] as HTMLElement).getByText('Alpha')).toBeInTheDocument()
 
-    const revokeButtons = screen.getAllByRole('button', { name: /^Revoke Claude \((Read|Read and write)\), connected /u })
+    const revokeButtons = screen.getAllByRole('button', { name: /^Revoke Claude \((Read: Alpha|Read and write: Beta)\), connected /u })
     expect(new Set(revokeButtons.map((button) => button.getAttribute('aria-label'))).size).toBe(2)
     await user.click(revokeButtons[0] as HTMLElement)
     // The confirm dialog names the chosen connection: its access and when it was made.
-    expect(await screen.findByRole('dialog', { name: /^Revoke Claude \(Read and write\), connected .*\?$/u })).toBeInTheDocument()
+    expect(await screen.findByRole('dialog', { name: /^Revoke Claude \(Read and write: Beta\), connected .*\?$/u })).toBeInTheDocument()
     await user.click(await screen.findByRole('button', { name: 'Revoke' }))
 
-    expect(await screen.findByText(/^Revoked Claude \(Read and write\), connected .*\. Your other connection to Claude still works\.$/u)).toBeInTheDocument()
+    expect(await screen.findByText(/^Revoked Claude \(Read and write: Beta\), connected .*\. Your other connection to Claude still works\.$/u)).toBeInTheDocument()
     expect(api.sent('DELETE', '/v1/oauth/connections/conn-write')).toHaveLength(1)
     expect(api.sent('DELETE', '/v1/oauth/connections/conn-read')).toHaveLength(0)
+  })
+})
+
+describe('two connections that look alike (LIT-44)', () => {
+  it('gives each its own label and dialog title, to the second when made in the same minute', async () => {
+    const base = {
+      client: { clientId: 'abc', name: 'Claude', host: 'claude.ai', logoUri: null },
+      access: 'write',
+      workspaces: [
+        { id: 'ws-1', slug: 'alpha', name: 'Alpha' },
+        { id: 'ws-2', slug: 'beta', name: 'Beta' },
+      ],
+      lastUsedAt: null,
+      status: 'live',
+    }
+    stubApi({
+      'GET /v1/oauth/connections': () =>
+        Response.json({ connections: [{ ...base, id: 'later', createdAt: '2026-11-01T10:00:41.000Z' }, { ...base, id: 'earlier', createdAt: '2026-11-01T10:00:07.000Z' }] }),
+    })
+    const { user } = renderApp(fakeSessionSource({ session }), '/account/connected-apps')
+
+    const buttons = await screen.findAllByRole('button', { name: /^Revoke Claude \(Read and write: Alpha, Beta\), connected /u })
+    const labels = buttons.map((button) => button.getAttribute('aria-label') ?? '')
+    expect(new Set(labels).size).toBe(2)
+
+    await user.click(buttons[1] as HTMLElement)
+    expect(await screen.findByRole('dialog', { name: `${labels[1] ?? ''}?` })).toBeInTheDocument()
   })
 })
 
