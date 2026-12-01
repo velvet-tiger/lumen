@@ -9,6 +9,7 @@ import { recordArchiveTool } from './recordArchive.ts'
 import { recordCreateTool } from './recordCreate.ts'
 import { recordGetTool } from './recordGet.ts'
 import { recordHistoryTool } from './recordHistory.ts'
+import { recordLinkHistoryTool } from './recordLinkHistory.ts'
 import { recordsListTool } from './recordsList.ts'
 import { recordUpdateTool } from './recordUpdate.ts'
 import { typeDescribeTool } from './typeDescribe.ts'
@@ -20,7 +21,7 @@ export interface ShippedToolServices {
   readonly workspaces: Pick<WorkspaceService, 'listForActor'>
   readonly registry: RecordTypeRegistry
   readonly records: Pick<RecordService, 'get' | 'list' | 'ownerNames' | 'listRevisions' | 'createIdempotent' | 'update' | 'archive'>
-  readonly links: Pick<LinkService, 'listForRecord' | 'create' | 'remove'>
+  readonly links: Pick<LinkService, 'listForRecord' | 'create' | 'remove' | 'listChanges'>
 }
 
 /**
@@ -36,6 +37,7 @@ export function shippedMcpTools(services: ShippedToolServices): readonly McpTool
     recordsListTool(services.registry, services.records),
     recordGetTool(services.records, services.links),
     recordHistoryTool(services.records),
+    recordLinkHistoryTool(services.links),
     // Write tools (LIT-39). Each is not read-only, so each call counts against the write limit (LIT-43).
     recordCreateTool(services.registry, services.records, services.links),
     recordUpdateTool(services.records, services.links),

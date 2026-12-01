@@ -10,11 +10,21 @@ import type { NoticeValue } from '../components/Notice.tsx'
 import { ReadStatus } from '../components/ReadStatus.tsx'
 import { Button } from '../components/ui/button.tsx'
 import type { FieldControl } from './fieldControls.ts'
-import { actorLabel, hiddenRevisionsLabel, isLinkSource, surfaceLabel } from './historyLabels.ts'
-import { fetchRevisions, revertRecord } from './recordApi.ts'
-import type { LumenRecord, OwnerCandidate, RevisionSummary } from './recordApi.ts'
+import {
+  actorLabel,
+  DELETED_FAR_END_LABEL,
+  HIDDEN_LINK_PROVENANCE_LABEL,
+  hiddenRevisionsLabel,
+  isLinkSource,
+  linkChangeActionLabel,
+  NO_LINK_CHANGES_LABEL,
+  surfaceLabel,
+} from './historyLabels.ts'
+import { FarEnd } from './LinksPanel.tsx'
+import { fetchLinkChanges, fetchRevisions, revertRecord } from './recordApi.ts'
+import type { LinkChange, LumenRecord, OwnerCandidate, RevisionSummary } from './recordApi.ts'
 import { formatTime } from './recordLabels.ts'
-import { recordRefusalMessage, revertRefusalMessage } from './recordMessages.ts'
+import { linkRefusalMessage, recordRefusalMessage, revertRefusalMessage } from './recordMessages.ts'
 import { RevisionCompare } from './RevisionCompare.tsx'
 
 interface HistoryProps {
@@ -26,6 +36,8 @@ interface HistoryProps {
   readonly writable: boolean
   /** Reads the record again, after a revert or when a revert found it stale. */
   readonly onChanged: () => void
+  /** Goes up each time the Links panel makes or removes a link, which leaves the record's revision as it was. */
+  readonly linksVersion: number
 }
 
 /** Older pages loaded with "Load more", for the history read under `key`. */
@@ -43,7 +55,7 @@ interface OlderPages {
  * newer save is never overwritten. Viewers see no revert controls, and are
  * told how many revisions are hidden from them.
  */
-export function HistoryPanel({ workspaceSlug, record, controls, candidates, writable, onChanged }: HistoryProps) {
+export function HistoryPanel({ workspaceSlug, record, controls, candidates, writable, onChanged, linksVersion }: HistoryProps) {
   // Keyed on the revision, so any change to the record reads the history again.
   const key = `${workspaceSlug}:${record.id}:history:${record.revision}`
   const first = useApiRead((signal) => fetchRevisions(workspaceSlug, record.id, { cursor: null }, signal), key)
@@ -93,9 +105,12 @@ export function HistoryPanel({ workspaceSlug, record, controls, candidates, writ
   const toggle = (revision: number, on: boolean): void =>
     setSelected((previous) => (on ? [...previous.filter((candidate) => candidate !== revision), revision].slice(-2) : previous.filter((candidate) => candidate !== revision)))
 
+  // One element in one place, so it keeps its state while the revisions load.
+  const linkChanges = <LinkChanges workspaceSlug={workspaceSlug} record={record} linksVersion={linksVersion} />
+
   if (first.state.kind !== 'loaded') {
     return (
-      <HistorySection>
+      <HistorySection linkChanges={linkChanges}>
         <ReadStatus state={first.state} what="the history" />
       </HistorySection>
     )
@@ -109,7 +124,7 @@ export function HistoryPanel({ workspaceSlug, record, controls, candidates, writ
   const [a, b] = selected
 
   return (
-    <HistorySection>
+    <HistorySection linkChanges={linkChanges}>
       <Notice notice={notice} />
       {page.hiddenCount > 0 ? <p className="text-sm text-ink-muted">{hiddenRevisionsLabel(page.hiddenCount)}</p> : null}
       {revisions.length === 0 ? (
@@ -145,13 +160,15 @@ export function HistoryPanel({ workspaceSlug, record, controls, candidates, writ
   )
 }
 
-function HistorySection({ children }: { readonly children: ReactNode }) {
+/** The history: the revisions, then the link changes, which keep their place however the revisions read. */
+function HistorySection({ children, linkChanges }: { readonly children: ReactNode; readonly linkChanges: ReactNode }) {
   return (
     <section aria-labelledby="history-heading" className="flex flex-col gap-3">
       <h2 id="history-heading" className="text-sm font-semibold text-ink">
         History
       </h2>
       {children}
+      {linkChanges}
     </section>
   )
 }
@@ -208,6 +225,126 @@ function RevisionItem({
       {revision.revertedFrom === null ? null : <p className="text-ink-muted">Reverted to revision {revision.revertedFrom}.</p>}
       {revision.summary === null ? null : <p className="text-ink">{revision.summary}</p>}
       {revision.sources.length === 0 ? null : <Sources sources={revision.sources} />}
+    </li>
+  )
+}
+
+/** Older pages of link changes loaded with "Load more", for the read under `key`. */
+interface OlderLinkChanges {
+  readonly key: string
+  readonly changes: readonly LinkChange[]
+  readonly nextCursor: string | null
+}
+
+/**
+ * The links made and removed from or to the record (ADR-0018): links are not
+ * part of a revision, so they have their own list. Each change says what was
+ * linked or unlinked, who did it, where from, why and from what. A change
+ * made from a record the person cannot see shows none of that. Read again
+ * when the record changes and when the Links panel changes a link.
+ */
+function LinkChanges({ workspaceSlug, record, linksVersion }: { readonly workspaceSlug: string; readonly record: LumenRecord; readonly linksVersion: number }) {
+  const key = `${workspaceSlug}:${record.id}:link-changes:${record.revision}:${linksVersion}`
+  const first = useApiRead((signal) => fetchLinkChanges(workspaceSlug, record.id, { cursor: null }, signal), key)
+  const [older, setOlder] = useState<OlderLinkChanges | null>(null)
+  const [notice, setNotice] = useState<NoticeValue | null>(null)
+  const { busy, run } = useInFlight()
+
+  const loadMore = (cursor: string): Promise<void> =>
+    run('more-link-changes', async () => {
+      try {
+        const result = await fetchLinkChanges(workspaceSlug, record.id, { cursor })
+
+        if (result.kind === 'refused') {
+          setNotice({ tone: 'error', text: linkRefusalMessage(result.error) })
+          return
+        }
+
+        const earlier = older?.key === key ? older.changes : []
+        setOlder({ key, changes: [...earlier, ...result.value.changes], nextCursor: result.value.nextCursor })
+      } catch (error: unknown) {
+        setNotice({ tone: 'error', text: messageOf(error) })
+      }
+    })
+
+  return (
+    <section aria-labelledby="link-changes-heading" className="flex flex-col gap-3">
+      <h3 id="link-changes-heading" className="text-sm font-semibold text-ink">
+        Link changes
+      </h3>
+      {first.state.kind !== 'loaded' ? (
+        <ReadStatus state={first.state} what="the link changes" />
+      ) : (
+        <LinkChangeList
+          changes={[...first.state.value.changes, ...(older?.key === key ? older.changes : [])]}
+          nextCursor={older?.key === key ? older.nextCursor : first.state.value.nextCursor}
+          busy={busy !== null}
+          notice={notice}
+          onLoadMore={(cursor) => void loadMore(cursor)}
+        />
+      )}
+    </section>
+  )
+}
+
+function LinkChangeList({
+  changes,
+  nextCursor,
+  busy,
+  notice,
+  onLoadMore,
+}: {
+  readonly changes: readonly LinkChange[]
+  readonly nextCursor: string | null
+  readonly busy: boolean
+  readonly notice: NoticeValue | null
+  readonly onLoadMore: (cursor: string) => void
+}) {
+  return (
+    <>
+      <Notice notice={notice} />
+      {changes.length === 0 ? (
+        <p className="text-ink-muted">{NO_LINK_CHANGES_LABEL}</p>
+      ) : (
+        <ol aria-label="Link changes" className="flex flex-col divide-y divide-border rounded-lg border border-border bg-surface">
+          {changes.map((change) => (
+            <LinkChangeItem key={change.id} change={change} />
+          ))}
+        </ol>
+      )}
+      {nextCursor === null ? null : (
+        <div>
+          <Button variant="secondary" disabled={busy} aria-busy={busy} onClick={() => onLoadMore(nextCursor)}>
+            Load more link changes
+          </Button>
+        </div>
+      )}
+    </>
+  )
+}
+
+function LinkChangeItem({ change }: { readonly change: LinkChange }) {
+  const { provenance } = change
+
+  return (
+    <li aria-label={`${linkChangeActionLabel(change.action)}: ${change.label}`} className="flex flex-col gap-1 p-3 text-sm">
+      <div className="flex flex-wrap items-baseline gap-x-3 gap-y-1">
+        <span className="font-semibold text-ink">{linkChangeActionLabel(change.action)}</span>
+        <span className="text-ink">{change.label}</span>
+        {'deleted' in change.far ? <span className="text-ink-muted">{DELETED_FAR_END_LABEL}</span> : <FarEnd far={change.far} />}
+      </div>
+      <div className="flex flex-wrap items-baseline gap-x-3 gap-y-1">
+        <span className="text-ink-muted">{formatTime(change.createdAt)}</span>
+        {provenance === null ? null : (
+          <>
+            <span className="text-ink">{actorLabel(provenance.actor)}</span>
+            <span className="text-ink-muted">via {surfaceLabel(provenance.surface)}</span>
+          </>
+        )}
+      </div>
+      {provenance === null ? <p className="text-ink-muted">{HIDDEN_LINK_PROVENANCE_LABEL}</p> : null}
+      {provenance === null || provenance.summary === null ? null : <p className="text-ink">{provenance.summary}</p>}
+      {provenance === null || provenance.sources.length === 0 ? null : <Sources sources={provenance.sources} />}
     </li>
   )
 }

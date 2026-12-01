@@ -78,3 +78,17 @@ export function isLinkSource(source: string): boolean {
 export function hiddenRevisionsLabel(count: number): string {
   return count === 1 ? '1 revision is hidden. Only editors and owners see it.' : `${count} revisions are hidden. Only editors and owners see them.`
 }
+
+/** What happened to a link, in words: made or removed. An unknown action shows as it is. */
+export function linkChangeActionLabel(action: string): string {
+  return action === 'created' ? 'Linked' : action === 'deleted' ? 'Unlinked' : action
+}
+
+/** A link change's far end that no longer exists. */
+export const DELETED_FAR_END_LABEL = 'a deleted record'
+
+/** Why a link change shows no who, where from, why or from what: they belong to a record the person cannot see. */
+export const HIDDEN_LINK_PROVENANCE_LABEL = 'Made from a record you cannot see, so who made it and why are hidden.'
+
+/** The link changes list with nothing in it. */
+export const NO_LINK_CHANGES_LABEL = 'No link changes.'

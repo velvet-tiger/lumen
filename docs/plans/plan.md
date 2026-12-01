@@ -332,6 +332,7 @@ Proposed tools:
 | `record_archive` | Soft delete only. No hard delete over MCP |
 | `link_create`, `link_delete` | |
 | `record_history` | Revisions of a record. Built (LIT-38) |
+| `record_link_history` | Links made and removed from or to a record, with who, where from, why and from what. Built (LIT-75) |
 | `review_queue` | Records past review date, renewals due, pending proposals |
 | `record_verify` | Marks a record checked and still correct, and sets the next review date |
 

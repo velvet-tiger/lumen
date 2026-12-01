@@ -28,6 +28,8 @@ import type { RecordLinkDefinition, RecordTypeRegistry } from '../records/record
 import { findTextProblem, isStorableId, visibleText } from '../records/textRules.ts'
 import type { WorkspaceRole } from '../workspaceRole.ts'
 import { linkChangeRow } from './linkChangeRows.ts'
+import { decodeLinkChangeCursor, LINK_CHANGE_CURSOR_MAX_CHARACTERS, LINK_CHANGE_PAGE_LIMIT_DEFAULT, LINK_CHANGE_PAGE_LIMIT_MAX, readLinkChangePage } from './linkHistory.ts'
+import type { LinkChangePage, ListLinkChangesInput } from './linkHistory.ts'
 import type { RecordCaller } from './records.ts'
 import { runCancellable, throwIfCancelled } from './writeCancellation.ts'
 import type { WriteOptions } from './writeCancellation.ts'
@@ -200,6 +202,8 @@ export interface LinkService {
   ) => Promise<LinkOutcome<null>>
   /** Current records of a type in every workspace the caller reaches, by workspace name, then title. */
   readonly listTargets: (caller: RecordCaller, type: string) => Promise<LinkOutcome<LinkTargets>>
+  /** The links made and removed from or to a record the caller can see, newest first (LIT-75). */
+  readonly listChanges: (caller: RecordCaller, workspaceSlug: string, recordId: string, input?: ListLinkChangesInput) => Promise<LinkOutcome<LinkChangePage>>
 }
 
 /** Thrown when a stored link no longer matches the registry: its kind is not declared for its ends' types. A bug or a missing data migration. */
@@ -296,6 +300,7 @@ export function createLinkService(dependencies: LinkServiceDependencies): LinkSe
     remove: (caller, workspaceSlug, sourceId, linkId, input = {}, options = {}) =>
       removeLink(dependencies, caller, { workspaceSlug, sourceId, linkId }, input, options),
     listTargets: (caller, type) => listTargets(dependencies, caller, type),
+    listChanges: (caller, workspaceSlug, recordId, input = {}) => listChanges(dependencies, caller, workspaceSlug, recordId, input),
   }
 }
 
@@ -439,6 +444,50 @@ async function listForRecord(dependencies: LinkServiceDependencies, caller: Reco
       const personNames = new Map(names.map((person) => [person.id, person.title]))
 
       return ok(toRecordLinks(registry, scope, record, withoutHiddenInScope(scope, ends, summaries), { summaries, personNames }))
+    },
+    { isolationLevel: 'repeatable read', accessMode: 'read only' },
+  )
+}
+
+const listChangesInputSchema = z
+  .object({
+    cursor: z.string().min(1).max(LINK_CHANGE_CURSOR_MAX_CHARACTERS).optional(),
+    limit: z.number().int().min(1).max(LINK_CHANGE_PAGE_LIMIT_MAX).optional(),
+  })
+  .strict()
+
+async function listChanges(
+  dependencies: LinkServiceDependencies,
+  caller: RecordCaller,
+  workspaceSlug: string,
+  recordId: string,
+  input: ListLinkChangesInput,
+): Promise<LinkOutcome<LinkChangePage>> {
+  const { db, registry } = dependencies
+  const parsed = parseInput(listChangesInputSchema, input)
+
+  if (parsed.kind === 'refused') {
+    return parsed
+  }
+
+  const before = parsed.value.cursor === undefined ? null : decodeLinkChangeCursor(parsed.value.cursor)
+
+  if (parsed.value.cursor !== undefined && before === null) {
+    return refused('invalid_input', [{ path: 'cursor', message: 'Pass back a nextCursor from an earlier page' }])
+  }
+
+  // One snapshot, so the record, its link changes, their far ends and the caller's scope all agree.
+  return db.transaction(
+    async (tx): Promise<LinkOutcome<LinkChangePage>> => {
+      const reached = await reachRecord(tx, registry, caller, { workspaceSlug, recordId }, 'read')
+
+      if (reached.kind === 'refused') {
+        return reached
+      }
+
+      const { scope, record } = reached.value
+
+      return ok(await readLinkChangePage(tx, { registry, scope, record }, { before, limit: parsed.value.limit ?? LINK_CHANGE_PAGE_LIMIT_DEFAULT }))
     },
     { isolationLevel: 'repeatable read', accessMode: 'read only' },
   )

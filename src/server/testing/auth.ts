@@ -411,6 +411,7 @@ export const noLinks: LinkService = {
   create: () => Promise.resolve(notFound),
   remove: () => Promise.resolve(notFound),
   listTargets: () => Promise.resolve(notFound),
+  listChanges: () => Promise.resolve(notFound),
 }
 
 /** A tag service for tests that never reach a tag: every call is not_found. */

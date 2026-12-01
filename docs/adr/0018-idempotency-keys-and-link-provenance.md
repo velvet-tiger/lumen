@@ -57,7 +57,7 @@ A hard delete removes every link touching the record through the `record_link` c
 
 - A create with a key reads the key once before the transaction and writes it once inside.
 - A key's hash covers the summary and sources too. A retry that rewords the summary is refused as reused, not replayed.
-- Link changes are kept but not shown yet. The UI and `record_history` show record revisions only.
+- Link changes are kept but not shown yet. The UI and `record_history` show record revisions only. LIT-75 shows them: `GET .../records/:id/link-changes`, the MCP tool `record_link_history`, and a "Link changes" section in the History panel.
 - An API key's name is now visible to every reader of a record's history, viewers included. That is wider than before: ADR-0015 showed key names only to the key's person and workspace owners. The API keys screen says so.
 
 ### Risks

@@ -168,6 +168,23 @@ describe('a draft page, read by a viewer of its workspace', () => {
     expect(editorView.incoming.filter((link) => !link.derived).map((link) => [link.far.restricted, link.note])).toEqual([[false, DRAFT_NOTE]])
   })
 
+  it('is left out of link history, either way, in the viewer’s own workspace (LIT-75)', async () => {
+    const w = await world('draft-link-history')
+
+    const onProject = okValue(await links().listChanges(w.viewer, w.workspace.slug, w.project.id))
+    expect(onProject.changes).toEqual([])
+    expect(mentionsDraft(w, onProject)).toBe(false)
+
+    const onPublished = okValue(await links().listChanges(w.viewer, w.workspace.slug, w.published.id))
+    expect(onPublished.changes).toEqual([])
+    expect(mentionsDraft(w, onPublished)).toBe(false)
+
+    expect((await links().listChanges(w.viewer, w.workspace.slug, w.draft.id)).kind).toBe('refused')
+
+    const editorView = okValue(await links().listChanges(w.editor, w.workspace.slug, w.project.id))
+    expect(editorView.changes.map((change) => [change.action, change.direction, change.far.deleted ? null : change.far.restricted])).toEqual([['created', 'incoming', false]])
+  })
+
   it('is left out by the link reads themselves, so a list’s limit counts only the ends shown', async () => {
     const w = await world('draft-link-reads')
     const scope = await loadAccountWorkspaceScope(database.db, w.viewer.actor.account.id, editorOnlyStatusesOf(RECORD_TYPES))

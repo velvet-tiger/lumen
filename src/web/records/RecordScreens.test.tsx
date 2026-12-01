@@ -147,6 +147,8 @@ function fullRevision(revision: number, overrides: Record<string, unknown> = {})
   }
 }
 
+const noLinkChanges = { changes: [], nextCursor: null }
+
 const widgetHistory = { revisions: [revisionSummary(3), revisionSummary(2), revisionSummary(1)], nextCursor: null, hiddenCount: 0 }
 
 function widgetApi(slug = 'alpha'): FakeApi {
@@ -158,6 +160,7 @@ function widgetApi(slug = 'alpha'): FakeApi {
     [`GET /v1/workspaces/${slug}/records/w-1`]: () => Response.json({ record: widget() }),
     [`GET /v1/workspaces/${slug}/records/w-1/links`]: () => Response.json(noLinks),
     [`GET /v1/workspaces/${slug}/records/w-1/revisions`]: () => Response.json(widgetHistory),
+    [`GET /v1/workspaces/${slug}/records/w-1/link-changes`]: () => Response.json(noLinkChanges),
     'GET /v1/link-targets': () => Response.json({ targets: [], truncated: false }),
     [`GET /v1/workspaces/${slug}/tags`]: () => Response.json({ tags: alphaTags }),
   })
@@ -1057,6 +1060,123 @@ describe('the history', () => {
     const dialog = within(await screen.findByRole('dialog', { name: 'Someone else saved this record first' }))
     expect(await dialog.findByText('Saved by Robin Other via API.')).toBeInTheDocument()
     expect(new URLSearchParams(api.sent('GET', '/v1/workspaces/alpha/records/w-1/revisions').at(-1)?.query ?? '').get('limit')).toBe('1')
+  })
+})
+
+describe('link changes in the history (LIT-75)', () => {
+  const alpha = { id: 'ws-1', slug: 'alpha', name: 'Alpha' }
+  const beta = { id: 'ws-2', slug: 'beta', name: 'Beta' }
+  const company = { id: 'ws-c', slug: 'company', name: 'Company' }
+  const byKey = { kind: 'api_key', accountId: 'account-1', name: 'Editor Person', credential: { name: 'Laptop agent', deleted: false } }
+
+  function linkChange(id: string, overrides: Record<string, unknown>) {
+    return {
+      id,
+      action: 'created',
+      kind: 'relates_to',
+      label: 'Relates to',
+      direction: 'outgoing',
+      createdAt: '2026-11-20T00:00:00.000Z',
+      far: { deleted: false, restricted: false, id: 'w-2', workspace: alpha, type: 'test_widget', title: 'Second widget', status: 'open', archived: false },
+      provenance: { actor: byKey, surface: 'mcp', summary: 'Same supplier, per the contract', sources: ['https://example.com/contract', 'LIT-75'] },
+      ...overrides,
+    }
+  }
+
+  it('shows who linked or unlinked what, and why, and never a restricted record’s title', async () => {
+    const api = widgetApi()
+    api.on('GET', '/v1/workspaces/alpha/records/w-1/link-changes', (request) =>
+      new URLSearchParams(request.query).get('cursor') === 'next-1'
+        ? Response.json({ changes: [linkChange('c-4', { action: 'deleted', far: { deleted: true }, label: 'relates_to', provenance: null })], nextCursor: null })
+        : Response.json({
+            changes: [
+              linkChange('c-1', {}),
+              linkChange('c-2', {
+                action: 'deleted',
+                // Anything more than the workspace is never shown, even if a server sent it.
+                far: { deleted: false, restricted: true, workspace: beta, personName: null, title: 'Hidden title', id: 'hidden-id' },
+                provenance: { actor: { kind: 'account', accountId: 'account-1', name: 'Editor Person', credential: null }, surface: 'ui', summary: null, sources: [] },
+              }),
+              linkChange('c-3', {
+                direction: 'incoming',
+                kind: 'works_on',
+                label: 'People on it',
+                far: { deleted: false, restricted: true, workspace: company, personName: 'Sam Hidden' },
+                provenance: null,
+              }),
+            ],
+            nextCursor: 'next-1',
+          }),
+    )
+    const { user } = renderApp(fakeSessionSource({ session }), '/w/alpha/projects/w-1')
+
+    const changes = within(await screen.findByRole('region', { name: 'Link changes' }))
+    const [made, unlinked, incoming] = await changes.findAllByRole('listitem', { name: /^(Linked|Unlinked):/u })
+
+    const first = within(made as HTMLElement)
+    expect(first.getByText('Linked')).toBeInTheDocument()
+    expect(first.getByText('Relates to')).toBeInTheDocument()
+    expect(first.getByRole('link', { name: 'Second widget' })).toHaveAttribute('href', '/w/alpha/projects/w-2')
+    expect(first.getByText('Editor Person, via key Laptop agent')).toBeInTheDocument()
+    expect(first.getByText('via MCP')).toBeInTheDocument()
+    expect(first.getByText('Same supplier, per the contract')).toBeInTheDocument()
+    const sources = within(first.getByRole('list', { name: 'Sources' }))
+    expect(sources.getByRole('link', { name: 'https://example.com/contract' })).toHaveAttribute('rel', 'noopener noreferrer')
+    expect(sources.getByText('LIT-75').closest('a')).toBeNull()
+
+    const second = within(unlinked as HTMLElement)
+    expect(second.getByText('Unlinked')).toBeInTheDocument()
+    expect(second.getByText('Restricted record in Beta').closest('a')).toBeNull()
+    expect(second.getByText('Editor Person')).toBeInTheDocument()
+    expect(document.body).not.toHaveTextContent('Hidden title')
+    expect(document.body.innerHTML).not.toContain('hidden-id')
+
+    // Made from a record the person cannot see: no who, where from, why or from what.
+    const third = within(incoming as HTMLElement)
+    expect(third.getByText('Sam Hidden (Company)')).toBeInTheDocument()
+    expect(third.getByText('Made from a record you cannot see, so who made it and why are hidden.')).toBeInTheDocument()
+    expect(third.queryByText(/^via /u)).toBeNull()
+    expect(third.queryByRole('list', { name: 'Sources' })).toBeNull()
+
+    await user.click(changes.getByRole('button', { name: 'Load more link changes' }))
+    expect(await changes.findByText('a deleted record')).toBeInTheDocument()
+    expect(changes.queryByRole('button', { name: 'Load more link changes' })).toBeNull()
+  })
+
+  it('says when there are none, and reads them again after the Links panel removes a link', async () => {
+    const api = widgetApi()
+    api.on('GET', '/v1/workspaces/alpha/records/w-1/links', () =>
+      Response.json({
+        outgoing: [
+          {
+            id: 'link-1',
+            derived: false,
+            kind: 'relates_to',
+            label: 'Relates to',
+            direction: 'outgoing',
+            note: null,
+            far: { restricted: false, id: 'w-2', workspace: alpha, type: 'test_widget', title: 'Second widget', status: 'open', archived: false },
+          },
+        ],
+        incoming: [],
+        truncated: false,
+      }),
+    )
+    api.on('DELETE', '/v1/workspaces/alpha/records/w-1/links/link-1', () => new Response(null, { status: 204 }))
+    const { user } = renderApp(fakeSessionSource({ session }), '/w/alpha/projects/w-1')
+
+    const changes = within(await screen.findByRole('region', { name: 'Link changes' }))
+    expect(await changes.findByText('No link changes.')).toBeInTheDocument()
+    const before = api.sent('GET', '/v1/workspaces/alpha/records/w-1/link-changes').length
+
+    api.on('GET', '/v1/workspaces/alpha/records/w-1/link-changes', () => Response.json({ changes: [linkChange('c-1', { action: 'deleted' })], nextCursor: null }))
+    const links = within(screen.getByRole('region', { name: 'Links' }))
+    await user.click(await links.findByRole('button', { name: 'Remove' }))
+    const dialog = await screen.findByRole('dialog', { name: 'Remove the link to Second widget?' })
+    await user.click(within(dialog).getByRole('button', { name: 'Remove' }))
+
+    expect(await changes.findByText('Unlinked')).toBeInTheDocument()
+    expect(api.sent('GET', '/v1/workspaces/alpha/records/w-1/link-changes').length).toBeGreaterThan(before)
   })
 })
 

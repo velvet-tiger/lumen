@@ -40,7 +40,8 @@ import type { ApiKeyRole } from './schema/index.ts'
  *
  * Each exception to that rule is here too, named for what it lets through:
  * Person names for choosing an owner, the ends of a visible record's links,
- * and invitations addressed to the caller.
+ * the link changes touching a visible record, and invitations addressed to
+ * the caller.
  *
  * Two kinds of read sit outside `withinScope` elsewhere.
  *
@@ -308,6 +309,25 @@ function isInScope(scope: WorkspaceScope, workspaceId: string): boolean {
  */
 export function linksTouching(scope: WorkspaceScope, seen: VisibleRecord): SQL {
   return isInScope(scope, seen.workspaceId) ? (or(eq(recordLink.sourceId, seen.id), eq(recordLink.targetId, seen.id)) ?? sql`false`) : sql`false`
+}
+
+/**
+ * The link changes touching a visible record (LIT-75, ADR-0018), on
+ * `record_link_change`: the same exception as `linksTouching`, for links
+ * that were made or removed. A row for a link from another record is in that
+ * record's workspace, which may be outside the caller's scope. A query under
+ * this condition may read the row and its far end's id, type and workspace,
+ * as for a link. The far end's title, status and fields are read with
+ * `withinScope`, so a far end outside the scope shows as restricted. Whether
+ * the row's provenance is shown is the service's rule: it belongs to the
+ * link's source.
+ *
+ * Matches nothing unless `seen` is in the caller's scope.
+ */
+export function linkChangesTouching(scope: WorkspaceScope, seen: VisibleRecord): SQL {
+  return isInScope(scope, seen.workspaceId)
+    ? (or(eq(recordLinkChange.recordId, seen.id), eq(recordLinkChange.targetId, seen.id)) ?? sql`false`)
+    : sql`false`
 }
 
 /**

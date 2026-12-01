@@ -5,6 +5,8 @@ import { z } from 'zod'
 
 import { RECORD_LINK_NOTE_MAX_CHARACTERS, REVISION_SOURCE_MAX_CHARACTERS, REVISION_SOURCES_MAX, REVISION_SUMMARY_MAX_CHARACTERS } from '../db/schema/index.ts'
 import type { RecordIssue } from '../records/recordRules.ts'
+import { LINK_CHANGE_CURSOR_MAX_CHARACTERS } from '../services/linkHistory.ts'
+import type { LinkChangeFarView, LinkChangeView } from '../services/linkHistory.ts'
 import type { LinkEndView, LinkRefusal, LinkService, LinkView, RecordLinks } from '../services/links.ts'
 import type { RecordCaller } from '../services/records.ts'
 import { requireCaller, surfaceOf } from './requireSession.ts'
@@ -18,6 +20,7 @@ import { WORKSPACES_PATH } from './workspaces.ts'
  *   GET    /v1/workspaces/:slug/records/:id/links            every link touching the record, both ways
  *   POST   /v1/workspaces/:slug/records/:id/links            link the record to another
  *   DELETE /v1/workspaces/:slug/records/:id/links/:linkId    remove a link the record makes; a body is optional
+ *   GET    /v1/workspaces/:slug/records/:id/link-changes     links made and removed from or to it, newest first; `cursor`, `limit`
  *   GET    /v1/link-targets?type=…                            records a link of that type could point at
  *
  * Like the record routes: a live session, no caching, and a change made with
@@ -27,11 +30,14 @@ import { WORKSPACES_PATH } from './workspaces.ts'
  * workspace, with nothing else about it. A link from such a record has no id.
  *
  * A create, and a removal's optional JSON body, may carry `summary` and
- * `sources`, which the link's change row keeps (ADR-0018).
+ * `sources`, which the link's change row keeps (ADR-0018). The link changes
+ * route shows them (LIT-75). A change made from a record the caller cannot
+ * see has no `provenance`.
  */
 
 export const LINK_TARGETS_PATH = '/v1/link-targets'
 const LINKS_PATH = `${WORKSPACES_PATH}/:slug/records/:id/links`
+const LINK_CHANGES_PATH = `${WORKSPACES_PATH}/:slug/records/:id/link-changes`
 
 export interface LinkRouteDependencies extends SessionCheckDependencies {
   readonly links: LinkService
@@ -93,6 +99,13 @@ const removeBodySchema = z
 
 const targetsQuerySchema = z.object({ type: z.string().max(100) }).strict()
 
+const linkChangesQuerySchema = z
+  .object({
+    cursor: z.string().min(1).max(LINK_CHANGE_CURSOR_MAX_CHARACTERS).optional(),
+    limit: z.string().regex(/^[0-9]{1,3}$/u).transform(Number).optional(),
+  })
+  .strict()
+
 function refusal(c: Context, reason: LinkRefusal, issues: readonly RecordIssue[] = []): Response {
   return c.json(issues.length === 0 ? { error: reason } : { error: reason, issues }, LINK_REFUSAL_STATUSES[reason])
 }
@@ -125,6 +138,39 @@ export function linkJson(link: LinkView) {
   return { id: link.id, derived: link.derived, kind: link.kind, label: link.label, direction: link.direction, note: link.note, far: farJson(link.far) }
 }
 
+/** A link change's far end as JSON: a far end as above, or that it no longer exists, with nothing else. */
+function changeFarJson(far: LinkChangeFarView) {
+  return far.deleted ? { deleted: true } : { deleted: false, ...farJson(far) }
+}
+
+function linkChangeJson(change: LinkChangeView) {
+  const { provenance } = change
+
+  return {
+    id: change.id,
+    action: change.action,
+    kind: change.kind,
+    label: change.label,
+    direction: change.direction,
+    createdAt: change.createdAt.toISOString(),
+    far: changeFarJson(change.far),
+    provenance:
+      provenance === null
+        ? null
+        : {
+            actor: {
+              kind: provenance.actor.kind,
+              accountId: provenance.actor.accountId,
+              name: provenance.actor.name,
+              credential: provenance.actor.credential === null ? null : { name: provenance.actor.credential.name, deleted: provenance.actor.credential.deleted },
+            },
+            surface: provenance.surface,
+            summary: provenance.summary,
+            sources: provenance.sources,
+          },
+  }
+}
+
 function linksJson(links: RecordLinks) {
   return { outgoing: links.outgoing.map(linkJson), incoming: links.incoming.map(linkJson), truncated: links.truncated }
 }
@@ -145,7 +191,7 @@ export function linkRoutes(dependencies: LinkRouteDependencies): Hono<Env> {
   const limitBody = bodyLimit({ maxSize: LINK_REQUEST_MAX_BYTES, onError: (c) => c.json({ error: 'too_large' }, 413) })
 
   // `/*` also matches the bare path in Hono. requireCaller runs once per request.
-  for (const path of [`${LINKS_PATH}/*`, `${LINK_TARGETS_PATH}/*`]) {
+  for (const path of [`${LINKS_PATH}/*`, `${LINK_CHANGES_PATH}/*`, `${LINK_TARGETS_PATH}/*`]) {
     routes.use(path, noStore, requireCaller(dependencies), requireSameOriginForCookies(dependencies.publicOrigin), limitBody)
   }
 
@@ -171,6 +217,31 @@ export function linkRoutes(dependencies: LinkRouteDependencies): Hono<Env> {
     const outcome = await links.listForRecord(caller(c), target.slug, target.id)
 
     return outcome.kind === 'refused' ? refusal(c, outcome.refusal, outcome.issues) : c.json(linksJson(outcome.value), 200)
+  })
+
+  routes.get(LINK_CHANGES_PATH, async (c) => {
+    const target = recordTarget(c)
+
+    if (target.kind === 'response') {
+      return target.response
+    }
+
+    const params = new URL(c.req.url).searchParams
+    const query = linkChangesQuerySchema.safeParse(Object.fromEntries(params))
+
+    // A parameter given twice would lose all but one value to Object.fromEntries.
+    if (!query.success || [...params.keys()].length !== new Set(params.keys()).size) {
+      return invalidRequest(c)
+    }
+
+    const input = { ...(query.data.cursor === undefined ? {} : { cursor: query.data.cursor }), ...(query.data.limit === undefined ? {} : { limit: query.data.limit }) }
+    const outcome = await links.listChanges(caller(c), target.slug, target.id, input)
+
+    if (outcome.kind === 'refused') {
+      return refusal(c, outcome.refusal, outcome.issues)
+    }
+
+    return c.json({ changes: outcome.value.changes.map(linkChangeJson), nextCursor: outcome.value.nextCursor }, 200)
   })
 
   routes.post(LINKS_PATH, async (c) => {
