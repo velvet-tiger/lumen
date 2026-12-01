@@ -1,5 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
-import { Outlet, useSearchParams } from 'react-router'
+import { Outlet, useLocation, useSearchParams } from 'react-router'
+
+import { CONNECT_PAGE_PATH } from '../connect/connectPaths.ts'
 
 import { SessionFailedPage, SessionLoadingPage, SignInPage, SignOutFailedPage } from '../pages/SessionStatePages.tsx'
 import { useFocusHeadingOnNavigation } from '../shell/useFocusHeadingOnNavigation.ts'
@@ -52,6 +54,9 @@ export function SessionRoot() {
   useFocusHeadingOnNavigation()
   // Better Auth sends a refused sign-in back here with `?error=<code>`.
   const [searchParams] = useSearchParams()
+  const location = useLocation()
+  // On the consent page, sign-in carries the client's signed request through Google and back (LIT-44).
+  const oauthQuery = location.pathname === CONNECT_PAGE_PATH && location.search.length > 1 ? location.search.slice(1) : undefined
   const refusal = signInErrorMessage(searchParams.get('error'))
   const [state, setState] = useState<SessionState>({ kind: 'loading' })
   // Bumped to load the session again after a failure.
@@ -96,12 +101,12 @@ export function SessionRoot() {
       setState({ kind: 'signedOut', afterSignOut, signingIn: true, failure: null })
       // On success the browser leaves for Google and this page goes with it,
       // so only a failure needs handling.
-      source.signIn().catch((error: unknown) => {
+      source.signIn(oauthQuery).catch((error: unknown) => {
         signInInFlight.current = false
         setState({ kind: 'signedOut', afterSignOut, signingIn: false, failure: messageOf(error) })
       })
     },
-    [source],
+    [source, oauthQuery],
   )
 
   // If the person comes back from Google with the Back button, the browser

@@ -1,0 +1,174 @@
+import { useState } from 'react'
+import type { FormEvent } from 'react'
+import { useLocation } from 'react-router'
+
+import { approveConsent, denyConsent, fetchConsentRequest } from '../api/oauthApi.ts'
+import type { ConsentRequest, OAuthAccessLevel } from '../api/oauthApi.ts'
+import { messageOf } from '../api/request.ts'
+import type { ApiResult } from '../api/request.ts'
+import { useApiRead } from '../api/useApiRead.ts'
+import { ReadStatus } from '../components/ReadStatus.tsx'
+import { Button } from '../components/ui/button.tsx'
+import { roleLabel } from '../workspace/labels.ts'
+import { browserNavigation } from './browserNavigation.ts'
+
+/**
+ * `/connect`: where an MCP client sends a person to approve it (LIT-44,
+ * ADR-0019). The server's OAuth plugin sends the browser here with a signed
+ * query; a signed-out person signs in first, and comes back here.
+ *
+ * The person sees the client's host, which they can check, ticks the
+ * workspaces it may reach, and chooses read or read and write. Allow and Deny
+ * both send the browser back to the client. The server decides everything.
+ */
+
+/** What to tell a person when consent is refused. The server's `error` code is the key. */
+const CONSENT_REFUSAL_MESSAGES: ReadonlyMap<string, string> = new Map([
+  ['invalid_request', 'This request has expired or was changed. Go back to the app and start connecting again.'],
+  ['invalid_input', 'Choose at least one of your workspaces, then try again.'],
+  ['not_found', 'Lumen does not know this app. Go back to the app and start connecting again.'],
+  ['forbidden', 'Only a signed-in person can approve an app.'],
+])
+
+function consentRefusalMessage(code: string): string {
+  return CONSENT_REFUSAL_MESSAGES.get(code) ?? `Lumen refused that. (Code: ${code}.)`
+}
+
+export function ConnectPage() {
+  const { search } = useLocation()
+  const oauthQuery = search.replace(/^\?/u, '')
+  const request = useApiRead((signal) => fetchConsentRequest(oauthQuery, signal), `connect:${oauthQuery}`)
+
+  return (
+    <main className="mx-auto flex max-w-xl flex-col gap-6 p-4 sm:p-8">
+      {/* Focusable from script only: the shell moves focus here after navigation. */}
+      <h1 tabIndex={-1} className="text-2xl font-medium text-ink outline-none">
+        Connect an app to Lumen
+      </h1>
+      {request.state.kind === 'refused' ? (
+        <p role="alert" className="text-danger">
+          {consentRefusalMessage(request.state.error)}
+        </p>
+      ) : request.state.kind !== 'loaded' ? (
+        <ReadStatus state={request.state} what="the request" />
+      ) : (
+        <ConsentForm oauthQuery={oauthQuery} request={request.state.value} />
+      )}
+    </main>
+  )
+}
+
+function ConsentForm({ oauthQuery, request }: { readonly oauthQuery: string; readonly request: ConsentRequest }) {
+  const [ticked, setTicked] = useState<ReadonlySet<string>>(new Set())
+  const [access, setAccess] = useState<OAuthAccessLevel>('read')
+  const [busy, setBusy] = useState(false)
+  const [failure, setFailure] = useState<string | null>(null)
+  const host = request.client.host ?? 'an unknown address'
+  const name = request.client.name ?? 'An app'
+
+  const send = async (call: () => Promise<ApiResult<string>>): Promise<void> => {
+    setBusy(true)
+    setFailure(null)
+
+    try {
+      const result = await call()
+
+      if (result.kind === 'refused') {
+        setFailure(consentRefusalMessage(result.error))
+        setBusy(false)
+        return
+      }
+
+      // The browser leaves for the client, so the form stays busy.
+      browserNavigation.assign(result.value)
+    } catch (error: unknown) {
+      setFailure(messageOf(error))
+      setBusy(false)
+    }
+  }
+
+  const allow = (event: FormEvent<HTMLFormElement>): void => {
+    event.preventDefault()
+
+    if (ticked.size === 0) {
+      setFailure('Choose at least one workspace.')
+      return
+    }
+
+    void send(() => approveConsent({ oauthQuery, workspaceIds: [...ticked], access }))
+  }
+
+  const toggle = (id: string, on: boolean): void => {
+    setTicked((previous) => {
+      const next = new Set(previous)
+
+      if (on) {
+        next.add(id)
+      } else {
+        next.delete(id)
+      }
+
+      return next
+    })
+  }
+
+  return (
+    <form aria-label="Approve the app" className="flex flex-col gap-5" onSubmit={allow}>
+      <div className="flex flex-col gap-1 rounded-md border border-border bg-surface p-4">
+        <p className="text-ink">
+          <span className="font-medium">{name}</span> wants to use Lumen as you.
+        </p>
+        <p className="text-ink">
+          It is at <strong className="font-mono">{host}</strong>.
+        </p>
+        <p className="text-sm text-ink-muted">Check this address. An app can call itself anything; the address is what you can trust.</p>
+      </div>
+
+      {request.workspaces.length === 0 ? (
+        <p className="text-ink-muted">You are not a member of any workspace, so there is nothing to connect. Ask an owner to add you.</p>
+      ) : (
+        <fieldset className="flex flex-col gap-2">
+          <legend className="mb-1 font-medium text-ink">Workspaces it may reach</legend>
+          {request.workspaces.map((workspace) => (
+            <label key={workspace.id} className="flex items-center gap-2 text-ink">
+              <input type="checkbox" checked={ticked.has(workspace.id)} onChange={(event) => toggle(workspace.id, event.target.checked)} />
+              {workspace.name}
+              <span className="text-sm text-ink-muted">(you are {roleLabel(workspace.role).toLowerCase()})</span>
+            </label>
+          ))}
+        </fieldset>
+      )}
+
+      <fieldset className="flex flex-col gap-2">
+        <legend className="mb-1 font-medium text-ink">What it may do</legend>
+        <label className="flex items-center gap-2 text-ink">
+          <input type="radio" name="access" value="read" checked={access === 'read'} onChange={() => setAccess('read')} />
+          Read
+        </label>
+        {request.requestedAccess === 'write' ? (
+          <label className="flex items-center gap-2 text-ink">
+            <input type="radio" name="access" value="write" checked={access === 'write'} onChange={() => setAccess('write')} />
+            Read and write
+          </label>
+        ) : null}
+        <p className="text-sm text-ink-muted">It never gets more than your own role in a workspace. Read and write acts at most as an editor.</p>
+      </fieldset>
+
+      {failure === null ? null : (
+        <p role="alert" className="text-danger">
+          {failure}
+        </p>
+      )}
+
+      <div className="flex gap-2">
+        <Button type="submit" disabled={busy || request.workspaces.length === 0} aria-busy={busy}>
+          Allow
+        </Button>
+        <Button type="button" variant="secondary" disabled={busy} onClick={() => void send(() => denyConsent(oauthQuery))}>
+          Deny
+        </Button>
+      </div>
+      <p className="text-sm text-ink-muted">You can revoke it at any time from Connected apps, in your account menu.</p>
+    </form>
+  )
+}

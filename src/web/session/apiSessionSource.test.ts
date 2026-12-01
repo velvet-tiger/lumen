@@ -70,6 +70,15 @@ describe('signIn', () => {
     expect(JSON.parse(String(init?.body))).toEqual({ provider: 'google', callbackURL: '/', errorCallbackURL: '/' })
   })
 
+  it('passes an MCP client’s signed request through, so the OAuth plugin brings the browser back to consent (LIT-44)', async () => {
+    const fetch = answering(() => Response.json({ url: 'https://accounts.google.com/o/oauth2/v2/auth?state=test', redirect: true }))
+
+    await source(fetch).signIn('client_id=abc&sig=signed')
+
+    const [, init] = fetch.mock.calls[0] ?? []
+    expect(JSON.parse(String(init?.body))).toEqual({ provider: 'google', callbackURL: '/', errorCallbackURL: '/', oauth_query: 'client_id=abc&sig=signed' })
+  })
+
   it('rejects, and goes nowhere, when sign-in cannot start', async () => {
     const redirectTo = vi.fn<(url: string) => void>()
     const fetch = answering(() => Response.json({ message: 'Invalid origin' }, { status: 403 }))

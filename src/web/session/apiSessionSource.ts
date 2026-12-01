@@ -61,13 +61,16 @@ export function createApiSessionSource(dependencies: ApiSessionSourceDependencie
       return { kind: 'signedIn', session: parseSession(await response.json()) }
     },
 
-    async signIn(): Promise<void> {
+    async signIn(oauthQuery?: string): Promise<void> {
       // Both URLs are paths on this origin. Better Auth refuses any other
-      // origin. A refusal comes back to `/` with `?error=<code>`.
+      // origin. A refusal comes back to `/` with `?error=<code>`. With an
+      // `oauth_query`, the OAuth plugin checks its signature and, after
+      // Google, sends the browser back to the consent page instead.
       const response = await postJson(dependencies, SIGN_IN_URL, {
         provider: 'google',
         callbackURL: '/',
         errorCallbackURL: '/',
+        ...(oauthQuery === undefined ? {} : { oauth_query: oauthQuery }),
       })
 
       if (!response.ok) {
