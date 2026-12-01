@@ -5,7 +5,7 @@ import { z } from 'zod'
 import type { Caller } from '../actor.ts'
 import { grantPlatformAdmin } from '../auth/platformAdmins.ts'
 import type { Database } from '../db/connection.ts'
-import { idempotencyKey, record, recordLink, recordLinkChange, recordRevision } from '../db/schema/index.ts'
+import { auditEntry, idempotencyKey, record, recordLink, recordLinkChange, recordRevision } from '../db/schema/index.ts'
 import { findPostgresError } from '../db/workspaceConstraints.ts'
 import { auditEntriesAbout } from '../testing/audit.ts'
 import { testApiKeyService } from '../testing/auth.ts'
@@ -45,8 +45,14 @@ function links(db: Database = database.db): LinkService {
   return createLinkService({ db, registry: testRecordTypes, logger: silentLogger, now: () => new Date() })
 }
 
-/** The database, with `controller` aborted as soon as the service's write transaction opens: after its checks, before its first write. */
-function abortingInsideTransaction(db: Database, controller: AbortController): Database {
+/**
+ * The database, with `controller` aborted when the service's write
+ * transaction starts its insert into `lastTable`: the last write before the
+ * commit (the audit entry for a record write, the link change for a link
+ * write). The insert still runs. A cancellation check placed anywhere before
+ * that insert would miss the abort, and the write would commit.
+ */
+function abortingOnLastWrite(db: Database, controller: AbortController, lastTable: typeof auditEntry | typeof recordLinkChange): Database {
   return new Proxy(db, {
     get(target, property, receiver) {
       if (property !== 'transaction') {
@@ -54,10 +60,27 @@ function abortingInsideTransaction(db: Database, controller: AbortController): D
       }
 
       return (...[work, config]: Parameters<Database['transaction']>) =>
-        target.transaction(async (tx) => {
-          controller.abort()
-          return work(tx)
-        }, config)
+        target.transaction(
+          (tx) =>
+            work(
+              new Proxy(tx, {
+                get(txTarget, txProperty, txReceiver) {
+                  if (txProperty !== 'insert') {
+                    return Reflect.get(txTarget, txProperty, txReceiver)
+                  }
+
+                  return (table: Parameters<typeof txTarget.insert>[0]) => {
+                    if (table === lastTable) {
+                      controller.abort()
+                    }
+
+                    return txTarget.insert(table)
+                  }
+                },
+              }),
+            ),
+          config,
+        )
     },
   })
 }
@@ -134,42 +157,72 @@ describe('an aborted signal (LIT-39)', () => {
     expect((await auditEntriesAbout(database.db, kept.id)).map((entry) => entry.action)).toEqual(['record.created'])
   })
 
-  it('rolls back a create whose signal aborts inside its transaction', async () => {
-    const t = await createRecordTeam(database.db, 'abort-midway')
+  it('rolls back a create, an idempotent create, an update and an archive whose signal aborts at the last write (LIT-39)', async () => {
+    const t = await createRecordTeam(database.db, 'abort-last-write')
     const agent = await editorKeyCaller(t)
-    const controller = new AbortController()
-    const service = records(abortingInsideTransaction(database.db, controller))
+    const atLastWrite = (): { readonly service: RecordService; readonly signal: AbortSignal } => {
+      const controller = new AbortController()
 
-    const outcome = await service.createIdempotent(agent, t.workspace.slug, note(t, 'Half made'), { idempotencyKey: 'midway', signal: controller.signal })
+      return { service: records(abortingOnLastWrite(database.db, controller, auditEntry)), signal: controller.signal }
+    }
 
-    expect(outcome).toMatchObject({ kind: 'refused', refusal: 'cancelled' })
+    const plain = atLastWrite()
+    expect(await plain.service.create(t.editor, t.workspace.slug, testNote(t, { title: 'Half made' }), { signal: plain.signal })).toMatchObject({ refusal: 'cancelled' })
+    const keyed = atLastWrite()
+    expect(
+      await keyed.service.createIdempotent(agent, t.workspace.slug, note(t, 'Half keyed'), { idempotencyKey: 'midway', signal: keyed.signal }),
+    ).toMatchObject({ refusal: 'cancelled' })
     expect(await recordsTitled(t.workspace.id, 'Half made')).toBe(0)
+    expect(await recordsTitled(t.workspace.id, 'Half keyed')).toBe(0)
     expect(await keyRows(keyIdOf(agent))).toEqual([])
 
+    const kept = okValue(await records().create(t.editor, t.workspace.slug, testNote(t, { title: 'Kept as it is' })))
+    const update = atLastWrite()
+    expect(
+      await update.service.update(t.editor, t.workspace.slug, kept.id, { expectedRevision: 1, changes: { title: 'Renamed' } }, { signal: update.signal }),
+    ).toMatchObject({ refusal: 'cancelled' })
+    const archive = atLastWrite()
+    expect(await archive.service.archive(t.editor, t.workspace.slug, kept.id, { expectedRevision: 1 }, { signal: archive.signal })).toMatchObject({
+      refusal: 'cancelled',
+    })
+
+    expect(okValue(await records().get(t.editor, t.workspace.slug, kept.id))).toMatchObject({ title: 'Kept as it is', revision: 1, archivedAt: null })
+    expect(await revisionsOf(kept.id)).toBe(1)
+    expect((await auditEntriesAbout(database.db, kept.id)).map((entry) => entry.action)).toEqual(['record.created'])
+
     // Nothing was kept, so the same key then creates.
-    const retried = okValue(await records().createIdempotent(agent, t.workspace.slug, note(t, 'Half made'), { idempotencyKey: 'midway' }))
+    const retried = okValue(await records().createIdempotent(agent, t.workspace.slug, note(t, 'Half keyed'), { idempotencyKey: 'midway' }))
     expect(retried.replayed).toBe(false)
   })
 
-  it('rolls back a link create and a link removal, with no link change and no audit entry', async () => {
+  it('rolls back a link create and a link removal whose signal aborts at the last write, with no link change and no audit entry (LIT-39)', async () => {
     const t = await createRecordTeam(database.db, 'abort-links')
     const from = okValue(await records().create(t.editor, t.workspace.slug, testNote(t, { title: 'From' })))
     const to = okValue(await records().create(t.editor, t.workspace.slug, testNote(t, { title: 'To' })))
-    const controller = new AbortController()
+    const making = new AbortController()
 
-    const made = await links(abortingInsideTransaction(database.db, controller)).create(
+    const made = await links(abortingOnLastWrite(database.db, making, recordLinkChange)).create(
       t.editor,
       t.workspace.slug,
       from.id,
       { targetId: to.id, kind: 'relates_to' },
-      { signal: controller.signal },
+      { signal: making.signal },
     )
     expect(made).toMatchObject({ kind: 'refused', refusal: 'cancelled' })
     expect(await database.db.select().from(recordLink).where(eq(recordLink.sourceId, from.id))).toEqual([])
     expect(await database.db.select().from(recordLinkChange).where(eq(recordLinkChange.recordId, from.id))).toEqual([])
+    expect(await database.db.select().from(auditEntry).where(and(eq(auditEntry.workspaceId, t.workspace.id), eq(auditEntry.action, 'link.created')))).toEqual([])
 
     const link = okValue(await links().create(t.editor, t.workspace.slug, from.id, { targetId: to.id, kind: 'relates_to' }))
-    const removed = await links().remove(t.editor, t.workspace.slug, from.id, link.id ?? '', {}, { signal: aborted() })
+    const removing = new AbortController()
+    const removed = await links(abortingOnLastWrite(database.db, removing, recordLinkChange)).remove(
+      t.editor,
+      t.workspace.slug,
+      from.id,
+      link.id ?? '',
+      {},
+      { signal: removing.signal },
+    )
 
     expect(removed).toMatchObject({ kind: 'refused', refusal: 'cancelled' })
     expect(await database.db.select().from(recordLink).where(eq(recordLink.sourceId, from.id))).toHaveLength(1)
@@ -379,7 +432,7 @@ describe('link changes (LIT-39, ADR-0018)', () => {
     expect(await database.db.select().from(recordLinkChange).where(ofFrom)).toEqual([])
   })
 
-  it('keeps the source’s link changes when the target is hard-deleted', async () => {
+  it('keeps the source’s link changes when the target is hard-deleted, and records the link’s removal', async () => {
     const t = await createRecordTeam(database.db, 'linkchange-target')
     const from = okValue(await records().create(t.editor, t.workspace.slug, testNote(t, { title: 'From' })))
     const to = okValue(await records().create(t.editor, t.workspace.slug, testNote(t, { title: 'To' })))
@@ -389,6 +442,13 @@ describe('link changes (LIT-39, ADR-0018)', () => {
     okValue(await records().archive(t.editor, t.workspace.slug, to.id, { expectedRevision: 1 }))
     okValue(await records().hardDelete(admin, to.id, { expectedRevision: 2 }))
 
-    expect((await database.db.select().from(recordLinkChange).where(eq(recordLinkChange.recordId, from.id))).map((row) => row.targetId)).toEqual([to.id])
+    // The link from the surviving record is recorded as removed, by the admin, on the hard delete's surface.
+    const rows = await database.db.select().from(recordLinkChange).where(eq(recordLinkChange.recordId, from.id))
+    expect(rows.map((row) => [row.action, row.targetId, row.actorAccountId, row.surface]).sort()).toEqual(
+      [
+        ['created', to.id, t.editor.actor.account.id, 'api'],
+        ['deleted', to.id, admin.actor.account.id, 'api'],
+      ].sort(),
+    )
   })
 })

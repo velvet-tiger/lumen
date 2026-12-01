@@ -57,6 +57,7 @@ export function ApiKeysPanel({ onChanged, onFailed }: Reported) {
         A key lets a script, a CI job or a scheduled agent act for you, in every workspace you are in. It never has more than the role you have there, nor
         more than the role you give it here. Its full secret is shown once, when you make it. Revoking a key stops it at its next request.
       </p>
+      <p className="text-ink-muted">{KEY_NAME_VISIBILITY}</p>
       <NewKeyForm
         onCreated={(key) => {
           setCreated(key)
@@ -75,6 +76,9 @@ export function ApiKeysPanel({ onChanged, onFailed }: Reported) {
     </section>
   )
 }
+
+/** A key's name shows in the history of every record it changes (ADR-0018), so a person should name it knowing who reads it. */
+export const KEY_NAME_VISIBILITY = 'Colleagues who can read a record will see the key’s name in its history.'
 
 function NewKeyForm({ onCreated, onFailed }: { readonly onCreated: (created: CreatedApiKey) => void } & Pick<Reported, 'onFailed'>) {
   const [name, setName] = useState('')

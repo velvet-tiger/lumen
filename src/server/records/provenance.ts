@@ -52,34 +52,45 @@ export function provenanceRequired(surface: AuditSurface): boolean {
   return surface === 'mcp'
 }
 
+/** True for a value a surface that needs provenance would get nothing from: left out, or only spaces. Pure. */
+function isBlank(text: string | undefined): boolean {
+  return text === undefined || text.trim() === ''
+}
+
 /** True when a write from `surface` with this provenance may go ahead. Pure. */
 export function hasRequiredProvenance(surface: AuditSurface, provenance: Provenance): boolean {
-  if (!provenanceRequired(surface)) {
-    return true
-  }
-
-  return provenance.summary !== undefined && provenance.sources !== undefined && provenance.sources.length > 0
+  return missingProvenanceIssues(surface, provenance).length === 0
 }
 
 /**
  * What a write from a surface that needs provenance left out, one issue per
- * field: `summary`, `sources`, or both. Empty when nothing is missing, or
- * the surface needs nothing. Every write that can be refused as
- * `provenance_required` reports it this way. Pure.
+ * field: `summary`, `sources`, or each blank source (`sources.2`). A summary
+ * or source of spaces only counts as left out, so the caller is told to give
+ * one rather than to leave it out. Empty when nothing is missing, or the
+ * surface needs nothing; other surfaces keep the input rules, which refuse a
+ * blank as `invalid_input`. Every write that can be refused as
+ * `provenance_required` reports it this way, before checking the rest of its
+ * input. Pure.
  */
 export function missingProvenanceIssues(surface: AuditSurface, provenance: Provenance): readonly RecordIssue[] {
-  if (hasRequiredProvenance(surface, provenance)) {
+  if (!provenanceRequired(surface)) {
     return []
   }
 
   const issues: RecordIssue[] = []
 
-  if (provenance.summary === undefined) {
+  if (isBlank(provenance.summary)) {
     issues.push({ path: 'summary', message: 'Say what this change does' })
   }
 
   if (provenance.sources === undefined || provenance.sources.length === 0) {
     issues.push({ path: 'sources', message: 'Cite at least one source: a URL, a file path or a ticket id' })
+  } else {
+    provenance.sources.forEach((source, index) => {
+      if (isBlank(source)) {
+        issues.push({ path: `sources.${index}`, message: 'Give this source, or leave it out of the list' })
+      }
+    })
   }
 
   return issues

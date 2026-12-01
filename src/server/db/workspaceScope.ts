@@ -41,6 +41,12 @@ import type { ApiKeyRole } from './schema/index.ts'
  * Each exception to that rule is here too, named for what it lets through:
  * Person names for choosing an owner, the ends of a visible record's links,
  * and invitations addressed to the caller.
+ *
+ * One table is read outside `withinScope` elsewhere: `idempotency_key`
+ * (`db/idempotencyKeyReads.ts`, ADR-0018). A key is read by the credential
+ * that sent it and the key itself, so a caller only ever reads their own
+ * credential's rows. The record a replay answers with is then read through
+ * the scope, so a key never shows a record the caller cannot reach.
  */
 
 /**

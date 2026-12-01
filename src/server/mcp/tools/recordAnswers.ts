@@ -52,6 +52,23 @@ const REFUSAL_WORDS: Readonly<Partial<Record<ServiceRefusal, string>>> = {
 }
 
 /**
+ * An issue's path under the tool's argument names. The first segment is
+ * renamed. A wrapper the tool does not have, which maps to '', is dropped,
+ * and the segment after it is renamed in its place: an update's
+ * `changes.reviewBy` is the tool's `review_by`. Pure.
+ */
+function toolPath(path: string, argumentNames: Readonly<Record<string, string>>): string {
+  const [first = '', ...rest] = path.split('.')
+  const renamed = argumentNames[first] ?? first
+
+  if (renamed === '' && first !== '' && rest.length > 0) {
+    return toolPath(rest.join('.'), argumentNames)
+  }
+
+  return [renamed, ...rest].filter((part) => part !== '').join('.')
+}
+
+/**
  * The tool error for a service's refusal: the code, a sentence when there is
  * one, then each issue. `argumentNames` maps the service's input names to the
  * tool's own, such as `ownerId` to `owner_id`, so the agent can find the
@@ -66,8 +83,7 @@ export function refusalText(refusal: ServiceRefusal, issues: readonly RecordIssu
   }
 
   const listed = issues.map((issue) => {
-    const [first = '', ...rest] = issue.path.split('.')
-    const path = [argumentNames[first] ?? first, ...rest].filter((part) => part !== '').join('.')
+    const path = toolPath(issue.path, argumentNames)
 
     return path === '' ? issue.message : `${path}: ${issue.message}`
   })
@@ -100,8 +116,9 @@ function requiredMessage(what: string) {
 /**
  * The provenance every write tool takes (decision 63). Both are required, so
  * an agent's change always says what it did and what it was based on. The
- * service checks their content: a blank summary or an empty list is refused as
- * `provenance_required`, naming the argument.
+ * service checks their content: a summary or a source of spaces only, or an
+ * empty list, is refused as `provenance_required`, naming the argument, as a
+ * left-out one would be by the SDK.
  */
 export const provenanceArguments = {
   change_summary: z

@@ -1,4 +1,4 @@
-import { and, asc, count, eq, or } from 'drizzle-orm'
+import { and, asc, count, eq, ne, or } from 'drizzle-orm'
 import type { SQL } from 'drizzle-orm'
 
 import type { DatabaseExecutor } from './connection.ts'
@@ -91,6 +91,15 @@ export async function listOwnedEnds(db: DatabaseExecutor, scope: WorkspaceScope,
 
 function touching(recordId: string): SQL | undefined {
   return or(eq(recordLink.sourceId, recordId), eq(recordLink.targetId, recordId))
+}
+
+/**
+ * The links to the record from other records, in any workspace. For a
+ * platform admin's hard delete only, which records each one's removal for
+ * the source that keeps its history (ADR-0018).
+ */
+export async function listLinksFromOthersForPlatformAdmin(db: DatabaseExecutor, recordId: string): Promise<readonly LinkRow[]> {
+  return db.select().from(recordLink).where(and(eq(recordLink.targetId, recordId), ne(recordLink.sourceId, recordId)))
 }
 
 /**

@@ -19,7 +19,8 @@ const RECORD_GET_TOOL = 'record_get'
 /** What record_get answers, and the write tools answer with: the record in full, with its links. */
 export type RecordAnswer = ReturnType<typeof recordAnswerOf>
 
-function recordAnswerOf(view: RecordView, ownerNames: ReadonlyMap<string, string>, linked: RecordLinks) {
+/** A record with everything but its links. */
+function envelopeAnswerOf(view: RecordView, ownerNames: ReadonlyMap<string, string>) {
   return {
     id: view.id,
     workspace_id: view.workspaceId,
@@ -36,10 +37,17 @@ function recordAnswerOf(view: RecordView, ownerNames: ReadonlyMap<string, string
     updated_at: view.updatedAt.toISOString(),
     fields: view.fields,
     body: view.body,
-    links: linkGroups(linked),
-    links_truncated: linked.truncated,
   }
 }
+
+function recordAnswerOf(view: RecordView, ownerNames: ReadonlyMap<string, string>, linked: RecordLinks) {
+  return { ...envelopeAnswerOf(view, ownerNames), links: linkGroups(linked), links_truncated: linked.truncated }
+}
+
+/** What a write tool answers once its write committed: the record with its links, or without them when they could not be read. */
+export type WrittenRecordAnswer =
+  | RecordAnswer
+  | (ReturnType<typeof envelopeAnswerOf> & { readonly links: null; readonly links_truncated: null; readonly links_unavailable: true })
 
 /** The services a record answer reads: the owner's name and the record's links. */
 export interface RecordAnswerServices {
@@ -64,6 +72,24 @@ export async function recordAnswer(services: RecordAnswerServices, caller: Calle
   const ownerNames = await services.records.ownerNames(caller, view.ownerId === null ? [] : [view.ownerId])
 
   return { kind: 'ok', value: recordAnswerOf(view, ownerNames, linked.value) }
+}
+
+/**
+ * A record a write has just saved, or that a stale write found, as record_get
+ * shows it. The write stands, so a refused read of its links, such as a role
+ * lost in between, must not read as "nothing saved": the record comes back as
+ * the write gave it, with `links: null` and `links_unavailable: true`.
+ */
+export async function writtenRecordAnswer(services: RecordAnswerServices, caller: Caller, workspaceSlug: string, view: RecordView): Promise<WrittenRecordAnswer> {
+  const answer = await recordAnswer(services, caller, workspaceSlug, view)
+
+  if (answer.kind === 'ok') {
+    return answer.value
+  }
+
+  const ownerNames = await services.records.ownerNames(caller, view.ownerId === null ? [] : [view.ownerId])
+
+  return { ...envelopeAnswerOf(view, ownerNames), links: null, links_truncated: null, links_unavailable: true }
 }
 
 export function recordGetTool(records: Pick<RecordService, 'get' | 'ownerNames'>, links: Pick<LinkService, 'listForRecord'>): McpTool {

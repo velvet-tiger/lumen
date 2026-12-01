@@ -7,7 +7,7 @@ import { REVISION_NUMBER_MAX } from '../../services/revisionHistory.ts'
 import { defineMcpTool } from '../mcpServer.ts'
 import type { McpTool } from '../mcpServer.ts'
 import { provenanceArguments, recordIdArgument, refusalText, WRITE_ARGUMENT_NAMES } from './recordAnswers.ts'
-import { recordAnswer } from './recordGet.ts'
+import { writtenRecordAnswer } from './recordGet.ts'
 import { staleText } from './staleAnswer.ts'
 
 /**
@@ -34,7 +34,7 @@ export function recordUpdateTool(records: Pick<RecordService, 'update' | 'ownerN
     scope: 'workspace',
     title: 'Update a record',
     description:
-      'Changes a record. Read it with record_get first, and pass its revision as expected_revision. Only the arguments you pass change; fields and tag_ids each replace the whole. If someone changed the record since, nothing is saved and the refusal says stale and holds the record as it is now: redo your change on that version. Needs change_summary and sources: the real URLs, file paths or ticket ids the change comes from. Never invent a fact or a source. Answers with the record as record_get shows it.',
+      'Changes a record. Read it with record_get first, and pass its revision as expected_revision. Only the arguments you pass change; fields and tag_ids each replace the whole. If someone changed the record since, nothing is saved and the refusal says stale and holds the record as it is now: redo your change on that version. Needs change_summary and sources: the real URLs, file paths or ticket ids the change comes from. Never invent a fact or a source. Answers with the record as record_get shows it. If its links cannot be read just after, links is null and links_unavailable is true; the write still stands.',
     inputShape: {
       record_id: recordIdArgument.describe('The record’s id, from records_list or a link.'),
       expected_revision: expectedRevisionArgument,
@@ -78,7 +78,7 @@ export function recordUpdateTool(records: Pick<RecordService, 'update' | 'ownerN
         return staleText({ records, links }, caller, workspace.slug, updated.current)
       }
 
-      return recordAnswer({ records, links }, caller, workspace.slug, updated.value)
+      return { kind: 'ok', value: await writtenRecordAnswer({ records, links }, caller, workspace.slug, updated.value) }
     },
   })
 }

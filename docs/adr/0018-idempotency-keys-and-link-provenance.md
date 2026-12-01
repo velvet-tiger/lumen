@@ -43,7 +43,7 @@ Records keep provenance in their revisions (ADR-0013): actor, surface, summary a
 
 **Link provenance in `record_link_change`.** Each link created or removed writes one row in the same transaction: the link id, the source record and its workspace, the target id, the kind, `created` or `deleted`, the actor kind, account and credential, the surface, the summary and the sources. Summary and sources follow the revision rules. A link write from MCP must carry both, or it is refused as `provenance_required`, as for records (decision 63). The REST link routes accept both, optionally.
 
-The row is keyed to the source record in its workspace, so a hard delete of the source takes its rows. The link id and target id have no key: a removed link is gone, and a target may be deleted while the history stays. A trigger keeps rows as written, as for revisions: no UPDATE or TRUNCATE, and no DELETE except the cascade.
+A hard delete removes every link touching the record through the `record_link` cascade. Inside the hard delete's transaction, before the delete, each link from another record to it gets a `deleted` row, with the platform admin as actor, so the surviving source keeps a whole history. The row is keyed to the source record in its workspace, so a hard delete of the source takes its own rows. The link id and target id have no key: a removed link is gone, and a target may be deleted while the history stays. A trigger keeps rows as written, as for revisions: no UPDATE or TRUNCATE, and no DELETE except the cascade.
 
 ## Consequences
 
@@ -58,6 +58,7 @@ The row is keyed to the source record in its workspace, so a hard delete of the 
 - A create with a key reads the key once before the transaction and writes it once inside.
 - A key's hash covers the summary and sources too. A retry that rewords the summary is refused as reused, not replayed.
 - Link changes are kept but not shown yet. The UI and `record_history` show record revisions only.
+- An API key's name is now visible to every reader of a record's history, viewers included. That is wider than before: ADR-0015 showed key names only to the key's person and workspace owners. The API keys screen says so.
 
 ### Risks
 

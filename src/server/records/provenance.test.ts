@@ -53,4 +53,11 @@ describe('missingProvenanceIssues', () => {
     expect(missingProvenanceIssues('mcp', { summary: 'Moves the page', sources: ['LIT-21'] })).toEqual([])
     expect(missingProvenanceIssues('ui', {})).toEqual([])
   })
+
+  it('counts a summary or source of spaces only as left out, from MCP only (LIT-39)', () => {
+    const paths = (issues: readonly { readonly path: string }[]) => issues.map((issue) => issue.path)
+
+    expect(paths(missingProvenanceIssues('mcp', { summary: '   ', sources: ['LIT-39', ' '] }))).toEqual(['summary', 'sources.1'])
+    expect(missingProvenanceIssues('api', { summary: '   ', sources: [' '] })).toEqual([])
+  })
 })

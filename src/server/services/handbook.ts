@@ -407,16 +407,17 @@ async function movePage(
   pageId: string,
   input: MovePageInput,
 ): Promise<HandbookMoveOutcome> {
+  // Before the input's own checks, so a blank summary or source from a surface that needs them is refused as missing, not as malformed.
+  const unexplained = missingProvenanceIssues(caller.surface, input)
+
+  if (unexplained.length > 0) {
+    return refused('provenance_required', unexplained)
+  }
+
   const parsed = parseInput(moveInputSchema, input)
 
   if (parsed.kind === 'refused') {
     return parsed
-  }
-
-  const unexplained = missingProvenanceIssues(caller.surface, parsed.value)
-
-  if (unexplained.length > 0) {
-    return refused('provenance_required', unexplained)
   }
 
   const found = await reachForMove(dependencies, caller, workspaceSlug, pageId, parsed.value.expectedRevision)

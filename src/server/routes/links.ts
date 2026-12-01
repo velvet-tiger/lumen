@@ -3,6 +3,7 @@ import { Hono } from 'hono'
 import { bodyLimit } from 'hono/body-limit'
 import { z } from 'zod'
 
+import { RECORD_LINK_NOTE_MAX_CHARACTERS, REVISION_SOURCE_MAX_CHARACTERS, REVISION_SOURCES_MAX, REVISION_SUMMARY_MAX_CHARACTERS } from '../db/schema/index.ts'
 import type { RecordIssue } from '../records/recordRules.ts'
 import type { LinkEndView, LinkRefusal, LinkService, LinkView, RecordLinks } from '../services/links.ts'
 import type { RecordCaller } from '../services/records.ts'
@@ -40,8 +41,17 @@ export interface LinkRouteDependencies extends SessionCheckDependencies {
 
 type Env = { Variables: SessionVariables }
 
-/** A link body is a target id, a kind and a short note. Anything near this size is not one. */
-export const LINK_REQUEST_MAX_BYTES = 16 * 1024
+/**
+ * The largest link body: a target id, a kind, a note, and the most
+ * provenance a write may carry (ADR-0018). JSON can write one character as
+ * up to six bytes (`\u0001`), so each allowed character counts six. The ids,
+ * the kind and the keys fit in the margin.
+ */
+const JSON_BYTES_PER_CHARACTER = 6
+const LINK_BODY_MARGIN_BYTES = 16 * 1024
+export const LINK_REQUEST_MAX_BYTES =
+  (REVISION_SUMMARY_MAX_CHARACTERS + REVISION_SOURCES_MAX * REVISION_SOURCE_MAX_CHARACTERS + RECORD_LINK_NOTE_MAX_CHARACTERS) * JSON_BYTES_PER_CHARACTER +
+  LINK_BODY_MARGIN_BYTES
 
 /** The HTTP status for each refusal. Exported so a test can check the UI has a message for each. */
 export const LINK_REFUSAL_STATUSES = {

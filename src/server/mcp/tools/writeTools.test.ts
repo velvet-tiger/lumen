@@ -1,7 +1,7 @@
 import { randomUUID } from 'node:crypto'
 
 import { and, count, eq, sql } from 'drizzle-orm'
-import type { Hono } from 'hono'
+import { Hono } from 'hono'
 import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from 'vitest'
 import { z } from 'zod'
 
@@ -10,7 +10,8 @@ import { RECORD_TYPES } from '../../records/registry.ts'
 import { createRecordService } from '../../services/records.ts'
 import type { RecordService, RecordView } from '../../services/records.ts'
 import { auditEntriesAbout } from '../../testing/audit.ts'
-import { createTestApp, testApiKeyService, uniqueEmail } from '../../testing/auth.ts'
+import { createWorkspaceService } from '../../services/workspaces.ts'
+import { createTestApp, createTestAuth, noRateLimits, testApiKeyService, testAuthConfig, uniqueEmail } from '../../testing/auth.ts'
 import { connectTestDatabase } from '../../testing/database.ts'
 import type { TestDatabase } from '../../testing/database.ts'
 import { silentLogger } from '../../testing/logger.ts'
@@ -19,8 +20,11 @@ import type { AccountRecordCaller } from '../../testing/records.ts'
 import { addMembership, as, createTestWorkspace, ensureDirectoryWorkspace, signInPerson } from '../../testing/workspaces.ts'
 import type { TestWorkspace } from '../../testing/workspaces.ts'
 import type { WorkspaceRole } from '../../workspaceRole.ts'
-import { MCP_PATH } from '../mcpRoutes.ts'
+import { MCP_PATH, MCP_REQUEST_TIMEOUT_MS, mcpRoutes } from '../mcpRoutes.ts'
 import { UNKNOWN_WORKSPACE_MESSAGE } from '../workspaceArgument.ts'
+import { recordArchiveTool } from './recordArchive.ts'
+import { recordCreateTool } from './recordCreate.ts'
+import { recordUpdateTool } from './recordUpdate.ts'
 
 /**
  * The MCP write tools over HTTP against real Postgres, with the production
@@ -270,7 +274,13 @@ describe('record_create (LIT-39)', () => {
     expect(await refusal(w.app, w.editorKey.secret, 'record_create', { ...bare, change_summary: 'Add a vendor', sources: [] })).toBe(
       'provenance_required: Every write over MCP needs change_summary, saying what the change does, and sources, at least one real URL, file path or ticket id it is based on. sources: Cite at least one source: a URL, a file path or a ticket id',
     )
-    expect(await refusal(w.app, w.editorKey.secret, 'record_create', { ...bare, change_summary: '   ', sources: ['LIT-39'] })).toMatch(/^invalid_input change_summary: /u)
+    // Spaces only count as left out over MCP, so the agent is told to give one, not to leave it out.
+    expect(await refusal(w.app, w.editorKey.secret, 'record_create', { ...bare, change_summary: '   ', sources: ['LIT-39'] })).toMatch(
+      /^provenance_required: .* change_summary: Say what this change does$/u,
+    )
+    expect(await refusal(w.app, w.editorKey.secret, 'record_create', { ...bare, change_summary: 'Add a vendor', sources: ['LIT-39', '  '] })).toMatch(
+      /^provenance_required: .* sources\.1: Give this source, or leave it out of the list$/u,
+    )
 
     const { idempotency_key: _key, ...unkeyed } = vendorArgs(w, 'Unkeyed')
     expect(await refusal(w.app, w.editorKey.secret, 'record_create', unkeyed)).toContain('idempotency_key')
@@ -370,6 +380,17 @@ describe('record_update and record_archive (LIT-39)', () => {
     expect(await refusal(w.app, w.editorKey.secret, 'record_update', { workspace_id: w.home.id, record_id: vendor.id, expected_revision: 2, title: 'x' })).toContain(
       'change_summary: Required',
     )
+    // A nested issue names the tool's own argument.
+    expect(
+      await refusal(w.app, w.editorKey.secret, 'record_update', {
+        workspace_id: w.home.id,
+        record_id: vendor.id,
+        expected_revision: 2,
+        review_by: 'next spring',
+        change_summary: 'Set a review date',
+        sources: ['LIT-39'],
+      }),
+    ).toMatch(/^invalid_review_by review_by: /u)
     expect(
       await refusal(w.app, w.viewerKey.secret, 'record_update', {
         workspace_id: w.home.id,
@@ -528,5 +549,49 @@ describe('history after a key is gone (LIT-39)', () => {
       [1, { name: null, deleted: true }],
     ])
     expect(await database.db.select().from(idempotencyKey).where(eq(idempotencyKey.credentialId, doomed.id))).toEqual([])
+  })
+})
+
+describe('a write whose links cannot be read afterwards (LIT-39)', () => {
+  it('answers ok with the record as written, links null and links_unavailable true, not a refusal', async () => {
+    const w = await world('mcpwrite-links-gone')
+    const vendor = createAnswerSchema.parse(await answer(w.app, w.editorKey.secret, 'record_create', vendorArgs(w, 'Acme Hosting')))
+    // The link read refuses, as it would for a role lost between the write and the read.
+    const noLinkRead = { listForRecord: () => Promise.resolve({ kind: 'refused', refusal: 'not_found', issues: [] } as const) }
+    const workspaces = createWorkspaceService({
+      db: database.db,
+      changes: createTestAuth(database.db, silentLogger).workspaces,
+      logger: silentLogger,
+      allowedDomains: testAuthConfig.allowedDomains,
+      now: () => new Date(),
+    })
+    const app = new Hono()
+    app.route(
+      '/',
+      mcpRoutes({
+        logger: silentLogger,
+        apiKeys: testApiKeyService(database.db),
+        workspaces,
+        tools: [recordCreateTool(RECORD_TYPES, records(), noLinkRead), recordUpdateTool(records(), noLinkRead), recordArchiveTool(records(), noLinkRead)],
+        publicOrigin: testAuthConfig.url,
+        requestTimeoutMs: MCP_REQUEST_TIMEOUT_MS,
+        rateLimits: noRateLimits,
+      }),
+    )
+    const provenance = { change_summary: 'Record the renewal', sources: ['LIT-39'] }
+    const withoutLinks = { links: null, links_truncated: null, links_unavailable: true }
+
+    const updated = await answer(app, w.editorKey.secret, 'record_update', { workspace_id: w.home.id, record_id: vendor.id, expected_revision: 1, title: 'Acme Cloud', ...provenance })
+    expect(updated).toMatchObject({ id: vendor.id, title: 'Acme Cloud', revision: 2, ...withoutLinks })
+
+    const created = await answer(app, w.editorKey.secret, 'record_create', vendorArgs(w, 'Beta Hosting'))
+    expect(created).toMatchObject({ title: 'Beta Hosting', revision: 1, replayed: false, ...withoutLinks })
+
+    const archived = await answer(app, w.editorKey.secret, 'record_archive', { workspace_id: w.home.id, record_id: vendor.id, expected_revision: 2, ...provenance })
+    expect(archived).toMatchObject({ id: vendor.id, archived: true, revision: 3, ...withoutLinks })
+
+    // A stale write still says stale, with the current record and no links.
+    const stale = await refusal(app, w.editorKey.secret, 'record_update', { workspace_id: w.home.id, record_id: vendor.id, expected_revision: 1, title: 'Late', ...provenance })
+    expect(stale).toMatch(/^stale: .*"links":null,"links_truncated":null,"links_unavailable":true/u)
   })
 })

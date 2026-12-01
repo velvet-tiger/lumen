@@ -5,7 +5,7 @@ import type { Hono } from 'hono'
 import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from 'vitest'
 import { z } from 'zod'
 
-import { recordLinkChange } from '../db/schema/index.ts'
+import { RECORD_LINK_NOTE_MAX_CHARACTERS, recordLinkChange, REVISION_SOURCE_MAX_CHARACTERS, REVISION_SOURCES_MAX, REVISION_SUMMARY_MAX_CHARACTERS } from '../db/schema/index.ts'
 import { createTestApp, testAuthConfig } from '../testing/auth.ts'
 import { connectTestDatabase } from '../testing/database.ts'
 import type { TestDatabase } from '../testing/database.ts'
@@ -13,6 +13,7 @@ import { silentLogger } from '../testing/logger.ts'
 import { testRecordTypes } from '../testing/records.ts'
 import { addMembership, as, createTestWorkspace, ensureDirectoryWorkspace, signInPerson } from '../testing/workspaces.ts'
 import type { SignedInPerson, TestWorkspace } from '../testing/workspaces.ts'
+import { LINK_REQUEST_MAX_BYTES } from './links.ts'
 
 let database: TestDatabase
 
@@ -257,11 +258,29 @@ describe('link refusals', () => {
     const w = await world('link-too-large')
     const response = await w.app.request(
       linksPath(w.workspace.slug, w.noteA),
-      as(w.editor, { method: 'POST', body: { targetId: w.secondA, kind: 'relates_to', note: 'n'.repeat(20_000) } }),
+      as(w.editor, { method: 'POST', body: { targetId: w.secondA, kind: 'relates_to', note: 'n'.repeat(LINK_REQUEST_MAX_BYTES) } }),
     )
 
     expect(response.status).toBe(413)
     expect(await response.json()).toEqual({ error: 'too_large' })
+  })
+
+  it('accepts the most provenance a write may carry, on a create and a removal, in three-byte characters (LIT-39)', async () => {
+    const w = await world('link-max-provenance')
+    // '€' is three bytes in UTF-8: the largest of these bodies is well over the old 16 KiB limit.
+    const provenance = {
+      summary: '€'.repeat(REVISION_SUMMARY_MAX_CHARACTERS),
+      sources: Array.from({ length: REVISION_SOURCES_MAX }, () => '€'.repeat(REVISION_SOURCE_MAX_CHARACTERS)),
+    }
+    const created = await w.app.request(
+      linksPath(w.workspace.slug, w.noteA),
+      as(w.editor, { method: 'POST', body: { targetId: w.secondA, kind: 'relates_to', note: '€'.repeat(RECORD_LINK_NOTE_MAX_CHARACTERS), ...provenance } }),
+    )
+    expect(created.status, await created.clone().text()).toBe(201)
+    const { link } = createdLinkSchema.parse(await created.json())
+
+    const removed = await w.app.request(linksPath(w.workspace.slug, w.noteA, `/${link.id ?? ''}`), as(w.editor, { method: 'DELETE', body: provenance }))
+    expect(removed.status).toBe(204)
   })
 })
 

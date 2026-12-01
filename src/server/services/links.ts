@@ -2,7 +2,7 @@ import { randomUUID } from 'node:crypto'
 
 import { z } from 'zod'
 
-import { accountIdOf, actorId, auditActorOf, revisionActorOf } from '../actor.ts'
+import { accountIdOf, actorId, auditActorOf } from '../actor.ts'
 import { recordAuditEntry } from '../audit/record.ts'
 import { drizzleAuditWriter } from '../db/auditWrites.ts'
 import type { Database, DatabaseExecutor } from '../db/connection.ts'
@@ -27,6 +27,7 @@ import { editorOnlyStatusesOf, OWNED_BY_LINK_KIND, PERSON_RECORD_TYPE } from '..
 import type { RecordLinkDefinition, RecordTypeRegistry } from '../records/recordTypes.ts'
 import { findTextProblem, isStorableId, visibleText } from '../records/textRules.ts'
 import type { WorkspaceRole } from '../workspaceRole.ts'
+import { linkChangeRow } from './linkChangeRows.ts'
 import type { RecordCaller } from './records.ts'
 import { runCancellable, throwIfCancelled } from './writeCancellation.ts'
 import type { WriteOptions } from './writeCancellation.ts'
@@ -459,16 +460,17 @@ async function prepareCreate(
   sourceId: string,
   input: CreateLinkInput,
 ): Promise<LinkOutcome<PreparedLink>> {
+  // Before the input's own checks, so a blank summary or source from a surface that needs them is refused as missing, not as malformed.
+  const unexplained = provenanceRefusal(caller, input)
+
+  if (unexplained !== null) {
+    return unexplained
+  }
+
   const parsed = parseInput(createInputSchema, input)
 
   if (parsed.kind === 'refused') {
     return parsed
-  }
-
-  const unexplained = provenanceRefusal(caller, parsed.value)
-
-  if (unexplained !== null) {
-    return unexplained
   }
 
   const reached = await reachRecord(dependencies.db, dependencies.registry, caller, { workspaceSlug, recordId: sourceId }, 'write')
@@ -579,24 +581,6 @@ function auditEntryFor(caller: RecordCaller, action: 'link.created' | 'link.dele
   }
 }
 
-/** The link change row for a write: who, where from, why and from what (ADR-0018). Never the note. */
-function linkChangeFor(caller: RecordCaller, action: 'created' | 'deleted', link: LinkRow, provenance: Provenance, at: Date) {
-  return {
-    id: randomUUID(),
-    linkId: link.id,
-    recordId: link.sourceId,
-    workspaceId: link.workspaceId,
-    targetId: link.targetId,
-    kind: link.kind,
-    action,
-    ...revisionActorOf(caller.actor),
-    surface: caller.surface,
-    summary: provenance.summary ?? null,
-    sources: [...(provenance.sources ?? [])],
-    createdAt: at,
-  }
-}
-
 /** What the log stream gets about a link write: ids and the kind. */
 function logFields(caller: RecordCaller, link: LinkRow): Readonly<Record<string, string>> {
   return { workspaceId: link.workspaceId, linkId: link.id, sourceId: link.sourceId, targetId: link.targetId, kind: link.kind, by: actorId(caller.actor) }
@@ -645,7 +629,7 @@ async function createLink(
         })
 
         await recordAuditEntry(drizzleAuditWriter(tx), auditEntryFor(caller, 'link.created', link))
-        await insertLinkChange(tx, linkChangeFor(caller, 'created', link, provenance, now))
+        await insertLinkChange(tx, linkChangeRow(caller, 'created', link, provenance, now))
         throwIfCancelled(options.signal)
         return { kind: 'written', value: link }
       }),
@@ -701,16 +685,17 @@ async function removeLink(
 ): Promise<LinkOutcome<null>> {
   const { db, logger } = dependencies
   const { workspaceSlug, sourceId, linkId } = removal
+  // Before the input's own checks, so a blank summary or source from a surface that needs them is refused as missing, not as malformed.
+  const unexplained = provenanceRefusal(caller, input)
+
+  if (unexplained !== null) {
+    return unexplained
+  }
+
   const parsed = parseInput(removeInputSchema, input)
 
   if (parsed.kind === 'refused') {
     return parsed
-  }
-
-  const unexplained = provenanceRefusal(caller, parsed.value)
-
-  if (unexplained !== null) {
-    return unexplained
   }
 
   const id = idSchema.safeParse(linkId)
@@ -775,7 +760,7 @@ async function removeLink(
     }
 
     await recordAuditEntry(drizzleAuditWriter(tx), auditEntryFor(caller, 'link.deleted', link))
-    await insertLinkChange(tx, linkChangeFor(caller, 'deleted', link, parsed.value, dependencies.now()))
+    await insertLinkChange(tx, linkChangeRow(caller, 'deleted', link, parsed.value, dependencies.now()))
     throwIfCancelled(options.signal)
     return { kind: 'written', value: link }
   })

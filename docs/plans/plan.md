@@ -546,7 +546,7 @@ L1 and L2 can overlap: an early read-only MCP server helps seed content.
 | 87 | **A record list filters by a tag's name** as well as its id: ignoring case, archived tags included. A name the workspace has no tag for is refused as `tag_invalid`, so an agent learns it guessed wrong. An unknown tag id still gives an empty page. `tag` on `records_list`, `tagName=` on the REST list (LIT-38, §5.2, §7.3) |
 | 88 | **MCP `record_create` requires an idempotency key**, kept per credential for 24 hours (the window is the owner's decision). The same key with the same arguments answers with the record it made and writes nothing; with other arguments it is refused as `idempotency_key_reused`. The key commits with the create, in `idempotency_key` (LIT-39, §9.1, ADR-0018) |
 | 89 | **MCP link writes need a change summary and sources**, like record writes (decision 63). Every link created or removed, from any surface, writes a row in the append-only `record_link_change` table in the same transaction (LIT-39, §9.1, ADR-0018) |
-| 90 | **Writes check the request's abort signal before they commit.** An aborted signal rolls the write back and answers `cancelled`, so an abandoned MCP exchange writes nothing it has not committed (LIT-39, §7.3, ADR-0018) |
+| 90 | **MCP writes check the exchange's abort signal just before commit; an aborted one rolls back and answers `cancelled`.** So an abandoned MCP exchange leaves nothing behind unless it had already committed (LIT-39, §7.3, ADR-0018) |
 
 ### To decide
 

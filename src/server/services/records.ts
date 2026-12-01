@@ -9,7 +9,8 @@ import { isPlatformAdmin, lockPlatformAdminForShare } from '../auth/platformAdmi
 import { drizzleAuditWriter } from '../db/auditWrites.ts'
 import { findIdempotencyKey } from '../db/idempotencyKeyReads.ts'
 import { claimIdempotencyKey } from '../db/idempotencyKeyWrites.ts'
-import { countLinksForPlatformAdmin } from '../db/linkReads.ts'
+import { insertLinkChange } from '../db/linkChangeWrites.ts'
+import { countLinksForPlatformAdmin, listLinksFromOthersForPlatformAdmin } from '../db/linkReads.ts'
 import { hasChildPagesForPlatformAdmin } from '../db/pageTreeReads.ts'
 import { insertPagePlacement } from '../db/pageTreeWrites.ts'
 import type { Database, DatabaseExecutor } from '../db/connection.ts'
@@ -70,6 +71,7 @@ import { recordSlugSchema, slugFromTitle } from '../records/slug.ts'
 import { findTextProblem, isStorableId, multilineText, storableDateSchema, visibleNameSchema, visibleText } from '../records/textRules.ts'
 import { isRealTime } from './audit.ts'
 import { argumentsHash, idempotencyKeyCounts, idempotencyKeyExpiredBy, idempotencyKeySchema } from './idempotency.ts'
+import { linkChangeRow } from './linkChangeRows.ts'
 import { placePage } from './pagePlacement.ts'
 import type { PlacementRefusal } from './pagePlacement.ts'
 import {
@@ -1146,6 +1148,13 @@ async function createRecordOnce(
     return refused('invalid_input', [{ path: IDEMPOTENCY_KEY_PATH, message: 'Only an API key can send an idempotency key for now' }])
   }
 
+  // As in `createRecord`: a blank summary or source is refused as missing before the input's own checks.
+  const unexplained = provenanceRefusal(caller, input)
+
+  if (unexplained !== null) {
+    return unexplained
+  }
+
   const parsed = parseInput(createInputSchema, input)
 
   if (parsed.kind === 'refused') {
@@ -1244,16 +1253,17 @@ async function createRecord(
   options: { readonly signal: AbortSignal | undefined; readonly claim: IdempotencyClaim | null },
 ): Promise<CreateAttempt> {
   const { db, registry, logger } = dependencies
+  // Before the input's own checks, so a blank summary or source from a surface that needs them is refused as missing, not as malformed.
+  const unexplained = provenanceRefusal(caller, input)
+
+  if (unexplained !== null) {
+    return unexplained
+  }
+
   const parsed = parseInput(createInputSchema, input)
 
   if (parsed.kind === 'refused') {
     return parsed
-  }
-
-  const unexplained = provenanceRefusal(caller, parsed.value)
-
-  if (unexplained !== null) {
-    return unexplained
   }
 
   const reached = await reach(dependencies, caller, workspaceSlug, 'write')
@@ -1950,16 +1960,17 @@ async function updateRecord(
   input: UpdateRecordInput,
   options: WriteOptions,
 ): Promise<RecordWriteOutcome<RecordView>> {
+  // Before the input's own checks, so a blank summary or source from a surface that needs them is refused as missing, not as malformed.
+  const unexplained = provenanceRefusal(caller, input)
+
+  if (unexplained !== null) {
+    return unexplained
+  }
+
   const parsed = parseInput(updateInputSchema, input)
 
   if (parsed.kind === 'refused') {
     return parsed
-  }
-
-  const unexplained = provenanceRefusal(caller, parsed.value)
-
-  if (unexplained !== null) {
-    return unexplained
   }
 
   const target = await reachForChange(dependencies, caller, workspaceSlug, recordId, parsed.value.expectedRevision)
@@ -1998,16 +2009,17 @@ async function moveRecord(
   input: RevisionInput,
   options: WriteOptions,
 ): Promise<RecordWriteOutcome<RecordView>> {
+  // Before the input's own checks, so a blank summary or source from a surface that needs them is refused as missing, not as malformed.
+  const unexplained = provenanceRefusal(caller, input)
+
+  if (unexplained !== null) {
+    return unexplained
+  }
+
   const parsed = parseInput(revisionInputSchema, input)
 
   if (parsed.kind === 'refused') {
     return parsed
-  }
-
-  const unexplained = provenanceRefusal(caller, parsed.value)
-
-  if (unexplained !== null) {
-    return unexplained
   }
 
   const target = await reachForChange(dependencies, caller, move.workspaceSlug, move.recordId, parsed.value.expectedRevision)
@@ -2114,16 +2126,17 @@ async function revertRecord(
   recordId: string,
   input: RevertRecordInput,
 ): Promise<RecordWriteOutcome<RecordView>> {
+  // Before the input's own checks, so a blank summary or source from a surface that needs them is refused as missing, not as malformed.
+  const unexplained = provenanceRefusal(caller, input)
+
+  if (unexplained !== null) {
+    return unexplained
+  }
+
   const parsed = parseInput(revertInputSchema, input)
 
   if (parsed.kind === 'refused') {
     return parsed
-  }
-
-  const unexplained = provenanceRefusal(caller, parsed.value)
-
-  if (unexplained !== null) {
-    return unexplained
   }
 
   const target = await reachForChange(dependencies, caller, workspaceSlug, recordId, parsed.value.expectedRevision)
@@ -2334,10 +2347,18 @@ async function hardDeleteRecord(
       }
 
       const links = await countLinksForPlatformAdmin(tx, recordId)
+      // Read before the delete, whose cascade removes them. Links from this record go with its own
+      // history; a link from another record is recorded as removed, so that record's history stays whole.
+      const fromOthers = await listLinksFromOthersForPlatformAdmin(tx, recordId)
       const row = await deleteArchivedRecordAtRevision(tx, recordId, expectedRevision)
 
       if (row !== null) {
         await recordAuditEntry(drizzleAuditWriter(tx), deleteAuditEntryFor(caller, row, links))
+        const at = dependencies.now()
+
+        for (const link of fromOthers) {
+          await insertLinkChange(tx, linkChangeRow(caller, 'deleted', link, parsed.value, at))
+        }
       }
 
       return { kind: 'written', value: row }

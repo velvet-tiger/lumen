@@ -8,7 +8,7 @@ import { IDEMPOTENCY_KEY_MAX_CHARACTERS } from '../../services/idempotency.ts'
 import { defineMcpTool } from '../mcpServer.ts'
 import type { McpTool } from '../mcpServer.ts'
 import { provenanceArguments, recordIdArgument, recordTypeArgument, refusalText, typeNames, WRITE_ARGUMENT_NAMES } from './recordAnswers.ts'
-import { recordAnswer } from './recordGet.ts'
+import { writtenRecordAnswer } from './recordGet.ts'
 
 /**
  * `record_create`: makes a record through the record service's
@@ -29,7 +29,7 @@ export function recordCreateTool(
     name: RECORD_CREATE_TOOL,
     scope: 'workspace',
     title: 'Create a record',
-    description: `Creates a record of one type (${typeNames(registry)}) in one workspace. Call type_describe first: it lists the type's statuses, fields, whether it needs an owner and a body, and its classification. Needs change_summary and sources: the real URLs, file paths or ticket ids the content comes from. Never invent a fact or a source; leave out what you do not know. Needs an idempotency_key you choose, new for each new record: if the answer is lost, send the same call again with the same key and it answers with the record already made (replayed: true) instead of making another. Answers with the record as record_get shows it. Next: link_create to link it to other records.`,
+    description: `Creates a record of one type (${typeNames(registry)}) in one workspace. Call type_describe first: it lists the type's statuses, fields, whether it needs an owner and a body, and its classification. Needs change_summary and sources: the real URLs, file paths or ticket ids the content comes from. Never invent a fact or a source; leave out what you do not know. Needs an idempotency_key you choose, new for each new record: if the answer is lost, send the same call again with the same key and it answers with the record already made (replayed: true) instead of making another. Answers with the record as record_get shows it. If its links cannot be read just after, links is null and links_unavailable is true; the write still stands. Next: link_create to link it to other records.`,
     inputShape: {
       type: recordTypeArgument(registry).describe('The record type. types_list says what each is for.'),
       title: z.string().min(1).max(200).describe('The record’s title, up to 200 characters.'),
@@ -76,9 +76,9 @@ export function recordCreateTool(
         return { kind: 'refused', message: refusalText(created.refusal, created.issues, WRITE_ARGUMENT_NAMES) }
       }
 
-      const answer = await recordAnswer({ records, links }, caller, workspace.slug, created.value.record)
+      const answer = await writtenRecordAnswer({ records, links }, caller, workspace.slug, created.value.record)
 
-      return answer.kind === 'ok' ? { kind: 'ok', value: { ...answer.value, replayed: created.value.replayed } } : answer
+      return { kind: 'ok', value: { ...answer, replayed: created.value.replayed } }
     },
   })
 }

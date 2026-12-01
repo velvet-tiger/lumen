@@ -3,7 +3,7 @@ import type { RecordService } from '../../services/records.ts'
 import { defineMcpTool } from '../mcpServer.ts'
 import type { McpTool } from '../mcpServer.ts'
 import { provenanceArguments, recordIdArgument, refusalText, WRITE_ARGUMENT_NAMES } from './recordAnswers.ts'
-import { recordAnswer } from './recordGet.ts'
+import { writtenRecordAnswer } from './recordGet.ts'
 import { expectedRevisionArgument } from './recordUpdate.ts'
 import { staleText } from './staleAnswer.ts'
 
@@ -22,7 +22,7 @@ export function recordArchiveTool(records: Pick<RecordService, 'archive' | 'owne
     scope: 'workspace',
     title: 'Archive a record',
     description:
-      'Archives a record: it leaves lists and can no longer be changed, but keeps its history and links, and a person can restore it in Lumen. Nothing is ever deleted over MCP. Read it with record_get first, and pass its revision as expected_revision. A record changed since is refused as stale, with the record as it is now. Needs change_summary, saying why, and sources: the real URLs, file paths or ticket ids behind the decision. Never invent a source. Answers with the archived record as record_get shows it.',
+      'Archives a record: it leaves lists and can no longer be changed, but keeps its history and links, and a person can restore it in Lumen. Nothing is ever deleted over MCP. Read it with record_get first, and pass its revision as expected_revision. A record changed since is refused as stale, with the record as it is now. Needs change_summary, saying why, and sources: the real URLs, file paths or ticket ids behind the decision. Never invent a source. Answers with the archived record as record_get shows it. If its links cannot be read just after, links is null and links_unavailable is true; the write still stands.',
     inputShape: {
       record_id: recordIdArgument.describe('The record’s id, from records_list or a link.'),
       expected_revision: expectedRevisionArgument,
@@ -46,7 +46,7 @@ export function recordArchiveTool(records: Pick<RecordService, 'archive' | 'owne
         return staleText({ records, links }, caller, workspace.slug, archived.current)
       }
 
-      return recordAnswer({ records, links }, caller, workspace.slug, archived.value)
+      return { kind: 'ok', value: await writtenRecordAnswer({ records, links }, caller, workspace.slug, archived.value) }
     },
   })
 }

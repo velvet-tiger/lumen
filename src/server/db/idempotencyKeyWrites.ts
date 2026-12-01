@@ -39,7 +39,8 @@ export async function claimIdempotencyKey(tx: DatabaseExecutor, values: NewIdemp
 
 /** Deletes every key row written before `cutoff`. Gives back how many went. Safe to run again. */
 export async function deleteIdempotencyKeysBefore(db: DatabaseExecutor, cutoff: Date): Promise<number> {
-  const deleted = await db.delete(idempotencyKey).where(lt(idempotencyKey.createdAt, cutoff)).returning({ key: idempotencyKey.key })
+  // The driver's row count, so no key comes back to be counted.
+  const deleted = await db.delete(idempotencyKey).where(lt(idempotencyKey.createdAt, cutoff))
 
-  return deleted.length
+  return deleted.count
 }
