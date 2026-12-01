@@ -162,6 +162,12 @@ export const AUDIT_EVENTS = {
   // The first request that a key authenticates. Written once per key, in the
   // same statement that sets `first_used_at` (services/apiKeys.ts).
   'api_key.first_used': { target: 'api_key', details: z.object({}).strict() },
+
+  // A credential went over its request or write limit (LIT-43). The actor is
+  // the credential. Written once per credential, per limit, per one-minute
+  // window, on the first refused request, not on every refusal
+  // (rateLimit/rateLimitRefusal.ts). The log has a line for each refusal.
+  'rate_limit.exceeded': { target: null, details: z.object({ limit: z.enum(['request', 'write']) }).strict() },
 } as const satisfies Readonly<
   Record<string, { readonly target: AuditTargetType | null; readonly details: z.ZodObject<Record<string, z.ZodType<AuditDetailValue>>> }>
 >

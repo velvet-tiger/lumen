@@ -5,6 +5,8 @@ import type { Actor } from '../actor.ts'
 import type { AuditSurface } from '../audit/events.ts'
 import type { Authenticator } from '../auth/createAuth.ts'
 import type { Logger } from '../logger.ts'
+import { isWriteMethod, refuseRateLimited, takeRequest } from '../rateLimit/rateLimitRefusal.ts'
+import type { RateLimiting } from '../rateLimit/rateLimitRefusal.ts'
 import type { ApiKeyService } from '../services/apiKeys.ts'
 import { assessSession, endRevokedSessions } from '../services/session.ts'
 import type { SessionAccessRules, SignedInAccount } from '../services/session.ts'
@@ -22,6 +24,11 @@ import type { SessionAccessRules, SignedInAccount } from '../services/session.ts
  * the session, then re-checks the invitation and domain. If access was
  * withdrawn it ends every session of that account, clears the browser's
  * session cookies, and answers 401.
+ *
+ * Both guards then count the request against its credential's limits
+ * (LIT-43). A refused or missing credential has already had its 401, so only a
+ * proved credential is counted. The guards run once per request, so a request
+ * is counted once.
  */
 
 export interface SessionCheckDependencies {
@@ -29,6 +36,8 @@ export interface SessionCheckDependencies {
   readonly access: SessionAccessRules
   readonly logger: Logger
   readonly apiKeys: Pick<ApiKeyService, 'authenticate'>
+  /** Per-credential request limits (LIT-43). */
+  readonly rateLimits: RateLimiting
 }
 
 /**
@@ -58,6 +67,29 @@ type SessionCheck =
   | { readonly kind: 'none'; readonly setCookies: readonly string[] }
   | { readonly kind: 'revoked' }
   | { readonly kind: 'allowed'; readonly account: SignedInAccount; readonly setCookies: readonly string[] }
+
+/**
+ * Counts the request against the actor's credential, then sets the actor and
+ * goes on, or answers 429. A write is any method but GET, HEAD and OPTIONS.
+ */
+async function admit(
+  c: Context<{ Variables: SessionVariables }>,
+  next: () => Promise<void>,
+  actor: Actor,
+  credential: RequestCredential,
+  dependencies: SessionCheckDependencies,
+): Promise<Response | undefined> {
+  const decision = takeRequest(dependencies.rateLimits.limiter, actor, isWriteMethod(c.req.method))
+
+  if (decision.kind === 'refused') {
+    return refuseRateLimited(c, decision, { actor, surface: surfaceOf(credential) }, dependencies)
+  }
+
+  c.set('actor', actor)
+  c.set('credential', credential)
+  await next()
+  return undefined
+}
 
 function unauthenticated(c: Context): Response {
   c.header('Cache-Control', 'no-store')
@@ -121,9 +153,7 @@ export function requireSession(dependencies: SessionCheckDependencies): Middlewa
       return unauthenticated(c)
     }
 
-    c.set('actor', { kind: 'account', account: check.account })
-    c.set('credential', 'session_cookie')
-    await next()
+    return admit(c, next, { kind: 'account', account: check.account }, 'session_cookie', dependencies)
   })
 }
 
@@ -170,9 +200,7 @@ export function requireCaller(dependencies: SessionCheckDependencies): Middlewar
       return unauthenticated(c)
     }
 
-    c.set('actor', { kind: 'api_key', key: authentication.key })
-    c.set('credential', 'api_key')
-    await next()
+    return admit(c, next, { kind: 'api_key', key: authentication.key }, 'api_key', dependencies)
   })
 }
 

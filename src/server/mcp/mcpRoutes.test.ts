@@ -7,9 +7,10 @@ import type { Caller } from '../actor.ts'
 import { reinstateAccess, revokeAccess } from '../auth/revocation.ts'
 import { auditEntry, workspaceMember } from '../db/schema/index.ts'
 import type { Logger } from '../logger.ts'
+import type { RateLimiting } from '../rateLimit/rateLimitRefusal.ts'
 import type { WorkspaceView } from '../services/workspaces.ts'
 import { createWorkspaceService } from '../services/workspaces.ts'
-import { createTestApp, createTestAuth, FROM_COMMAND_LINE, testApiKeyService, testAuthConfig } from '../testing/auth.ts'
+import { createTestApp, createTestAuth, FROM_COMMAND_LINE, testApiKeyService, testAuthConfig, testRateLimits } from '../testing/auth.ts'
 import { connectTestDatabase } from '../testing/database.ts'
 import type { TestDatabase } from '../testing/database.ts'
 import { createRecordingLogger, silentLogger } from '../testing/logger.ts'
@@ -113,7 +114,12 @@ async function personInTwoWorkspaces(label: string, roles: readonly [WorkspaceRo
 }
 
 /** `/mcp` alone, with `tools`, so a test can register tools that never ship. */
-function mcpOnlyApp(tools: readonly McpTool[], logger: Logger = silentLogger, requestTimeoutMs: number = MCP_REQUEST_TIMEOUT_MS): Hono {
+function mcpOnlyApp(
+  tools: readonly McpTool[],
+  logger: Logger = silentLogger,
+  requestTimeoutMs: number = MCP_REQUEST_TIMEOUT_MS,
+  rateLimits: RateLimiting = testRateLimits(database.db),
+): Hono {
   const workspaces = createWorkspaceService({
     db: database.db,
     changes: createTestAuth(database.db, silentLogger).workspaces,
@@ -122,7 +128,7 @@ function mcpOnlyApp(tools: readonly McpTool[], logger: Logger = silentLogger, re
     now: () => new Date(),
   })
   const app = new Hono()
-  app.route('/', mcpRoutes({ logger, apiKeys: testApiKeyService(database.db), workspaces, tools, publicOrigin: testAuthConfig.url, requestTimeoutMs }))
+  app.route('/', mcpRoutes({ logger, apiKeys: testApiKeyService(database.db), workspaces, tools, publicOrigin: testAuthConfig.url, requestTimeoutMs, rateLimits }))
 
   return app
 }

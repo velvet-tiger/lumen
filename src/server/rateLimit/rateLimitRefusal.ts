@@ -1,0 +1,133 @@
+import { DrizzleQueryError } from 'drizzle-orm'
+import type { Context } from 'hono'
+
+import type { Actor } from '../actor.ts'
+import { accountIdOf, auditActorOf } from '../actor.ts'
+import type { AuditSurface } from '../audit/events.ts'
+import { recordAuditEntry } from '../audit/record.ts'
+import { drizzleAuditWriter } from '../db/auditWrites.ts'
+import type { Database } from '../db/connection.ts'
+import type { Logger } from '../logger.ts'
+import { safeErrorMessage } from '../safeErrorMessage.ts'
+import type { Credential, CredentialLimiter, LimitDecision, LimitKind } from './credentialLimiter.ts'
+
+/**
+ * What happens when a credential is over its limit (LIT-43): a 429, a warning
+ * in the log on every refusal, and one `rate_limit.exceeded` audit entry per
+ * credential, per limit, per window. The limiter decides; this module acts on
+ * the decision.
+ */
+
+/** A refused request's audit entry. Written once per credential, limit and window. */
+export interface RateLimitExceeded {
+  readonly actor: Actor
+  readonly surface: AuditSurface
+  readonly limit: LimitKind
+}
+
+/** The limiter, and where a refusal's audit entry goes. Arrives as a dependency so tests can pass small limits. */
+export interface RateLimiting {
+  readonly limiter: CredentialLimiter
+  readonly recordExceeded: (event: RateLimitExceeded) => Promise<void>
+}
+
+/**
+ * Writes the entry in a short transaction of its own. Nothing else changes
+ * with a refusal, so there is no change for it to share a transaction with.
+ */
+export function databaseRateLimitRecorder(db: Database): RateLimiting['recordExceeded'] {
+  return (event) =>
+    db.transaction(async (tx) => {
+      await recordAuditEntry(drizzleAuditWriter(tx), {
+        action: 'rate_limit.exceeded',
+        actor: auditActorOf(event.actor),
+        surface: event.surface,
+        workspaceId: null,
+        targetId: null,
+        details: { limit: event.limit },
+      })
+    })
+}
+
+/** The credential an actor is counted against. A person's sessions share one count; each key has its own. */
+export function credentialOf(actor: Actor): Credential {
+  return actor.kind === 'account' ? { kind: 'account', id: actor.account.id } : { kind: 'api_key', id: actor.key.keyId }
+}
+
+/**
+ * Request methods that count only against the request limit on `/v1`. Every
+ * other method is a write. OPTIONS changes nothing, so it is a read if it
+ * ever reaches a guard.
+ */
+const READ_METHODS: ReadonlySet<string> = new Set(['GET', 'HEAD', 'OPTIONS'])
+
+export function isWriteMethod(method: string): boolean {
+  return !READ_METHODS.has(method.toUpperCase())
+}
+
+type Refusal = Extract<LimitDecision, { readonly kind: 'refused' }>
+
+/**
+ * Counts a request, and a write when `write` is true, against the actor's
+ * credential. The write is counted only when the request was allowed.
+ */
+export function takeRequest(limiter: CredentialLimiter, actor: Actor, write: boolean): LimitDecision {
+  const credential = credentialOf(actor)
+  const request = limiter.take(credential, 'request')
+
+  if (request.kind === 'refused' || !write) {
+    return request
+  }
+
+  return limiter.take(credential, 'write')
+}
+
+/**
+ * Logs the refusal, writes its audit entry when it is the first of its
+ * window, and builds the 429.
+ *
+ * A failed audit write still answers 429. The limit exists to protect Lumen
+ * under load, and that is when a write is most likely to fail; a 500 would
+ * tell the caller to retry at once. The failure is logged instead.
+ */
+export async function refuseRateLimited(
+  c: Context,
+  refusal: Refusal,
+  event: Omit<RateLimitExceeded, 'limit'>,
+  dependencies: { readonly rateLimits: RateLimiting; readonly logger: Logger },
+): Promise<Response> {
+  const credential = credentialOf(event.actor)
+  const fields = {
+    credential_kind: credential.kind,
+    credential_id: credential.id,
+    account_id: accountIdOf(event.actor),
+    surface: event.surface,
+    limit: refusal.limit,
+    retry_after_seconds: refusal.retryAfterSeconds,
+  }
+
+  dependencies.logger.warn('rate limit exceeded', fields)
+
+  if (refusal.firstRefusalInWindow) {
+    try {
+      await dependencies.rateLimits.recordExceeded({ ...event, limit: refusal.limit })
+    } catch (error: unknown) {
+      // Only a database failure is expected. Anything else, such as an entry
+      // the registry refuses, is a bug and fails the request.
+      if (!(error instanceof DrizzleQueryError)) {
+        throw error
+      }
+
+      dependencies.logger.error('rate limit audit entry not written', { ...fields, error: safeErrorMessage(error) })
+    }
+  }
+
+  return rateLimitedResponse(c, refusal.retryAfterSeconds)
+}
+
+export function rateLimitedResponse(c: Context, retryAfterSeconds: number): Response {
+  c.header('Cache-Control', 'no-store')
+  c.header('Retry-After', String(retryAfterSeconds))
+
+  return c.json({ error: 'rate_limited', retryAfterSeconds }, 429)
+}

@@ -10,6 +10,8 @@ import { ConfigError, parseServerConfig } from './config.ts'
 import { connectDatabase } from './db/connection.ts'
 import { createDatabaseProbe } from './db/probe.ts'
 import { createLogger, stdoutSink } from './logger.ts'
+import { CREDENTIAL_RATE_LIMITS, createCredentialLimiter } from './rateLimit/credentialLimiter.ts'
+import { databaseRateLimitRecorder } from './rateLimit/rateLimitRefusal.ts'
 import { RECORD_TYPES } from './records/registry.ts'
 import { createApiKeyService } from './services/apiKeys.ts'
 import { createAuditService } from './services/audit.ts'
@@ -69,6 +71,10 @@ function main(): void {
     apiKeys: createApiKeyService({ db: connection.db, auth, access: sessionAccess, now }),
     tags: createTagService({ db: connection.db, registry: RECORD_TYPES, logger, now }),
     handbook: createHandbookService({ db: connection.db, registry: RECORD_TYPES, logger, now }),
+    rateLimits: {
+      limiter: createCredentialLimiter({ limits: CREDENTIAL_RATE_LIMITS, now: Date.now }),
+      recordExceeded: databaseRateLimitRecorder(connection.db),
+    },
     publicOrigin: config.auth.url,
     webDirectory: hasBuild ? WEB_BUILD_DIRECTORY : null,
   })
