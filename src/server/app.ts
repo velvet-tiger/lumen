@@ -5,6 +5,7 @@ import type { Authenticator } from './auth/createAuth.ts'
 import type { Logger } from './logger.ts'
 import { MCP_REQUEST_TIMEOUT_MS, mcpRoutes } from './mcp/mcpRoutes.ts'
 import { shippedMcpTools } from './mcp/tools/shippedTools.ts'
+import type { RateLimiting } from './rateLimit/rateLimitRefusal.ts'
 import type { RecordTypeRegistry } from './records/recordTypes.ts'
 import { adminRoutes } from './routes/admin.ts'
 import { apiKeyRoutes } from './routes/apiKeys.ts'
@@ -58,6 +59,12 @@ export interface AppDependencies {
   readonly tags: TagService
   /** Each workspace's handbook tree. A Page's content changes through `records`. */
   readonly handbook: HandbookService
+  /**
+   * Per-credential request limits on `/v1` and `/mcp` (LIT-43). Not on
+   * /healthz, and not on Better Auth's own paths, which have sign-in limits of
+   * their own.
+   */
+  readonly rateLimits: RateLimiting
   /** The public origin (BETTER_AUTH_URL). Changes with a session cookie must come from it. */
   readonly publicOrigin: string
   /** Directory of the built UI to serve, or null to serve the API only (development, tests). */
@@ -82,7 +89,14 @@ export function createApp(dependencies: AppDependencies): Hono {
   })
 
   app.route('/', healthRoutes({ probe: dependencies.probe, logger: dependencies.logger, timeoutMs: HEALTH_TIMEOUT_MS }))
-  const sessionChecks = { auth: dependencies.auth, access: dependencies.sessionAccess, logger: dependencies.logger, apiKeys: dependencies.apiKeys }
+  const sessionChecks = {
+    auth: dependencies.auth,
+    access: dependencies.sessionAccess,
+    logger: dependencies.logger,
+    apiKeys: dependencies.apiKeys,
+    rateLimits: dependencies.rateLimits,
+    publicOrigin: dependencies.publicOrigin,
+  }
 
   app.route('/', sessionRoutes({ ...sessionChecks, workspaces: dependencies.workspaces, audit: dependencies.audit, admin: dependencies.admin }))
   app.route('/', auditRoutes({ ...sessionChecks, audit: dependencies.audit }))
@@ -106,6 +120,7 @@ export function createApp(dependencies: AppDependencies): Hono {
       tools: shippedMcpTools(dependencies.workspaces),
       publicOrigin: dependencies.publicOrigin,
       requestTimeoutMs: MCP_REQUEST_TIMEOUT_MS,
+      rateLimits: dependencies.rateLimits,
     }),
   )
   // Better Auth routes its own paths: sign-in, the Google callback, sign-out,

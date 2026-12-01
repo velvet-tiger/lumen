@@ -8,6 +8,8 @@ import { z } from 'zod'
 
 import type { Actor, Caller } from '../actor.ts'
 import type { Logger } from '../logger.ts'
+import { credentialOf, refuseRateLimited, takeRequest } from '../rateLimit/rateLimitRefusal.ts'
+import type { RateLimiting } from '../rateLimit/rateLimitRefusal.ts'
 import { RECORD_REQUEST_MAX_BYTES } from '../routes/records.ts'
 import { noStore } from '../routes/requestRules.ts'
 import { safeErrorMessage } from '../safeErrorMessage.ts'
@@ -29,6 +31,11 @@ import type { ToolCallLog } from './toolCallLog.ts'
  * server whose tools act as that caller on the `mcp` surface. There are no
  * sessions, so GET (the server-to-client stream) and DELETE (ending a session)
  * answer 405.
+ *
+ * Each POST counts against its credential's request limit, before the body is
+ * read. A `tools/call` naming a tool that is not read-only also counts against
+ * the write limit, once the message is parsed and before any server is built
+ * (LIT-43). A call naming an unknown tool counts as a read.
  */
 
 export const MCP_PATH = '/mcp'
@@ -59,6 +66,8 @@ export interface McpRouteDependencies {
   readonly publicOrigin: string
   /** `MCP_REQUEST_TIMEOUT_MS` in the app. Tests pass a short one. */
   readonly requestTimeoutMs: number
+  /** Per-credential request limits (LIT-43). */
+  readonly rateLimits: RateLimiting
 }
 
 type McpEnv = { Variables: { readonly mcpActor: Actor } }
@@ -68,7 +77,11 @@ type McpEnv = { Variables: { readonly mcpActor: Actor } }
  * cannot make Lumen buffer a large body, as on `/v1`, where the body limit
  * follows `requireCaller`.
  */
-function requireMcpCaller(ownOrigin: string, verifiers: readonly BearerTokenVerifier[]) {
+function requireMcpCaller(
+  ownOrigin: string,
+  verifiers: readonly BearerTokenVerifier[],
+  dependencies: { readonly rateLimits: RateLimiting; readonly logger: Logger },
+) {
   return createMiddleware<McpEnv>(async (c, next) => {
     // The transport spec asks servers to check Origin against DNS rebinding.
     // Agents and command-line clients send none, so a missing Origin passes.
@@ -82,6 +95,15 @@ function requireMcpCaller(ownOrigin: string, verifiers: readonly BearerTokenVeri
 
     if (authentication.kind !== 'authenticated') {
       return mcpUnauthenticated(c, authentication.kind)
+    }
+
+    // Counted before the body is read, so a caller over its limit cannot make
+    // Lumen buffer one. The tool is not known yet, so this request has no
+    // tool call log line; the warning `refuseRateLimited` logs stands for it.
+    const decision = takeRequest(dependencies.rateLimits.limiter, authentication.actor, false)
+
+    if (decision.kind === 'refused') {
+      return refuseRateLimited(c, decision, { actor: authentication.actor, surface: 'mcp' }, dependencies)
     }
 
     c.set('mcpActor', authentication.actor)
@@ -210,6 +232,7 @@ function createSdkErrorLog(logger: Logger) {
 export function mcpRoutes(dependencies: McpRouteDependencies): Hono<McpEnv> {
   const tools = checkMcpTools(dependencies.tools)
   const knownTools = new Set(tools.map((tool) => tool.name))
+  const writeTools = new Set(tools.filter((tool) => !tool.readOnly).map((tool) => tool.name))
   const verifiers = [apiKeyVerifier(dependencies.apiKeys)]
   const { logger } = dependencies
   const routes = new Hono<McpEnv>()
@@ -219,7 +242,7 @@ export function mcpRoutes(dependencies: McpRouteDependencies): Hono<McpEnv> {
 
   routes.post(
     MCP_PATH,
-    requireMcpCaller(new URL(dependencies.publicOrigin).origin, verifiers),
+    requireMcpCaller(new URL(dependencies.publicOrigin).origin, verifiers, dependencies),
     bodyLimit({ maxSize: MCP_REQUEST_MAX_BYTES, onError: (c) => c.json({ error: 'too_large' }, 413) }),
     async (c) => {
       let message: unknown
@@ -243,6 +266,18 @@ export function mcpRoutes(dependencies: McpRouteDependencies): Hono<McpEnv> {
 
       const caller: Caller = { actor: c.get('mcpActor'), surface: 'mcp' }
       const callLog = createToolCallLog(logger, caller.actor)
+      const tool = calledTool(message)
+
+      // Before the server is built, so a refused write leaves nothing to close.
+      if (tool !== null && writeTools.has(tool)) {
+        const decision = dependencies.rateLimits.limiter.take(credentialOf(caller.actor), 'write')
+
+        if (decision.kind === 'refused') {
+          callLog.record(tool, 'rate_limited', null)
+          return refuseRateLimited(c, decision, caller, dependencies)
+        }
+      }
+
       const abandoned = new AbortController()
       const sdkErrors = createSdkErrorLog(logger)
       const server = createLumenMcpServer(tools, { caller, workspaces: dependencies.workspaces, callLog, signal: abandoned.signal }, sdkErrors.onError)
@@ -266,7 +301,7 @@ export function mcpRoutes(dependencies: McpRouteDependencies): Hono<McpEnv> {
         work.catch((error: unknown) => logger.warn('mcp exchange failed after it was abandoned', { error: safeErrorMessage(error) }))
 
         const settled = await settleWithin(work, dependencies.requestTimeoutMs, c.req.raw.signal)
-        recordUnreachedCall(callLog, calledTool(message), knownTools, settled)
+        recordUnreachedCall(callLog, tool, knownTools, settled)
 
         if (settled.kind === 'answered') {
           sdkErrors.flush(settled.response.status)

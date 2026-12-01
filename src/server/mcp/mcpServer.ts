@@ -104,6 +104,8 @@ export interface McpTool {
   readonly name: string
   /** The tool's own input shape, before any `workspace_id` its scope adds. */
   readonly declaredShape: z.ZodRawShape
+  /** From the spec. A call to a tool that is not read-only counts against the write limit (LIT-43). */
+  readonly readOnly: boolean
   readonly register: (server: McpServer, context: McpRequestContext) => void
 }
 
@@ -196,6 +198,7 @@ export function defineMcpTool<Input extends z.ZodRawShape, Output extends z.ZodR
   return {
     name: spec.name,
     declaredShape: spec.inputShape,
+    readOnly: spec.readOnly,
     register: (server, context) => {
       if (spec.scope === 'workspace') {
         registerWorkspaceTool(spec, server, context)

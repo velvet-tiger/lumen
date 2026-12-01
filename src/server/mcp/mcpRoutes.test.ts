@@ -9,7 +9,7 @@ import { auditEntry, workspaceMember } from '../db/schema/index.ts'
 import type { Logger } from '../logger.ts'
 import type { WorkspaceView } from '../services/workspaces.ts'
 import { createWorkspaceService } from '../services/workspaces.ts'
-import { createTestApp, createTestAuth, FROM_COMMAND_LINE, testApiKeyService, testAuthConfig } from '../testing/auth.ts'
+import { createTestApp, createTestAuth, FROM_COMMAND_LINE, testApiKeyService, testAuthConfig, noRateLimits } from '../testing/auth.ts'
 import { connectTestDatabase } from '../testing/database.ts'
 import type { TestDatabase } from '../testing/database.ts'
 import { createRecordingLogger, silentLogger } from '../testing/logger.ts'
@@ -122,7 +122,7 @@ function mcpOnlyApp(tools: readonly McpTool[], logger: Logger = silentLogger, re
     now: () => new Date(),
   })
   const app = new Hono()
-  app.route('/', mcpRoutes({ logger, apiKeys: testApiKeyService(database.db), workspaces, tools, publicOrigin: testAuthConfig.url, requestTimeoutMs }))
+  app.route('/', mcpRoutes({ logger, apiKeys: testApiKeyService(database.db), workspaces, tools, publicOrigin: testAuthConfig.url, requestTimeoutMs, rateLimits: noRateLimits }))
 
   return app
 }

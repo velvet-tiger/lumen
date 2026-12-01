@@ -4,7 +4,7 @@ import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from 'vitest
 
 import { createInvitation } from '../auth/invitations.ts'
 import { invitation, session, user } from '../db/schema/index.ts'
-import { createTestApp, noApiKeys, signedOutAuthenticator, signInWithGoogle, testAuthConfig, testClientIp, uniqueEmail, workspaceClaims } from '../testing/auth.ts'
+import { createTestApp, noApiKeys, noRateLimits, signedOutAuthenticator, signInWithGoogle, testAuthConfig, testClientIp, uniqueEmail, workspaceClaims } from '../testing/auth.ts'
 import { connectTestDatabase } from '../testing/database.ts'
 import type { TestDatabase } from '../testing/database.ts'
 import { silentLogger } from '../testing/logger.ts'
@@ -192,6 +192,8 @@ describe('two route groups guarding one path', () => {
       access: { allowedDomains: ['example.com'], isInvited: () => Promise.resolve(true) },
       logger: silentLogger,
       apiKeys: noApiKeys,
+      rateLimits: noRateLimits,
+      publicOrigin: testAuthConfig.url,
     }
     const outer = new Hono<{ Variables: SessionVariables }>()
     outer.use('/v1/things/*', requireSession(dependencies))

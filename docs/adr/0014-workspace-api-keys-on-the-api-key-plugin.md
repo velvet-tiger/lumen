@@ -40,7 +40,7 @@ The plugin's create call does not fit Lumen's transaction rules. Its writes run 
 7. **Revoking disables a key.** The row, its last use and its audit trail stay for the access review (LIT-46). A disabled key is refused on its next request.
 8. **Each change is audited in its own transaction.** `api_key.created` and `api_key.revoked` are written by the change. `api_key.first_used` is written once per key, by the statement that sets `first_used_at`. Concurrent first requests therefore write one entry between them.
 9. **The secret is not stored.** The row holds the plugin's hash. Lumen keeps the last four characters for lists. The secret comes back once, in the create response.
-10. **No per-key request limit yet.** Lumen writes `rate_limit_enabled` as false on every key, and the plugin's own limit is off. Per-credential limits are LIT-43.
+10. **No per-key request limit yet.** Lumen writes `rate_limit_enabled` as false on every key, and the plugin's own limit is off. Per-credential limits are LIT-43. *(Update 2026-12-01: Lumen now limits each key itself, in its own limiter, ADR-0017. The plugin's limit stays off.)*
 
 ## Consequences
 
@@ -60,7 +60,7 @@ The plugin's create call does not fit Lumen's transaction rules. Its writes run 
 
 ### Risks
 
-- Until LIT-43 ships, a leaked key has no request limit. Revoking it is the only stop.
+- Until LIT-43 ships, a leaked key has no request limit. Revoking it is the only stop. *(Update 2026-12-01: LIT-43 limits each key to 120 requests and 30 writes a minute, ADR-0017. Revoking is still the only way to stop a leaked key.)*
 - Writes made with a key do not need a summary or sources. The MCP rule (`provenance_required`) applies only to MCP. Revisions from keys therefore show `surface` `api`, with no summary unless the caller sends one.
 - Plugin upgrades must check the table, its columns, `defaultKeyHasher` and the key format again. `src/server/services/apiKeys.ts` copies the plugin's key format: the `lum_` prefix and 64 letters. `src/server/db/schema/apiKeys.ts` names the version it matches.
 
