@@ -35,6 +35,10 @@ The owner of a workspace then asked for keys that belong to a person. A key is a
 8. **Audit entries name the person.** Key events record the key's id, and the person's account id as the actor. A workspace id is set only on an owner's revoke.
 9. **Keys made before migration 0019 reach nothing.** They were made for a workspace and have no person, so the migration clears their `account_id`. It keeps their rows.
 
+### Amendment, 2026-12-01 (LIT-37)
+
+Decision 4 said a key stops at once when its person loses access, but only a lost membership did that. A person whose access was revoked (`make revoke` or the admin screens), or whose domain left `AUTH_ALLOWED_DOMAINS`, kept working keys. `authenticate` in `src/server/services/apiKeys.ts` now applies the session re-check (`assessSession`) to the key's person on every request. The key is refused, not disabled, so reinstating the person brings it back.
+
 ## Consequences
 
 ### Positive

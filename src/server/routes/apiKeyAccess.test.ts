@@ -1,9 +1,8 @@
 import type { Hono } from 'hono'
 import { afterAll, beforeAll, describe, expect, it } from 'vitest'
 
-import { createApiKeyService } from '../services/apiKeys.ts'
 import type { ApiKeyService } from '../services/apiKeys.ts'
-import { createTestAuth, createTestApp, testAuthConfig } from '../testing/auth.ts'
+import { createTestApp, testApiKeyService, testAuthConfig } from '../testing/auth.ts'
 import { connectTestDatabase } from '../testing/database.ts'
 import type { TestDatabase } from '../testing/database.ts'
 import { silentLogger } from '../testing/logger.ts'
@@ -53,7 +52,7 @@ function concretePath(path: string, slug: string): string {
 }
 
 function keyService(): ApiKeyService {
-  return createApiKeyService({ db: database.db, auth: createTestAuth(database.db, silentLogger), now: () => new Date() })
+  return testApiKeyService(database.db)
 }
 
 const workspaceKeysPath = (slug: string) => `/v1/workspaces/${slug}/api-keys`
@@ -144,6 +143,22 @@ describe('workspace API keys over HTTP (LIT-36)', () => {
     const response = await app.request(`/v1/workspaces/${theirs.workspace.slug}/records`, { headers: bearer(key.value.secret) })
 
     expect(response.status).toBe(404)
+  })
+
+  it('accepts the Bearer scheme name in any letter case, keeping the secret as sent', async () => {
+    const app = createTestApp(database.db, silentLogger)
+    const t = await createRecordTeam(database.db, 'keycase')
+    const key = await keyService().createMine(t.editor, { name: 'Any case', role: 'editor' })
+    if (key.kind === 'refused') {
+      throw new Error('Could not create the key')
+    }
+    const path = `/v1/workspaces/${t.workspace.slug}/records`
+
+    for (const scheme of ['bearer', 'BEARER', 'BeArEr']) {
+      expect((await app.request(path, { headers: { authorization: `${scheme} ${key.value.secret}` } })).status, scheme).toBe(200)
+    }
+
+    expect((await app.request(path, { headers: { authorization: `Bearer ${key.value.secret.toUpperCase()}` } })).status).toBe(401)
   })
 
   it('refuses a revoked key on its next request', async () => {

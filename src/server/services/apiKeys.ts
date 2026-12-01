@@ -6,6 +6,7 @@ import { z } from 'zod'
 
 import type { ApiKeyPrincipal, Caller } from '../actor.ts'
 import { auditActorOf } from '../actor.ts'
+import type { AuditSurface } from '../audit/events.ts'
 import { recordAuditEntry } from '../audit/record.ts'
 import { API_KEY_PREFIX } from '../auth/apiKeyPlugin.ts'
 import type { Authenticator } from '../auth/createAuth.ts'
@@ -19,6 +20,8 @@ import { lockMembershipForShare } from '../db/workspaceWrites.ts'
 import { toRecordIssues } from '../records/recordRules.ts'
 import type { RecordIssue } from '../records/recordRules.ts'
 import { visibleNameSchema } from '../records/textRules.ts'
+import { assessSession } from './session.ts'
+import type { SessionAccessRules } from './session.ts'
 
 /**
  * A person's API keys (LIT-36, ADR-0015).
@@ -88,13 +91,22 @@ export interface ApiKeyService {
   readonly listForWorkspace: (caller: Caller, workspaceSlug: string) => Promise<ApiKeyOutcome<readonly ApiKeyView[]>>
   /** Disables a key whose person is a member of the workspace, for its owner. */
   readonly revokeInWorkspace: (caller: Caller, workspaceSlug: string, keyId: string) => Promise<ApiKeyOutcome<ApiKeyView>>
-  /** Checks a secret on a request. Refuses a key that is disabled, deleted or unknown. */
-  readonly authenticate: (secret: string) => Promise<ApiKeyAuthentication>
+  /**
+   * Checks a secret on a request. Refuses a key that is disabled, deleted or
+   * unknown, and a key whose person may no longer sign in. `surface` is where the
+   * request came from, for the first-use audit entry.
+   */
+  readonly authenticate: (secret: string, surface: AuditSurface) => Promise<ApiKeyAuthentication>
 }
 
 export interface ApiKeyServiceDependencies {
   readonly db: Database
   readonly auth: Pick<Authenticator, 'verifyApiKey'>
+  /**
+   * Who may still sign in: the rules a session cookie is re-checked against
+   * on every request. A key acts for its person, so it gets the same check.
+   */
+  readonly access: SessionAccessRules
   readonly now: () => Date
 }
 
@@ -406,7 +418,7 @@ async function revokeInWorkspace(
  * whose `first_used_at` is still null, so of several concurrent first requests
  * one writes the entry, and the rest find nothing to change.
  */
-async function recordFirstUse(dependencies: ApiKeyServiceDependencies, principal: ApiKeyPrincipal): Promise<void> {
+async function recordFirstUse(dependencies: ApiKeyServiceDependencies, principal: ApiKeyPrincipal, surface: AuditSurface): Promise<void> {
   await dependencies.db.transaction(async (tx) => {
     const [claimed] = await tx
       .update(apiKeyTable)
@@ -421,7 +433,7 @@ async function recordFirstUse(dependencies: ApiKeyServiceDependencies, principal
     await recordAuditEntry(drizzleAuditWriter(tx), {
       action: 'api_key.first_used',
       actor: auditActorOf({ kind: 'api_key', key: principal }),
-      surface: 'api',
+      surface,
       workspaceId: null,
       targetId: principal.keyId,
       details: {},
@@ -429,7 +441,24 @@ async function recordFirstUse(dependencies: ApiKeyServiceDependencies, principal
   })
 }
 
-async function authenticate(dependencies: ApiKeyServiceDependencies, secret: string): Promise<ApiKeyAuthentication> {
+/**
+ * True while the key's person may still sign in: invited, not revoked, and in
+ * an allowed domain. The same rule as a session's re-check (`assessSession`),
+ * so `make revoke` or a domain dropped from AUTH_ALLOWED_DOMAINS stops the
+ * person's keys at their next request. The key itself stays enabled, so
+ * `make reinstate` brings it back.
+ */
+async function personMayStillSignIn(dependencies: ApiKeyServiceDependencies, accountId: string): Promise<boolean> {
+  const [person] = await dependencies.db.select({ id: user.id, name: user.name, email: user.email }).from(user).where(eq(user.id, accountId)).limit(1)
+
+  if (person === undefined) {
+    return false
+  }
+
+  return (await assessSession(person, dependencies.access)).kind === 'allowed'
+}
+
+async function authenticate(dependencies: ApiKeyServiceDependencies, secret: string, surface: AuditSurface): Promise<ApiKeyAuthentication> {
   const check = await dependencies.auth.verifyApiKey(secret)
 
   if (check.kind === 'refused') {
@@ -449,10 +478,14 @@ async function authenticate(dependencies: ApiKeyServiceDependencies, secret: str
     return { kind: 'refused' }
   }
 
+  if (!(await personMayStillSignIn(dependencies, row.accountId))) {
+    return { kind: 'refused' }
+  }
+
   const principal: ApiKeyPrincipal = { keyId: row.id, accountId: row.accountId, role: apiKeyRoleSchema.parse(row.role) }
 
   if (row.firstUsedAt === null) {
-    await recordFirstUse(dependencies, principal)
+    await recordFirstUse(dependencies, principal, surface)
   }
 
   return { kind: 'valid', key: principal }
@@ -466,6 +499,6 @@ export function createApiKeyService(dependencies: ApiKeyServiceDependencies): Ap
     revokeMine: (caller, keyId) => revokeMine(dependencies, caller, keyId),
     listForWorkspace: (caller, workspaceSlug) => listForWorkspace(dependencies, caller, workspaceSlug),
     revokeInWorkspace: (caller, workspaceSlug, keyId) => revokeInWorkspace(dependencies, caller, workspaceSlug, keyId),
-    authenticate: (secret) => authenticate(dependencies, secret),
+    authenticate: (secret, surface) => authenticate(dependencies, secret, surface),
   }
 }

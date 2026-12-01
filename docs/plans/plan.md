@@ -2,7 +2,7 @@
 title: Lumen plan
 description: What Lumen is, its information model, surfaces, phases, and every decision so far.
 status: draft
-updated: 2026-11-30
+updated: 2026-12-01
 type: Plan
 ---
 
@@ -316,7 +316,7 @@ Design matters (goal 3). Proposal: start from a component kit (shadcn/ui on Tail
 
 ### 7.3 MCP server
 
-Streamable HTTP at `/mcp` on the same service, using the official TypeScript MCP SDK. Same auth as REST.
+Streamable HTTP at `/mcp` on the same service, using the official TypeScript MCP SDK. Stateless, with bearer tokens only: API keys now, OAuth access tokens with LIT-44. A session cookie is not accepted (decisions 75 and 76, ADR-0016).
 
 Proposed tools:
 
@@ -335,7 +335,7 @@ Proposed tools:
 | `review_queue` | Records past review date, renewals due, pending proposals |
 | `record_verify` | Marks a record checked and still correct, and sets the next review date |
 
-A connection that covers several workspaces names `workspace_id` on each call. There is no hidden "current workspace". Kelpie made the same choice, for the same reason: a hidden default sends records to the wrong place.
+Every workspace-scoped tool takes `workspace_id`, for every credential (decision 77). There is no hidden "current workspace". Kelpie made the same choice, for the same reason: a hidden default sends records to the wrong place. Kelpie asks for it only when a credential reaches several workspaces. Lumen asks always, because a key almost always reaches several (ADR-0015), and a tool list that changes shape with membership breaks clients that cached it.
 
 ### 7.4 Authentication
 
@@ -531,6 +531,11 @@ L1 and L2 can overlap: an early read-only MCP server helps seed content.
 | 72 | **A key acts for its person in every workspace they are in, at the lower of the key's role and the person's role there.** The key's role is a ceiling of editor or viewer, so a key never grants more than its person has (LIT-36, ADR-0015) |
 | 73 | **Any signed-in person makes keys for themselves, if they are in at least one workspace.** A key stops at once when its person loses a workspace (LIT-36, ADR-0015) |
 | 74 | **Revoking a key disables it. The person revokes their own keys, and an owner of a workspace revokes a key whose person is a member there.** Owners see those members' keys in the workspace's Settings (LIT-36, ADR-0015) |
+| 75 | **The MCP endpoint is stateless Streamable HTTP at `/mcp`.** Each POST gets a fresh server whose tools act as that request's caller on the `mcp` surface. Answers are JSON. GET and DELETE answer 405 (LIT-37, §7.3, ADR-0016) |
+| 76 | **MCP takes a bearer token only**, never the session cookie. A 401 carries `WWW-Authenticate: Bearer realm="lumen"`, with `error="invalid_token"` when a token was refused; `resource_metadata` comes with LIT-44. A request with a foreign Origin is refused with 403 (LIT-37, §7.3, ADR-0016) |
+| 77 | **Every workspace-scoped MCP tool takes `workspace_id`, for every credential**, not only one that reaches several workspaces. An unknown id and an unreachable id get the same answer. `workspaces_list` gives the ids (LIT-37, §7.3, ADR-0016) |
+| 78 | **MCP reads record no audit entry.** Each tool call writes one log line with ids only (LIT-37, §5.6, ADR-0016) |
+| 79 | **`workspaces_list` gives each workspace's id, slug, name and the credential's role there.** For an API key that is the lower of the key's role and its person's role (LIT-37, §7.3, ADR-0015) |
 
 ### To decide
 

@@ -50,7 +50,7 @@ export interface ScopedWorkspace {
 }
 
 export interface WorkspaceScope {
-  /** In name order. A key's scope holds its own workspace alone, or nothing once it is revoked (LIT-36). */
+  /** In name order. A key's scope holds its person's workspaces, or nothing once it is revoked (ADR-0015). */
   readonly workspaces: readonly ScopedWorkspace[]
   /**
    * The statuses only editors and owners see, from the type registry
@@ -63,10 +63,11 @@ export interface WorkspaceScope {
 
 /**
  * Reads what the actor reaches. Changes nothing. A person reaches each workspace
- * they are a member of. A key reaches its own workspace, with its role, while
- * it is enabled, and reads that from its row here, so a revoked key reaches
- * nothing on its next read. A service that reads records passes the registry's
- * editor-only statuses; one that never does leaves them out.
+ * they are a member of. A key reaches every workspace its person is in, at the
+ * lower of its own role and the person's role there (ADR-0015), while it is
+ * enabled. Both come from the rows here, so a revoked key, or a person removed
+ * from a workspace, reaches less on the next read. A service that reads records
+ * passes the registry's editor-only statuses; one that never does leaves them out.
  */
 export async function loadWorkspaceScope(
   db: DatabaseExecutor,

@@ -46,7 +46,7 @@ describe('serving the built UI', () => {
   })
 
   it('answers a JSON 404, not the shell, under an API prefix', async () => {
-    for (const path of ['/v1/nothing', '/mcp', '/.well-known/oauth-protected-resource']) {
+    for (const path of ['/v1/nothing', '/mcp/nothing', '/.well-known/oauth-protected-resource']) {
       const response = await app().request(path)
 
       expect(response.status, path).toBe(404)

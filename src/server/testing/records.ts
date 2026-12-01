@@ -4,6 +4,7 @@ import { DrizzleQueryError, sql } from 'drizzle-orm'
 import { z } from 'zod'
 
 import type { AuditSurface } from '../audit/events.ts'
+import { createInvitation } from '../auth/invitations.ts'
 import type { Database, DatabaseExecutor, DatabaseTransaction } from '../db/connection.ts'
 import { user } from '../db/schema/index.ts'
 import { PERSON_PICKER } from '../records/fieldWidgets.ts'
@@ -86,11 +87,16 @@ export interface AccountRecordCaller extends RecordCaller {
   readonly actor: Extract<RecordCaller['actor'], { readonly kind: 'account' }>
 }
 
-/** An account written straight into the table, as a caller on the API surface. */
+/**
+ * An account written straight into the table, as a caller on the API surface.
+ * It gets a sign-in invitation too, as every real account has, so its API keys
+ * pass the access re-check (services/apiKeys.ts).
+ */
 export async function recordCaller(db: Database, label: string, surface: AuditSurface = 'api'): Promise<AccountRecordCaller> {
   const account = { id: randomUUID(), name: label, email: uniqueEmail(label) }
 
   await db.insert(user).values(account)
+  await createInvitation(db, { email: account.email, invitedBy: null })
   return { actor: { kind: 'account', account }, surface }
 }
 

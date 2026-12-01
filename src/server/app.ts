@@ -3,6 +3,8 @@ import { Hono } from 'hono'
 import { AUTH_BASE_PATH } from './auth/createAuth.ts'
 import type { Authenticator } from './auth/createAuth.ts'
 import type { Logger } from './logger.ts'
+import { MCP_REQUEST_TIMEOUT_MS, mcpRoutes } from './mcp/mcpRoutes.ts'
+import { shippedMcpTools } from './mcp/tools/shippedTools.ts'
 import type { RecordTypeRegistry } from './records/recordTypes.ts'
 import { adminRoutes } from './routes/admin.ts'
 import { apiKeyRoutes } from './routes/apiKeys.ts'
@@ -94,6 +96,18 @@ export function createApp(dependencies: AppDependencies): Hono {
   app.route('/', linkRoutes({ ...sessionChecks, links: dependencies.links, publicOrigin: dependencies.publicOrigin }))
   app.route('/', tagRoutes({ ...sessionChecks, tags: dependencies.tags, publicOrigin: dependencies.publicOrigin }))
   app.route('/', handbookRoutes({ ...sessionChecks, handbook: dependencies.handbook, publicOrigin: dependencies.publicOrigin }))
+  // MCP takes a bearer token only, never the session cookie (ADR-0016).
+  app.route(
+    '/',
+    mcpRoutes({
+      logger: dependencies.logger,
+      apiKeys: dependencies.apiKeys,
+      workspaces: dependencies.workspaces,
+      tools: shippedMcpTools(dependencies.workspaces),
+      publicOrigin: dependencies.publicOrigin,
+      requestTimeoutMs: MCP_REQUEST_TIMEOUT_MS,
+    }),
+  )
   // Better Auth routes its own paths: sign-in, the Google callback, sign-out,
   // and its session endpoints. The guard first ends any session whose access
   // was withdrawn, which Better Auth itself would still accept.

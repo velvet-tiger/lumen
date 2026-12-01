@@ -2,8 +2,7 @@ import { eq } from 'drizzle-orm'
 import { afterAll, beforeAll, describe, expect, it } from 'vitest'
 
 import { apiKeyTable } from '../db/schema/index.ts'
-import { createApiKeyService } from '../services/apiKeys.ts'
-import { createTestApp, createTestAuth, testAuthConfig } from '../testing/auth.ts'
+import { createTestApp, createTestAuth, testApiKeyService, testAuthConfig } from '../testing/auth.ts'
 import { connectTestDatabase } from '../testing/database.ts'
 import type { TestDatabase } from '../testing/database.ts'
 import { silentLogger } from '../testing/logger.ts'
@@ -35,7 +34,7 @@ async function personWithKey(label: string) {
   // A workspace with members must have an owner (migration 0003), so the person is its owner.
   await addMembership(database.db, workspace.id, person.actor.account.id, 'owner')
 
-  const made = await createApiKeyService({ db: database.db, auth: createTestAuth(database.db, silentLogger), now: () => new Date() }).createMine(person, {
+  const made = await testApiKeyService(database.db).createMine(person, {
     name: 'Plugin check',
     role: 'editor',
   })
@@ -60,7 +59,7 @@ describe('the API key plugin, as Lumen configures it (ADR-0015)', () => {
 
   it('refuses a disabled key on its next check', async () => {
     const { person, key, secret } = await personWithKey('plugin-disabled')
-    const service = createApiKeyService({ db: database.db, auth: createTestAuth(database.db, silentLogger), now: () => new Date() })
+    const service = testApiKeyService(database.db)
 
     await service.revokeMine(person, key.id)
 

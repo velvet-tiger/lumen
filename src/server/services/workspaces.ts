@@ -1,6 +1,7 @@
 import { eq } from 'drizzle-orm'
 import { z } from 'zod'
 
+import type { Actor } from '../actor.ts'
 import type { AuditActor, AuditSurface } from '../audit/events.ts'
 import { recordAuditEntry } from '../audit/record.ts'
 import type { CallerCredentials, WorkspaceChanges, WorkspaceRefusal } from '../auth/createAuth.ts'
@@ -25,7 +26,7 @@ import {
 import type { InvitationRow, MemberRow } from '../db/workspaceReads.ts'
 import { classifyWorkspaceConstraint } from '../db/workspaceConstraints.ts'
 import { lockMemberRole, setMemberRole } from '../db/workspaceWrites.ts'
-import { findReachableWorkspace, loadAccountWorkspaceScope } from '../db/workspaceScope.ts'
+import { findReachableWorkspace, loadAccountWorkspaceScope, loadWorkspaceScope } from '../db/workspaceScope.ts'
 import type { ScopedWorkspace, WorkspaceScope } from '../db/workspaceScope.ts'
 import type { Logger } from '../logger.ts'
 import type { WorkspaceRole } from '../workspaceRole.ts'
@@ -123,6 +124,12 @@ export type GrantRoleOutcome =
 export interface WorkspaceService {
   /** The caller's workspaces and their role in each, for the session. Changes nothing. */
   readonly listForAccount: (accountId: string) => Promise<readonly WorkspaceView[]>
+  /**
+   * The workspaces an actor reaches, with its role in each. For a key that is
+   * the lower of the key's role and its person's role (ADR-0015). A revoked key
+   * reaches none. Changes nothing, and records no audit entry: it is a read.
+   */
+  readonly listForActor: (actor: Actor) => Promise<readonly WorkspaceView[]>
   readonly getWorkspace: (caller: WorkspaceCaller, slug: string) => Promise<WorkspaceOutcome<WorkspaceView>>
   readonly listMembers: (caller: WorkspaceCaller, slug: string) => Promise<WorkspaceOutcome<readonly MemberRow[]>>
   readonly changeMemberRole: (
@@ -198,6 +205,12 @@ export function createWorkspaceService(dependencies: WorkspaceServiceDependencie
   return {
     listForAccount: async (accountId) => {
       const scope = await loadAccountWorkspaceScope(db, accountId)
+
+      return scope.workspaces.map(({ id, slug, name, role }) => ({ id, slug, name, role }))
+    },
+
+    listForActor: async (actor) => {
+      const scope = await loadWorkspaceScope(db, actor)
 
       return scope.workspaces.map(({ id, slug, name, role }) => ({ id, slug, name, role }))
     },
