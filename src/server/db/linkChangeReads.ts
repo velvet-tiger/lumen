@@ -1,9 +1,9 @@
-import { and, desc, eq, isNull, lt, or, sql } from 'drizzle-orm'
+import { and, desc, eq, lt, or, sql } from 'drizzle-orm'
 import type { SQL } from 'drizzle-orm'
 
 import type { DatabaseExecutor } from './connection.ts'
 import { apiKeyTable, record, recordLinkChange, user, workspace } from './schema/index.ts'
-import { farEndNotHiddenInScope, linkChangesTouching } from './workspaceScope.ts'
+import { linkChangeFarEndShown, linkChangesTouching } from './workspaceScope.ts'
 import type { VisibleRecord, WorkspaceScope } from './workspaceScope.ts'
 
 /**
@@ -62,7 +62,8 @@ function olderThan(before: LinkChangePosition): SQL | undefined {
  * A change whose far end sits in a workspace the caller reaches but is kept
  * from them there, such as a draft page a viewer cannot see (ADR-0011), is
  * left out: shown as restricted, it would tell them the record exists. A far
- * end that no longer exists still comes back, with null far columns.
+ * end that no longer exists comes back, with null far columns, to an editor
+ * or owner only (`linkChangeFarEndShown`).
  */
 export async function listLinkChanges(db: DatabaseExecutor, scope: WorkspaceScope, seen: VisibleRecord, page: LinkChangePageQuery): Promise<readonly LinkChangeWithActorRow[]> {
   return db
@@ -85,7 +86,7 @@ export async function listLinkChanges(db: DatabaseExecutor, scope: WorkspaceScop
     .where(
       and(
         linkChangesTouching(scope, seen),
-        or(isNull(record.id), farEndNotHiddenInScope(scope)),
+        linkChangeFarEndShown(scope, seen),
         page.before === null ? undefined : olderThan(page.before),
       ),
     )

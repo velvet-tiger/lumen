@@ -59,6 +59,8 @@ export const recordLinkChange = pgTable(
       foreignColumns: [record.id, record.workspaceId],
     }).onDelete('cascade'),
     index('record_link_change_record_idx').on(table.recordId, table.workspaceId),
+    // A record's link history reads the changes made to it as well as from it, newest first (LIT-75).
+    index('record_link_change_target_idx').on(table.targetId, table.createdAt.desc(), table.id.desc()),
     check('record_link_change_action_check', oneOf('action', LINK_CHANGE_ACTIONS)),
     check('record_link_change_actor_kind_check', oneOf('actor_kind', LINK_CHANGE_ACTOR_KINDS)),
     check('record_link_change_surface_check', oneOf('surface', AUDIT_SURFACES)),

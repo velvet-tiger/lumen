@@ -476,7 +476,8 @@ export async function fetchRevisions(
 const linkChangeFarSchema = z.union([z.object({ deleted: z.literal(true) }).strict(), linkEndSchema])
 
 const linkChangeSchema = z.object({
-  id: z.string().min(1),
+  // Null, with `provenance`, for a change made from a record the person cannot see.
+  id: z.string().min(1).nullable(),
   action: z.enum(['created', 'deleted']),
   kind: z.string().min(1),
   label: z.string().min(1),

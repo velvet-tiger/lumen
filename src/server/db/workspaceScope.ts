@@ -1,4 +1,4 @@
-import { and, eq, inArray, not, or, sql } from 'drizzle-orm'
+import { and, eq, inArray, isNotNull, isNull, not, or, sql } from 'drizzle-orm'
 import type { SQL } from 'drizzle-orm'
 import { z } from 'zod'
 
@@ -346,6 +346,29 @@ export function farEndNotHiddenInScope(scope: WorkspaceScope): SQL {
   }
 
   return or(withinScope(scope, record), not(inArray(record.workspaceId, reachable))) ?? sql`true`
+}
+
+/**
+ * For a link change's far end, joined with a left join so a far end that no
+ * longer exists comes back with a null id (LIT-75). Leaves out a far end
+ * hidden in the caller's own workspace, as `farEndNotHiddenInScope` does.
+ * A far end that no longer exists is shown to an editor or owner of `seen`'s
+ * workspace, and left out for a viewer there, a key acting as one included.
+ * A deleted record keeps no status, so Lumen cannot tell whether a viewer
+ * could have seen it, such as a draft page that was hard-deleted
+ * (ADR-0011). Leaving it out never shows a viewer a record they could not
+ * see. In SQL, so a page's limit counts only the changes that are shown.
+ */
+export function linkChangeFarEndShown(scope: WorkspaceScope, seen: VisibleRecord): SQL {
+  const role = scope.workspaces.find((candidate) => candidate.id === seen.workspaceId)?.role ?? null
+  const hiddenOk = farEndNotHiddenInScope(scope)
+  const exists = isNotNull(record.id)
+
+  if (role === null || role === 'viewer') {
+    return and(exists, hiddenOk) ?? sql`false`
+  }
+
+  return or(isNull(record.id), hiddenOk) ?? sql`true`
 }
 
 export function ownerOf(scope: WorkspaceScope, seen: VisibleRecord): SQL {

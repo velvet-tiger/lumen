@@ -140,7 +140,7 @@ export const provenanceArguments = {
     ),
 }
 
-/** A record's id, as the write tools take it. */
+/** A record's or link's id, as a tool takes it: the write tools and `record_link_history`. */
 export const recordIdArgument = z.string().min(1).max(200)
 
 /** A record's owner, by id, with their name when it is known. */

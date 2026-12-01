@@ -1064,6 +1064,11 @@ describe('the history', () => {
 })
 
 describe('link changes in the history (LIT-75)', () => {
+  /** The list's own items, not the items of the source lists inside them. */
+  function changeItems(list: HTMLElement): readonly HTMLElement[] {
+    return [...list.children].filter((child): child is HTMLElement => child instanceof HTMLElement && child.tagName === 'LI')
+  }
+
   const alpha = { id: 'ws-1', slug: 'alpha', name: 'Alpha' }
   const beta = { id: 'ws-2', slug: 'beta', name: 'Beta' }
   const company = { id: 'ws-c', slug: 'company', name: 'Company' }
@@ -1098,6 +1103,8 @@ describe('link changes in the history (LIT-75)', () => {
                 provenance: { actor: { kind: 'account', accountId: 'account-1', name: 'Editor Person', credential: null }, surface: 'ui', summary: null, sources: [] },
               }),
               linkChange('c-3', {
+                // A change from a record the person cannot see has no id.
+                id: null,
                 direction: 'incoming',
                 kind: 'works_on',
                 label: 'People on it',
@@ -1111,7 +1118,8 @@ describe('link changes in the history (LIT-75)', () => {
     const { user } = renderApp(fakeSessionSource({ session }), '/w/alpha/projects/w-1')
 
     const changes = within(await screen.findByRole('region', { name: 'Link changes' }))
-    const [made, unlinked, incoming] = await changes.findAllByRole('listitem', { name: /^(Linked|Unlinked):/u })
+    // The content names each item: what happened, the label, the far end and the time.
+    const [made, unlinked, incoming] = changeItems(await changes.findByRole('list', { name: 'Link changes' }))
 
     const first = within(made as HTMLElement)
     expect(first.getByText('Linked')).toBeInTheDocument()
@@ -1141,6 +1149,41 @@ describe('link changes in the history (LIT-75)', () => {
     await user.click(changes.getByRole('button', { name: 'Load more link changes' }))
     expect(await changes.findByText('a deleted record')).toBeInTheDocument()
     expect(changes.queryByRole('button', { name: 'Load more link changes' })).toBeNull()
+  })
+
+  it('shows a notice when loading more is refused or fails, and keeps what it shows', async () => {
+    const api = widgetApi()
+    api.on('GET', '/v1/workspaces/alpha/records/w-1/link-changes', (request) => {
+      const cursor = new URLSearchParams(request.query).get('cursor')
+
+      if (cursor === 'refused') {
+        return refusal(400, 'invalid_input')
+      }
+
+      return Response.json({ changes: [linkChange('c-1', {})], nextCursor: 'refused' })
+    })
+    const { user } = renderApp(fakeSessionSource({ session }), '/w/alpha/projects/w-1')
+
+    const changes = within(await screen.findByRole('region', { name: 'Link changes' }))
+    await user.click(await changes.findByRole('button', { name: 'Load more link changes' }))
+    expect(await changes.findByRole('alert')).toHaveTextContent('Lumen could not use that link.')
+    expect(changeItems(changes.getByRole('list', { name: 'Link changes' }))).toHaveLength(1)
+
+    api.on('GET', '/v1/workspaces/alpha/records/w-1/link-changes', (request) =>
+      new URLSearchParams(request.query).get('cursor') === null ? Response.json({ changes: [linkChange('c-1', {})], nextCursor: 'broken' }) : Promise.reject(new TypeError('Failed to fetch')),
+    )
+    await user.click(changes.getByRole('button', { name: 'Load more link changes' }))
+    expect(await changes.findByText(/Failed to fetch/u)).toBeInTheDocument()
+  })
+
+  it('says when the first read fails', async () => {
+    const api = widgetApi()
+    api.on('GET', '/v1/workspaces/alpha/records/w-1/link-changes', () => refusal(404, 'not_found'))
+    renderApp(fakeSessionSource({ session }), '/w/alpha/projects/w-1')
+
+    const changes = within(await screen.findByRole('region', { name: 'Link changes' }))
+    expect(await changes.findByText(/^Could not load the link changes: /u)).toBeInTheDocument()
+    expect(changes.queryByRole('list', { name: 'Link changes' })).toBeNull()
   })
 
   it('says when there are none, and reads them again after the Links panel removes a link', async () => {

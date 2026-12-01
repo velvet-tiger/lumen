@@ -110,7 +110,7 @@ export function HistoryPanel({ workspaceSlug, record, controls, candidates, writ
 
   if (first.state.kind !== 'loaded') {
     return (
-      <HistorySection linkChanges={linkChanges}>
+      <HistorySection linkChanges={linkChanges} compare={null}>
         <ReadStatus state={first.state} what="the history" />
       </HistorySection>
     )
@@ -124,7 +124,16 @@ export function HistoryPanel({ workspaceSlug, record, controls, candidates, writ
   const [a, b] = selected
 
   return (
-    <HistorySection linkChanges={linkChanges}>
+    <HistorySection
+      linkChanges={linkChanges}
+      compare={
+        a !== undefined && b !== undefined ? (
+          <RevisionCompare workspaceSlug={workspaceSlug} recordId={record.id} revisions={[a, b]} controls={controls} candidates={candidates} />
+        ) : (
+          <p className="text-sm text-ink-muted">Tick two revisions to compare them.</p>
+        )
+      }
+    >
       <Notice notice={notice} />
       {page.hiddenCount > 0 ? <p className="text-sm text-ink-muted">{hiddenRevisionsLabel(page.hiddenCount)}</p> : null}
       {revisions.length === 0 ? (
@@ -151,17 +160,15 @@ export function HistoryPanel({ workspaceSlug, record, controls, candidates, writ
           </Button>
         </div>
       )}
-      {a !== undefined && b !== undefined ? (
-        <RevisionCompare workspaceSlug={workspaceSlug} recordId={record.id} revisions={[a, b]} controls={controls} candidates={candidates} />
-      ) : (
-        <p className="text-sm text-ink-muted">Tick two revisions to compare them.</p>
-      )}
     </HistorySection>
   )
 }
 
-/** The history: the revisions, then the link changes, which keep their place however the revisions read. */
-function HistorySection({ children, linkChanges }: { readonly children: ReactNode; readonly linkChanges: ReactNode }) {
+/**
+ * The history: the revisions, then the link changes, then the compare view. Each has its own slot, so the
+ * link changes keep their place, and their state, however the revisions read.
+ */
+function HistorySection({ children, linkChanges, compare }: { readonly children: ReactNode; readonly linkChanges: ReactNode; readonly compare: ReactNode }) {
   return (
     <section aria-labelledby="history-heading" className="flex flex-col gap-3">
       <h2 id="history-heading" className="text-sm font-semibold text-ink">
@@ -169,6 +176,7 @@ function HistorySection({ children, linkChanges }: { readonly children: ReactNod
       </h2>
       {children}
       {linkChanges}
+      {compare}
     </section>
   )
 }
@@ -307,8 +315,9 @@ function LinkChangeList({
         <p className="text-ink-muted">{NO_LINK_CHANGES_LABEL}</p>
       ) : (
         <ol aria-label="Link changes" className="flex flex-col divide-y divide-border rounded-lg border border-border bg-surface">
-          {changes.map((change) => (
-            <LinkChangeItem key={change.id} change={change} />
+          {changes.map((change, index) => (
+            // A change from a record the person cannot see has no id. The list only grows at its end, so the place is stable.
+            <LinkChangeItem key={change.id ?? `${index}:${change.createdAt}`} change={change} />
           ))}
         </ol>
       )}
@@ -327,7 +336,7 @@ function LinkChangeItem({ change }: { readonly change: LinkChange }) {
   const { provenance } = change
 
   return (
-    <li aria-label={`${linkChangeActionLabel(change.action)}: ${change.label}`} className="flex flex-col gap-1 p-3 text-sm">
+    <li className="flex flex-col gap-1 p-3 text-sm">
       <div className="flex flex-wrap items-baseline gap-x-3 gap-y-1">
         <span className="font-semibold text-ink">{linkChangeActionLabel(change.action)}</span>
         <span className="text-ink">{change.label}</span>

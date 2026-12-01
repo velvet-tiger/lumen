@@ -23,12 +23,20 @@ import type { RevisionActorView, RevisionCredentialView } from './revisionHistor
  *
  * The far end shows as it does in the Links panel (ADR-0008): in full when the
  * caller can see it, as a restricted record in its workspace when they cannot,
- * and as deleted when it no longer exists. Provenance belongs to the link's
- * source. A change made to the record from a source the caller cannot see,
- * or one that is gone, shows no actor, surface, summary or sources.
+ * and as deleted when it no longer exists. A far end kept from the caller in
+ * their own workspace, such as a draft page a viewer cannot see, leaves the
+ * change out. So does a far end that no longer exists, for a viewer of the
+ * record's workspace: a deleted record keeps no status, so Lumen cannot tell
+ * whether they could have seen it. Editors and owners see those changes.
+ *
+ * Provenance belongs to the link's source. A change made to the record from
+ * a source the caller cannot see shows no id, actor, surface, summary or
+ * sources. A source that is deleted takes its changes with it, so it never
+ * shows here. The label falls back to the stored kind when the registry no
+ * longer says, so history survives a change to the registry.
  *
  * A link change keeps no status. So a viewer sees the link changes made while
- * the record was a draft, though not its draft revisions.
+ * the record was a draft, though not its draft revisions (decision 91).
  */
 
 export type LinkChangeAction = (typeof LINK_CHANGE_ACTIONS)[number]
@@ -44,8 +52,7 @@ export interface LinkChangeProvenanceView {
   readonly sources: readonly string[]
 }
 
-export interface LinkChangeView {
-  readonly id: string
+interface LinkChangeFacts {
   readonly action: LinkChangeAction
   readonly kind: string
   /** The label for this end: the source's label on an outgoing link, the target's on an incoming one. The stored kind when the registry no longer says. */
@@ -53,9 +60,15 @@ export interface LinkChangeView {
   readonly direction: LinkDirection
   readonly createdAt: Date
   readonly far: LinkChangeFarView
-  /** Null when the change came from a record the caller cannot see, or one that no longer exists. */
-  readonly provenance: LinkChangeProvenanceView | null
 }
+
+/**
+ * One change. Its id and provenance are the source record's: both are null
+ * when the change came from a record the caller cannot see, so nothing names
+ * the source's row.
+ */
+export type LinkChangeView = LinkChangeFacts &
+  ({ readonly id: string; readonly provenance: LinkChangeProvenanceView } | { readonly id: null; readonly provenance: null })
 
 export interface LinkChangePage {
   /** Newest first. */
@@ -222,17 +235,16 @@ function toView(registry: RecordTypeRegistry, seen: SeenRecord, row: LinkChangeW
   const far = foundFarEnd(row)
   // An outgoing change's source is the record being read. An incoming change's source is the far end.
   const sourceVisible = direction === 'outgoing' || (far !== null && visible.summaries.has(far.id))
-
-  return {
-    id: row.change.id,
+  const facts: LinkChangeFacts = {
     action: parseStored(actionSchema, row.change.action, row, 'an action'),
     kind: row.change.kind,
     label: labelFor(registry, seen.type, row, far, direction),
     direction,
     createdAt: row.change.createdAt,
     far: farView(far, visible),
-    provenance: sourceVisible ? provenanceView(row) : null,
   }
+
+  return sourceVisible ? { ...facts, id: row.change.id, provenance: provenanceView(row) } : { ...facts, id: null, provenance: null }
 }
 
 /** Where a link history read is: the caller's scope and the record, already reached. */
@@ -262,14 +274,17 @@ export async function readLinkChangePage(
     farIds.filter((id) => !summaries.has(id)),
   )
   const visible: VisibleEnds = { summaries, personNames: new Map(names.map((person) => [person.id, person.title])) }
-  const last = shown.at(-1)
   // The read leaves out a far end kept from the caller in a workspace they reach, such as a draft page
   // for a viewer (`listLinkChanges`). This keeps the rule if the read ever stops doing so.
   const hiddenInScope = (row: LinkChangeWithActorRow) =>
     row.farId !== null && !summaries.has(row.farId) && scope.workspaces.some((candidate) => candidate.id === row.farWorkspaceId)
+  const kept = shown.filter((row) => !hiddenInScope(row))
+  // From a row that is shown, so a cursor never names a hidden change. If a page held only hidden
+  // rows, which the read never gives, the list stops there rather than name one.
+  const last = kept.at(-1)
 
   return {
-    changes: shown.filter((row) => !hiddenInScope(row)).map((row) => toView(registry, record, row, visible)),
+    changes: kept.map((row) => toView(registry, record, row, visible)),
     nextCursor: rows.length > page.limit && last !== undefined ? encodeLinkChangeCursor({ createdAt: last.change.createdAt, id: last.change.id }) : null,
   }
 }

@@ -1,0 +1,1 @@
+CREATE INDEX "record_link_change_target_idx" ON "record_link_change" USING btree ("target_id","created_at" DESC NULLS LAST,"id" DESC NULLS LAST);

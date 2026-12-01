@@ -214,6 +214,8 @@ export function createTestApp(
   config: AuthConfig = testAuthConfig,
   recordTypes: RecordTypeRegistry = RECORD_TYPES,
   rateLimits: RateLimiting = noRateLimits,
+  /** The link service's clock, for a test of the order of link changes. */
+  linkClock: () => Date = () => new Date(),
 ): Hono {
   const auth = createTestAuth(db, logger, config)
 
@@ -233,7 +235,7 @@ export function createTestApp(
     admin: createPlatformAdminService({ db, changes: auth.workspaces, logger, allowedDomains: config.allowedDomains, now: () => new Date() }),
     records: createRecordService({ db, registry: recordTypes, logger, now: () => new Date() }),
     recordTypes,
-    links: createLinkService({ db, registry: recordTypes, logger, now: () => new Date() }),
+    links: createLinkService({ db, registry: recordTypes, logger, now: linkClock }),
     apiKeys: createApiKeyService({ db, auth, access: testSessionAccess(db, config), now: () => new Date() }),
     tags: createTagService({ db, registry: recordTypes, logger, now: () => new Date() }),
     handbook: createHandbookService({ db, registry: recordTypes, logger, now: () => new Date() }),

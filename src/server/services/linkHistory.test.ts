@@ -8,7 +8,7 @@ import { testApiKeyService } from '../testing/auth.ts'
 import { connectTestDatabase } from '../testing/database.ts'
 import type { TestDatabase } from '../testing/database.ts'
 import { silentLogger } from '../testing/logger.ts'
-import { createRecordTeam, okValue, recordCaller, testLinkService, testNote, testRecordService, testRecordTypes } from '../testing/records.ts'
+import { createRecordTeam, okValue, recordCaller, steppingClock, testLinkService, testNote, testRecordService, testRecordTypes, TEST_EVENT_TYPE, TEST_NOTE_TYPE, TEST_PERSON_TYPE } from '../testing/records.ts'
 import type { AccountRecordCaller, RecordTeam } from '../testing/records.ts'
 import { addMembership, createTestWorkspace } from '../testing/workspaces.ts'
 import type { TestWorkspace } from '../testing/workspaces.ts'
@@ -16,6 +16,7 @@ import { decodeLinkChangeCursor, encodeLinkChangeCursor } from './linkHistory.ts
 import type { LinkChangePage, LinkChangeView } from './linkHistory.ts'
 import { createLinkService } from './links.ts'
 import type { LinkOutcome } from './links.ts'
+import { createRecordTypeRegistry } from '../records/recordTypes.ts'
 import type { RecordView } from './records.ts'
 
 /**
@@ -96,8 +97,10 @@ describe('a record’s link history', () => {
   it('shows a link made and removed, newest first, on both records, with who, where from, why and from what', async () => {
     const w = await historyWorld('link-history-basic')
     const agent = await editorKeyCaller(w.t, 'Laptop agent')
-    const made = okValue(await links().create(agent, w.t.workspace.slug, w.noteA.id, { targetId: w.secondA.id, kind: 'relates_to', ...PROVENANCE }))
-    okValue(await links().remove(w.t.editor, w.t.workspace.slug, w.noteA.id, made.id ?? ''))
+    // A millisecond apart, so the order is set.
+    const clocked = testLinkService(database.db, steppingClock())
+    const made = okValue(await clocked.create(agent, w.t.workspace.slug, w.noteA.id, { targetId: w.secondA.id, kind: 'relates_to', ...PROVENANCE }))
+    okValue(await clocked.remove(w.t.editor, w.t.workspace.slug, w.noteA.id, made.id ?? ''))
 
     const fromSource = await historyOf(w.t.viewer, w.t.workspace.slug, w.noteA.id)
     expect(fromSource.nextCursor).toBeNull()
@@ -157,7 +160,8 @@ describe('a record’s link history', () => {
 
     const workspaceB = { id: w.other.id, slug: w.other.slug, name: w.other.name }
     const [incoming, outgoing] = page.changes
-    expect(incoming).toMatchObject({ direction: 'incoming', label: 'Related from', provenance: null })
+    // The id is the source's row too, so it is hidden with the provenance.
+    expect(incoming).toMatchObject({ id: null, direction: 'incoming', label: 'Related from', provenance: null })
     expect(incoming?.far).toEqual({ deleted: false, restricted: true, workspace: workspaceB, personName: null })
     // The record itself made the outgoing change, so its provenance shows.
     expect(outgoing).toMatchObject({ direction: 'outgoing', label: 'Relates to', provenance: { summary: 'Out to B' } })
@@ -181,16 +185,21 @@ describe('a record’s link history', () => {
     ])
   })
 
-  it('shows a hard-deleted far end as deleted, with the stored kind as its label, and the delete’s own changes on the surviving source', async () => {
+  it('shows a hard-deleted far end as deleted to an editor, with the stored kind as its label and the delete’s own change, and leaves it out for a viewer', async () => {
     const w = await historyWorld('link-history-hard-delete')
     const admin = await recordCaller(database.db, 'link-history-hard-delete-admin')
     await grantPlatformAdmin(database.db, admin.actor.account.id)
-    okValue(await links().create(w.crossEditor, w.t.workspace.slug, w.noteA.id, { targetId: w.noteB.id, kind: 'relates_to', summary: 'Linked before the delete' }))
-    okValue(await records().archive(w.otherOwner, w.other.slug, w.noteB.id, { expectedRevision: 1 }))
-    expect(await records().hardDelete(admin, w.noteB.id, { expectedRevision: 2 })).toEqual({ kind: 'ok', value: null })
+    // A millisecond apart, so the order is set.
+    const clock = steppingClock()
+    okValue(
+      await testLinkService(database.db, clock).create(w.crossEditor, w.t.workspace.slug, w.noteA.id, { targetId: w.noteB.id, kind: 'relates_to', summary: 'Linked before the delete' }),
+    )
+    const clockedRecords = testRecordService(database.db, clock)
+    okValue(await clockedRecords.archive(w.otherOwner, w.other.slug, w.noteB.id, { expectedRevision: 1 }))
+    expect(await clockedRecords.hardDelete(admin, w.noteB.id, { expectedRevision: 2 })).toEqual({ kind: 'ok', value: null })
 
-    for (const caller of [w.t.viewer, w.crossEditor]) {
-      const page = await historyOf(caller, w.t.workspace.slug, w.noteA.id)
+    for (const editor of [w.crossEditor, w.t.editor]) {
+      const page = await historyOf(editor, w.t.workspace.slug, w.noteA.id)
       expect(page.changes.map((change) => [change.action, change.label, change.far])).toEqual([
         ['deleted', 'relates_to', { deleted: true }],
         ['created', 'relates_to', { deleted: true }],
@@ -199,6 +208,24 @@ describe('a record’s link history', () => {
       expect(page.changes[0]?.provenance).toMatchObject({ actor: { accountId: admin.actor.account.id }, summary: null, sources: [] })
       expect(page.changes[1]?.provenance?.summary).toBe('Linked before the delete')
     }
+
+    // A deleted record keeps no status, so a viewer of A sees none of it, though B was never theirs to see.
+    const forViewer = await historyOf(w.t.viewer, w.t.workspace.slug, w.noteA.id)
+    expect(forViewer).toEqual({ changes: [], nextCursor: null })
+  })
+
+  it('falls back to the stored kind when the registry no longer declares the pair', async () => {
+    const w = await historyWorld('link-history-registry')
+    okValue(await links().create(w.t.editor, w.t.workspace.slug, w.noteA.id, { targetId: w.secondA.id, kind: 'relates_to' }))
+    const withoutRelates = createRecordTypeRegistry([
+      { ...TEST_NOTE_TYPE, links: TEST_NOTE_TYPE.links.filter((link) => link.kind !== 'relates_to') },
+      TEST_PERSON_TYPE,
+      TEST_EVENT_TYPE,
+    ])
+    const later = createLinkService({ db: database.db, registry: withoutRelates, logger: silentLogger, now: () => new Date() })
+
+    const page = okValue(await later.listChanges(w.t.viewer, w.t.workspace.slug, w.noteA.id))
+    expect(page.changes.map((change) => [change.label, change.far.deleted ? null : change.far.restricted])).toEqual([['relates_to', false]])
   })
 
   it('pages newest first with a cursor, across changes made at the same time', async () => {

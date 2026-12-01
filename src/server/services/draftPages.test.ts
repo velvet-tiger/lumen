@@ -185,6 +185,35 @@ describe('a draft page, read by a viewer of its workspace', () => {
     expect(editorView.changes.map((change) => [change.action, change.direction, change.far.deleted ? null : change.far.restricted])).toEqual([['created', 'incoming', false]])
   })
 
+  it('is left out of a viewer’s link history once it is hard-deleted, and shows as deleted to an editor (LIT-75)', async () => {
+    const w = await world('draft-link-history-deleted')
+    const lone = okValue(await records().create(w.editor, w.workspace.slug, page(w, 'Lone draft page', { status: 'draft' })))
+    okValue(await links().create(w.editor, w.workspace.slug, w.published.id, { targetId: lone.id, kind: 'related' }))
+    okValue(await records().archive(w.editor, w.workspace.slug, lone.id, { expectedRevision: lone.revision }))
+    okValue(await records().hardDelete(w.adminViewer, lone.id, { expectedRevision: lone.revision + 1 }))
+
+    // A deleted record keeps no status, so the viewer never learns a draft was there.
+    const forViewer = okValue(await links().listChanges(w.viewer, w.workspace.slug, w.published.id))
+    expect(forViewer.changes).toEqual([])
+    expect(JSON.stringify(forViewer)).not.toContain('Lone draft page')
+
+    const forEditor = okValue(await links().listChanges(w.editor, w.workspace.slug, w.published.id))
+    expect(forEditor.changes.filter((change) => change.far.deleted).map((change) => change.action).sort()).toEqual(['created', 'deleted'])
+  })
+
+  it('shows a viewer, once the page is published, the link changes made while it was a draft (decision 91)', async () => {
+    const w = await world('draft-link-history-era')
+    // Both links were made while the page was a draft: one out to the project, one in from the published page.
+    expect(okValue(await links().listChanges(w.editor, w.workspace.slug, w.draft.id)).changes).toHaveLength(2)
+    okValue(await records().update(w.editor, w.workspace.slug, w.draft.id, { expectedRevision: w.draft.revision, changes: { status: 'published' } }))
+
+    const forViewer = okValue(await links().listChanges(w.viewer, w.workspace.slug, w.draft.id))
+    expect(forViewer.changes.map((change) => [change.action, change.direction, change.far.deleted ? null : change.far.restricted]).sort()).toEqual([
+      ['created', 'incoming', false],
+      ['created', 'outgoing', false],
+    ])
+  })
+
   it('is left out by the link reads themselves, so a list’s limit counts only the ends shown', async () => {
     const w = await world('draft-link-reads')
     const scope = await loadAccountWorkspaceScope(database.db, w.viewer.actor.account.id, editorOnlyStatusesOf(RECORD_TYPES))

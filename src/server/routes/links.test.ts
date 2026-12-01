@@ -6,11 +6,11 @@ import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from 'vitest
 import { z } from 'zod'
 
 import { RECORD_LINK_NOTE_MAX_CHARACTERS, recordLinkChange, REVISION_SOURCE_MAX_CHARACTERS, REVISION_SOURCES_MAX, REVISION_SUMMARY_MAX_CHARACTERS } from '../db/schema/index.ts'
-import { createTestApp, testAuthConfig } from '../testing/auth.ts'
+import { createTestApp, noRateLimits, testAuthConfig } from '../testing/auth.ts'
 import { connectTestDatabase } from '../testing/database.ts'
 import type { TestDatabase } from '../testing/database.ts'
 import { silentLogger } from '../testing/logger.ts'
-import { testRecordTypes } from '../testing/records.ts'
+import { steppingClock, testRecordTypes } from '../testing/records.ts'
 import { addMembership, as, createTestWorkspace, ensureDirectoryWorkspace, signInPerson } from '../testing/workspaces.ts'
 import type { SignedInPerson, TestWorkspace } from '../testing/workspaces.ts'
 import { LINK_REQUEST_MAX_BYTES } from './links.ts'
@@ -92,8 +92,8 @@ async function createRecord(app: Hono, person: SignedInPerson, slug: string, bod
   return createdRecordSchema.parse(await response.json()).record.id
 }
 
-async function world(label: string): Promise<World> {
-  const app = createTestApp(database.db, silentLogger, testAuthConfig, testRecordTypes)
+async function world(label: string, linkClock: () => Date = () => new Date()): Promise<World> {
+  const app = createTestApp(database.db, silentLogger, testAuthConfig, testRecordTypes, noRateLimits, linkClock)
   // One at a time: each sign-in stubs Google's token endpoint with its own claims.
   const editor = await signInPerson(database.db, app, `${label}-editor`)
   const viewer = await signInPerson(database.db, app, `${label}-viewer`)
@@ -363,7 +363,7 @@ describe('link changes (LIT-75)', () => {
     changes: z.array(
       z
         .object({
-          id: z.string(),
+          id: z.string().nullable(),
           action: z.enum(['created', 'deleted']),
           kind: z.string(),
           label: z.string(),
@@ -390,7 +390,8 @@ describe('link changes (LIT-75)', () => {
   }
 
   it('lists who linked and unlinked what, newest first, with a restricted far end by its workspace only, and pages with a cursor', async () => {
-    const w = await world('link-changes-route')
+    // Each change a millisecond after the last, so their order is set.
+    const w = await world('link-changes-route', steppingClock())
     const made = await w.app.request(
       linksPath(w.workspace.slug, w.noteA),
       as(w.cross, { method: 'POST', body: { targetId: w.noteB, kind: 'relates_to', summary: 'Same supplier', sources: ['LIT-75'] } }),

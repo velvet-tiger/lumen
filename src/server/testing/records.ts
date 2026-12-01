@@ -108,9 +108,21 @@ export function testRecordService(db: Database, now: () => Date = () => new Date
   return createRecordService({ db, registry: testRecordTypes, logger: silentLogger, now })
 }
 
-/** The link service over the test types. */
-export function testLinkService(db: Database): LinkService {
-  return createLinkService({ db, registry: testRecordTypes, logger: silentLogger, now: () => new Date() })
+/** The link service over the test types, with the real clock unless `now` is given. */
+export function testLinkService(db: Database, now: () => Date = () => new Date()): LinkService {
+  return createLinkService({ db, registry: testRecordTypes, logger: silentLogger, now })
+}
+
+/**
+ * A clock that starts now and moves on one millisecond each time it is read,
+ * so changes written one after another never share a time. Two changes in
+ * the same millisecond have no set order (ADR-0018), which a test of order
+ * must not depend on.
+ */
+export function steppingClock(): () => Date {
+  let at = Date.now()
+
+  return () => new Date(at++)
 }
 
 /** The value of an `ok` outcome from any service. Throws, failing the test, on anything else. */
