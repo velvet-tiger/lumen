@@ -110,6 +110,7 @@ describe('purging expired refresh replays', () => {
     // A's rotated tokens end. B, another approval of the same client, keeps working (LIT-76).
     expect((await callTool(app, aNext.access_token, 'workspaces_list')).status).toBe(401)
     expect((await callTool(app, b.tokens.access_token, 'workspaces_list')).status).toBe(200)
+    expect((await tokenRequest(app, { grant_type: 'refresh_token', refresh_token: b.tokens.refresh_token ?? '', client_id: a.clientId, resource: TEST_MCP_RESOURCE })).status).toBe(200)
   })
 
   it('is one of the jobs the worker runs, with the other two', () => {

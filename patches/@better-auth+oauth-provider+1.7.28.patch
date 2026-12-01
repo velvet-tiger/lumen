@@ -1,8 +1,19 @@
 diff --git a/node_modules/@better-auth/oauth-provider/dist/authorize-QdQa8Sf6.mjs b/node_modules/@better-auth/oauth-provider/dist/authorize-QdQa8Sf6.mjs
-index 6da8281..7ee01d2 100644
+index 6da8281..2bad67a 100644
 --- a/node_modules/@better-auth/oauth-provider/dist/authorize-QdQa8Sf6.mjs
 +++ b/node_modules/@better-auth/oauth-provider/dist/authorize-QdQa8Sf6.mjs
-@@ -1792,7 +1792,11 @@ function grantRevokedDuringIssuance() {
+@@ -1781,6 +1781,10 @@ function grantRevokedDuringIssuance() {
+ * Access tokens are deleted first so the parent rows' foreign-key children
+ * do not block the refresh-row delete.
+ *
++* Lumen patch (LIT-76): when the reused token has an `authorizationCodeId`,
++* every delete also matches it, so only that token's connection ends. With
++* no code, the (client, user) teardown above runs unchanged.
++*
+ * TODO(invalidate-family-race): the two `deleteMany` calls are not atomic
+ * with respect to each other. Between them, a concurrent rotation in a
+ * different worker can `create` a fresh refresh row (and, immediately after,
+@@ -1792,7 +1796,11 @@ function grantRevokedDuringIssuance() {
  *
  * @internal
  */
@@ -15,7 +26,7 @@ index 6da8281..7ee01d2 100644
  	const deleteLinkedAccessTokens = () => ctx.context.adapter.deleteMany({
  		model: "oauthAccessToken",
  		where: [
-@@ -1808,7 +1812,8 @@ async function invalidateRefreshFamily(ctx, clientId, userId) {
+@@ -1808,7 +1816,8 @@ async function invalidateRefreshFamily(ctx, clientId, userId) {
  				field: "refreshId",
  				operator: "ne",
  				value: null
@@ -25,7 +36,7 @@ index 6da8281..7ee01d2 100644
  		]
  	});
  	await deleteLinkedAccessTokens();
-@@ -1820,7 +1825,7 @@ async function invalidateRefreshFamily(ctx, clientId, userId) {
+@@ -1820,7 +1829,7 @@ async function invalidateRefreshFamily(ctx, clientId, userId) {
  		}, {
  			field: "userId",
  			value: userId
@@ -34,7 +45,7 @@ index 6da8281..7ee01d2 100644
  	});
  	await deleteLinkedAccessTokens();
  }
-@@ -2535,7 +2540,7 @@ async function handleRefreshTokenGrant(ctx, opts) {
+@@ -2535,7 +2544,7 @@ async function handleRefreshTokenGrant(ctx, opts) {
  				error: "invalid_grant"
  			});
  		}
@@ -43,7 +54,7 @@ index 6da8281..7ee01d2 100644
  		throw new APIError("BAD_REQUEST", {
  			error_description: "invalid refresh token",
  			error: "invalid_grant"
-@@ -7197,7 +7202,7 @@ async function revokeRefreshToken(ctx, opts, token, clientId) {
+@@ -7197,7 +7206,7 @@ async function revokeRefreshToken(ctx, opts, token, clientId) {
  		error: "invalid_request"
  	});
  	if (refreshToken.revoked) {
@@ -52,7 +63,7 @@ index 6da8281..7ee01d2 100644
  		throw new APIError$1("BAD_REQUEST", {
  			error_description: "refresh token revoked",
  			error: "invalid_request"
-@@ -7218,7 +7223,7 @@ async function revokeRefreshToken(ctx, opts, token, clientId) {
+@@ -7218,7 +7227,7 @@ async function revokeRefreshToken(ctx, opts, token, clientId) {
  		increment: {},
  		set: { revoked: /* @__PURE__ */ new Date(iat * 1e3) }
  	})) {
