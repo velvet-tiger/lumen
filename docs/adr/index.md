@@ -30,6 +30,7 @@ Write an ADR for a decision that shapes the architecture and would be costly to 
 | [0016](0016-stateless-mcp-endpoint-with-bearer-tokens.md) | A stateless MCP endpoint that takes bearer tokens only | Accepted | 2026-12-01 |
 | [0017](0017-in-memory-rate-limits-per-credential.md) | In-memory rate limits per credential | Accepted | 2026-12-01 |
 | [0018](0018-idempotency-keys-and-link-provenance.md) | Idempotency keys on create, and link provenance in its own table | Accepted | 2026-12-01 |
+| [0019](0019-oauth-for-mcp-on-the-better-auth-oauth-provider.md) | OAuth 2.1 for MCP clients on Better Auth's OAuth provider | Accepted | 2026-12-01 |
 
 ## Expected next
 
