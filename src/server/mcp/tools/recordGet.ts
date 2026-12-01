@@ -1,9 +1,10 @@
 import { z } from 'zod'
 
-import type { LinkService } from '../../services/links.ts'
-import type { RecordService } from '../../services/records.ts'
+import type { Caller } from '../../actor.ts'
+import type { LinkService, RecordLinks } from '../../services/links.ts'
+import type { RecordService, RecordView } from '../../services/records.ts'
 import { defineMcpTool } from '../mcpServer.ts'
-import type { McpTool } from '../mcpServer.ts'
+import type { McpTool, McpToolOutcome } from '../mcpServer.ts'
 import { linkGroups, ownerAnswer, refusalText, tagNames } from './recordAnswers.ts'
 
 /**
@@ -15,13 +16,63 @@ import { linkGroups, ownerAnswer, refusalText, tagNames } from './recordAnswers.
 
 const RECORD_GET_TOOL = 'record_get'
 
+/** What record_get answers, and the write tools answer with: the record in full, with its links. */
+export type RecordAnswer = ReturnType<typeof recordAnswerOf>
+
+function recordAnswerOf(view: RecordView, ownerNames: ReadonlyMap<string, string>, linked: RecordLinks) {
+  return {
+    id: view.id,
+    workspace_id: view.workspaceId,
+    type: view.type,
+    title: view.title,
+    slug: view.slug,
+    status: view.status,
+    owner: ownerAnswer(view.ownerId, ownerNames),
+    tags: tagNames(view.tags),
+    classification: view.classification,
+    review_by: view.reviewBy,
+    revision: view.revision,
+    archived: view.archivedAt !== null,
+    updated_at: view.updatedAt.toISOString(),
+    fields: view.fields,
+    body: view.body,
+    links: linkGroups(linked),
+    links_truncated: linked.truncated,
+  }
+}
+
+/** The services a record answer reads: the owner's name and the record's links. */
+export interface RecordAnswerServices {
+  readonly records: Pick<RecordService, 'ownerNames'>
+  readonly links: Pick<LinkService, 'listForRecord'>
+}
+
+/**
+ * A record as record_get shows it, read with the caller's reach: its owner's
+ * name, and its links both ways. Refused when its links cannot be read: the
+ * record was hard-deleted since, the caller lost their role since, or, for a
+ * viewer, a page turned back to a draft. An archived record still answers.
+ */
+export async function recordAnswer(services: RecordAnswerServices, caller: Caller, workspaceSlug: string, view: RecordView): Promise<McpToolOutcome<RecordAnswer>> {
+  const linked = await services.links.listForRecord(caller, workspaceSlug, view.id)
+
+  if (linked.kind === 'refused') {
+    return { kind: 'refused', message: refusalText(linked.refusal, linked.issues) }
+  }
+
+  // Named by the owner id this answer shows, the same way records_list names owners.
+  const ownerNames = await services.records.ownerNames(caller, view.ownerId === null ? [] : [view.ownerId])
+
+  return { kind: 'ok', value: recordAnswerOf(view, ownerNames, linked.value) }
+}
+
 export function recordGetTool(records: Pick<RecordService, 'get' | 'ownerNames'>, links: Pick<LinkService, 'listForRecord'>): McpTool {
   return defineMcpTool({
     name: RECORD_GET_TOOL,
     scope: 'workspace',
     title: 'Get a record',
     description:
-      'Gets one record: its envelope, typed fields, markdown body and links. Links are grouped by kind, label and direction (out from this record, in to it). A far end in a workspace this credential cannot reach is restricted: its workspace and, for a Person, the name, nothing more. revision is the current revision. Next: record_history for who changed it and why, or record_get on a linked record with its workspace_id.',
+      'Gets one record: its envelope, typed fields, markdown body and links. Links are grouped by kind, label and direction (out from this record, in to it). A far end in a workspace this credential cannot reach is restricted: its workspace and, for a Person, the name, nothing more. A stored link whose source record this credential can read carries its link_id, which link_delete takes on that source. revision is the current revision. Next: record_history for who changed it and why, or record_get on a linked record with its workspace_id.',
     inputShape: { record_id: z.string().min(1).max(200).describe('The record’s id, from records_list or a link.') },
     readOnly: true,
     run: async ({ caller, workspace }, args) => {
@@ -31,40 +82,7 @@ export function recordGetTool(records: Pick<RecordService, 'get' | 'ownerNames'>
         return { kind: 'refused', message: refusalText(found.refusal, found.issues) }
       }
 
-      const linked = await links.listForRecord(caller, workspace.slug, args.record_id)
-
-      // The record was there a moment ago. An archived record still answers, so this is a hard
-      // delete since, a role lost since, or, for a viewer, a page turned back to a draft.
-      if (linked.kind === 'refused') {
-        return { kind: 'refused', message: refusalText(linked.refusal, linked.issues) }
-      }
-
-      const view = found.value
-      // Named by the owner id this answer shows, the same way records_list names owners.
-      const ownerNames = await records.ownerNames(caller, view.ownerId === null ? [] : [view.ownerId])
-
-      return {
-        kind: 'ok',
-        value: {
-          id: view.id,
-          workspace_id: view.workspaceId,
-          type: view.type,
-          title: view.title,
-          slug: view.slug,
-          status: view.status,
-          owner: ownerAnswer(view.ownerId, ownerNames),
-          tags: tagNames(view.tags),
-          classification: view.classification,
-          review_by: view.reviewBy,
-          revision: view.revision,
-          archived: view.archivedAt !== null,
-          updated_at: view.updatedAt.toISOString(),
-          fields: view.fields,
-          body: view.body,
-          links: linkGroups(linked.value),
-          links_truncated: linked.value.truncated,
-        },
-      }
+      return recordAnswer({ records, links }, caller, workspace.slug, found.value)
     },
   })
 }

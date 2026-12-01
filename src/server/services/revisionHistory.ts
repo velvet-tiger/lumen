@@ -18,11 +18,23 @@ import type { RecordCaller } from './records.ts'
  * inside that reach. Knows nothing about HTTP.
  */
 
+/**
+ * The API key that acted for the account, by its name now. `deleted` when the
+ * key's row is gone, and then its name is unknown. A key a person revoked
+ * keeps its row, so it still has its name.
+ */
+export interface RevisionCredentialView {
+  readonly name: string | null
+  readonly deleted: boolean
+}
+
 /** Who made a revision. `name` is their account's name now, or null when there is no account. */
 export interface RevisionActorView {
   readonly kind: RevisionActorKind
   readonly accountId: string | null
   readonly name: string | null
+  /** The API key the account acted through, or null when none did. */
+  readonly credential: RevisionCredentialView | null
 }
 
 /** One revision as a history list shows it: who, when, where from, why, and a short envelope. */
@@ -125,14 +137,24 @@ function parseStored<Output>(schema: z.ZodType<Output>, value: unknown, row: Rev
   return parsed.data
 }
 
+/** The key a revision was made through, for a revision made by an API key. Pure. */
+function credentialView(row: RevisionWithActorRow, kind: RevisionActorKind): RevisionCredentialView | null {
+  if (kind !== 'api_key' || row.revision.actorCredentialId === null) {
+    return null
+  }
+
+  return row.credentialRowId === null ? { name: null, deleted: true } : { name: row.credentialName, deleted: false }
+}
+
 /** A stored revision as a history list shows it. Pure. */
 function toSummaryView(row: RevisionWithActorRow): RevisionSummaryView {
   const stored = row.revision
+  const kind = parseStored(actorKindSchema, stored.actorKind, row, 'an actor kind')
 
   return {
     revision: stored.revision,
     createdAt: stored.createdAt,
-    actor: { kind: parseStored(actorKindSchema, stored.actorKind, row, 'an actor kind'), accountId: stored.actorAccountId, name: row.actorName },
+    actor: { kind, accountId: stored.actorAccountId, name: row.actorName, credential: credentialView(row, kind) },
     surface: parseStored(surfaceSchema, stored.surface, row, 'a surface'),
     summary: stored.summary,
     sources: parseStored(storedSourcesSchema, stored.sources, row, 'sources'),

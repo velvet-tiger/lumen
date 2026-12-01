@@ -16,6 +16,8 @@ export interface JobDefinition<Data extends object> {
   /** The queue name. Lowercase words separated by dots, for example `kelpie.reconcile`. */
   readonly name: string
   readonly handle: (data: Data, job: Job<Data>) => Promise<void>
+  /** A cron expression, in UTC, for a job pg-boss sends on a schedule. Left out: only when something sends it. */
+  readonly schedule?: string
 }
 
 export interface JobQueueOptions {
@@ -66,13 +68,22 @@ export interface WorkOptions {
   readonly pollingIntervalSeconds: number
 }
 
-/** Creates the queue if it is missing and starts processing its jobs one at a time. */
+/**
+ * Creates the queue if it is missing, schedules it when the definition says
+ * so, and starts processing its jobs one at a time. Scheduling again replaces
+ * the schedule, so a restarted worker changes nothing.
+ */
 export async function registerJob<Data extends object>(
   boss: PgBoss,
   definition: JobDefinition<Data>,
   options: WorkOptions,
 ): Promise<void> {
   await boss.createQueue(definition.name)
+
+  if (definition.schedule !== undefined) {
+    await boss.schedule(definition.name, definition.schedule)
+  }
+
   await boss.work<Data>(
     definition.name,
     { batchSize: 1, pollingIntervalSeconds: options.pollingIntervalSeconds },

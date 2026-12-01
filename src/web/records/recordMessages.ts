@@ -45,6 +45,8 @@ const RECORD_MESSAGE_TABLE: Readonly<Record<string, string>> = {
   page_has_children: 'Other pages sit under this page. Move them first.',
   provenance_required: 'Say what this change does, and cite at least one source.',
   no_change: 'The record is at that revision now, so there is nothing to revert.',
+  cancelled: 'Lumen stopped that change before saving it, so nothing was saved. Try again.',
+  idempotency_key_reused: 'That request key was already used for a different change. Try again.',
   stale: 'Someone else saved this record first. Nothing of yours was saved.',
   if_match_required: 'Lumen did not say which version you changed. Reload and try again.',
   invalid_if_match: 'Lumen did not say which version you changed. Reload and try again.',

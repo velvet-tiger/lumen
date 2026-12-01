@@ -8,6 +8,8 @@ export { apiKeyTable, API_KEY_ROLES, API_KEY_LAST_FOUR_LENGTH } from './apiKeys.
 export type { ApiKeyRole } from './apiKeys.ts'
 export { AUDIT_ACTOR_KINDS, AUDIT_SURFACES, auditEntry } from './audit.ts'
 export { account, invitation, session, user, verification } from './auth.ts'
+export { IDEMPOTENCY_KEY_MAX_CHARACTERS, IDEMPOTENT_OPERATIONS, idempotencyKey } from './idempotencyKeys.ts'
+export { LINK_CHANGE_ACTIONS, LINK_CHANGE_ACTOR_KINDS, recordLinkChange } from './linkChanges.ts'
 export { RECORD_LINK_KIND_PATTERN, RECORD_LINK_NOTE_MAX_CHARACTERS, recordLink } from './links.ts'
 export { pageTree } from './pageTree.ts'
 export { RECORD_CLASSIFICATIONS, RECORD_SLUG_PATTERN, record } from './records.ts'

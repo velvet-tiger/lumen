@@ -9,6 +9,7 @@ import { auditEntry } from '../db/schema/index.ts'
 import type { Logger } from '../logger.ts'
 import { MCP_PATH, MCP_REQUEST_TIMEOUT_MS, mcpRoutes } from '../mcp/mcpRoutes.ts'
 import { defineMcpTool } from '../mcp/mcpServer.ts'
+import { shippedMcpTools } from '../mcp/tools/shippedTools.ts'
 import { RECORD_TYPES } from '../records/registry.ts'
 import { createWorkspaceService } from '../services/workspaces.ts'
 import { failAuditEntries } from '../testing/audit.ts'
@@ -25,7 +26,7 @@ import {
 import { connectTestDatabase } from '../testing/database.ts'
 import type { TestDatabase } from '../testing/database.ts'
 import { createRecordingLogger, silentLogger } from '../testing/logger.ts'
-import { createRecordTeam } from '../testing/records.ts'
+import { createRecordTeam, testLinkService, testRecordService } from '../testing/records.ts'
 import type { RecordTeam } from '../testing/records.ts'
 import { addMembership, as, signInPerson } from '../testing/workspaces.ts'
 import type { SignedInPerson } from '../testing/workspaces.ts'
@@ -410,7 +411,7 @@ describe('rate limits on /mcp (LIT-43)', () => {
     run: () => Promise.resolve({ kind: 'ok', value: {} }),
   })
 
-  function mcpApp(rateLimits: RateLimiting, logger: Logger = silentLogger): Hono {
+  function mcpApp(rateLimits: RateLimiting, logger: Logger = silentLogger, tools: 'test' | 'shipped' = 'test'): Hono {
     const workspaces = createWorkspaceService({
       db: database.db,
       changes: createTestAuth(database.db, silentLogger).workspaces,
@@ -425,7 +426,10 @@ describe('rate limits on /mcp (LIT-43)', () => {
         logger,
         apiKeys: testApiKeyService(database.db),
         workspaces,
-        tools: [writeTool, readTool],
+        tools:
+          tools === 'test'
+            ? [writeTool, readTool]
+            : shippedMcpTools({ workspaces, registry: RECORD_TYPES, records: testRecordService(database.db), links: testLinkService(database.db) }),
         publicOrigin: testAuthConfig.url,
         requestTimeoutMs: MCP_REQUEST_TIMEOUT_MS,
         rateLimits,
@@ -460,6 +464,22 @@ describe('rate limits on /mcp (LIT-43)', () => {
     const entries = await exceededEntriesFor(key.id)
     expect(entries).toHaveLength(1)
     expect(entries[0]).toMatchObject({ surface: 'mcp', details: { limit: 'request' } })
+  })
+
+  it('counts calls to the shipped write tools against the write limit, and calls to the read tools only as requests (LIT-39)', async () => {
+    const app = mcpApp(testRateLimits(database.db, SMALL_LIMITS, fakeClock().now), silentLogger, 'shipped')
+    const { key } = await mcpKey('mcpshippedwrites')
+
+    // Refused by the SDK for their arguments, but counted first, before the server is built.
+    for (const tool of ['record_create', 'record_update', 'record_archive']) {
+      expect((await post(app, key.secret, toolCall(tool))).status).toBe(200)
+    }
+
+    await expectRateLimited(await post(app, key.secret, toolCall('link_create')), 60)
+    expect((await post(app, key.secret, toolCall('record_get'))).status).toBe(200)
+
+    const entries = await exceededEntriesFor(key.id)
+    expect(entries.map((entry) => entry.details)).toEqual([{ limit: 'write' }])
   })
 
   it('counts a call to a tool that is not read-only against the write limit, and logs it as rate_limited', async () => {

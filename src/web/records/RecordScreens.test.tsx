@@ -120,7 +120,7 @@ function revisionSummary(revision: number, overrides: Record<string, unknown> = 
   return {
     revision,
     createdAt: `2026-11-${String(10 + revision).padStart(2, '0')}T00:00:00.000Z`,
-    actor: { kind: 'account', accountId: 'account-1', name: 'Editor Person' },
+    actor: { kind: 'account', accountId: 'account-1', name: 'Editor Person', credential: null },
     surface: 'ui',
     summary: null,
     sources: [],
@@ -807,7 +807,7 @@ describe('the history', () => {
     const api = widgetApi()
     api.on('GET', '/v1/workspaces/alpha/records/w-1/revisions', (request) =>
       new URLSearchParams(request.query).get('cursor') === '2'
-        ? Response.json({ revisions: [revisionSummary(1, { actor: { kind: 'system', accountId: null, name: null }, surface: 'migration' })], nextCursor: null, hiddenCount: 0 })
+        ? Response.json({ revisions: [revisionSummary(1, { actor: { kind: 'system', accountId: null, name: null, credential: null }, surface: 'migration' })], nextCursor: null, hiddenCount: 0 })
         : Response.json({
             revisions: [
               revisionSummary(3, { revertedFrom: 1, summary: 'Back to the first colour' }),
@@ -840,6 +840,32 @@ describe('the history', () => {
     expect(first.getByText('Lumen')).toBeInTheDocument()
     expect(first.getByText('via Migration')).toBeInTheDocument()
     expect(history.queryByRole('button', { name: 'Load more' })).toBeNull()
+  })
+
+  it('names the API key a revision was made through, or says the key was deleted (LIT-39)', async () => {
+    const api = widgetApi()
+    const viaKey = (name: string | null, deleted: boolean) => ({ kind: 'api_key', accountId: 'account-1', name: 'Editor Person', credential: { name, deleted } })
+    api.on('GET', '/v1/workspaces/alpha/records/w-1/revisions', () =>
+      Response.json({
+        revisions: [
+          revisionSummary(3, { actor: viaKey('Laptop agent', false), surface: 'mcp', summary: 'Adds the renewal date', sources: ['LIT-39'] }),
+          revisionSummary(2, { actor: viaKey(null, true), surface: 'mcp' }),
+          revisionSummary(1),
+        ],
+        nextCursor: null,
+        hiddenCount: 0,
+      }),
+    )
+    renderApp(fakeSessionSource({ session }), '/w/alpha/projects/w-1')
+
+    const history = within(await screen.findByRole('region', { name: 'History' }))
+    const third = within(await history.findByRole('listitem', { name: 'Revision 3' }))
+    expect(third.getByText('Editor Person, via key Laptop agent')).toBeInTheDocument()
+    expect(third.getByText('via MCP')).toBeInTheDocument()
+    expect(third.getByText('Adds the renewal date')).toBeInTheDocument()
+    expect(within(third.getByRole('list', { name: 'Sources' })).getByText('LIT-39')).toBeInTheDocument()
+    expect(within(history.getByRole('listitem', { name: 'Revision 2' })).getByText('Editor Person, via a deleted key')).toBeInTheDocument()
+    expect(within(history.getByRole('listitem', { name: 'Revision 1' })).getByText('Editor Person')).toBeInTheDocument()
   })
 
   it('compares two revisions: each changed value side by side, and the body line by line', async () => {
@@ -1021,7 +1047,7 @@ describe('the history', () => {
     const newer = widget({ title: 'Changed elsewhere', revision: 4 })
     api.on('PATCH', '/v1/workspaces/alpha/records/w-1', () => Response.json({ error: 'stale', record: newer }, { status: 409 }))
     api.on('GET', '/v1/workspaces/alpha/records/w-1/revisions', () =>
-      Response.json({ revisions: [revisionSummary(4, { actor: { kind: 'account', accountId: 'account-2', name: 'Robin Other' }, surface: 'api' })], nextCursor: '4', hiddenCount: 0 }),
+      Response.json({ revisions: [revisionSummary(4, { actor: { kind: 'account', accountId: 'account-2', name: 'Robin Other', credential: null }, surface: 'api' })], nextCursor: '4', hiddenCount: 0 }),
     )
     const { user } = renderApp(fakeSessionSource({ session }), '/w/alpha/projects/w-1/edit')
 

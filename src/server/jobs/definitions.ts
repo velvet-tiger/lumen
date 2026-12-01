@@ -1,10 +1,20 @@
+import type { Database } from '../db/connection.ts'
+import type { Logger } from '../logger.ts'
+import { idempotencyKeyPurgeJob } from './idempotencyKeyPurge.ts'
 import type { JobDefinition } from './queue.ts'
 
+/** What the jobs use. Built once by the worker. */
+export interface JobDependencies {
+  readonly db: Database
+  readonly logger: Logger
+  readonly now: () => Date
+}
+
 /**
- * Every job the worker processes.
- *
- * TODO: empty until the first job lands. The plan names Kelpie reconcile
- * (LIT-57), reminders (LIT-64) and PDF text extraction (LIT-67). Add each
- * definition here and the worker picks it up.
+ * Every job the worker processes. Add each definition here and the worker
+ * picks it up. The plan also names Kelpie reconcile (LIT-57), reminders
+ * (LIT-64) and PDF text extraction (LIT-67).
  */
-export const jobDefinitions: readonly JobDefinition<object>[] = []
+export function jobDefinitions(dependencies: JobDependencies): readonly JobDefinition<object>[] {
+  return [idempotencyKeyPurgeJob(dependencies)]
+}

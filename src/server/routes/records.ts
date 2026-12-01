@@ -124,6 +124,10 @@ export const RECORD_REFUSAL_STATUSES = {
   page_has_children: 409,
   provenance_required: 422,
   no_change: 409,
+  // Only a write given an abort signal can be cancelled. The routes pass none yet, so this is unused here.
+  cancelled: 408,
+  // Only a create with an idempotency key, which the routes do not take yet (LIT-25).
+  idempotency_key_reused: 422,
 } as const satisfies Record<RecordRefusal, number>
 
 /** Codes the record routes answer with besides the service's refusals. Exported for the UI messages test. */
@@ -249,7 +253,12 @@ function revisionSummaryJson(view: RevisionSummaryView) {
   return {
     revision: view.revision,
     createdAt: view.createdAt.toISOString(),
-    actor: { kind: view.actor.kind, accountId: view.actor.accountId, name: view.actor.name },
+    actor: {
+      kind: view.actor.kind,
+      accountId: view.actor.accountId,
+      name: view.actor.name,
+      credential: view.actor.credential === null ? null : { name: view.actor.credential.name, deleted: view.actor.credential.deleted },
+    },
     surface: view.surface,
     summary: view.summary,
     sources: view.sources,
@@ -495,6 +504,7 @@ export function recordRoutes(dependencies: RecordRouteDependencies): Hono<Env> {
       return invalidRequest(c)
     }
 
+    // TODO(LIT-25): take an Idempotency-Key header and call `records.createIdempotent`, as the MCP `record_create` tool does.
     const outcome = await records.create(caller(c), slug.data, body)
 
     return outcome.kind === 'refused' ? refusal(c, outcome.refusal, outcome.issues) : recordResponse(c, outcome.value, 201)

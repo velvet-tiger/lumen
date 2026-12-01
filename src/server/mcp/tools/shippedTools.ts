@@ -3,9 +3,14 @@ import type { LinkService } from '../../services/links.ts'
 import type { RecordService } from '../../services/records.ts'
 import type { WorkspaceService } from '../../services/workspaces.ts'
 import type { McpTool } from '../mcpServer.ts'
+import { linkCreateTool } from './linkCreate.ts'
+import { linkDeleteTool } from './linkDelete.ts'
+import { recordArchiveTool } from './recordArchive.ts'
+import { recordCreateTool } from './recordCreate.ts'
 import { recordGetTool } from './recordGet.ts'
 import { recordHistoryTool } from './recordHistory.ts'
 import { recordsListTool } from './recordsList.ts'
+import { recordUpdateTool } from './recordUpdate.ts'
 import { typeDescribeTool } from './typeDescribe.ts'
 import { typesListTool } from './typesList.ts'
 import { workspacesListTool } from './workspacesList.ts'
@@ -14,8 +19,8 @@ import { workspacesListTool } from './workspacesList.ts'
 export interface ShippedToolServices {
   readonly workspaces: Pick<WorkspaceService, 'listForActor'>
   readonly registry: RecordTypeRegistry
-  readonly records: Pick<RecordService, 'get' | 'list' | 'ownerNames' | 'listRevisions'>
-  readonly links: Pick<LinkService, 'listForRecord'>
+  readonly records: Pick<RecordService, 'get' | 'list' | 'ownerNames' | 'listRevisions' | 'createIdempotent' | 'update' | 'archive'>
+  readonly links: Pick<LinkService, 'listForRecord' | 'create' | 'remove'>
 }
 
 /**
@@ -31,5 +36,11 @@ export function shippedMcpTools(services: ShippedToolServices): readonly McpTool
     recordsListTool(services.registry, services.records),
     recordGetTool(services.records, services.links),
     recordHistoryTool(services.records),
+    // Write tools (LIT-39). Each is not read-only, so each call counts against the write limit (LIT-43).
+    recordCreateTool(services.registry, services.records, services.links),
+    recordUpdateTool(services.records, services.links),
+    recordArchiveTool(services.records, services.links),
+    linkCreateTool(services.links),
+    linkDeleteTool(services.links),
   ]
 }

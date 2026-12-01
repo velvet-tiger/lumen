@@ -7,7 +7,22 @@ import type { EditorOnlyStatus } from '../records/recordTypes.ts'
 import type { WorkspaceRole } from '../workspaceRole.ts'
 import { workspaceRoleSchema } from '../workspaceRole.ts'
 import type { DatabaseExecutor } from './connection.ts'
-import { API_KEY_ROLES, auditEntry, apiKeyTable, pageTree, record, recordLink, recordRevision, recordTag, tag, workspace, workspaceInvitation, workspaceMember } from './schema/index.ts'
+import {
+  API_KEY_ROLES,
+  auditEntry,
+  apiKeyTable,
+  idempotencyKey,
+  pageTree,
+  record,
+  recordLink,
+  recordLinkChange,
+  recordRevision,
+  recordTag,
+  tag,
+  workspace,
+  workspaceInvitation,
+  workspaceMember,
+} from './schema/index.ts'
 import type { ApiKeyRole } from './schema/index.ts'
 
 /**
@@ -38,7 +53,20 @@ import type { ApiKeyRole } from './schema/index.ts'
  * equals, so those entries are outside every scope. Only a platform admin
  * reads them (services/audit.ts).
  */
-export const WORKSPACE_OWNED_TABLES = [workspaceMember, workspaceInvitation, auditEntry, record, recordLink, tag, recordTag, pageTree, recordRevision] as const
+export const WORKSPACE_OWNED_TABLES = [
+  workspaceMember,
+  workspaceInvitation,
+  auditEntry,
+  record,
+  recordLink,
+  tag,
+  recordTag,
+  pageTree,
+  recordRevision,
+  recordLinkChange,
+  // Read by credential and key, never by workspace: a replay then reads its record through the caller's scope.
+  idempotencyKey,
+] as const
 
 export type WorkspaceOwnedTable = (typeof WORKSPACE_OWNED_TABLES)[number]
 

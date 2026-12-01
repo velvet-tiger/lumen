@@ -7,6 +7,8 @@ import type { Caller } from '../actor.ts'
 import { recordAuditEntry } from '../audit/record.ts'
 import { isPlatformAdmin, lockPlatformAdminForShare } from '../auth/platformAdmins.ts'
 import { drizzleAuditWriter } from '../db/auditWrites.ts'
+import { findIdempotencyKey } from '../db/idempotencyKeyReads.ts'
+import { claimIdempotencyKey } from '../db/idempotencyKeyWrites.ts'
 import { countLinksForPlatformAdmin } from '../db/linkReads.ts'
 import { hasChildPagesForPlatformAdmin } from '../db/pageTreeReads.ts'
 import { insertPagePlacement } from '../db/pageTreeWrites.ts'
@@ -67,6 +69,7 @@ import { addMonths } from '../records/reviewDate.ts'
 import { recordSlugSchema, slugFromTitle } from '../records/slug.ts'
 import { findTextProblem, isStorableId, multilineText, storableDateSchema, visibleNameSchema, visibleText } from '../records/textRules.ts'
 import { isRealTime } from './audit.ts'
+import { argumentsHash, idempotencyKeyCounts, idempotencyKeyExpiredBy, idempotencyKeySchema } from './idempotency.ts'
 import { placePage } from './pagePlacement.ts'
 import type { PlacementRefusal } from './pagePlacement.ts'
 import {
@@ -80,6 +83,9 @@ import {
   revisionProvenance,
 } from './revisionHistory.ts'
 import type { ListRevisionsInput, RevisionPage, RevisionView } from './revisionHistory.ts'
+import { runCancellable, throwIfCancelled } from './writeCancellation.ts'
+import type { WriteOptions } from './writeCancellation.ts'
+import { writeRoute } from './writeRoute.ts'
 
 /**
  * The record engine (LIT-20): create, read, list, update, archive, restore
@@ -140,6 +146,12 @@ import type { ListRevisionsInput, RevisionPage, RevisionView } from './revisionH
  * title, slug, status, owner, body, fields, classification, review date and
  * tags. It runs through the same checks as an update. It leaves the archive
  * state, links and a Page's place in the tree as they are.
+ *
+ * Create, update and archive take an abort signal. One that has aborted by
+ * the time the write is about to commit rolls it back, and the write answers
+ * `cancelled` (`writeCancellation.ts`). `createIdempotent` takes an
+ * idempotency key from an API key: the same create sent again within 24 hours
+ * answers with the record it made, and makes nothing (ADR-0018).
  */
 
 /**
@@ -206,6 +218,10 @@ export type RecordRefusal =
   | 'provenance_required'
   /** A revert to the revision the record is at now: there is nothing to restore. */
   | 'no_change'
+  /** The write's signal aborted before it committed. Nothing was written. */
+  | 'cancelled'
+  /** The idempotency key was used in the last 24 hours for another create, or with other arguments. */
+  | 'idempotency_key_reused'
 
 /** A record as callers see it. `fields` are the type's schema output. */
 export interface RecordView {
@@ -399,6 +415,19 @@ export const RECORD_PAGE_LIMIT_MAX = 100
 /** A page's size when the caller names none. */
 export const RECORD_PAGE_LIMIT_DEFAULT = 50
 
+/** A create with an idempotency key (ADR-0018). */
+export interface IdempotentCreateOptions extends WriteOptions {
+  /** 1 to 200 characters, chosen by the caller. Matched exactly, for the caller's own credential. */
+  readonly idempotencyKey: string
+}
+
+/** What a create with an idempotency key answers: the record, and whether an earlier create with the key made it. */
+export interface CreatedRecord {
+  readonly record: RecordView
+  /** True when the key had been used: nothing was written, and `record` is the record that create made, as it is now. */
+  readonly replayed: boolean
+}
+
 export interface RecordServiceDependencies {
   readonly db: Database
   readonly registry: RecordTypeRegistry
@@ -407,7 +436,19 @@ export interface RecordServiceDependencies {
 }
 
 export interface RecordService {
-  readonly create: (caller: RecordCaller, workspaceSlug: string, input: CreateRecordInput) => Promise<RecordOutcome<RecordView>>
+  readonly create: (caller: RecordCaller, workspaceSlug: string, input: CreateRecordInput, options?: WriteOptions) => Promise<RecordOutcome<RecordView>>
+  /**
+   * A create keyed by the caller: the same key with the same arguments within
+   * 24 hours answers with the record it made, as the caller can see it now,
+   * and writes nothing. The same key with other arguments is refused as
+   * `idempotency_key_reused`. API keys only, for now (LIT-25).
+   */
+  readonly createIdempotent: (
+    caller: RecordCaller,
+    workspaceSlug: string,
+    input: CreateRecordInput,
+    options: IdempotentCreateOptions,
+  ) => Promise<RecordOutcome<CreatedRecord>>
   readonly get: (caller: RecordCaller, workspaceSlug: string, recordId: string) => Promise<RecordOutcome<RecordView>>
   /** In the type's default order, or most recently updated first with no type, unless `sort` says otherwise. Archived records only with `includeArchived`. */
   readonly list: (caller: RecordCaller, workspaceSlug: string, input: ListRecordsInput) => Promise<RecordOutcome<RecordPage>>
@@ -431,12 +472,14 @@ export interface RecordService {
     workspaceSlug: string,
     recordId: string,
     input: UpdateRecordInput,
+    options?: WriteOptions,
   ) => Promise<RecordWriteOutcome<RecordView>>
   readonly archive: (
     caller: RecordCaller,
     workspaceSlug: string,
     recordId: string,
     input: RevisionInput,
+    options?: WriteOptions,
   ) => Promise<RecordWriteOutcome<RecordView>>
   readonly restore: (
     caller: RecordCaller,
@@ -932,18 +975,20 @@ async function writeAccessRefusal(tx: DatabaseExecutor, caller: RecordCaller, wo
 /** Builds the service. Everything it touches arrives in `dependencies`. */
 export function createRecordService(dependencies: RecordServiceDependencies): RecordService {
   return {
-    create: (caller, workspaceSlug, input) => createRecord(dependencies, caller, workspaceSlug, input),
+    create: (caller, workspaceSlug, input, options = {}) => createRecordWithoutKey(dependencies, caller, workspaceSlug, input, options),
+    createIdempotent: (caller, workspaceSlug, input, options) => createRecordOnce(dependencies, caller, workspaceSlug, input, options),
     get: (caller, workspaceSlug, recordId) => getRecord(dependencies, caller, workspaceSlug, recordId),
     list: (caller, workspaceSlug, input) => listRecordPage(dependencies, caller, workspaceSlug, input),
     listOwnerCandidates: (caller) => listOwnerCandidates(dependencies, caller),
     getPerson: (caller, recordId) => getPerson(dependencies, caller, recordId),
     ownerNames: (caller, ownerIds) => ownerNames(dependencies, caller, ownerIds),
-    update: (caller, workspaceSlug, recordId, input) => updateRecord(dependencies, caller, workspaceSlug, recordId, input),
+    update: (caller, workspaceSlug, recordId, input, options = {}) => updateRecord(dependencies, caller, workspaceSlug, recordId, input, options),
     revert: (caller, workspaceSlug, recordId, input) => revertRecord(dependencies, caller, workspaceSlug, recordId, input),
     listRevisions: (caller, workspaceSlug, recordId, input) => listRecordRevisions(dependencies, caller, workspaceSlug, recordId, input),
     getRevision: (caller, workspaceSlug, recordId, revision) => getRecordRevision(dependencies, caller, workspaceSlug, recordId, revision),
-    archive: (caller, workspaceSlug, recordId, input) => moveRecord(dependencies, caller, { workspaceSlug, recordId, to: 'archived' }, input),
-    restore: (caller, workspaceSlug, recordId, input) => moveRecord(dependencies, caller, { workspaceSlug, recordId, to: 'active' }, input),
+    archive: (caller, workspaceSlug, recordId, input, options = {}) =>
+      moveRecord(dependencies, caller, { workspaceSlug, recordId, to: 'archived' }, input, options),
+    restore: (caller, workspaceSlug, recordId, input) => moveRecord(dependencies, caller, { workspaceSlug, recordId, to: 'active' }, input, {}),
     hardDelete: (caller, recordId, input) => hardDeleteRecord(dependencies, caller, recordId, input),
   }
 }
@@ -1037,12 +1082,167 @@ async function prepareCreate(
   return ok({ row, fields: fields.fields })
 }
 
+/** The idempotency key a create takes, for the credential that sent it. */
+interface IdempotencyClaim {
+  readonly credentialId: string
+  readonly key: string
+}
+
+/** The one operation that takes a key now. */
+const CREATE_OPERATION = 'record.create'
+
+const IDEMPOTENCY_KEY_PATH = 'idempotencyKey'
+
+/** What a create's key is matched on: the operation, the workspace and the arguments as parsed. Never the key itself. Pure. */
+function createArgumentsHash(workspaceId: string, input: CreateInput): string {
+  return argumentsHash({ operation: CREATE_OPERATION, workspaceId, input })
+}
+
+/** Another create took the key between this one's check and its claim. Rolls the create back; `createRecordOnce` then answers from the key. */
+class IdempotencyKeyTakenError extends Error {
+  override readonly name = 'IdempotencyKeyTakenError'
+}
+
+/** A create's answer, or `key_taken` when another create holds its key. */
+type CreateAttempt = RecordOutcome<RecordView> | { readonly kind: 'key_taken' }
+
+async function createRecordWithoutKey(
+  dependencies: RecordServiceDependencies,
+  caller: RecordCaller,
+  workspaceSlug: string,
+  input: CreateRecordInput,
+  options: WriteOptions,
+): Promise<RecordOutcome<RecordView>> {
+  const attempt = await createRecord(dependencies, caller, workspaceSlug, input, { signal: options.signal, claim: null })
+
+  // Only a create with a key can find its key taken.
+  if (attempt.kind === 'key_taken') {
+    throw new Error('A create without an idempotency key found its key taken')
+  }
+
+  return attempt
+}
+
+/**
+ * A create with an idempotency key (ADR-0018). Answers from the key when it
+ * counts; otherwise creates, taking the key in the same transaction. When a
+ * concurrent create took the key first, answers from the key it took.
+ */
+async function createRecordOnce(
+  dependencies: RecordServiceDependencies,
+  caller: RecordCaller,
+  workspaceSlug: string,
+  input: CreateRecordInput,
+  options: IdempotentCreateOptions,
+): Promise<RecordOutcome<CreatedRecord>> {
+  const key = idempotencyKeySchema.safeParse(options.idempotencyKey)
+
+  if (!key.success) {
+    return refused('invalid_input', toRecordIssues(key.error, IDEMPOTENCY_KEY_PATH))
+  }
+
+  // TODO(LIT-25): REST will take an Idempotency-Key header. A session has no credential id to key it by, so it needs one first.
+  if (caller.actor.kind !== 'api_key') {
+    return refused('invalid_input', [{ path: IDEMPOTENCY_KEY_PATH, message: 'Only an API key can send an idempotency key for now' }])
+  }
+
+  const parsed = parseInput(createInputSchema, input)
+
+  if (parsed.kind === 'refused') {
+    return parsed
+  }
+
+  const claim: IdempotencyClaim = { credentialId: caller.actor.key.keyId, key: key.data }
+  const earlier = await answerFromKey(dependencies, caller, workspaceSlug, claim, parsed.value)
+
+  if (earlier !== null) {
+    return earlier
+  }
+
+  const attempt = await createRecord(dependencies, caller, workspaceSlug, input, { signal: options.signal, claim })
+
+  if (attempt.kind === 'ok') {
+    return ok({ record: attempt.value, replayed: false })
+  }
+
+  if (attempt.kind === 'refused') {
+    return attempt
+  }
+
+  // A concurrent create committed the key first. It counts now, so it answers.
+  const taken = await answerFromKey(dependencies, caller, workspaceSlug, claim, parsed.value)
+
+  if (taken === null) {
+    throw new Error(`Idempotency key of credential ${claim.credentialId} was taken, then not found`)
+  }
+
+  return taken
+}
+
+/**
+ * The answer an idempotency key gives, or null when it is unused or no longer
+ * counts. The same create answers with the record it made, read now through
+ * the caller's scope, so a record they can no longer reach is `not_found`.
+ * Anything else with the key is `idempotency_key_reused`. Reads only.
+ */
+async function answerFromKey(
+  dependencies: RecordServiceDependencies,
+  caller: RecordCaller,
+  workspaceSlug: string,
+  claim: IdempotencyClaim,
+  input: CreateInput,
+): Promise<RecordOutcome<CreatedRecord> | null> {
+  const row = await findIdempotencyKey(dependencies.db, claim.credentialId, claim.key)
+
+  if (row === null || !idempotencyKeyCounts(row.createdAt, dependencies.now())) {
+    return null
+  }
+
+  const reached = await reach(dependencies, caller, workspaceSlug, 'read')
+
+  if (reached.kind === 'refused') {
+    return reached
+  }
+
+  if (row.operation !== CREATE_OPERATION || row.argumentsHash !== createArgumentsHash(reached.value.workspace.id, input)) {
+    return refused('idempotency_key_reused', [
+      { path: IDEMPOTENCY_KEY_PATH, message: 'This key was used in the last 24 hours for a different create. Use a new key for a new create.' },
+    ])
+  }
+
+  const record = await getRecord(dependencies, caller, workspaceSlug, row.recordId)
+
+  return record.kind === 'ok' ? ok({ record: record.value, replayed: true }) : record
+}
+
+/** Takes the create's idempotency key inside its transaction, or throws `IdempotencyKeyTakenError` when another create holds it. */
+async function claimCreateKey(tx: DatabaseExecutor, claim: IdempotencyClaim, row: NewRecordRow, input: CreateInput, now: Date): Promise<void> {
+  const claimed = await claimIdempotencyKey(
+    tx,
+    {
+      credentialId: claim.credentialId,
+      key: claim.key,
+      operation: CREATE_OPERATION,
+      argumentsHash: createArgumentsHash(row.workspaceId, input),
+      recordId: row.id,
+      workspaceId: row.workspaceId,
+      createdAt: now,
+    },
+    idempotencyKeyExpiredBy(now),
+  )
+
+  if (!claimed) {
+    throw new IdempotencyKeyTakenError(`Idempotency key of credential ${claim.credentialId} is held by another create`)
+  }
+}
+
 async function createRecord(
   dependencies: RecordServiceDependencies,
   caller: RecordCaller,
   workspaceSlug: string,
   input: CreateRecordInput,
-): Promise<RecordOutcome<RecordView>> {
+  options: { readonly signal: AbortSignal | undefined; readonly claim: IdempotencyClaim | null },
+): Promise<CreateAttempt> {
   const { db, registry, logger } = dependencies
   const parsed = parseInput(createInputSchema, input)
 
@@ -1068,6 +1268,10 @@ async function createRecord(
     return refused('unknown_type')
   }
 
+  if (writeRoute(caller, definition.name) !== 'direct') {
+    throw new Error(`Only direct writes exist until proposals (LIT-63); a create of ${definition.name} was routed elsewhere`)
+  }
+
   if (parsed.value.parentId !== undefined && definition.name !== PAGE_RECORD_TYPE) {
     return refused('invalid_input', [{ path: 'parentId', message: 'Only a page sits in the handbook tree' }])
   }
@@ -1080,46 +1284,66 @@ async function createRecord(
 
   const { scope } = reached.value
   const tagIds = parsed.value.tagIds ?? []
-  const written = await refusingOnConstraint('write', () =>
-    db.transaction(async (tx): Promise<Committed<RecordView>> => {
-      const denied = await writeAccessRefusal(tx, caller, prepared.value.row.workspaceId)
+  const write = (): Promise<Committed<RecordView>> =>
+    refusingOnConstraint('write', () =>
+      db.transaction(async (tx): Promise<Committed<RecordView>> => {
+        const denied = await writeAccessRefusal(tx, caller, prepared.value.row.workspaceId)
 
-      if (denied !== null) {
-        return { kind: 'refused', refusal: denied }
-      }
+        if (denied !== null) {
+          return { kind: 'refused', refusal: denied }
+        }
 
-      const personProblem = await personWriteRefusal(tx, personWriteForCreate(reached.value.workspace.slug, definition, prepared.value))
+        const personProblem = await personWriteRefusal(tx, personWriteForCreate(reached.value.workspace.slug, definition, prepared.value))
 
-      if (personProblem !== null) {
-        return { kind: 'refused', refusal: personProblem }
-      }
+        if (personProblem !== null) {
+          return { kind: 'refused', refusal: personProblem }
+        }
 
-      const tagProblem = await tagsRefusal(tx, scope, prepared.value.row.workspaceId, tagIds, new Set())
+        const tagProblem = await tagsRefusal(tx, scope, prepared.value.row.workspaceId, tagIds, new Set())
 
-      if (tagProblem !== null) {
-        return { kind: 'refused', refusal: tagProblem }
-      }
+        if (tagProblem !== null) {
+          return { kind: 'refused', refusal: tagProblem }
+        }
 
-      const placement = definition.name === PAGE_RECORD_TYPE ? await newPagePlacement(tx, scope, prepared.value.row, parsed.value.parentId ?? null) : null
+        const placement = definition.name === PAGE_RECORD_TYPE ? await newPagePlacement(tx, scope, prepared.value.row, parsed.value.parentId ?? null) : null
 
-      if (placement?.kind === 'refused') {
-        return placement
-      }
+        if (placement?.kind === 'refused') {
+          return placement
+        }
 
-      const row = await insertRecord(tx, prepared.value.row)
+        // After every check that answers a refusal, since a refusal commits, so a refused create never keeps its key.
+        // Before the record's insert, so a concurrent create with the same key waits here rather than on the slug.
+        if (options.claim !== null) {
+          await claimCreateKey(tx, options.claim, prepared.value.row, parsed.value, dependencies.now())
+        }
 
-      if (placement !== null) {
-        await insertPagePlacement(tx, { workspaceId: row.workspaceId, pageId: row.id, parentId: parsed.value.parentId ?? null, sortKey: placement.sortKey })
-      }
+        const row = await insertRecord(tx, prepared.value.row)
 
-      await replaceRecordTags(tx, scope, { workspaceId: row.workspaceId, recordId: row.id }, tagIds)
-      const view = await toViewOf(tx, registry, scope, row)
+        if (placement !== null) {
+          await insertPagePlacement(tx, { workspaceId: row.workspaceId, pageId: row.id, parentId: parsed.value.parentId ?? null, sortKey: placement.sortKey })
+        }
 
-      await insertRevision(tx, row, view.tags, revisionProvenance(caller, parsed.value))
-      await recordAuditEntry(drizzleAuditWriter(tx), auditEntryFor(caller, 'record.created', row))
-      return { kind: 'written', value: view }
-    }),
-  )
+        await replaceRecordTags(tx, scope, { workspaceId: row.workspaceId, recordId: row.id }, tagIds)
+        const view = await toViewOf(tx, registry, scope, row)
+
+        await insertRevision(tx, row, view.tags, revisionProvenance(caller, parsed.value))
+        await recordAuditEntry(drizzleAuditWriter(tx), auditEntryFor(caller, 'record.created', row))
+        throwIfCancelled(options.signal)
+        return { kind: 'written', value: view }
+      }),
+    )
+
+  let written: Committed<RecordView>
+
+  try {
+    written = await runCancellable(write, () => ({ kind: 'refused', refusal: 'cancelled' }))
+  } catch (error: unknown) {
+    if (!(error instanceof IdempotencyKeyTakenError)) {
+      throw error
+    }
+
+    return { kind: 'key_taken' }
+  }
 
   if (written.kind === 'refused') {
     return refused(written.refusal)
@@ -1566,6 +1790,8 @@ async function applyChange(
     readonly person: PersonWrite | 'lock' | null
     /** The tags the record will carry, replacing those it has; null to leave them. */
     readonly tagIds: readonly string[] | null
+    /** Checked before the commit; an aborted one rolls the change back as `cancelled`. */
+    readonly signal: AbortSignal | undefined
   },
 ): Promise<RecordWriteOutcome<RecordView>> {
   const { db, registry, logger } = dependencies
@@ -1576,47 +1802,55 @@ async function applyChange(
   // every change of tags makes a revision.
   const kept = new Set(view.tags.map((tag) => tag.id))
 
-  const written = await refusingOnConstraint('write', () =>
-    db.transaction(async (tx): Promise<Committed<RecordView | null>> => {
-      const denied = await writeAccessRefusal(tx, caller, reached.workspace.id)
+  if (writeRoute(caller, row.type) !== 'direct') {
+    throw new Error(`Only direct writes exist until proposals (LIT-63); a change to record ${row.id} was routed elsewhere`)
+  }
 
-      if (denied !== null) {
-        return { kind: 'refused', refusal: denied }
-      }
+  const write = (): Promise<Committed<RecordView | null>> =>
+    refusingOnConstraint('write', () =>
+      db.transaction(async (tx): Promise<Committed<RecordView | null>> => {
+        const denied = await writeAccessRefusal(tx, caller, reached.workspace.id)
 
-      const personProblem = await personWriteRefusal(tx, change.person)
+        if (denied !== null) {
+          return { kind: 'refused', refusal: denied }
+        }
 
-      if (personProblem !== null) {
-        return { kind: 'refused', refusal: personProblem }
-      }
+        const personProblem = await personWriteRefusal(tx, change.person)
 
-      const tagProblem = change.tagIds === null ? null : await tagsRefusal(tx, reached.scope, reached.workspace.id, change.tagIds, kept)
+        if (personProblem !== null) {
+          return { kind: 'refused', refusal: personProblem }
+        }
 
-      if (tagProblem !== null) {
-        return { kind: 'refused', refusal: tagProblem }
-      }
+        const tagProblem = change.tagIds === null ? null : await tagsRefusal(tx, reached.scope, reached.workspace.id, change.tagIds, kept)
 
-      const updated = await updateRecordAtRevision(tx, reached.scope, revisionTarget, change.changes)
+        if (tagProblem !== null) {
+          return { kind: 'refused', refusal: tagProblem }
+        }
 
-      if (updated === null) {
-        return { kind: 'written', value: null }
-      }
+        const updated = await updateRecordAtRevision(tx, reached.scope, revisionTarget, change.changes)
 
-      if (change.tagIds !== null) {
-        await replaceRecordTags(tx, reached.scope, recordTags, change.tagIds)
-      }
+        if (updated === null) {
+          return { kind: 'written', value: null }
+        }
 
-      const view = await toViewOf(tx, registry, reached.scope, updated)
-      const revertedFrom = change.action.kind === 'record.reverted' ? change.action.revertedFrom : null
+        if (change.tagIds !== null) {
+          await replaceRecordTags(tx, reached.scope, recordTags, change.tagIds)
+        }
 
-      await insertRevision(tx, updated, view.tags, revisionProvenance(caller, change.provenance, revertedFrom))
-      await recordAuditEntry(
-        drizzleAuditWriter(tx),
-        change.action.kind === 'record.reverted' ? revertAuditEntryFor(caller, updated, change.action.revertedFrom) : auditEntryFor(caller, change.action.kind, updated),
-      )
-      return { kind: 'written', value: view }
-    }),
-  )
+        const view = await toViewOf(tx, registry, reached.scope, updated)
+        const revertedFrom = change.action.kind === 'record.reverted' ? change.action.revertedFrom : null
+
+        await insertRevision(tx, updated, view.tags, revisionProvenance(caller, change.provenance, revertedFrom))
+        await recordAuditEntry(
+          drizzleAuditWriter(tx),
+          change.action.kind === 'record.reverted' ? revertAuditEntryFor(caller, updated, change.action.revertedFrom) : auditEntryFor(caller, change.action.kind, updated),
+        )
+        throwIfCancelled(change.signal)
+        return { kind: 'written', value: view }
+      }),
+    )
+
+  const written = await runCancellable(write, (): Committed<RecordView | null> => ({ kind: 'refused', refusal: 'cancelled' }))
 
   if (written.kind === 'refused') {
     return refused(written.refusal)
@@ -1714,6 +1948,7 @@ async function updateRecord(
   workspaceSlug: string,
   recordId: string,
   input: UpdateRecordInput,
+  options: WriteOptions,
 ): Promise<RecordWriteOutcome<RecordView>> {
   const parsed = parseInput(updateInputSchema, input)
 
@@ -1751,6 +1986,7 @@ async function updateRecord(
     provenance: parsed.value,
     person: personWriteFor(target.value, changes.value.fields),
     tagIds: changes.value.tagIds,
+    signal: options.signal,
   })
 }
 
@@ -1760,6 +1996,7 @@ async function moveRecord(
   caller: RecordCaller,
   move: { readonly workspaceSlug: string; readonly recordId: string; readonly to: RecordState },
   input: RevisionInput,
+  options: WriteOptions,
 ): Promise<RecordWriteOutcome<RecordView>> {
   const parsed = parseInput(revisionInputSchema, input)
 
@@ -1797,6 +2034,7 @@ async function moveRecord(
     // check, so a Person left outside Company can still be archived, and then deleted.
     person: target.value.view.type === PERSON_RECORD_TYPE ? 'lock' : null,
     tagIds: null,
+    signal: options.signal,
   })
 }
 
@@ -1932,6 +2170,7 @@ async function revertRecord(
     provenance: parsed.value,
     person: personWriteFor(target.value, changes.value.fields),
     tagIds: changes.value.tagIds,
+    signal: undefined,
   })
 }
 

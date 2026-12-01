@@ -1,9 +1,11 @@
 import { randomUUID } from 'node:crypto'
 
+import { eq } from 'drizzle-orm'
 import type { Hono } from 'hono'
 import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from 'vitest'
 import { z } from 'zod'
 
+import { recordLinkChange } from '../db/schema/index.ts'
 import { createTestApp, testAuthConfig } from '../testing/auth.ts'
 import { connectTestDatabase } from '../testing/database.ts'
 import type { TestDatabase } from '../testing/database.ts'
@@ -176,6 +178,33 @@ describe('making, reading and removing a link', () => {
     const again = await w.app.request(linksPath(w.workspace.slug, w.noteA, `/${link.id ?? ''}`), as(w.editor, { method: 'DELETE' }))
     expect(again.status).toBe(404)
     expect(await again.json()).toEqual({ error: 'not_found' })
+  })
+
+  it('keeps a summary and sources sent with a create or a removal, and refuses a removal body of the wrong shape (LIT-39)', async () => {
+    const w = await world('link-provenance')
+    const provenance = { summary: 'They share a backup plan', sources: ['https://example.com/backups'] }
+    const created = await w.app.request(
+      linksPath(w.workspace.slug, w.noteA),
+      as(w.editor, { method: 'POST', body: { targetId: w.secondA, kind: 'relates_to', ...provenance } }),
+    )
+    expect(created.status, await created.clone().text()).toBe(201)
+    const { link } = createdLinkSchema.parse(await created.json())
+    const linkPath = linksPath(w.workspace.slug, w.noteA, `/${link.id ?? ''}`)
+
+    const wrongShape = await w.app.request(linkPath, as(w.editor, { method: 'DELETE', body: { reason: 'no longer related' } }))
+    expect(wrongShape.status).toBe(400)
+    expect(await wrongShape.json()).toEqual({ error: 'invalid_request' })
+
+    const removed = await w.app.request(linkPath, as(w.editor, { method: 'DELETE', body: { summary: 'Not related after all', sources: ['LIT-39'] } }))
+    expect(removed.status).toBe(204)
+
+    const rows = await database.db.select().from(recordLinkChange).where(eq(recordLinkChange.linkId, link.id ?? ''))
+    expect(rows.map((row) => [row.action, row.surface, row.summary, row.sources]).sort()).toEqual(
+      [
+        ['created', 'ui', provenance.summary, provenance.sources],
+        ['deleted', 'ui', 'Not related after all', ['LIT-39']],
+      ].sort(),
+    )
   })
 
   it('links across workspaces for an editor of the source who only views the target', async () => {

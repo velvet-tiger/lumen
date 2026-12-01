@@ -33,17 +33,29 @@ const CREDENTIAL_SUFFIXES: ReadonlyMap<string, string> = new Map([
   ['oauth_client', ' (OAuth client)'],
 ])
 
-/**
- * Who made a revision: the account's name now, with the credential when one
- * acted for the account, or the kind of actor when there is no name. An
- * unknown kind shows as it is.
- */
-export function actorLabel(actor: RevisionSummary['actor']): string {
-  if (actor.name !== null) {
-    return `${actor.name}${CREDENTIAL_SUFFIXES.get(actor.kind) ?? ''}`
+/** The API key a revision was made through, in words: its name now, or that it was deleted. */
+function credentialLabel(credential: NonNullable<RevisionSummary['actor']['credential']>): string {
+  if (credential.deleted) {
+    return 'via a deleted key'
   }
 
-  return ACTOR_KIND_LABELS.get(actor.kind) ?? actor.kind
+  return credential.name === null ? 'via an unnamed key' : `via key ${credential.name}`
+}
+
+/**
+ * Who made a revision: the account's name now, or the kind of actor when
+ * there is no name. When an API key acted for the account, its name follows:
+ * "Sam Example, via key Laptop agent". Without the key's name, the kind of
+ * credential follows instead. An unknown kind shows as it is.
+ */
+export function actorLabel(actor: RevisionSummary['actor']): string {
+  const who = actor.name ?? ACTOR_KIND_LABELS.get(actor.kind) ?? actor.kind
+
+  if (actor.credential !== null) {
+    return `${who}, ${credentialLabel(actor.credential)}`
+  }
+
+  return actor.name === null ? who : `${actor.name}${CREDENTIAL_SUFFIXES.get(actor.kind) ?? ''}`
 }
 
 /** True for a source the browser may open as a link: an http or https address. Anything else, such as a file path or a ticket id, shows as text. */

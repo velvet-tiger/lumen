@@ -2,7 +2,7 @@ import { and, count, desc, eq, lt, not } from 'drizzle-orm'
 import type { SQL } from 'drizzle-orm'
 
 import type { DatabaseExecutor } from './connection.ts'
-import { record, recordRevision, user } from './schema/index.ts'
+import { apiKeyTable, record, recordRevision, user } from './schema/index.ts'
 import { revisionEditorOnlyForViewer, withinScope } from './workspaceScope.ts'
 import type { WorkspaceScope } from './workspaceScope.ts'
 
@@ -14,7 +14,8 @@ import type { WorkspaceScope } from './workspaceScope.ts'
  * as a draft Page (ADR-0011): the condition is part of the same statement.
  *
  * The actor's name is read from their account now, not stored: no account
- * details are copied into history. Changes nothing.
+ * details are copied into history. So is the name of the API key that acted
+ * for them. Changes nothing.
  */
 
 export type RevisionRow = typeof recordRevision.$inferSelect
@@ -23,7 +24,14 @@ export type RevisionRow = typeof recordRevision.$inferSelect
 export interface RevisionWithActorRow {
   readonly revision: RevisionRow
   readonly actorName: string | null
+  /** The id of the API key row the revision's credential id names, or null when there is no such row: none was named, or it is deleted. */
+  readonly credentialRowId: string | null
+  /** That key's name, which a person may leave out. */
+  readonly credentialName: string | null
 }
+
+/** The columns every revision read selects: the revision, its actor's name, and its key's name. */
+const revisionWithActor = { revision: recordRevision, actorName: user.name, credentialRowId: apiKeyTable.id, credentialName: apiKeyTable.name }
 
 export interface RevisionPageQuery {
   readonly workspaceId: string
@@ -49,10 +57,11 @@ const onItsRecord = and(eq(record.id, recordRevision.recordId), eq(record.worksp
 /** A page of a record's revisions the caller may see, newest first. */
 export async function listRevisions(db: DatabaseExecutor, scope: WorkspaceScope, query: RevisionPageQuery): Promise<readonly RevisionWithActorRow[]> {
   return db
-    .select({ revision: recordRevision, actorName: user.name })
+    .select(revisionWithActor)
     .from(recordRevision)
     .innerJoin(record, onItsRecord)
     .leftJoin(user, eq(user.id, recordRevision.actorAccountId))
+    .leftJoin(apiKeyTable, eq(apiKeyTable.id, recordRevision.actorCredentialId))
     .where(and(visibleRevisionsOf(scope, query.workspaceId, query.recordId), query.before === null ? undefined : lt(recordRevision.revision, query.before)))
     .orderBy(desc(recordRevision.revision))
     .limit(query.limit)
@@ -86,10 +95,11 @@ export async function findRevision(
   target: { readonly workspaceId: string; readonly recordId: string; readonly revision: number },
 ): Promise<RevisionWithActorRow | null> {
   const [row] = await db
-    .select({ revision: recordRevision, actorName: user.name })
+    .select(revisionWithActor)
     .from(recordRevision)
     .innerJoin(record, onItsRecord)
     .leftJoin(user, eq(user.id, recordRevision.actorAccountId))
+    .leftJoin(apiKeyTable, eq(apiKeyTable.id, recordRevision.actorCredentialId))
     .where(and(visibleRevisionsOf(scope, target.workspaceId, target.recordId), eq(recordRevision.revision, target.revision)))
     .limit(1)
 

@@ -401,7 +401,13 @@ const revisionSummarySchema = z.object({
   revision: z.number().int().positive(),
   createdAt: z.iso.datetime(),
   // `name` is the account's name now. Null when there is no account, as for history kept before revisions.
-  actor: z.object({ kind: z.string().min(1), accountId: z.string().min(1).nullable(), name: z.string().nullable() }),
+  // `credential` is the API key the account acted through, by its name now, or null when none did.
+  actor: z.object({
+    kind: z.string().min(1),
+    accountId: z.string().min(1).nullable(),
+    name: z.string().nullable(),
+    credential: z.object({ name: z.string().nullable(), deleted: z.boolean() }).nullable(),
+  }),
   surface: z.string().min(1),
   summary: z.string().nullable(),
   sources: z.array(z.string()).readonly(),
