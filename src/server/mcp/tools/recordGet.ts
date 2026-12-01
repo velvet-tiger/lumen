@@ -75,8 +75,8 @@ export async function recordAnswer(services: RecordAnswerServices, caller: Calle
 }
 
 /**
- * A record a write has just saved, or that a stale write found, as record_get
- * shows it. The write stands, so a refused read of its links, such as a role
+ * A record a write has just saved, as record_get shows it. Committed writes
+ * only: a stale write saved nothing, so it uses `recordAnswer` instead. The write stands, so a refused read of its links, such as a role
  * lost in between, must not read as "nothing saved": the record comes back as
  * the write gave it, with `links: null` and `links_unavailable: true`.
  */

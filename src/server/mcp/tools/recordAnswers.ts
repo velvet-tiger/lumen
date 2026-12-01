@@ -1,5 +1,6 @@
 import { z } from 'zod'
 
+import { REVISION_SOURCE_MAX_CHARACTERS, REVISION_SOURCES_MAX } from '../../records/provenance.ts'
 import type { RecordIssue } from '../../records/recordRules.ts'
 import type { RecordTypeRegistry } from '../../records/recordTypes.ts'
 import type { LinkEndView, LinkRefusal, LinkView, RecordLinks } from '../../services/links.ts'
@@ -125,7 +126,15 @@ export const provenanceArguments = {
     .string({ error: requiredMessage('say what this change does, in one line') })
     .describe('Required. What this change does and why, in one line of up to 500 characters. People read it in the record’s history.'),
   sources: z
-    .array(z.string(), { error: requiredMessage('cite at least one URL, file path or ticket id this change is based on') })
+    // Bounded here as the service bounds them, so the SDK refuses an oversized list before the tool runs.
+    .array(
+      z
+        .string()
+        .trim()
+        .max(REVISION_SOURCE_MAX_CHARACTERS, { message: `Keep each source to ${REVISION_SOURCE_MAX_CHARACTERS} characters` }),
+      { error: requiredMessage('cite at least one URL, file path or ticket id this change is based on') },
+    )
+    .max(REVISION_SOURCES_MAX, { message: `Cite at most ${REVISION_SOURCES_MAX} sources` })
     .describe(
       'Required. At least one, at most 20: the URLs, file paths or ticket ids this change is based on, each up to 2,000 characters. Cite only sources you read. Never invent a source or a fact.',
     ),

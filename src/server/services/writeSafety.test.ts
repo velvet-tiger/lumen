@@ -14,6 +14,7 @@ import type { TestDatabase } from '../testing/database.ts'
 import { silentLogger } from '../testing/logger.ts'
 import { createRecordTeam, okValue, recordCaller, testNote, testRecordTypes, withTransactionSteps } from '../testing/records.ts'
 import type { RecordTeam } from '../testing/records.ts'
+import { addMembership } from '../testing/workspaces.ts'
 import { IDEMPOTENCY_KEY_LIFETIME_MS } from './idempotency.ts'
 import { createLinkService } from './links.ts'
 import type { LinkService } from './links.ts'
@@ -432,23 +433,40 @@ describe('link changes (LIT-39, ADR-0018)', () => {
     expect(await database.db.select().from(recordLinkChange).where(ofFrom)).toEqual([])
   })
 
-  it('keeps the source’s link changes when the target is hard-deleted, and records the link’s removal', async () => {
+  it('records the removal of each link to a hard-deleted record from another record, in its own workspace, with no admin text (LIT-39)', async () => {
     const t = await createRecordTeam(database.db, 'linkchange-target')
+    const elsewhere = await createRecordTeam(database.db, 'linkchange-target-elsewhere')
+    // An editor in the other workspace who may view this one, so they can link to a record here.
+    await addMembership(database.db, t.workspace.id, elsewhere.editor.actor.account.id, 'viewer')
     const from = okValue(await records().create(t.editor, t.workspace.slug, testNote(t, { title: 'From' })))
     const to = okValue(await records().create(t.editor, t.workspace.slug, testNote(t, { title: 'To' })))
-    okValue(await links().create(t.editor, t.workspace.slug, from.id, { targetId: to.id, kind: 'relates_to' }))
+    const third = okValue(await records().create(t.editor, t.workspace.slug, testNote(t, { title: 'Third' })))
+    const far = okValue(await records().create(elsewhere.editor, elsewhere.workspace.slug, testNote(elsewhere, { title: 'Far' })))
+    const near = okValue(await links().create(t.editor, t.workspace.slug, from.id, { targetId: to.id, kind: 'relates_to' }))
+    const across = okValue(await links().create(elsewhere.editor, elsewhere.workspace.slug, far.id, { targetId: to.id, kind: 'relates_to' }))
+    const outgoing = okValue(await links().create(t.editor, t.workspace.slug, to.id, { targetId: third.id, kind: 'relates_to' }))
     const admin = await recordCaller(database.db, 'linkchange-target-admin')
     await grantPlatformAdmin(database.db, admin.actor.account.id)
     okValue(await records().archive(t.editor, t.workspace.slug, to.id, { expectedRevision: 1 }))
-    okValue(await records().hardDelete(admin, to.id, { expectedRevision: 2 }))
+    const deletedRows = async () => database.db.select().from(recordLinkChange).where(and(eq(recordLinkChange.targetId, to.id), eq(recordLinkChange.action, 'deleted')))
 
-    // The link from the surviving record is recorded as removed, by the admin, on the hard delete's surface.
-    const rows = await database.db.select().from(recordLinkChange).where(eq(recordLinkChange.recordId, from.id))
-    expect(rows.map((row) => [row.action, row.targetId, row.actorAccountId, row.surface]).sort()).toEqual(
+    // A delete based on an old revision matches no row, and records nothing.
+    expect(await records().hardDelete(admin, to.id, { expectedRevision: 1 })).toMatchObject({ kind: 'stale' })
+    expect(await deletedRows()).toEqual([])
+
+    const adminText = { summary: 'Remove the duplicate note', sources: ['LIT-39'] }
+    okValue(await records().hardDelete(admin, to.id, { expectedRevision: 2, ...adminText }))
+
+    // Each surviving source keeps a deleted row, by the admin, with none of the admin's text.
+    const rows = await deletedRows()
+    expect(rows.map((row) => [row.linkId, row.recordId, row.workspaceId, row.actorAccountId, row.surface, row.summary, row.sources]).sort()).toEqual(
       [
-        ['created', to.id, t.editor.actor.account.id, 'api'],
-        ['deleted', to.id, admin.actor.account.id, 'api'],
+        [near.id, from.id, t.workspace.id, admin.actor.account.id, 'api', null, []],
+        [across.id, far.id, elsewhere.workspace.id, admin.actor.account.id, 'api', null, []],
       ].sort(),
     )
+    // The deleted record's own link went with its own history: no row is left for it.
+    expect(await database.db.select().from(recordLinkChange).where(eq(recordLinkChange.linkId, outgoing.id ?? ''))).toEqual([])
+    expect(await database.db.select().from(recordLinkChange).where(eq(recordLinkChange.recordId, to.id))).toEqual([])
   })
 })

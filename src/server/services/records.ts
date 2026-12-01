@@ -2356,8 +2356,10 @@ async function hardDeleteRecord(
         await recordAuditEntry(drizzleAuditWriter(tx), deleteAuditEntryFor(caller, row, links))
         const at = dependencies.now()
 
+        // No summary or sources: the admin's text is about this record, and the source may be in a
+        // workspace that cannot see it (ADR-0008, decision 31). The row says who removed the link, and when.
         for (const link of fromOthers) {
-          await insertLinkChange(tx, linkChangeRow(caller, 'deleted', link, parsed.value, at))
+          await insertLinkChange(tx, linkChangeRow(caller, 'deleted', link, {}, at))
         }
       }
 

@@ -57,11 +57,6 @@ function isBlank(text: string | undefined): boolean {
   return text === undefined || text.trim() === ''
 }
 
-/** True when a write from `surface` with this provenance may go ahead. Pure. */
-export function hasRequiredProvenance(surface: AuditSurface, provenance: Provenance): boolean {
-  return missingProvenanceIssues(surface, provenance).length === 0
-}
-
 /**
  * What a write from a surface that needs provenance left out, one issue per
  * field: `summary`, `sources`, or each blank source (`sources.2`). A summary

@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest'
 
 import { AUDIT_SURFACES } from '../audit/events.ts'
-import { hasRequiredProvenance, missingProvenanceIssues, provenanceRequired, revisionSourcesSchema, revisionSummarySchema } from './provenance.ts'
+import { missingProvenanceIssues, provenanceRequired, revisionSourcesSchema, revisionSummarySchema } from './provenance.ts'
 
 describe('provenanceRequired', () => {
   it('is true for MCP only', () => {
@@ -9,18 +9,14 @@ describe('provenanceRequired', () => {
   })
 })
 
-describe('hasRequiredProvenance', () => {
-  it('needs a summary and at least one source from MCP', () => {
-    expect(hasRequiredProvenance('mcp', {})).toBe(false)
-    expect(hasRequiredProvenance('mcp', { summary: 'Adds the vendor' })).toBe(false)
-    expect(hasRequiredProvenance('mcp', { summary: 'Adds the vendor', sources: [] })).toBe(false)
-    expect(hasRequiredProvenance('mcp', { sources: ['LIT-21'] })).toBe(false)
-    expect(hasRequiredProvenance('mcp', { summary: 'Adds the vendor', sources: ['LIT-21'] })).toBe(true)
+describe('missingProvenanceIssues for an empty list and for each other surface', () => {
+  it('counts an empty list of sources as missing from MCP', () => {
+    expect(missingProvenanceIssues('mcp', { summary: 'Adds the vendor', sources: [] }).map((issue) => issue.path)).toEqual(['sources'])
   })
 
   it('needs nothing from the UI, the API or the command line', () => {
     for (const surface of ['ui', 'api', 'cli'] as const) {
-      expect(hasRequiredProvenance(surface, {})).toBe(true)
+      expect(missingProvenanceIssues(surface, {})).toEqual([])
     }
   })
 })

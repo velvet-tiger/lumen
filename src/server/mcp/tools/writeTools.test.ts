@@ -282,6 +282,13 @@ describe('record_create (LIT-39)', () => {
       /^provenance_required: .* sources\.1: Give this source, or leave it out of the list$/u,
     )
 
+    // The advertised schema bounds the list, so the SDK refuses a long one briefly, before the tool runs.
+    const tooMany = await refusal(w.app, w.editorKey.secret, 'record_create', { ...bare, change_summary: 'Add a vendor', sources: Array.from({ length: 21 }, () => ' ') })
+    expect(tooMany).toContain('sources: Cite at most 20 sources')
+    expect(tooMany.length).toBeLessThan(300)
+    const tooLong = await refusal(w.app, w.editorKey.secret, 'record_create', { ...bare, change_summary: 'Add a vendor', sources: ['x'.repeat(2_001)] })
+    expect(tooLong).toContain('sources.0: Keep each source to 2000 characters')
+
     const { idempotency_key: _key, ...unkeyed } = vendorArgs(w, 'Unkeyed')
     expect(await refusal(w.app, w.editorKey.secret, 'record_create', unkeyed)).toContain('idempotency_key')
 
@@ -590,8 +597,13 @@ describe('a write whose links cannot be read afterwards (LIT-39)', () => {
     const archived = await answer(app, w.editorKey.secret, 'record_archive', { workspace_id: w.home.id, record_id: vendor.id, expected_revision: 2, ...provenance })
     expect(archived).toMatchObject({ id: vendor.id, archived: true, revision: 3, ...withoutLinks })
 
-    // A stale write still says stale, with the current record and no links.
+    // A stale write saved nothing, so it reads like record_get: still stale, with the revision, and none of the record's content.
     const stale = await refusal(app, w.editorKey.secret, 'record_update', { workspace_id: w.home.id, record_id: vendor.id, expected_revision: 1, title: 'Late', ...provenance })
-    expect(stale).toMatch(/^stale: .*"links":null,"links_truncated":null,"links_unavailable":true/u)
+    expect(stale).toBe(
+      'stale: The record has changed since the revision you based this on, so nothing was saved. It is at revision 3 now. This credential cannot read it now.',
+    )
+    expect(stale).not.toContain('Acme Cloud')
+    const staleArchive = await refusal(app, w.editorKey.secret, 'record_archive', { workspace_id: w.home.id, record_id: vendor.id, expected_revision: 1, ...provenance })
+    expect(staleArchive).toMatch(/^stale: .*revision 3 now\. This credential cannot read it now\.$/u)
   })
 })

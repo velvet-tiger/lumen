@@ -3,7 +3,7 @@ import { randomUUID } from 'node:crypto'
 import type { Caller } from '../actor.ts'
 import { revisionActorOf } from '../actor.ts'
 import type { NewLinkChangeRow } from '../db/linkChangeWrites.ts'
-import type { LinkRow } from '../db/linkReads.ts'
+import type { LinkChangeSubject } from '../db/linkReads.ts'
 import type { Provenance } from '../records/provenance.ts'
 
 /**
@@ -12,7 +12,7 @@ import type { Provenance } from '../records/provenance.ts'
  * writes one for each link it makes or removes; a hard delete writes one for
  * each link to the record from another record, which its cascade removes.
  */
-export function linkChangeRow(caller: Caller, action: 'created' | 'deleted', link: LinkRow, provenance: Provenance, at: Date): NewLinkChangeRow {
+export function linkChangeRow(caller: Caller, action: 'created' | 'deleted', link: LinkChangeSubject, provenance: Provenance, at: Date): NewLinkChangeRow {
   return {
     id: randomUUID(),
     linkId: link.id,
