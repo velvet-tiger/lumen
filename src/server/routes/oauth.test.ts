@@ -7,7 +7,7 @@ import { z } from 'zod'
 
 import { OAUTH_ACCESS_TOKEN_PREFIX, oauthTokenHash } from '../auth/oauthProviderPlugin.ts'
 import { reinstateAccess, revokeAccess } from '../auth/revocation.ts'
-import { auditEntry, record, idempotencyKey, oauthClient, oauthClientResource, verification, oauthAccessToken, oauthConnection, oauthConnectionWorkspace, oauthConsent, workspaceMember } from '../db/schema/index.ts'
+import { auditEntry, record, user, idempotencyKey, oauthClient, oauthClientResource, verification, oauthAccessToken, oauthConnection, oauthConnectionWorkspace, oauthConsent, workspaceMember } from '../db/schema/index.ts'
 import { auditEntriesAbout, auditEntriesBy, failAuditEntries } from '../testing/audit.ts'
 import { createInvitation } from '../auth/invitations.ts'
 import { createOAuthConnectionService } from '../services/oauthConnections.ts'
@@ -1279,3 +1279,25 @@ describe('fix round 2 (LIT-44)', () => {
   })
 })
 
+describe('a client registered by a person who is later deleted (LIT-44 fix round 3)', () => {
+  it('keeps the client, with no owner, and another person’s connection to it keeps working', async () => {
+    const registrant = await signInPerson(database.db, app, 'oauth-registrant')
+    const { person, first } = await personInTwo('oauth-registrant-other', ['editor', 'viewer'])
+    const registered = await app.request('/v1/auth/oauth2/register', {
+      method: 'POST',
+      headers: { 'content-type': 'application/json', 'x-forwarded-for': testClientIp(), cookie: registrant.cookie, origin: testAuthConfig.url },
+      body: JSON.stringify({ redirect_uris: [TEST_REDIRECT_URI], token_endpoint_auth_method: 'none', client_name: 'Registered while signed in' }),
+    })
+    expect(registered.status).toBe(201)
+    const clientId = z.object({ client_id: z.string() }).parse(await registered.json()).client_id
+    const [owned] = await database.db.select({ userId: oauthClient.userId }).from(oauthClient).where(eq(oauthClient.clientId, clientId))
+    expect(owned?.userId).toBe(registrant.accountId)
+    const { tokens } = await connectClient(app, person, { workspaceIds: [first.id], access: 'read' }, clientId)
+
+    await database.db.delete(user).where(eq(user.id, registrant.accountId))
+
+    const [kept] = await database.db.select({ userId: oauthClient.userId }).from(oauthClient).where(eq(oauthClient.clientId, clientId))
+    expect(kept).toEqual({ userId: null })
+    expect(await workspacesReached(app, tokens.access_token)).toEqual([{ id: first.id, role: 'viewer' }])
+  })
+})

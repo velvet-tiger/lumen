@@ -83,7 +83,7 @@ describe('purging unused OAuth clients', () => {
     await expect(database.db.delete(oauthClient).where(eq(oauthClient.clientId, clientId))).rejects.toThrow()
   })
 
-  it('still deletes an account with connections, and a client it registered and connected to', async () => {
+  it('still deletes an account with connections, keeping a client it registered with no owner', async () => {
     const person = await recordCaller(database.db, 'purge-account')
     const accountId = person.actor.account.id
     const ownClient = `own-${randomUUID()}`
@@ -97,7 +97,8 @@ describe('purging unused OAuth clients', () => {
     await database.db.delete(user).where(eq(user.id, accountId))
 
     expect(await database.db.select().from(oauthConnection).where(eq(oauthConnection.accountId, accountId))).toEqual([])
-    expect(await database.db.select().from(oauthClient).where(eq(oauthClient.clientId, ownClient))).toEqual([])
+    const [kept] = await database.db.select({ userId: oauthClient.userId }).from(oauthClient).where(eq(oauthClient.clientId, ownClient))
+    expect(kept).toEqual({ userId: null })
   })
 
   it('is scheduled when the worker registers it', async () => {

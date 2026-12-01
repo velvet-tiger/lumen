@@ -42,7 +42,11 @@ export const oauthClient = pgTable('oauth_client', {
   subjectType: text(),
   scopes: text().array(),
   clientCredentialsScopes: text().array().default(sql`'{}'::text[]`),
-  userId: text().references(() => user.id, { onDelete: 'cascade' }),
+  // The person who registered the client with a session cookie, if any.
+  // Set null, not cascade, when that account is deleted: other people may
+  // have connected to the client. Lumen closes the plugin's client
+  // management paths, so this owner grants nothing.
+  userId: text().references(() => user.id, { onDelete: 'set null' }),
   createdAt: timestampColumn(),
   updatedAt: timestampColumn(),
   name: text(),
