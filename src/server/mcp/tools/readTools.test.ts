@@ -358,7 +358,7 @@ describe('records_list (LIT-38)', () => {
     expect(await refused({ tag: 'a​b' })).toMatch(/^invalid_input tag: /u)
   })
 
-  it('trims the title before its length check, as REST does (QA L4)', async () => {
+  it('trims the title before its length check, as REST does (LIT-38)', async () => {
     const w = await world('mcpread-title-trim')
     const padded = ` ${'x'.repeat(200)}`
 
@@ -366,7 +366,7 @@ describe('records_list (LIT-38)', () => {
     expect(await refusal(w.app, w.viewerKey, 'records_list', { workspace_id: w.home.id, type: 'vendor', title: 'x'.repeat(201) })).not.toBe('')
   })
 
-  it('filters by a tag’s name, ignoring case, archived tags too, and refuses a name with no tag (M1)', async () => {
+  it('filters by a tag’s name, ignoring case, archived tags too, and refuses a name with no tag (LIT-38)', async () => {
     const w = await world('mcpread-tag')
     const tagService = createTagService({ db: database.db, registry: RECORD_TYPES, logger: silentLogger, now: () => new Date() })
     const tagged = await tagService.create(w.person, w.home.slug, { name: 'Software engineering' })
@@ -391,7 +391,7 @@ describe('records_list (LIT-38)', () => {
   })
 })
 
-describe('owner names in records_list and record_get (QA L1, L2)', () => {
+describe('owner names in records_list and record_get (LIT-38)', () => {
   it('name an archived owner only for a credential that can read the Person, the same in both tools', async () => {
     const w = await world('mcpread-owner')
     const hosted = await createIn(w.person, w.home, vendor(w, 'Acme Hosting'))
@@ -508,7 +508,7 @@ describe('record_get (LIT-38)', () => {
     expect(await refusal(w.app, w.viewerKey, 'record_get', { workspace_id: w.second.id, record_id: hosted.id })).toMatch(/^not_found: /u)
   })
 
-  it('answers not_found, never internal_error, for a record id holding a NUL (Sec-L1)', async () => {
+  it('answers not_found, never internal_error, for a record id holding a NUL (LIT-38)', async () => {
     const w = await world('mcpread-nul')
     const unknown = await refusal(w.app, w.viewerKey, 'record_get', { workspace_id: w.home.id, record_id: randomUUID() })
 
@@ -516,7 +516,7 @@ describe('record_get (LIT-38)', () => {
     expect(await refusal(w.app, w.viewerKey, 'record_history', { workspace_id: w.home.id, record_id: 'a\u0000b' })).toBe(unknown)
   })
 
-  it('reads an archived record (QA L7)', async () => {
+  it('reads an archived record (LIT-38)', async () => {
     const w = await world('mcpread-archived')
     const hosted = await createIn(w.person, w.home, vendor(w, 'Acme Hosting'))
     okValue(await records().archive(w.person, w.home.slug, hosted.id, { expectedRevision: 1 }))
@@ -566,7 +566,7 @@ describe('record_history (LIT-38)', () => {
     expect(second.next_cursor).toBeNull()
   })
 
-  it('shows reverted_from on a revert (QA L7)', async () => {
+  it('shows reverted_from on a revert (LIT-38)', async () => {
     const w = await world('mcpread-revert')
     const hosted = await createIn(w.person, w.home, vendor(w, 'Acme Hosting'))
     okValue(await records().update(w.person, w.home.slug, hosted.id, { expectedRevision: 1, changes: { body: '# Changed' } }))
@@ -580,7 +580,7 @@ describe('record_history (LIT-38)', () => {
     ])
   })
 
-  it('counts the revisions a viewer may not see, made while a page was a draft (QA L7)', async () => {
+  it('counts the revisions a viewer may not see, made while a page was a draft (LIT-38)', async () => {
     const w = await world('mcpread-hidden')
     const page = await createIn(w.person, w.home, { type: 'page', title: 'Leave policy', status: 'draft', ownerId: w.owner.id, body: '# Draft', fields: {}, classification: 'internal' })
     okValue(await records().update(w.person, w.home.slug, page.id, { expectedRevision: 1, changes: { status: 'published' } }))
