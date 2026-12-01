@@ -3,7 +3,7 @@ import { Hono } from 'hono'
 import { AUTH_BASE_PATH } from './auth/createAuth.ts'
 import type { Authenticator } from './auth/createAuth.ts'
 import type { Logger } from './logger.ts'
-import { mcpRoutes } from './mcp/mcpRoutes.ts'
+import { MCP_REQUEST_TIMEOUT_MS, mcpRoutes } from './mcp/mcpRoutes.ts'
 import { workspacesListTool } from './mcp/tools/workspacesList.ts'
 import type { RecordTypeRegistry } from './records/recordTypes.ts'
 import { adminRoutes } from './routes/admin.ts'
@@ -102,8 +102,10 @@ export function createApp(dependencies: AppDependencies): Hono {
     mcpRoutes({
       logger: dependencies.logger,
       apiKeys: dependencies.apiKeys,
+      workspaces: dependencies.workspaces,
       tools: [workspacesListTool(dependencies.workspaces)],
       publicOrigin: dependencies.publicOrigin,
+      requestTimeoutMs: MCP_REQUEST_TIMEOUT_MS,
     }),
   )
   // Better Auth routes its own paths: sign-in, the Google callback, sign-out,

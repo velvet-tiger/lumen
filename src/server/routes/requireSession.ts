@@ -127,9 +127,13 @@ export function requireSession(dependencies: SessionCheckDependencies): Middlewa
   })
 }
 
-/** The secret in an `Authorization: Bearer` header, or null when the header is another kind. */
+/**
+ * The secret in an `Authorization: Bearer` header, or null when the header is
+ * another kind. The scheme name is case-insensitive (RFC 7235 §2.1); the
+ * secret is kept exactly as sent.
+ */
 export function bearerSecret(authorization: string): string | null {
-  const match = /^Bearer (\S+)$/u.exec(authorization)
+  const match = /^bearer (\S+)$/iu.exec(authorization)
 
   return match === null ? null : (match[1] ?? null)
 }
@@ -160,7 +164,7 @@ export function requireCaller(dependencies: SessionCheckDependencies): Middlewar
       return unauthenticated(c)
     }
 
-    const authentication = await dependencies.apiKeys.authenticate(secret)
+    const authentication = await dependencies.apiKeys.authenticate(secret, surfaceOf('api_key'))
 
     if (authentication.kind === 'refused') {
       return unauthenticated(c)

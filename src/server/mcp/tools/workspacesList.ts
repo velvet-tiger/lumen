@@ -12,7 +12,7 @@ import type { McpTool } from '../mcpServer.ts'
  * role there (ADR-0015). A read, so it records no audit entry.
  */
 
-export const WORKSPACES_LIST_TOOL = 'workspaces_list'
+const WORKSPACES_LIST_TOOL = 'workspaces_list'
 
 const workspaceSchema = z.object({
   id: z.string().describe('Pass this as workspace_id to workspace-scoped tools.'),
@@ -24,6 +24,7 @@ const workspaceSchema = z.object({
 export function workspacesListTool(workspaces: Pick<WorkspaceService, 'listForActor'>): McpTool {
   return defineMcpTool({
     name: WORKSPACES_LIST_TOOL,
+    scope: 'global',
     title: 'List workspaces',
     description: 'Lists the workspaces this credential can reach, with its role in each. Use an id from here as workspace_id in other tools.',
     inputShape: {},

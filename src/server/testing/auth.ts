@@ -33,6 +33,7 @@ import { createTagService } from '../services/tags.ts'
 import type { TagService } from '../services/tags.ts'
 import { createWorkspaceService } from '../services/workspaces.ts'
 import type { WorkspaceService } from '../services/workspaces.ts'
+import { silentLogger } from './logger.ts'
 
 /**
  * Sign-in for tests, with no network.
@@ -173,6 +174,16 @@ export function createTestAuth(db: Database, logger: Logger, config: AuthConfig 
   return createAuth({ config, db, logger, invitations: createInvitationLookup(db), now: () => new Date() })
 }
 
+/** The session re-check rules over a test database: invited, not revoked, and in `config`'s domains. */
+export function testSessionAccess(db: Database, config: AuthConfig = testAuthConfig): SessionAccessRules {
+  return { allowedDomains: config.allowedDomains, isInvited: createInvitationLookup(db).isInvited }
+}
+
+/** The API key service over a test database, with the real authenticator and access rules. */
+export function testApiKeyService(db: Database, config: AuthConfig = testAuthConfig): ApiKeyService {
+  return createApiKeyService({ db, auth: createTestAuth(db, silentLogger, config), access: testSessionAccess(db, config), now: () => new Date() })
+}
+
 /** The app with real sign-in over a test database, serving the API only. */
 /**
  * The app over the test database. Record routes run with `recordTypes`, the
@@ -191,7 +202,7 @@ export function createTestApp(
     logger,
     probe: createDatabaseProbe(db),
     auth,
-    sessionAccess: { allowedDomains: config.allowedDomains, isInvited: createInvitationLookup(db).isInvited },
+    sessionAccess: testSessionAccess(db, config),
     workspaces: createWorkspaceService({
       db,
       changes: auth.workspaces,
@@ -204,7 +215,7 @@ export function createTestApp(
     records: createRecordService({ db, registry: recordTypes, logger, now: () => new Date() }),
     recordTypes,
     links: createLinkService({ db, registry: recordTypes, logger, now: () => new Date() }),
-    apiKeys: createApiKeyService({ db, auth, now: () => new Date() }),
+    apiKeys: createApiKeyService({ db, auth, access: testSessionAccess(db, config), now: () => new Date() }),
     tags: createTagService({ db, registry: recordTypes, logger, now: () => new Date() }),
     handbook: createHandbookService({ db, registry: recordTypes, logger, now: () => new Date() }),
     publicOrigin: config.url,

@@ -13,7 +13,7 @@ import { recordCaller } from '../testing/records.ts'
 import { addMembership, createTestWorkspace } from '../testing/workspaces.ts'
 import { checkMcpTools, defineMcpTool } from './mcpServer.ts'
 import type { McpTool } from './mcpServer.ts'
-import { UNKNOWN_WORKSPACE_MESSAGE, resolveWorkspaceArgument, workspaceArgumentShape } from './workspaceArgument.ts'
+import { UNKNOWN_WORKSPACE_MESSAGE, resolveWorkspaceArgument, workspaceArgumentShape, workspaceIdSchema } from './workspaceArgument.ts'
 
 /**
  * The `workspace_id` argument (ADR-0016) and the boot checks on the tool list.
@@ -38,16 +38,13 @@ afterAll(async () => {
   await database.close()
 })
 
-function toolWith(name: string, inputShape: z.ZodRawShape): McpTool {
-  return defineMcpTool({
-    name,
-    title: name,
-    description: name,
-    inputShape,
-    outputShape: {},
-    readOnly: true,
-    run: () => Promise.resolve({ kind: 'ok', value: {} }),
-  })
+function toolWith(name: string, inputShape: z.ZodRawShape, scope: 'global' | 'workspace' = 'global'): McpTool {
+  const base = { name, title: name, description: name, inputShape, outputShape: {}, readOnly: true }
+  const ok = { kind: 'ok', value: {} } as const
+
+  return scope === 'global'
+    ? defineMcpTool({ ...base, scope, run: () => Promise.resolve(ok) })
+    : defineMcpTool({ ...base, scope, run: () => Promise.resolve(ok) })
 }
 
 describe('the workspace_id argument', () => {
@@ -84,8 +81,13 @@ describe('checkMcpTools', () => {
     expect(() => checkMcpTools([toolWith('workspaces_list', {}), toolWith('workspaces_list', {})])).toThrow('registered twice')
   })
 
-  it('throws on a tool that declares workspace_id itself, and accepts one that uses the shared shape', () => {
-    expect(() => checkMcpTools([toolWith('own_workspace_id', { workspace_id: z.string() })])).toThrow('declares workspace_id itself')
-    expect(checkMcpTools([toolWith('shared_workspace_id', { ...workspaceArgumentShape })])).toHaveLength(1)
+  it('throws on a tool that declares workspace_id in its own input, whatever its schema or scope', () => {
+    expect(() => checkMcpTools([toolWith('own_string', { workspace_id: z.string() })])).toThrow('declares workspace_id itself')
+    expect(() => checkMcpTools([toolWith('shared_schema', { workspace_id: workspaceIdSchema })])).toThrow('declares workspace_id itself')
+    expect(() => checkMcpTools([toolWith('scoped_and_own', { workspace_id: z.string() }, 'workspace')])).toThrow('declares workspace_id itself')
+  })
+
+  it('accepts a workspace tool that leaves workspace_id to its scope', () => {
+    expect(checkMcpTools([toolWith('scoped', { note: z.string() }, 'workspace')])).toHaveLength(1)
   })
 })

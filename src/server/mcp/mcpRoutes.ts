@@ -1,47 +1,140 @@
 import { WebStandardStreamableHTTPServerTransport } from '@modelcontextprotocol/server'
+import type { Context } from 'hono'
 import { Hono } from 'hono'
+import { bodyLimit } from 'hono/body-limit'
+import { z } from 'zod'
 
 import type { Caller } from '../actor.ts'
 import type { Logger } from '../logger.ts'
+import { RECORD_REQUEST_MAX_BYTES } from '../routes/records.ts'
+import { noStore } from '../routes/requestRules.ts'
+import { safeErrorMessage } from '../safeErrorMessage.ts'
 import type { ApiKeyService } from '../services/apiKeys.ts'
+import type { WorkspaceService } from '../services/workspaces.ts'
 import { mcpUnauthenticated } from './challenge.ts'
 import { apiKeyVerifier, authenticateMcpRequest } from './mcpCredential.ts'
 import { checkMcpTools, createLumenMcpServer } from './mcpServer.ts'
 import type { McpTool } from './mcpServer.ts'
+import { createToolCallLog } from './toolCallLog.ts'
+import type { ToolCallLog } from './toolCallLog.ts'
 
 /**
  * The MCP endpoint: Streamable HTTP at `/mcp`, stateless (ADR-0016).
  *
  * Each POST is one exchange. It checks the Origin, authenticates the bearer
- * token, then builds a fresh server whose tools act as that caller on the
- * `mcp` surface. There are no sessions, so GET (the server-to-client stream)
- * and DELETE (ending a session) answer 405.
+ * token, reads one JSON-RPC message, then builds a fresh server whose tools act
+ * as that caller on the `mcp` surface. There are no sessions, so GET (the
+ * server-to-client stream) and DELETE (ending a session) answer 405.
  */
 
 export const MCP_PATH = '/mcp'
 
+/**
+ * The largest request body read. MCP write tools (LIT-39) carry a whole record,
+ * so this matches the record routes' limit rather than being smaller.
+ */
+export const MCP_REQUEST_MAX_BYTES = RECORD_REQUEST_MAX_BYTES
+
+/** How long one exchange may run. Long past any tool's normal time, so it only ends one that is stuck. */
+export const MCP_REQUEST_TIMEOUT_MS = 30_000
+
 export interface McpRouteDependencies {
   readonly logger: Logger
   readonly apiKeys: Pick<ApiKeyService, 'authenticate'>
+  /** Resolves a workspace tool's `workspace_id`. */
+  readonly workspaces: Pick<WorkspaceService, 'listForActor'>
   /** Checked at boot by `checkMcpTools`. */
   readonly tools: readonly McpTool[]
   /** Lumen's public origin. A browser page from anywhere else may not call MCP. */
   readonly publicOrigin: string
+  /** `MCP_REQUEST_TIMEOUT_MS` in the app. Tests pass a short one. */
+  readonly requestTimeoutMs: number
+}
+
+/** A JSON-RPC error answered before the SDK sees the message. The id is null: it may not have been read. */
+function jsonRpcError(c: Context, code: number, message: string): Response {
+  return c.json({ jsonrpc: '2.0', id: null, error: { code, message } }, 400)
+}
+
+const JSON_RPC_PARSE_ERROR = -32700
+const JSON_RPC_INVALID_REQUEST = -32600
+
+const toolCallRequestSchema = z.object({ method: z.literal('tools/call'), params: z.object({ name: z.unknown() }).partial().optional() })
+
+/** The tool a `tools/call` message names, as sent, or null for any other message. */
+function calledTool(message: unknown): string | null {
+  const parsed = toolCallRequestSchema.safeParse(message)
+
+  if (!parsed.success) {
+    return null
+  }
+
+  const name = parsed.data.params?.name
+
+  return typeof name === 'string' ? name : ''
+}
+
+type Settled = { readonly kind: 'answered'; readonly response: Response } | { readonly kind: 'timeout' } | { readonly kind: 'aborted' }
+
+/**
+ * Waits for the exchange, but no longer than `timeoutMs`, and not past the
+ * client hanging up. The SDK can leave an exchange unanswered, for example
+ * when a request is cancelled mid-call, and nothing else would ever end it.
+ */
+async function settleWithin(work: Promise<Response>, timeoutMs: number, signal: AbortSignal): Promise<Settled> {
+  if (signal.aborted) {
+    return { kind: 'aborted' }
+  }
+
+  let stopWaiting = (): void => undefined
+  const stopped = new Promise<Settled>((resolve) => {
+    const timer = setTimeout(() => resolve({ kind: 'timeout' }), timeoutMs)
+    const onAbort = (): void => resolve({ kind: 'aborted' })
+
+    signal.addEventListener('abort', onAbort, { once: true })
+    stopWaiting = () => {
+      clearTimeout(timer)
+      signal.removeEventListener('abort', onAbort)
+    }
+  })
+
+  try {
+    return await Promise.race([work.then((response): Settled => ({ kind: 'answered', response })), stopped])
+  } finally {
+    stopWaiting()
+  }
+}
+
+/** Writes the call's log line when the SDK refused it before any tool ran. */
+function recordUnreachedCall(callLog: ToolCallLog, tool: string | null, knownTools: ReadonlySet<string>, settled: Settled): void {
+  if (tool === null || callLog.recorded()) {
+    return
+  }
+
+  if (settled.kind !== 'answered') {
+    callLog.record(tool, settled.kind, null)
+  } else {
+    callLog.record(tool, knownTools.has(tool) ? 'invalid_arguments' : 'unknown_tool', null)
+  }
 }
 
 export function mcpRoutes(dependencies: McpRouteDependencies): Hono {
   const tools = checkMcpTools(dependencies.tools)
+  const knownTools = new Set(tools.map((tool) => tool.name))
   const ownOrigin = new URL(dependencies.publicOrigin).origin
   const verifiers = [apiKeyVerifier(dependencies.apiKeys)]
+  const { logger } = dependencies
   const routes = new Hono()
 
-  routes.post(MCP_PATH, async (c) => {
+  // Every answer holds the caller's own data or a refusal. None may be cached.
+  routes.use(MCP_PATH, noStore)
+
+  routes.post(MCP_PATH, bodyLimit({ maxSize: MCP_REQUEST_MAX_BYTES, onError: (c) => c.json({ error: 'too_large' }, 413) }), async (c) => {
     // The transport spec asks servers to check Origin against DNS rebinding.
     // Agents and command-line clients send none, so a missing Origin passes.
     const origin = c.req.header('origin')
 
     if (origin !== undefined && origin !== ownOrigin) {
-      c.header('Cache-Control', 'no-store')
       return c.json({ error: 'forbidden_origin' }, 403)
     }
 
@@ -51,16 +144,55 @@ export function mcpRoutes(dependencies: McpRouteDependencies): Hono {
       return mcpUnauthenticated(c, authentication.kind)
     }
 
+    let message: unknown
+
+    try {
+      message = JSON.parse(await c.req.text())
+    } catch (error: unknown) {
+      // Only a body that is not JSON is expected here.
+      if (!(error instanceof SyntaxError)) {
+        throw error
+      }
+
+      return jsonRpcError(c, JSON_RPC_PARSE_ERROR, 'Parse error')
+    }
+
+    // Protocol revision 2025-06-18 removed JSON-RPC batches. The SDK can also
+    // leave a batch unanswered, such as a call sent with its own cancellation.
+    if (Array.isArray(message)) {
+      return jsonRpcError(c, JSON_RPC_INVALID_REQUEST, 'Batches are not supported')
+    }
+
     const caller: Caller = { actor: authentication.actor, surface: 'mcp' }
-    const server = createLumenMcpServer(caller, tools, dependencies.logger)
+    const callLog = createToolCallLog(logger, caller.actor)
+    const server = createLumenMcpServer(tools, { caller, workspaces: dependencies.workspaces, callLog }, logger)
     // JSON answers rather than an SSE stream: every tool answers once, and a
     // stateless server has nothing to stream later.
-    const transport = new WebStandardStreamableHTTPServerTransport({ sessionIdGenerator: undefined, enableJsonResponse: true })
+    const transport = new WebStandardStreamableHTTPServerTransport({
+      sessionIdGenerator: undefined,
+      enableJsonResponse: true,
+      maxRequestBodySize: MCP_REQUEST_MAX_BYTES,
+    })
 
     await server.connect(transport)
 
     try {
-      return await transport.handleRequest(c.req.raw)
+      const work = transport.handleRequest(c.req.raw, { parsedBody: message })
+      // If the deadline wins, the exchange may still fail later. Log it rather than leave it unhandled.
+      work.catch((error: unknown) => logger.warn('mcp exchange failed after it was abandoned', { error: safeErrorMessage(error) }))
+
+      const settled = await settleWithin(work, dependencies.requestTimeoutMs, c.req.raw.signal)
+      recordUnreachedCall(callLog, calledTool(message), knownTools, settled)
+
+      switch (settled.kind) {
+        case 'answered':
+          return settled.response
+        case 'timeout':
+          return c.json({ error: 'timeout' }, 504)
+        case 'aborted':
+          // The client has gone, so nobody reads this. 499 is the usual code for it.
+          return new Response(JSON.stringify({ error: 'client_closed_request' }), { status: 499, headers: { 'content-type': 'application/json' } })
+      }
     } finally {
       await server.close()
     }

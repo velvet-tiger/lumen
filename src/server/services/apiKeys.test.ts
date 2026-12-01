@@ -5,14 +5,12 @@ import type { ApiKeyPrincipal, Caller } from '../actor.ts'
 import { apiKeyTable, workspaceMember } from '../db/schema/index.ts'
 import { findReachableWorkspace, loadWorkspaceScope } from '../db/workspaceScope.ts'
 import { lockActorForShare } from '../db/workspaceWrites.ts'
-import { createTestAuth } from '../testing/auth.ts'
+import { testApiKeyService } from '../testing/auth.ts'
 import { auditEntriesAbout, failAuditEntries } from '../testing/audit.ts'
 import { connectTestDatabase } from '../testing/database.ts'
 import type { TestDatabase } from '../testing/database.ts'
-import { silentLogger } from '../testing/logger.ts'
 import { createRecordTeam, recordCaller } from '../testing/records.ts'
 import { addMembership, createTestWorkspace } from '../testing/workspaces.ts'
-import { createApiKeyService } from './apiKeys.ts'
 import type { ApiKeyAuthentication, ApiKeyOutcome, ApiKeyService } from './apiKeys.ts'
 
 /**
@@ -32,7 +30,7 @@ afterAll(async () => {
 })
 
 function keys(): ApiKeyService {
-  return createApiKeyService({ db: database.db, auth: createTestAuth(database.db, silentLogger), now: () => new Date() })
+  return testApiKeyService(database.db)
 }
 
 function valueOf<Value>(outcome: ApiKeyOutcome<Value>): Value {
@@ -87,7 +85,7 @@ describe('a person’s API keys (LIT-36, ADR-0015)', () => {
     const t = await createRecordTeam(database.db, 'keys-refuse')
     const stranger = await recordCaller(database.db, 'keys-refuse-stranger')
     const mine = valueOf(await keys().createMine(t.viewer, { name: 'Viewer key', role: 'viewer' }))
-    const principal = principalOf(await keys().authenticate(mine.secret))
+    const principal = principalOf(await keys().authenticate(mine.secret, 'api'))
 
     expect(refusalOf(await keys().createMine(stranger, { name: 'Nope', role: 'viewer' }))).toBe('no_workspace')
     expect(refusalOf(await keys().createMine(keyCaller(principal), { name: 'Nope', role: 'viewer' }))).toBe('forbidden')
@@ -130,10 +128,10 @@ describe('a person’s API keys (LIT-36, ADR-0015)', () => {
     const t = await createRecordTeam(database.db, 'keys-first-use')
     const made = valueOf(await keys().createMine(t.viewer, { name: 'Reader', role: 'viewer' }))
 
-    const principal = principalOf(await keys().authenticate(made.secret))
+    const principal = principalOf(await keys().authenticate(made.secret, 'api'))
     expect(principal).toEqual({ keyId: made.key.id, accountId: t.viewer.actor.account.id, role: 'viewer' })
 
-    await keys().authenticate(made.secret)
+    await keys().authenticate(made.secret, 'api')
 
     const firstUses = (await auditEntriesAbout(database.db, made.key.id)).filter((entry) => entry.action === 'api_key.first_used')
     expect(firstUses).toHaveLength(1)
@@ -151,7 +149,7 @@ describe('a person’s API keys (LIT-36, ADR-0015)', () => {
     const t = await createRecordTeam(database.db, 'keys-race')
     const made = valueOf(await keys().createMine(t.editor, { name: 'Racing', role: 'editor' }))
 
-    const results = await Promise.all(Array.from({ length: 10 }, () => keys().authenticate(made.secret)))
+    const results = await Promise.all(Array.from({ length: 10 }, () => keys().authenticate(made.secret, 'api')))
 
     expect(results.every((result) => result.kind === 'valid')).toBe(true)
     const firstUses = (await auditEntriesAbout(database.db, made.key.id)).filter((entry) => entry.action === 'api_key.first_used')
@@ -163,13 +161,13 @@ describe('a person’s API keys (LIT-36, ADR-0015)', () => {
     const made = valueOf(await keys().createMine(t.viewer, { name: 'Busy', role: 'viewer' }))
 
     for (let attempt = 0; attempt < 15; attempt += 1) {
-      expect((await keys().authenticate(made.secret)).kind).toBe('valid')
+      expect((await keys().authenticate(made.secret, 'api')).kind).toBe('valid')
     }
   })
 
   it('refuses a secret that names no key', async () => {
-    expect((await keys().authenticate('lum_not_a_real_key')).kind).toBe('refused')
-    expect((await keys().authenticate('not-even-a-key')).kind).toBe('refused')
+    expect((await keys().authenticate('lum_not_a_real_key', 'api')).kind).toBe('refused')
+    expect((await keys().authenticate('not-even-a-key', 'api')).kind).toBe('refused')
   })
 
   it('reaches every workspace its person is in, at the lower of the key’s role and the person’s role', async () => {
@@ -180,7 +178,7 @@ describe('a person’s API keys (LIT-36, ADR-0015)', () => {
     const viewerKey = valueOf(await keys().createMine(t.editor, { name: 'Viewer reach', role: 'viewer' }))
     const editorKey = valueOf(await keys().createMine(t.editor, { name: 'Editor reach', role: 'editor' }))
 
-    const asViewer = await loadWorkspaceScope(database.db, keyCaller(principalOf(await keys().authenticate(viewerKey.secret))).actor)
+    const asViewer = await loadWorkspaceScope(database.db, keyCaller(principalOf(await keys().authenticate(viewerKey.secret, 'api'))).actor)
     expect(asViewer.workspaces.map((workspace) => [workspace.id, workspace.role]).sort()).toEqual(
       [
         [t.workspace.id, 'viewer'],
@@ -188,7 +186,7 @@ describe('a person’s API keys (LIT-36, ADR-0015)', () => {
       ].sort(),
     )
 
-    const asEditor = await loadWorkspaceScope(database.db, keyCaller(principalOf(await keys().authenticate(editorKey.secret))).actor)
+    const asEditor = await loadWorkspaceScope(database.db, keyCaller(principalOf(await keys().authenticate(editorKey.secret, 'api'))).actor)
     expect(asEditor.workspaces.map((workspace) => [workspace.id, workspace.role]).sort()).toEqual(
       [
         [t.workspace.id, 'editor'],
@@ -200,7 +198,7 @@ describe('a person’s API keys (LIT-36, ADR-0015)', () => {
   it('stops reaching a workspace at once when its person leaves it', async () => {
     const t = await createRecordTeam(database.db, 'keys-leave')
     const made = valueOf(await keys().createMine(t.editor, { name: 'Leaving soon', role: 'editor' }))
-    const principal = principalOf(await keys().authenticate(made.secret))
+    const principal = principalOf(await keys().authenticate(made.secret, 'api'))
 
     await database.db
       .delete(workspaceMember)
@@ -214,11 +212,11 @@ describe('a person’s API keys (LIT-36, ADR-0015)', () => {
   it('refuses a revoked key on its next request, and records the revoke once', async () => {
     const t = await createRecordTeam(database.db, 'keys-revoke')
     const made = valueOf(await keys().createMine(t.editor, { name: 'Leaving', role: 'editor' }))
-    principalOf(await keys().authenticate(made.secret))
+    principalOf(await keys().authenticate(made.secret, 'api'))
 
     const revoked = valueOf(await keys().revokeMine(t.editor, made.key.id))
     expect(revoked.status).toBe('revoked')
-    expect((await keys().authenticate(made.secret)).kind).toBe('refused')
+    expect((await keys().authenticate(made.secret, 'api')).kind).toBe('refused')
 
     valueOf(await keys().revokeMine(t.editor, made.key.id))
     const revokes = (await auditEntriesAbout(database.db, made.key.id)).filter((entry) => entry.action === 'api_key.revoked')
@@ -230,7 +228,7 @@ describe('a person’s API keys (LIT-36, ADR-0015)', () => {
     const made = valueOf(await keys().createMine(t.editor, { name: 'Not yours', role: 'viewer' }))
 
     expect(refusalOf(await keys().revokeMine(t.viewer, made.key.id))).toBe('not_found')
-    expect((await keys().authenticate(made.secret)).kind).toBe('valid')
+    expect((await keys().authenticate(made.secret, 'api')).kind).toBe('valid')
   })
 
   it('lets an owner revoke a member’s key in the owner’s workspace, and nobody else', async () => {
@@ -246,7 +244,7 @@ describe('a person’s API keys (LIT-36, ADR-0015)', () => {
 
     const revoked = valueOf(await keys().revokeInWorkspace(t.owner, t.workspace.slug, member.key.id))
     expect(revoked.status).toBe('revoked')
-    expect((await keys().authenticate(member.secret)).kind).toBe('refused')
+    expect((await keys().authenticate(member.secret, 'api')).kind).toBe('refused')
 
     const revokes = (await auditEntriesAbout(database.db, member.key.id)).filter((entry) => entry.action === 'api_key.revoked')
     expect(revokes.map((entry) => entry.workspaceId)).toEqual([t.workspace.id])

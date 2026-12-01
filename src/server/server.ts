@@ -42,11 +42,12 @@ function main(): void {
   const invitations = createInvitationLookup(connection.db)
   const now = () => new Date()
   const auth = createAuth({ config: config.auth, db: connection.db, logger, invitations, now })
+  const sessionAccess = { allowedDomains: config.auth.allowedDomains, isInvited: invitations.isInvited }
   const app = createApp({
     logger,
     probe: createDatabaseProbe(connection.db),
     auth,
-    sessionAccess: { allowedDomains: config.auth.allowedDomains, isInvited: invitations.isInvited },
+    sessionAccess,
     workspaces: createWorkspaceService({
       db: connection.db,
       changes: auth.workspaces,
@@ -65,7 +66,7 @@ function main(): void {
     records: createRecordService({ db: connection.db, registry: RECORD_TYPES, logger, now }),
     recordTypes: RECORD_TYPES,
     links: createLinkService({ db: connection.db, registry: RECORD_TYPES, logger, now }),
-    apiKeys: createApiKeyService({ db: connection.db, auth, now }),
+    apiKeys: createApiKeyService({ db: connection.db, auth, access: sessionAccess, now }),
     tags: createTagService({ db: connection.db, registry: RECORD_TYPES, logger, now }),
     handbook: createHandbookService({ db: connection.db, registry: RECORD_TYPES, logger, now }),
     publicOrigin: config.auth.url,

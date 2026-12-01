@@ -25,7 +25,7 @@ export type BearerTokenVerifier = (token: string) => Promise<Actor | null>
 /** Accepts a live API key, as the person it belongs to. */
 export function apiKeyVerifier(apiKeys: Pick<ApiKeyService, 'authenticate'>): BearerTokenVerifier {
   return async (token) => {
-    const authentication = await apiKeys.authenticate(token)
+    const authentication = await apiKeys.authenticate(token, 'mcp')
 
     return authentication.kind === 'valid' ? { kind: 'api_key', key: authentication.key } : null
   }
