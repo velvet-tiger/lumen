@@ -1,7 +1,9 @@
 import { Hono } from 'hono'
+import { bodyLimit } from 'hono/body-limit'
 
 import { AUTH_BASE_PATH } from './auth/createAuth.ts'
 import type { Authenticator } from './auth/createAuth.ts'
+import { OAUTH_REGISTRATION_MAX_BYTES } from './auth/oauthProviderPlugin.ts'
 import type { Logger } from './logger.ts'
 import { MCP_REQUEST_TIMEOUT_MS, mcpRoutes } from './mcp/mcpRoutes.ts'
 import { shippedMcpTools } from './mcp/tools/shippedTools.ts'
@@ -140,6 +142,8 @@ export function createApp(dependencies: AppDependencies): Hono {
   // Better Auth routes its own paths: sign-in, the Google callback, sign-out,
   // and its session endpoints. The guard first ends any session whose access
   // was withdrawn, which Better Auth itself would still accept.
+  // Open client registration needs no sign-in, so its body is capped before Better Auth reads it (LIT-44).
+  app.use(`${AUTH_BASE_PATH}/oauth2/register`, bodyLimit({ maxSize: OAUTH_REGISTRATION_MAX_BYTES, onError: (c) => c.json({ error: 'invalid_client_metadata', error_description: 'The request is too large.' }, 413) }))
   app.on(['GET', 'POST'], `${AUTH_BASE_PATH}/*`, guardAuthEndpoints(sessionChecks), (c) => dependencies.auth.handle(c.req.raw))
 
   if (dependencies.webDirectory === null) {

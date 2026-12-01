@@ -1,16 +1,19 @@
-import { and, eq } from 'drizzle-orm'
+import { and, eq, sql } from 'drizzle-orm'
 import type { Hono } from 'hono'
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest'
 import { z } from 'zod'
 
 import { OAUTH_ACCESS_TOKEN_PREFIX, oauthTokenHash } from '../auth/oauthProviderPlugin.ts'
 import { reinstateAccess, revokeAccess } from '../auth/revocation.ts'
-import { auditEntry, verification, oauthAccessToken, oauthConnection, oauthConnectionWorkspace, oauthConsent, workspaceMember } from '../db/schema/index.ts'
-import { auditEntriesAbout, failAuditEntries } from '../testing/audit.ts'
+import { auditEntry, idempotencyKey, oauthClient, oauthClientResource, verification, oauthAccessToken, oauthConnection, oauthConnectionWorkspace, oauthConsent, workspaceMember } from '../db/schema/index.ts'
+import { auditEntriesAbout, auditEntriesBy, failAuditEntries } from '../testing/audit.ts'
 import { createInvitation } from '../auth/invitations.ts'
+import { createOAuthConnectionService } from '../services/oauthConnections.ts'
 import {
   CookieJar,
   createTestApp,
+  createTestAuth,
+  testSessionAccess,
   FROM_COMMAND_LINE,
   stubGoogleTokenEndpoint,
   testApiKeyService,
@@ -39,7 +42,7 @@ import {
   tokenRequest,
   workspacesReached,
 } from '../testing/oauth.ts'
-import { recordCaller } from '../testing/records.ts'
+import { recordCaller, startTransactionOnOwnConnection } from '../testing/records.ts'
 import { addMembership, as, createTestWorkspace, signInPerson } from '../testing/workspaces.ts'
 import type { SignedInPerson, TestWorkspace } from '../testing/workspaces.ts'
 import type { WorkspaceRole } from '../workspaceRole.ts'
@@ -107,7 +110,7 @@ describe('the whole flow (LIT-44)', () => {
         workspaces: z.array(z.object({ id: z.string(), role: z.string() })),
       })
       .parse(await consent.json())
-    expect(view.client).toMatchObject({ clientId, name: 'Test MCP client', host: '127.0.0.1:33418' })
+    expect(view.client).toMatchObject({ clientId, name: 'Test MCP client', host: 'http://127.0.0.1:33418' })
     expect(view.requestedAccess).toBe('write')
     expect(view.workspaces).toEqual(expect.arrayContaining([expect.objectContaining({ id: first.id, role: 'editor' }), expect.objectContaining({ id: second.id, role: 'owner' })]))
 
@@ -357,17 +360,11 @@ describe('the token endpoint (LIT-44)', () => {
 })
 
 describe('tokens on /mcp (LIT-44)', () => {
-  it('refuses a token issued with no resource, which is not for /mcp', async () => {
-    const { person, first } = await personInTwo('oauth-no-resource', ['editor', 'viewer'])
-    const clientId = await registerClient(app)
-    const pkce = newPkce()
-    const oauthQuery = consentQueryOf(await authorize(app, authorizeQuery(clientId, pkce, { resource: null }), person))
-    const code = await codeOf(await approve(app, person, { oauthQuery, workspaceIds: [first.id], access: 'read' }))
-    const tokens = await (async () => {
-      const response = await tokenRequest(app, { grant_type: 'authorization_code', code, code_verifier: pkce.verifier, redirect_uri: TEST_REDIRECT_URI, client_id: clientId })
-      expect(response.status).toBe(200)
-      return z.object({ access_token: z.string() }).parse(await response.json())
-    })()
+  it('refuses a token bound to a key (DPoP cnf), which /mcp cannot check', async () => {
+    const { person, first } = await personInTwo('oauth-dpop', ['editor', 'viewer'])
+    const { tokens } = await connectClient(app, person, { workspaceIds: [first.id], access: 'read' })
+    const hash = oauthTokenHash(tokens.access_token.slice(OAUTH_ACCESS_TOKEN_PREFIX.length))
+    await database.db.update(oauthAccessToken).set({ confirmation: { jkt: 'thumbprint' } }).where(eq(oauthAccessToken.token, hash))
 
     const response = await callTool(app, tokens.access_token, 'workspaces_list')
 
@@ -510,7 +507,51 @@ describe('consent (LIT-44)', () => {
     const response = await approve(app, person, { oauthQuery: tampered, workspaceIds: [first.id], access: 'read' })
 
     expect(response.status).toBe(400)
-    expect(await response.json()).toMatchObject({ error: 'invalid_request' })
+    expect(await response.json()).toMatchObject({ error: 'request_expired' })
+  })
+
+  it('refuses, before writing anything, a request without the /mcp resource', async () => {
+    const { person, first } = await personInTwo('oauth-no-resource', ['editor', 'viewer'])
+    const clientId = await registerClient(app)
+    const oauthQuery = consentQueryOf(await authorize(app, authorizeQuery(clientId, newPkce(), { resource: null }), person))
+
+    const consent = await app.request(`/v1/oauth/consent?query=${encodeURIComponent(oauthQuery)}`, as(person))
+    const response = await approve(app, person, { oauthQuery, workspaceIds: [first.id], access: 'read' })
+
+    expect(consent.status).toBe(400)
+    expect(await consent.json()).toMatchObject({ error: 'wrong_resource' })
+    expect(response.status).toBe(400)
+    expect(await response.json()).toMatchObject({ error: 'wrong_resource' })
+    expect(await liveConnections(person.accountId)).toEqual([])
+    expect(await auditEntriesBy(database.db, person.accountId).then((entries) => entries.filter((entry) => entry.action === 'oauth_grant.approved'))).toEqual([])
+  })
+
+  it('refuses a request that asks for a fresh sign-in', async () => {
+    const { person, first } = await personInTwo('oauth-prompt-login', ['editor', 'viewer'])
+    const clientId = await registerClient(app)
+
+    for (const extra of [{ max_age: '0' }, { prompt: 'consent login' }]) {
+      // A request that asks for a sign-in reaches /connect before any consent; its query is signed all the same.
+      const response = await authorize(app, authorizeQuery(clientId, newPkce(), extra), person)
+      const oauthQuery = new URL(response.headers.get('location') ?? '', testAuthConfig.url).search.slice(1)
+
+      const approved = await approve(app, person, { oauthQuery, workspaceIds: [first.id], access: 'read' })
+
+      expect(approved.status, JSON.stringify(extra)).toBe(400)
+      expect(await approved.json()).toMatchObject({ error: 'unsupported_prompt' })
+    }
+
+    expect(await liveConnections(person.accountId)).toEqual([])
+  })
+
+  it('refuses a request that asks for no Lumen access', async () => {
+    const { person } = await personInTwo('oauth-no-lumen-scope', ['editor', 'viewer'])
+    const clientId = await registerClient(app)
+    const oauthQuery = consentQueryOf(await authorize(app, authorizeQuery(clientId, newPkce(), { scope: 'offline_access' }), person))
+
+    const consent = await app.request(`/v1/oauth/consent?query=${encodeURIComponent(oauthQuery)}`, as(person))
+
+    expect(await consent.json()).toMatchObject({ error: 'no_lumen_access' })
   })
 
   it('denies: sends the browser back with access_denied and records nothing', async () => {
@@ -539,6 +580,7 @@ describe('consent (LIT-44)', () => {
     }
 
     expect(await liveConnections(person.accountId)).toEqual([])
+    // The plugin's consent, written before the approval failed, is gone too, so the client cannot skip /connect.
     expect(await database.db.select().from(oauthConsent).where(eq(oauthConsent.userId, person.accountId))).toEqual([])
   })
 
@@ -726,7 +768,7 @@ describe('discovery (LIT-44)', () => {
 
     expect(response.status).toBe(401)
     expect(response.headers.get('www-authenticate')).toBe(
-      'Bearer realm="lumen", resource_metadata="http://localhost/.well-known/oauth-protected-resource/mcp", scope="lumen:read lumen:write"',
+      'Bearer realm="lumen", resource_metadata="http://localhost/.well-known/oauth-protected-resource/mcp", scope="lumen:read lumen:write offline_access"',
     )
   })
 })
@@ -742,31 +784,302 @@ describe('the connection tables', () => {
   })
 })
 
-describe('the host a person approves (LIT-44 security review)', () => {
+describe('the host a person approves (LIT-44 security review, fix round 1)', () => {
   const hostSchema = z.object({ client: z.object({ host: z.string().nullable() }) })
 
-  it('names the host of the redirect URI the request uses, not the first one registered', async () => {
-    const { person, first } = await personInTwo('oauth-two-hosts', ['editor', 'viewer'])
-    const clientId = await registerClient(app, {
-      redirect_uris: ['https://trusted.example/callback', 'https://other.example/callback'],
-      application_type: 'web',
+  it('refuses to register redirect URIs on more than one host: the reviewers’ probe', async () => {
+    const response = await app.request('/v1/auth/oauth2/register', {
+      method: 'POST',
+      headers: { 'content-type': 'application/json', 'x-forwarded-for': testClientIp() },
+      body: JSON.stringify({
+        redirect_uris: ['x-claude://claude.ai/callback', 'https://evil.example/cb'],
+        token_endpoint_auth_method: 'none',
+        client_name: 'Probe',
+      }),
     })
+
+    expect(response.status).toBe(400)
+    expect(await response.json()).toMatchObject({ error: 'invalid_redirect_uri' })
+  })
+
+  it('accepts loopback redirects on several ports as one host', async () => {
+    await registerClient(app, { redirect_uris: ['http://127.0.0.1:33418/callback', 'http://localhost:4000/callback', 'http://[::1]:5000/callback'] })
+  })
+
+  it('never sends a code to a second host, even for a client registered before the rule', async () => {
+    const { person, first } = await personInTwo('oauth-probe', ['editor', 'viewer'])
+    const clientId = `probe-${testClientIp()}`
+    await database.db.insert(oauthClient).values({
+      id: clientId,
+      clientId,
+      name: 'Probe',
+      redirectUris: ['x-claude://claude.ai/callback', 'https://evil.example/cb'],
+      tokenEndpointAuthMethod: 'none',
+      applicationType: 'native',
+      grantTypes: ['authorization_code', 'refresh_token'],
+      responseTypes: ['code'],
+      scopes: ['lumen:read', 'lumen:write', 'offline_access'],
+      createdAt: new Date(),
+      updatedAt: new Date(),
+    })
+    await database.db.insert(oauthClientResource).values({ id: `${clientId}-mcp`, clientId, resourceId: TEST_MCP_RESOURCE, createdAt: new Date() })
+
+    for (const redirect of ['x-claude://claude.ai/callback', 'https://evil.example/cb']) {
+      const response = await authorize(app, authorizeQuery(clientId, newPkce(), { redirect_uri: redirect }), person)
+      const location = response.headers.get('location') ?? ''
+
+      expect(location.startsWith('https://evil.example'), redirect).toBe(false)
+      expect(new URL(location, testAuthConfig.url).searchParams.get('error'), redirect).toBe('invalid_redirect')
+    }
+
+    expect(await liveConnections(person.accountId)).toEqual([])
+    void first
+  })
+
+  it('asks again on every authorisation: no stored consent lets a client skip /connect', async () => {
+    const { person, first } = await personInTwo('oauth-no-skip', ['editor', 'viewer'])
+    const { clientId, tokens } = await connectClient(app, person, { workspaceIds: [first.id], access: 'read' })
+
+    expect(await database.db.select().from(oauthConsent).where(eq(oauthConsent.userId, person.accountId))).toEqual([])
+    const again = await authorize(app, authorizeQuery(clientId, newPkce()), person)
+    expect(new URL(again.headers.get('location') ?? '', testAuthConfig.url).pathname).toBe('/connect')
+
+    // Refresh does not need the plugin's consent.
+    const refreshed = await tokenRequest(app, { grant_type: 'refresh_token', refresh_token: tokens.refresh_token ?? '', client_id: clientId, resource: TEST_MCP_RESOURCE })
+    expect(refreshed.status).toBe(200)
+  })
+
+  it('shows a private-use scheme with its scheme, on consent and on Connected apps', async () => {
+    const { person, first } = await personInTwo('oauth-scheme-host', ['editor', 'viewer'])
+    const redirect = 'x-claude://claude.ai/callback'
+    const clientId = await registerClient(app, { redirect_uris: [redirect] })
     const pkce = newPkce()
-    const oauthQuery = consentQueryOf(await authorize(app, authorizeQuery(clientId, pkce, { redirect_uri: 'https://other.example/callback' }), person))
+    const oauthQuery = consentQueryOf(await authorize(app, authorizeQuery(clientId, pkce, { redirect_uri: redirect }), person))
 
     const consent = await app.request(`/v1/oauth/consent?query=${encodeURIComponent(oauthQuery)}`, as(person))
-    expect(hostSchema.parse(await consent.json()).client.host).toBe('other.example')
+    expect(hostSchema.parse(await consent.json()).client.host).toBe('x-claude://claude.ai')
 
-    const approved = await approve(app, person, { oauthQuery, workspaceIds: [first.id], access: 'read' })
-    expect(approved.status).toBe(200)
-
-    // The connected apps page names the host that was approved.
+    expect((await approve(app, person, { oauthQuery, workspaceIds: [first.id], access: 'read' })).status).toBe(200)
     const list = z.object({ connections: z.array(hostSchema) }).parse(await (await app.request('/v1/oauth/connections', as(person))).json())
-    expect(list.connections.map((connection) => connection.client.host)).toEqual(['other.example'])
+    expect(list.connections.map((connection) => connection.client.host)).toEqual(['x-claude://claude.ai'])
   })
 })
 
+describe('refresh tokens with the challenge’s scope (LIT-44 fix round 1, H2)', () => {
+  it('a client asking for exactly the 401 challenge’s scope gets a refresh token that works after the person signs out', async () => {
+    const { person, first } = await personInTwo('oauth-challenge-scope', ['editor', 'viewer'])
+    const challenge = (await app.request('/mcp', { method: 'POST', headers: { 'content-type': 'application/json' }, body: '{}' })).headers.get('www-authenticate') ?? ''
+    const scope = /scope="([^"]+)"/u.exec(challenge)?.[1] ?? ''
+    expect(scope).toBe('lumen:read lumen:write offline_access')
+
+    const clientId = await registerClient(app)
+    const pkce = newPkce()
+    const oauthQuery = consentQueryOf(await authorize(app, authorizeQuery(clientId, pkce, { scope }), person))
+    const code = await codeOf(await approve(app, person, { oauthQuery, workspaceIds: [first.id], access: 'read' }))
+    const tokens = await exchangeCode(app, clientId, code, pkce)
+    expect(tokens.refresh_token).toBeDefined()
+
+    const signedOut = await app.request('/v1/auth/sign-out', { method: 'POST', headers: { cookie: person.cookie, origin: testAuthConfig.url, 'content-type': 'application/json' }, body: '{}' })
+    expect(signedOut.status).toBe(200)
+
+    const refreshed = await tokenRequest(app, { grant_type: 'refresh_token', refresh_token: tokens.refresh_token ?? '', client_id: clientId, resource: TEST_MCP_RESOURCE })
+    expect(refreshed.status).toBe(200)
+    const next = z.object({ access_token: z.string() }).parse(await refreshed.json())
+    expect(await workspacesReached(app, next.access_token)).toEqual([{ id: first.id, role: 'viewer' }])
+  })
+
+  it('gives a request with no scope the same set', async () => {
+    const { person, first } = await personInTwo('oauth-no-scope', ['editor', 'viewer'])
+    const clientId = await registerClient(app)
+    const pkce = newPkce()
+    const oauthQuery = consentQueryOf(await authorize(app, authorizeQuery(clientId, pkce, { scope: null }), person))
+    const code = await codeOf(await approve(app, person, { oauthQuery, workspaceIds: [first.id], access: 'write' }))
+
+    const tokens = await exchangeCode(app, clientId, code, pkce)
+
+    expect(tokens.scope.split(' ').sort()).toEqual(['lumen:read', 'lumen:write', 'offline_access'])
+    expect(tokens.refresh_token).toBeDefined()
+  })
+
+  it('without offline_access: no refresh token, and signing out ends the access token at once', async () => {
+    const { person, first } = await personInTwo('oauth-no-offline', ['editor', 'viewer'])
+    const clientId = await registerClient(app)
+    const pkce = newPkce()
+    const oauthQuery = consentQueryOf(await authorize(app, authorizeQuery(clientId, pkce, { scope: 'lumen:read' }), person))
+    const code = await codeOf(await approve(app, person, { oauthQuery, workspaceIds: [first.id], access: 'read' }))
+    const tokens = await exchangeCode(app, clientId, code, pkce)
+
+    await app.request('/v1/auth/sign-out', { method: 'POST', headers: { cookie: person.cookie, origin: testAuthConfig.url, 'content-type': 'application/json' }, body: '{}' })
+
+    expect(tokens.refresh_token).toBeUndefined()
+    const [row] = await database.db.select().from(oauthAccessToken).where(eq(oauthAccessToken.clientId, clientId))
+    // Measured: signing out revokes the session's access tokens at once, so the client stops.
+    expect(row?.revoked).not.toBeNull()
+    expect((await callTool(app, tokens.access_token, 'workspaces_list')).status).toBe(401)
+  })
+})
+
+describe('approvals that fail (LIT-44 fix round 1, M2)', () => {
+  it('leaves the old connection working, and records nothing, when the plugin refuses after Allow', async () => {
+    const { person, first, second } = await personInTwo('oauth-plugin-refuses', ['editor', 'editor'])
+    const before = await connectClient(app, person, { workspaceIds: [first.id], access: 'write' })
+    const oauthQuery = consentQueryOf(await authorize(app, authorizeQuery(before.clientId, newPkce()), person))
+    const auth = createTestAuth(database.db, silentLogger)
+    const refusing = createOAuthConnectionService({
+      db: database.db,
+      oauth: { readConsentRequest: auth.oauth.readConsentRequest, completeConsent: () => Promise.resolve({ kind: 'refused', error: 'invalid_request' }) },
+      mcpResource: TEST_MCP_RESOURCE,
+      access: testSessionAccess(database.db),
+      now: () => new Date(),
+    })
+    const caller = { actor: { kind: 'account' as const, account: { id: person.accountId, name: 'Refused', email: person.email } }, surface: 'ui' as const }
+    const approvedBefore = (await auditEntriesBy(database.db, person.accountId)).filter((entry) => entry.action === 'oauth_grant.approved').length
+
+    const outcome = await refusing.approve(caller, { headers: new Headers({ cookie: person.cookie }) }, { oauthQuery, workspaceIds: [second.id], access: 'read' })
+
+    expect(outcome).toMatchObject({ kind: 'refused', refusal: 'consent_refused' })
+    expect(await workspacesReached(app, before.tokens.access_token)).toEqual([{ id: first.id, role: 'editor' }])
+    expect((await auditEntriesBy(database.db, person.accountId)).filter((entry) => entry.action === 'oauth_grant.approved')).toHaveLength(approvedBefore)
+  })
+
+  it('answers 409 for a second approval racing the first, never 500', async () => {
+    const { person, first } = await personInTwo('oauth-race', ['editor', 'viewer'])
+    const clientId = await registerClient(app)
+    const oauthQuery = consentQueryOf(await authorize(app, authorizeQuery(clientId, newPkce()), person))
+
+    let release: () => void = () => undefined
+    const held = new Promise<void>((resolve) => {
+      release = resolve
+    })
+    // Another approval's connection, inserted and not yet committed: the service's insert waits on it.
+    const blocker = await startTransactionOnOwnConnection(database.db, async (tx) => {
+      await tx.insert(oauthConnection).values({ id: `race-${clientId}`, accountId: person.accountId, clientId, access: 'read', createdAt: new Date() })
+      await held
+    })
+    const pending = approve(app, person, { oauthQuery, workspaceIds: [first.id], access: 'read' })
+    await waitForAnyLockWait(blocker.pid)
+    release()
+    await blocker.done
+
+    const response = await pending
+    expect(response.status).toBe(409)
+    expect(await response.json()).toMatchObject({ error: 'conflict' })
+    expect((await liveConnections(person.accountId)).map((row) => row.id)).toEqual([`race-${clientId}`])
+    expect(await database.db.select().from(oauthConsent).where(eq(oauthConsent.userId, person.accountId))).toEqual([])
+  })
+})
+
+describe('discovery, fix round 1 (M3, L1)', () => {
+  it('advertises no DPoP, and lets a public client revoke with no authentication', async () => {
+    const metadata = z.record(z.string(), z.unknown()).parse(await (await app.request('/.well-known/oauth-authorization-server/v1/auth')).json())
+
+    expect(Object.keys(metadata).filter((key) => key.startsWith('dpop_'))).toEqual([])
+    expect(metadata.revocation_endpoint_auth_methods_supported).toEqual(expect.arrayContaining(['none']))
+  })
+})
+
+describe('open registration caps (LIT-44 fix round 1, L2)', () => {
+  function register(body: Readonly<Record<string, unknown>>) {
+    return app.request('/v1/auth/oauth2/register', {
+      method: 'POST',
+      headers: { 'content-type': 'application/json', 'x-forwarded-for': testClientIp() },
+      body: JSON.stringify({ redirect_uris: [TEST_REDIRECT_URI], token_endpoint_auth_method: 'none', ...body }),
+    })
+  }
+
+  it('refuses long names and URIs, too many redirect URIs or contacts, and a large body', async () => {
+    const cases: readonly Readonly<Record<string, unknown>>[] = [
+      { client_name: 'x'.repeat(201) },
+      { redirect_uris: [`http://127.0.0.1:1/${'a'.repeat(2_000)}`] },
+      { redirect_uris: Array.from({ length: 11 }, (_, index) => `http://127.0.0.1:${index + 1000}/cb`) },
+      { contacts: Array.from({ length: 11 }, (_, index) => `c${index}@example.com`) },
+      { software_statement: 'x'.repeat(8_193) },
+    ]
+
+    for (const body of cases) {
+      const response = await register(body)
+      expect(response.status, Object.keys(body).join()).toBe(400)
+      expect(await response.json()).toMatchObject({ error: 'invalid_client_metadata' })
+    }
+
+    expect((await register({ client_name: 'x', logo_uri: `https://example.com/${'a'.repeat(20_000)}` })).status).toBe(413)
+  })
+})
+
+describe('the idempotency key trigger (LIT-44 fix round 1, L4)', () => {
+  it('deletes a connection’s idempotency keys with the connection', async () => {
+    const { person, first } = await personInTwo('oauth-idem-trigger', ['editor', 'viewer'])
+    await connectClient(app, person, { workspaceIds: [first.id], access: 'read' })
+    const [connection] = await liveConnections(person.accountId)
+    const connectionId = connection?.id ?? ''
+    await database.db.insert(idempotencyKey).values({
+      credentialId: connectionId,
+      key: 'trigger-check',
+      operation: 'record.create',
+      argumentsHash: '0'.repeat(64),
+      recordId: 'any',
+      workspaceId: first.id,
+      createdAt: new Date(),
+    })
+
+    await database.db.delete(oauthConnection).where(eq(oauthConnection.id, connectionId))
+
+    expect(await database.db.select().from(idempotencyKey).where(eq(idempotencyKey.credentialId, connectionId))).toEqual([])
+  })
+})
+
+/** Waits until some backend other than `except` is blocked on a lock: the service's insert. */
+async function waitForAnyLockWait(except: number): Promise<void> {
+  const deadline = Date.now() + 5_000
+
+  while (Date.now() < deadline) {
+    const rows = await database.db.execute(sql`select count(*)::int as waiting from pg_stat_activity where wait_event_type = 'Lock' and pid <> ${except} and datname = current_database()`)
+
+    if (z.object({ waiting: z.number() }).parse(rows[0]).waiting > 0) {
+      return
+    }
+
+    await new Promise((resolve) => setTimeout(resolve, 10))
+  }
+
+  throw new Error('No backend waited on a lock within five seconds')
+}
+
 describe('signing in from the consent page (LIT-44)', () => {
+  it('sends a refused sign-in back to /connect with the signed query and the reason', async () => {
+    const email = uniqueEmail('oauth-sign-in-refused')
+    const clientId = await registerClient(app)
+    const signedOut = await authorize(app, authorizeQuery(clientId, newPkce()), null)
+    const oauthQuery = new URL(signedOut.headers.get('location') ?? '', testAuthConfig.url).search.slice(1)
+    const clientIp = testClientIp()
+    const jar = new CookieJar()
+
+    const start = await app.request('/v1/auth/sign-in/social', {
+      method: 'POST',
+      headers: { 'content-type': 'application/json', origin: testAuthConfig.url, 'x-forwarded-for': clientIp },
+      body: JSON.stringify({ provider: 'google', callbackURL: '/', errorCallbackURL: `/connect?${oauthQuery}`, oauth_query: oauthQuery }),
+    })
+    expect(start.status).toBe(200)
+    jar.store(start)
+    const state = new URL(z.object({ url: z.string() }).parse(await start.json()).url).searchParams.get('state') ?? ''
+
+    // Not invited, so the sign-in gate refuses it.
+    stubGoogleTokenEndpoint(workspaceClaims(email))
+    try {
+      const callback = await app.request(`/v1/auth/callback/google?code=test-code&state=${encodeURIComponent(state)}`, {
+        headers: { cookie: jar.header(), 'x-forwarded-for': clientIp, accept: 'text/html', 'sec-fetch-mode': 'navigate' },
+      })
+      const location = new URL(callback.headers.get('location') ?? '', testAuthConfig.url)
+
+      expect(location.pathname).toBe('/connect')
+      expect(location.searchParams.get('client_id')).toBe(clientId)
+      expect(location.searchParams.get('sig')).not.toBeNull()
+      expect(location.searchParams.get('error')).not.toBeNull()
+    } finally {
+      vi.unstubAllGlobals()
+    }
+  })
+
   it('carries the authorisation request through Google sign-in and back to consent', async () => {
     const email = uniqueEmail('oauth-sign-in')
     await createInvitation(database.db, { email, invitedBy: null })

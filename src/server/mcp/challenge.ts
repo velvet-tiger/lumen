@@ -19,8 +19,12 @@ import type { Context } from 'hono'
 
 export type McpChallengeReason = 'no_credential' | 'invalid_token'
 
-/** Every scope a client may ask for on `/mcp`. */
-export const MCP_CHALLENGE_SCOPES = 'lumen:read lumen:write'
+/**
+ * The scopes a client should ask for on `/mcp`. `offline_access` is in it, so
+ * a client that asks for exactly these gets a refresh token and does not
+ * have to send the person back through consent every hour.
+ */
+export const MCP_CHALLENGE_SCOPES = 'lumen:read lumen:write offline_access'
 
 /** The `WWW-Authenticate` value for `reason`. Pure. */
 export function bearerChallenge(reason: McpChallengeReason, resourceMetadataUrl: string): string {

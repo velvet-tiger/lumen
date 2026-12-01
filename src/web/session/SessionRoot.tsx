@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { Outlet, useLocation, useSearchParams } from 'react-router'
 
-import { CONNECT_PAGE_PATH } from '../connect/connectPaths.ts'
+import { CONNECT_PAGE_PATH, oauthQueryFrom } from '../connect/connectPaths.ts'
 
 import { SessionFailedPage, SessionLoadingPage, SignInPage, SignOutFailedPage } from '../pages/SessionStatePages.tsx'
 import { useFocusHeadingOnNavigation } from '../shell/useFocusHeadingOnNavigation.ts'
@@ -56,7 +56,7 @@ export function SessionRoot() {
   const [searchParams] = useSearchParams()
   const location = useLocation()
   // On the consent page, sign-in carries the client's signed request through Google and back (LIT-44).
-  const oauthQuery = location.pathname === CONNECT_PAGE_PATH && location.search.length > 1 ? location.search.slice(1) : undefined
+  const oauthQuery = location.pathname === CONNECT_PAGE_PATH ? (oauthQueryFrom(location.search) ?? undefined) : undefined
   const refusal = signInErrorMessage(searchParams.get('error'))
   const [state, setState] = useState<SessionState>({ kind: 'loading' })
   // Bumped to load the session again after a failure.

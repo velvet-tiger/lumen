@@ -11,6 +11,7 @@ import { ReadStatus } from '../components/ReadStatus.tsx'
 import { Button } from '../components/ui/button.tsx'
 import { roleLabel } from '../workspace/labels.ts'
 import { browserNavigation } from './browserNavigation.ts'
+import { oauthQueryFrom } from './connectPaths.ts'
 
 /**
  * `/connect`: where an MCP client sends a person to approve it (LIT-44,
@@ -24,10 +25,19 @@ import { browserNavigation } from './browserNavigation.ts'
 
 /** What to tell a person when consent is refused. The server's `error` code is the key. */
 const CONSENT_REFUSAL_MESSAGES: ReadonlyMap<string, string> = new Map([
-  ['invalid_request', 'This request has expired or was changed. Go back to the app and start connecting again.'],
+  ['request_expired', 'This request has expired or was changed. Go back to the app and start connecting again.'],
+  ['no_lumen_access', 'The app did not ask for access to Lumen, so there is nothing to approve. Check how the app is set up.'],
+  ['wrong_resource', 'The app did not ask for Lumen’s MCP address, so what it got would not work. Check the address the app is set up with ends in /mcp.'],
+  ['unsupported_prompt', 'The app asked you to sign in again, which Lumen cannot do on this page. Sign out of Lumen, then connect again from the app.'],
+  ['consent_refused', 'Lumen could not finish connecting the app. Nothing was changed. Go back to the app and start connecting again.'],
+  ['conflict', 'You approved this app in another window at the same moment. That approval stands; go back to the app.'],
   ['invalid_input', 'Choose at least one of your workspaces, then try again.'],
+  ['invalid_request', 'Lumen could not read that request. Go back to the app and start connecting again.'],
   ['not_found', 'Lumen does not know this app. Go back to the app and start connecting again.'],
   ['forbidden', 'Only a signed-in person can approve an app.'],
+  ['unauthenticated', 'Your session has ended. Reload the page and sign in again.'],
+  ['too_large', 'That request was too large. Go back to the app and start connecting again.'],
+  ['rate_limited', 'Too many requests. Wait a minute and try again.'],
 ])
 
 function consentRefusalMessage(code: string): string {
@@ -36,8 +46,7 @@ function consentRefusalMessage(code: string): string {
 
 export function ConnectPage() {
   const { search } = useLocation()
-  const oauthQuery = search.replace(/^\?/u, '')
-  const request = useApiRead((signal) => fetchConsentRequest(oauthQuery, signal), `connect:${oauthQuery}`)
+  const oauthQuery = oauthQueryFrom(search)
 
   return (
     <main className="mx-auto flex max-w-xl flex-col gap-6 p-4 sm:p-8">
@@ -45,17 +54,29 @@ export function ConnectPage() {
       <h1 tabIndex={-1} className="text-2xl font-medium text-ink outline-none">
         Connect an app to Lumen
       </h1>
-      {request.state.kind === 'refused' ? (
+      {oauthQuery === null ? (
         <p role="alert" className="text-danger">
-          {consentRefusalMessage(request.state.error)}
+          {consentRefusalMessage('request_expired')}
         </p>
-      ) : request.state.kind !== 'loaded' ? (
-        <ReadStatus state={request.state} what="the request" />
       ) : (
-        <ConsentForm oauthQuery={oauthQuery} request={request.state.value} />
+        <ConsentRequest oauthQuery={oauthQuery} />
       )}
     </main>
   )
+}
+
+function ConsentRequest({ oauthQuery }: { readonly oauthQuery: string }) {
+  const request = useApiRead((signal) => fetchConsentRequest(oauthQuery, signal), `connect:${oauthQuery}`)
+
+  if (request.state.kind === 'refused') {
+    return (
+      <p role="alert" className="text-danger">
+        {consentRefusalMessage(request.state.error)}
+      </p>
+    )
+  }
+
+  return request.state.kind !== 'loaded' ? <ReadStatus state={request.state} what="the request" /> : <ConsentForm oauthQuery={oauthQuery} request={request.state.value} />
 }
 
 function ConsentForm({ oauthQuery, request }: { readonly oauthQuery: string; readonly request: ConsentRequest }) {

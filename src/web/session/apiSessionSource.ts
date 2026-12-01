@@ -1,5 +1,6 @@
 import { z } from 'zod'
 
+import { CONNECT_PAGE_PATH } from '../connect/connectPaths.ts'
 import { parseSession } from './session.ts'
 import type { SessionLookup, SessionSource } from './session.ts'
 
@@ -65,11 +66,13 @@ export function createApiSessionSource(dependencies: ApiSessionSourceDependencie
       // Both URLs are paths on this origin. Better Auth refuses any other
       // origin. A refusal comes back to `/` with `?error=<code>`. With an
       // `oauth_query`, the OAuth plugin checks its signature and, after
-      // Google, sends the browser back to the consent page instead.
+      // Google, sends the browser back to the consent page instead, and a
+      // refusal comes back to the consent page too, with the signed query.
+      const errorCallbackURL = oauthQuery === undefined ? '/' : `${CONNECT_PAGE_PATH}?${oauthQuery}`
       const response = await postJson(dependencies, SIGN_IN_URL, {
         provider: 'google',
         callbackURL: '/',
-        errorCallbackURL: '/',
+        errorCallbackURL,
         ...(oauthQuery === undefined ? {} : { oauth_query: oauthQuery }),
       })
 

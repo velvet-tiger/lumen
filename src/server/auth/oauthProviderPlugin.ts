@@ -3,6 +3,9 @@ import { createHash } from 'node:crypto'
 import { cimd } from '@better-auth/cimd'
 import { fetchClientMetadataResource } from '@better-auth/cimd/node'
 import { oauthProvider } from '@better-auth/oauth-provider'
+import type { BetterAuthPlugin } from 'better-auth'
+import { APIError, createAuthMiddleware } from 'better-auth/api'
+import { z } from 'zod'
 
 /**
  * OAuth 2.1 for MCP clients (LIT-44, ADR-0019) on Better Auth's OAuth provider
@@ -78,21 +81,133 @@ export function oauthTokenHash(token: string): string {
  */
 const REFUSED_REDIRECT_SCHEMES = new Set(['javascript:', 'data:', 'vbscript:', 'file:', 'blob:', 'about:', 'filesystem:'])
 
+const LOOPBACK_HOSTNAMES = new Set(['localhost', '127.0.0.1', '[::1]'])
+
+/**
+ * The host a redirect URI sends a code to, as one key: the hostname for
+ * http and https, `loopback` for any loopback address and port (RFC 8252
+ * §7.3), and `scheme://host` (or the scheme alone) for a private-use scheme,
+ * so `x-claude://claude.ai` is not the same host as `https://claude.ai`.
+ * Null for a URI that does not parse. Pure.
+ */
+export function redirectHostKey(redirectUri: string): string | null {
+  const parsed = URL.parse(redirectUri)
+
+  if (parsed === null) {
+    return null
+  }
+
+  if (parsed.protocol === 'http:' || parsed.protocol === 'https:') {
+    return LOOPBACK_HOSTNAMES.has(parsed.hostname) ? 'loopback' : parsed.hostname.toLowerCase()
+  }
+
+  return parsed.host === '' ? parsed.protocol.toLowerCase() : `${parsed.protocol}//${parsed.host}`.toLowerCase()
+}
+
+/**
+ * True when every URI sends codes to one host (`redirectHostKey`). A client
+ * that listed several hosts could be approved for one and later send codes
+ * to another the person never saw. Pure.
+ */
+export function redirectUrisShareOneHost(redirectUris: readonly string[]): boolean {
+  const keys = redirectUris.map(redirectHostKey)
+
+  return !keys.includes(null) && new Set(keys).size <= 1
+}
+
+/**
+ * How a redirect URI's host reads on the consent page: the host alone for
+ * https, and the scheme with it for anything else, so a private-use scheme
+ * cannot pose as a web host. Null for a URI that does not parse. Pure.
+ */
+export function redirectDisplayOf(redirectUri: string): string | null {
+  const parsed = URL.parse(redirectUri)
+
+  if (parsed === null) {
+    return null
+  }
+
+  if (parsed.protocol === 'https:') {
+    return parsed.host
+  }
+
+  return parsed.host === '' ? parsed.protocol : `${parsed.protocol}//${parsed.host}`
+}
+
 /**
  * Lumen's redirect rule, run by the plugin on every authorisation request.
  * The plugin's own match stays in force (`defaultResult`): the URI must equal
  * one the client registered, except that a native client's loopback http URI
  * may use any port (RFC 8252 §7.3). On top of that, the schemes above are
- * refused. Pure.
+ * refused, and so is a client whose registered URIs span more than one host
+ * (for a CIMD client, whose document registration cannot check). Pure.
  */
-export function isAllowedRedirectUri(redirectUri: string, defaultResult: boolean): boolean {
-  if (!defaultResult) {
+export function isAllowedRedirectUri(redirectUri: string, registeredUris: readonly string[], defaultResult: boolean): boolean {
+  if (!defaultResult || !redirectUrisShareOneHost(registeredUris)) {
     return false
   }
 
   const parsed = URL.parse(redirectUri)
 
   return parsed !== null && !REFUSED_REDIRECT_SCHEMES.has(parsed.protocol)
+}
+
+/** The most bytes a registration body may have. Read by the route in app.ts before Better Auth sees it. */
+export const OAUTH_REGISTRATION_MAX_BYTES = 16 * 1024
+
+const MAX_URI_CHARACTERS = 2_000
+const uriField = z.string().max(MAX_URI_CHARACTERS)
+
+/**
+ * Caps on what open registration stores (RFC 7591 metadata). Registration
+ * needs no sign-in, so nothing it writes may be large. Fields not named are
+ * left to the plugin's own checks.
+ */
+const registrationCapsSchema = z.looseObject({
+  redirect_uris: z.array(uriField).min(1).max(10).optional(),
+  client_name: z.string().max(200).optional(),
+  client_uri: uriField.optional(),
+  logo_uri: uriField.optional(),
+  tos_uri: uriField.optional(),
+  policy_uri: uriField.optional(),
+  jwks_uri: uriField.optional(),
+  post_logout_redirect_uris: z.array(uriField).max(10).optional(),
+  contacts: z.array(z.string().max(320)).max(10).optional(),
+  software_id: z.string().max(200).optional(),
+  software_version: z.string().max(200).optional(),
+  software_statement: z.string().max(8_192).optional(),
+  scope: z.string().max(500).optional(),
+})
+
+/**
+ * Checks a registration before the plugin stores it: the caps above, and
+ * that its redirect URIs share one host (`redirectUrisShareOneHost`).
+ * Answers `invalid_client_metadata` or `invalid_redirect_uri` (RFC 7591 §3.2.2).
+ */
+export function oauthRegistrationGuard() {
+  return {
+    id: 'lumen-oauth-registration-guard',
+    hooks: {
+      before: [
+        {
+          matcher: (context: { readonly path?: string }) => context.path === '/oauth2/register',
+          handler: createAuthMiddleware(async (ctx) => {
+            const capped = registrationCapsSchema.safeParse(ctx.body)
+
+            if (!capped.success) {
+              throw new APIError('BAD_REQUEST', { error: 'invalid_client_metadata', error_description: 'A field is too long, or there are too many of one.' })
+            }
+
+            const redirectUris = capped.data.redirect_uris ?? []
+
+            if (!redirectUrisShareOneHost(redirectUris)) {
+              throw new APIError('BAD_REQUEST', { error: 'invalid_redirect_uri', error_description: 'Every redirect URI must send codes to the same host.' })
+            }
+          }),
+        },
+      ],
+    },
+  } satisfies BetterAuthPlugin
 }
 
 /** The OAuth provider and CIMD plugins, configured for `publicUrl`. */
@@ -129,7 +244,7 @@ export function oauthProviderPlugins(publicUrl: URL) {
     resources: [{ identifier: resource, name: 'Lumen MCP', allowedScopes: [...OAUTH_SCOPES] }],
     clientRegistrationDefaultResources: [resource],
     enforcePerClientResources: true,
-    validateRedirectUri: (redirectUri, _registered, defaultResult) => isAllowedRedirectUri(redirectUri, defaultResult),
+    validateRedirectUri: (redirectUri, registered, defaultResult) => isAllowedRedirectUri(redirectUri, registered, defaultResult),
     prefix: { opaqueAccessToken: OAUTH_ACCESS_TOKEN_PREFIX, refreshToken: OAUTH_REFRESH_TOKEN_PREFIX },
     // Per client IP, in memory, like sign-in (see IP_ADDRESS in createAuth.ts
     // for the LIT-5 caveat). Registration is open, so it gets the tightest.
@@ -148,7 +263,7 @@ export function oauthProviderPlugins(publicUrl: URL) {
     metadataProfile: 'mcp-2026-07-28',
   })
 
-  return { provider, clientMetadataDocuments, resource }
+  return { provider, clientMetadataDocuments, registrationGuard: oauthRegistrationGuard(), resource }
 }
 
 export type OAuthProviderPlugin = ReturnType<typeof oauthProviderPlugins>['provider']

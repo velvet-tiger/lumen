@@ -134,8 +134,8 @@ function mcpOnlyApp(tools: readonly McpTool[], logger: Logger = silentLogger, re
 }
 
 /** The challenges with the protected resource metadata and scopes (LIT-44, ADR-0019). */
-const BARE_CHALLENGE = 'Bearer realm="lumen", resource_metadata="http://localhost/.well-known/oauth-protected-resource/mcp", scope="lumen:read lumen:write"'
-const INVALID_TOKEN_CHALLENGE = 'Bearer realm="lumen", error="invalid_token", resource_metadata="http://localhost/.well-known/oauth-protected-resource/mcp", scope="lumen:read lumen:write"'
+const BARE_CHALLENGE = 'Bearer realm="lumen", resource_metadata="http://localhost/.well-known/oauth-protected-resource/mcp", scope="lumen:read lumen:write offline_access"'
+const INVALID_TOKEN_CHALLENGE = 'Bearer realm="lumen", error="invalid_token", resource_metadata="http://localhost/.well-known/oauth-protected-resource/mcp", scope="lumen:read lumen:write offline_access"'
 
 function toolCallLines(lines: readonly string[]): readonly Record<string, unknown>[] {
   return lines.filter((line) => line.includes('"mcp tool call"')).map((line) => z.record(z.string(), z.unknown()).parse(JSON.parse(line)))

@@ -11,7 +11,8 @@ import { createRecordTeam, okValue, testNote, testRecordService } from '../testi
 import type { RecordTeam } from '../testing/records.ts'
 import { credentialOf } from '../rateLimit/rateLimitRefusal.ts'
 import { createTestWorkspace } from '../testing/workspaces.ts'
-import { acceptedScopeFor, clientHostOf, requestedAccessOf } from './oauthConnections.ts'
+import { redirectHostKey, redirectUrisShareOneHost } from '../auth/oauthProviderPlugin.ts'
+import { acceptedScopeFor, clientHostOf, isCodeRedirect, requestedAccessOf } from './oauthConnections.ts'
 
 /**
  * An MCP client acting through a person's approval (LIT-44, ADR-0019), at the
@@ -91,6 +92,15 @@ describe('writes through an OAuth grant', () => {
 })
 
 describe('the pure rules', () => {
+  it('keys redirect hosts so loopback ports are one host and a private scheme is not a web host', () => {
+    expect(redirectHostKey('http://127.0.0.1:1/cb')).toBe('loopback')
+    expect(redirectHostKey('http://[::1]:2/cb')).toBe('loopback')
+    expect(redirectUrisShareOneHost(['http://127.0.0.1:1/a', 'http://localhost:9/b'])).toBe(true)
+    expect(redirectUrisShareOneHost(['https://claude.ai/a', 'https://claude.ai/b'])).toBe(true)
+    expect(redirectUrisShareOneHost(['x-claude://claude.ai/callback', 'https://claude.ai/cb'])).toBe(false)
+    expect(redirectUrisShareOneHost(['x-claude://claude.ai/callback', 'https://evil.example/cb'])).toBe(false)
+  })
+
   it('counts a grant’s requests against its connection (LIT-43)', () => {
     const grant = { connectionId: 'conn-1', accountId: 'acc-1', clientId: 'client-1', access: 'read' } as const
 
@@ -110,9 +120,20 @@ describe('the pure rules', () => {
   })
 
   it('names the CIMD client id’s host first, else the requested redirect URI’s', () => {
-    expect(clientHostOf('https://claude.ai/oauth/client.json', 'https://elsewhere.example/cb')).toBe('claude.ai')
+    expect(clientHostOf('https://claude.ai/oauth/client.json', 'https://elsewhere.example/cb')).toBe('claude.ai (returns to elsewhere.example)')
     expect(clientHostOf('abc', 'https://other.example/cb')).toBe('other.example')
-    expect(clientHostOf('abc', 'http://127.0.0.1:4000/cb')).toBe('127.0.0.1:4000')
-    expect(clientHostOf('abc', 'com.example.app:/callback')).toBe('com.example.app')
+    expect(clientHostOf('abc', 'http://127.0.0.1:4000/cb')).toBe('http://127.0.0.1:4000')
+    expect(clientHostOf('abc', 'com.example.app:/callback')).toBe('com.example.app:')
+    // A private-use scheme keeps its scheme, so it does not pose as the web host.
+    expect(clientHostOf('abc', 'x-claude://claude.ai/callback')).toBe('x-claude://claude.ai')
+    expect(clientHostOf('https://claude.ai/oauth/client.json', 'x-claude://claude.ai/callback')).toBe('claude.ai (returns to x-claude://claude.ai)')
+    expect(clientHostOf('https://claude.ai/oauth/client.json', 'https://claude.ai/cb')).toBe('claude.ai')
+  })
+
+  it('takes only a code redirect to the request’s own redirect URI as success', () => {
+    expect(isCodeRedirect('https://app.example/cb?code=c&state=s', 'https://app.example/cb')).toBe(true)
+    expect(isCodeRedirect('https://app.example/cb?error=access_denied', 'https://app.example/cb')).toBe(false)
+    expect(isCodeRedirect('https://other.example/cb?code=c', 'https://app.example/cb')).toBe(false)
+    expect(isCodeRedirect('http://localhost/error?error=x', 'https://app.example/cb')).toBe(false)
   })
 })

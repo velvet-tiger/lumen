@@ -76,7 +76,8 @@ describe('signIn', () => {
     await source(fetch).signIn('client_id=abc&sig=signed')
 
     const [, init] = fetch.mock.calls[0] ?? []
-    expect(JSON.parse(String(init?.body))).toEqual({ provider: 'google', callbackURL: '/', errorCallbackURL: '/', oauth_query: 'client_id=abc&sig=signed' })
+    // A refused sign-in comes back to the consent page, with the signed query, not to '/'.
+    expect(JSON.parse(String(init?.body))).toEqual({ provider: 'google', callbackURL: '/', errorCallbackURL: '/connect?client_id=abc&sig=signed', oauth_query: 'client_id=abc&sig=signed' })
   })
 
   it('rejects, and goes nowhere, when sign-in cannot start', async () => {

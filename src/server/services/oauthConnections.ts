@@ -8,7 +8,7 @@ import { auditActorOf } from '../actor.ts'
 import type { AuditEntry, AuditSurface } from '../audit/events.ts'
 import { recordAuditEntry } from '../audit/record.ts'
 import type { CallerCredentials, OAuthAuthority, OAuthConsentRequest } from '../auth/createAuth.ts'
-import { OAUTH_ACCESS_TOKEN_PREFIX, oauthTokenHash } from '../auth/oauthProviderPlugin.ts'
+import { OAUTH_ACCESS_TOKEN_PREFIX, oauthTokenHash, redirectDisplayOf } from '../auth/oauthProviderPlugin.ts'
 import { drizzleAuditWriter } from '../db/auditWrites.ts'
 import type { Database, DatabaseExecutor } from '../db/connection.ts'
 import {
@@ -23,6 +23,7 @@ import {
   user,
 } from '../db/schema/index.ts'
 import type { OAuthAccessLevel } from '../db/schema/index.ts'
+import { findPostgresError } from '../db/workspaceConstraints.ts'
 import { loadWorkspaceScope } from '../db/workspaceScope.ts'
 import { toRecordIssues } from '../records/recordRules.ts'
 import type { RecordIssue } from '../records/recordRules.ts'
@@ -47,7 +48,30 @@ import type { SessionAccessRules } from './session.ts'
  * connection no token uses yet, which the next approval replaces.
  */
 
-export type OAuthConnectionRefusal = 'not_found' | 'forbidden' | 'invalid_input' | 'invalid_request'
+/**
+ * Why a consent or connection change was refused. The consent ones each get
+ * their own message on `/connect`:
+ *
+ * - `request_expired`: the signed query is past its time, or was changed.
+ * - `no_lumen_access`: the client asked for no `lumen:` scope.
+ * - `wrong_resource`: the client did not ask for exactly `<public URL>/mcp`,
+ *   so its token would not work there.
+ * - `unsupported_prompt`: it asked for a fresh sign-in (`prompt=login`,
+ *   `prompt=create`, `max_age`), which this page cannot give.
+ * - `consent_refused`: the plugin would not finish the consent.
+ * - `conflict`: another approval of the same client finished first.
+ */
+export type OAuthConnectionRefusal =
+  | 'not_found'
+  | 'forbidden'
+  | 'invalid_input'
+  | 'invalid_request'
+  | 'request_expired'
+  | 'no_lumen_access'
+  | 'wrong_resource'
+  | 'unsupported_prompt'
+  | 'consent_refused'
+  | 'conflict'
 
 export interface OAuthConnectionRefused {
   readonly kind: 'refused'
@@ -188,21 +212,22 @@ export function acceptedScopeFor(requested: readonly string[], access: OAuthAcce
   return accepted.length === 0 ? null : accepted.join(' ')
 }
 
-/** The host a person can check: the client id's, when it is a URL (CIMD), or else the redirect URI's the request uses. Pure. */
+/**
+ * The host a person can check. For a CIMD client, its client id's host,
+ * proved by domain ownership, and the redirect's too when that differs. For
+ * any other client, the host of the redirect URI this request uses, which is
+ * where the code goes. A non-https redirect keeps its scheme, so
+ * `x-claude://claude.ai` does not read as the web host `claude.ai`. Pure.
+ */
 export function clientHostOf(clientId: string, redirectUri: string): string | null {
   const fromId = URL.parse(clientId)
+  const redirect = redirectDisplayOf(redirectUri)
 
-  if (fromId !== null && fromId.protocol === 'https:') {
-    return fromId.host
+  if (fromId === null || fromId.protocol !== 'https:') {
+    return redirect
   }
 
-  const fromRedirect = URL.parse(redirectUri)
-
-  if (fromRedirect === null) {
-    return null
-  }
-
-  return fromRedirect.host === '' ? fromRedirect.protocol.replace(/:$/u, '') : fromRedirect.host
+  return redirect === null || redirect === fromId.host ? fromId.host : `${fromId.host} (returns to ${redirect})`
 }
 
 type ClientRow = Pick<typeof oauthClient.$inferSelect, 'clientId' | 'name' | 'icon' | 'disabled'>
@@ -229,30 +254,79 @@ async function findClient(db: DatabaseExecutor, clientId: string): Promise<Clien
   return row === undefined || row.disabled === true ? null : row
 }
 
-/** The signed request, its client, and the access it asked for, or why the consent cannot go on. */
-async function readRequest(
+/** Prompts that ask for a fresh sign-in or a new account. `/connect` cannot give either, so the plugin would loop. */
+const UNSUPPORTED_PROMPTS = new Set(['login', 'create', 'select_account'])
+
+/** The signed request and its client, or why it cannot be read. Checks only what a denial needs too. */
+async function readSignedRequest(
   dependencies: OAuthConnectionServiceDependencies,
   oauthQuery: string,
-): Promise<{ readonly kind: 'read'; readonly request: OAuthConsentRequest; readonly client: ClientRow; readonly requested: OAuthAccessLevel } | OAuthConnectionRefused> {
+): Promise<{ readonly kind: 'read'; readonly request: OAuthConsentRequest; readonly client: ClientRow } | OAuthConnectionRefused> {
   const request = await dependencies.oauth.readConsentRequest(oauthQuery)
 
   if (request === null) {
-    return refused('invalid_request', [{ path: 'oauthQuery', message: 'This request has expired or was changed. Start connecting again from the app.' }])
+    return refused('request_expired')
   }
 
   const client = await findClient(dependencies.db, request.clientId)
 
-  if (client === null) {
-    return refused('not_found')
+  return client === null ? refused('not_found') : { kind: 'read', request, client }
+}
+
+/**
+ * The signed request, its client, and the access it asked for, or why it
+ * cannot be approved. Everything is checked before anything is written, so a
+ * request whose token could never work on `/mcp` is never approved.
+ */
+async function readRequest(
+  dependencies: OAuthConnectionServiceDependencies,
+  oauthQuery: string,
+): Promise<{ readonly kind: 'read'; readonly request: OAuthConsentRequest; readonly client: ClientRow; readonly requested: OAuthAccessLevel } | OAuthConnectionRefused> {
+  const read = await readSignedRequest(dependencies, oauthQuery)
+
+  if (read.kind === 'refused') {
+    return read
   }
 
+  const { request } = read
   const requested = requestedAccessOf(request.scopes)
 
   if (requested === null) {
-    return refused('invalid_request', [{ path: 'oauthQuery', message: 'The app did not ask for access to Lumen.' }])
+    return refused('no_lumen_access')
   }
 
-  return { kind: 'read', request, client, requested }
+  if (request.resources.length !== 1 || request.resources[0] !== dependencies.mcpResource) {
+    return refused('wrong_resource')
+  }
+
+  if (request.hasMaxAge || request.prompts.some((prompt) => UNSUPPORTED_PROMPTS.has(prompt))) {
+    return refused('unsupported_prompt')
+  }
+
+  return { kind: 'read', request, client: read.client, requested }
+}
+
+/** True when the plugin's answer sends the browser to this request's redirect URI with a code. Pure. */
+export function isCodeRedirect(url: string, redirectUri: string): boolean {
+  const answer = URL.parse(url)
+  const expected = URL.parse(redirectUri)
+
+  return (
+    answer !== null &&
+    expected !== null &&
+    answer.origin === expected.origin &&
+    answer.protocol === expected.protocol &&
+    answer.pathname === expected.pathname &&
+    answer.searchParams.has('code') &&
+    !answer.searchParams.has('error')
+  )
+}
+
+/** True for the unique violation of two live connections to one client: another approval finished first. */
+function isLiveConnectionConflict(error: unknown): boolean {
+  const database = findPostgresError(error)
+
+  return database !== null && database.code === '23505' && database.constraint_name === 'oauth_connection_live_idx'
 }
 
 async function describeConsent(dependencies: OAuthConnectionServiceDependencies, caller: Caller, oauthQuery: unknown): Promise<OAuthConnectionOutcome<ConsentView>> {
@@ -299,12 +373,22 @@ async function endLiveConnection(tx: DatabaseExecutor, accountId: string, client
   return live?.id ?? null
 }
 
+/**
+ * Deletes the plugin's stored consent for one person and client, so its
+ * authorize endpoint sends the browser to /connect again. Lumen never keeps
+ * it: an approval is a connection, and the plugin's consent would let the
+ * client skip the page that shows the host (ADR-0019).
+ */
+async function forgetPluginConsent(db: DatabaseExecutor, accountId: string, clientId: string): Promise<void> {
+  await db.delete(oauthConsent).where(and(eq(oauthConsent.userId, accountId), eq(oauthConsent.clientId, clientId)))
+}
+
 /** Deletes every access token, refresh token and stored consent the plugin holds for one person and client. */
 async function deletePluginGrants(tx: DatabaseExecutor, accountId: string, clientId: string): Promise<void> {
   // Access tokens first: one may point at a refresh token.
   await tx.delete(oauthAccessToken).where(and(eq(oauthAccessToken.userId, accountId), eq(oauthAccessToken.clientId, clientId)))
   await tx.delete(oauthRefreshToken).where(and(eq(oauthRefreshToken.userId, accountId), eq(oauthRefreshToken.clientId, clientId)))
-  await tx.delete(oauthConsent).where(and(eq(oauthConsent.userId, accountId), eq(oauthConsent.clientId, clientId)))
+  await forgetPluginConsent(tx, accountId, clientId)
 }
 
 function revokedEntry(caller: Caller, connectionId: string, clientId: string, reason: 'revoked' | 'replaced'): AuditEntry {
@@ -328,6 +412,7 @@ async function recordApproval(
 ): Promise<string> {
   return dependencies.db.transaction(async (tx) => {
     const now = dependencies.now()
+    // Also deletes the plugin's stored consent, the new one included.
     const replaced = await endLiveConnection(tx, accountId, clientId, now)
 
     if (replaced !== null) {
@@ -387,18 +472,40 @@ async function approve(
     return refused('invalid_input', [{ path: 'workspaceIds', message: 'Choose only workspaces you are a member of.' }])
   }
 
-  // The host the consent page showed for this same signed request.
-  const clientHost = clientHostOf(read.client.clientId, read.request.redirectUri)
-
-  await recordApproval(dependencies, caller, person.accountId, read.client.clientId, { ...parsed.data, clientHost })
-
+  // The plugin issues the code first. Until the approval below commits, the
+  // code is held here and never reaches the browser, so a refusal, or a
+  // failure of the transaction, changes nothing a client can use. The
+  // plugin's stored consent is deleted in that transaction, so every later
+  // authorisation comes back through /connect.
   const finished = await dependencies.oauth.completeConsent(credentials, {
     oauthQuery: parsed.data.oauthQuery,
     accept: true,
     scope: acceptedScopeFor(read.request.scopes, parsed.data.access),
   })
 
-  return finished.kind === 'redirect' ? ok({ redirectUrl: finished.url }) : refused('invalid_request', [{ path: 'oauthQuery', message: finished.error }])
+  if (finished.kind !== 'redirect' || !isCodeRedirect(finished.url, read.request.redirectUri)) {
+    await forgetPluginConsent(dependencies.db, person.accountId, read.client.clientId)
+    return refused('consent_refused')
+  }
+
+  // The host the consent page showed for this same signed request.
+  const clientHost = clientHostOf(read.client.clientId, read.request.redirectUri)
+
+  try {
+    await recordApproval(dependencies, caller, person.accountId, read.client.clientId, { ...parsed.data, clientHost })
+  } catch (error: unknown) {
+    // The plugin stored its consent outside the transaction that failed.
+    // Left there, it would let the client skip /connect next time.
+    await forgetPluginConsent(dependencies.db, person.accountId, read.client.clientId)
+
+    if (isLiveConnectionConflict(error)) {
+      return refused('conflict')
+    }
+
+    throw error
+  }
+
+  return ok({ redirectUrl: finished.url })
 }
 
 async function deny(
@@ -417,7 +524,8 @@ async function deny(
     return refused('invalid_input', toRecordIssues(parsed.error, null))
   }
 
-  const read = await readRequest(dependencies, parsed.data.oauthQuery)
+  // A denial needs only a signed request: any request may be turned down.
+  const read = await readSignedRequest(dependencies, parsed.data.oauthQuery)
 
   if (read.kind === 'refused') {
     return read
@@ -425,7 +533,7 @@ async function deny(
 
   const finished = await dependencies.oauth.completeConsent(credentials, { oauthQuery: parsed.data.oauthQuery, accept: false, scope: null })
 
-  return finished.kind === 'redirect' ? ok({ redirectUrl: finished.url }) : refused('invalid_request', [{ path: 'oauthQuery', message: finished.error }])
+  return finished.kind === 'redirect' ? ok({ redirectUrl: finished.url }) : refused('consent_refused')
 }
 
 async function listMine(dependencies: OAuthConnectionServiceDependencies, caller: Caller): Promise<OAuthConnectionOutcome<readonly OAuthConnectionView[]>> {
@@ -522,6 +630,7 @@ async function findLiveToken(
       expiresAt: oauthAccessToken.expiresAt,
       revoked: oauthAccessToken.revoked,
       sessionId: oauthAccessToken.sessionId,
+      confirmation: oauthAccessToken.confirmation,
       clientDisabled: oauthClient.disabled,
     })
     .from(oauthAccessToken)
@@ -537,6 +646,8 @@ async function findLiveToken(
     row.expiresAt === null ||
     row.expiresAt <= now ||
     row.clientDisabled === true ||
+    // A token bound to a key (DPoP, `cnf`) needs a proof `/mcp` does not check, so it is refused rather than used as a plain bearer token.
+    row.confirmation !== null ||
     // The audience check (RFC 8707): a token for anything else is not for /mcp.
     !(row.resources ?? []).includes(dependencies.mcpResource)
   ) {

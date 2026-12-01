@@ -302,6 +302,10 @@ export interface OAuthConsentRequest {
   /** The resources it asked for (RFC 8707). */
   readonly resources: readonly string[]
   readonly redirectUri: string
+  /** The `prompt` values asked for, such as `login` or `consent`. */
+  readonly prompts: readonly string[]
+  /** True when the request carries `max_age`. */
+  readonly hasMaxAge: boolean
 }
 
 /** Where the browser goes after consent, or why the plugin refused to finish it. */
@@ -393,7 +397,7 @@ function authOptions(dependencies: AuthDependencies) {
       // transaction a failure between the two leaves a user who cannot sign in.
       transaction: true,
     }),
-    plugins: [workspaces, apiKeys, auditLogPlugin(), oauth.provider, oauth.clientMetadataDocuments],
+    plugins: [workspaces, apiKeys, auditLogPlugin(), oauth.registrationGuard, oauth.provider, oauth.clientMetadataDocuments],
     // The plugin's HTTP paths answer 404. Lumen's routes are the only way in
     // to workspaces, and they call the plugin server-side (ADR-0003).
     // update-user is closed too: a person's name comes from Google, and
@@ -695,6 +699,8 @@ async function readConsentRequest(secret: string, oauthQuery: string): Promise<O
     scopes: (query.get('scope') ?? '').split(' ').filter((scope) => scope.length > 0),
     resources: query.getAll('resource'),
     redirectUri,
+    prompts: (query.get('prompt') ?? '').split(' ').filter((prompt) => prompt.length > 0),
+    hasMaxAge: query.has('max_age'),
   }
 }
 

@@ -90,7 +90,7 @@ describe('the consent page', () => {
   })
 
   it('says so when the request has expired', async () => {
-    stubApi({ 'GET /v1/oauth/consent': () => refusal(400, 'invalid_request') })
+    stubApi({ 'GET /v1/oauth/consent': () => refusal(400, 'request_expired') })
     renderApp(fakeSessionSource({ session }), `/connect?${SIGNED_QUERY}`)
 
     expect(await screen.findByRole('alert')).toHaveTextContent('This request has expired or was changed.')
@@ -99,6 +99,57 @@ describe('the consent page', () => {
   it('signs a signed-out person in with the signed query, so Google sends them back here', async () => {
     const source = fakeSessionSource({ signedOut: true })
     const { user } = renderApp(source, `/connect?${SIGNED_QUERY}`)
+
+    await user.click(await screen.findByRole('button', { name: /sign in/iu }))
+
+    expect(source.signIn).toHaveBeenCalledWith(SIGNED_QUERY)
+  })
+})
+
+describe('the consent page, refusals and edge states (LIT-44 fix round 1)', () => {
+  it('says there is nothing to connect when the person has no workspace, and offers no Allow', async () => {
+    stubApi({
+      'GET /v1/oauth/consent': () =>
+        Response.json({ client: { clientId: 'abc', name: 'Claude', host: 'claude.ai', logoUri: null }, requestedAccess: 'read', workspaces: [] }),
+    })
+    renderApp(fakeSessionSource({ session: { ...session, workspaces: [] } }), `/connect?${SIGNED_QUERY}`)
+
+    const form = within(await screen.findByRole('form', { name: 'Approve the app' }))
+
+    expect(form.getByText(/not a member of any workspace/u)).toBeInTheDocument()
+    expect(form.getByRole('button', { name: 'Allow' })).toBeDisabled()
+  })
+
+  it('shows why, and stays on the page, when Lumen refuses after Allow', async () => {
+    const api = consentApi()
+    api.on('POST', '/v1/oauth/consent/approve', () => refusal(400, 'consent_refused'))
+    const assign = vi.spyOn(browserNavigation, 'assign').mockImplementation(() => undefined)
+    const { user } = renderApp(fakeSessionSource({ session }), `/connect?${SIGNED_QUERY}`)
+
+    const form = within(await screen.findByRole('form', { name: 'Approve the app' }))
+    await user.click(form.getByRole('checkbox', { name: /Alpha/u }))
+    await user.click(form.getByRole('button', { name: 'Allow' }))
+
+    expect(await form.findByRole('alert')).toHaveTextContent('Lumen could not finish connecting the app. Nothing was changed.')
+    expect(assign).not.toHaveBeenCalled()
+  })
+
+  it.each([
+    ['no_lumen_access', 'The app did not ask for access to Lumen'],
+    ['wrong_resource', 'did not ask for Lumen’s MCP address'],
+    ['unsupported_prompt', 'asked you to sign in again'],
+    ['rate_limited', 'Too many requests'],
+    ['too_large', 'too large'],
+  ])('gives %s its own message', async (code, text) => {
+    stubApi({ 'GET /v1/oauth/consent': () => refusal(400, code) })
+    renderApp(fakeSessionSource({ session }), `/connect?${SIGNED_QUERY}`)
+
+    expect(await screen.findByRole('alert')).toHaveTextContent(text)
+  })
+
+  it('after a refused sign-in, shows the reason on /connect and signs in again with the signed query, less the error', async () => {
+    const source = fakeSessionSource({ signedOut: true })
+    const { user } = renderApp(source, `/connect?${SIGNED_QUERY}&error=not_invited`)
 
     await user.click(await screen.findByRole('button', { name: /sign in/iu }))
 

@@ -46,6 +46,12 @@ export const OAUTH_REFUSAL_STATUSES = {
   forbidden: 403,
   invalid_input: 400,
   invalid_request: 400,
+  request_expired: 400,
+  no_lumen_access: 400,
+  wrong_resource: 400,
+  unsupported_prompt: 400,
+  consent_refused: 400,
+  conflict: 409,
 } as const satisfies Record<OAuthConnectionRefusal, number>
 
 export interface OAuthRouteDependencies extends SessionCheckDependencies {
@@ -94,11 +100,23 @@ export function protectedResourceMetadata(publicUrl: URL) {
 }
 
 /**
- * The plugin's metadata, less the introspection endpoint, which Lumen keeps
- * closed: advertising it would send clients to a 404. Pure.
+ * The plugin's metadata, adjusted to what Lumen accepts. Pure.
+ *
+ * - The introspection endpoint is closed, so it is not advertised.
+ * - DPoP is not advertised: `/mcp` does not check DPoP proofs, and refuses a
+ *   token bound to a key (`cnf`).
+ * - A public client may revoke its own tokens with no client authentication
+ *   (`none`), as the plugin's revocation endpoint accepts (tested).
  */
 export function authorizationServerMetadata(pluginMetadata: Readonly<Record<string, unknown>>): Readonly<Record<string, unknown>> {
-  return Object.fromEntries(Object.entries(pluginMetadata).filter(([key, value]) => !key.startsWith('introspection_') && value !== undefined))
+  const kept = Object.entries(pluginMetadata).filter(([key, value]) => !key.startsWith('introspection_') && !key.startsWith('dpop_') && value !== undefined)
+  const revocationMethods = z.array(z.string()).safeParse(pluginMetadata.revocation_endpoint_auth_methods_supported)
+  const methods = revocationMethods.success ? revocationMethods.data : []
+
+  return {
+    ...Object.fromEntries(kept),
+    revocation_endpoint_auth_methods_supported: methods.includes('none') ? methods : ['none', ...methods],
+  }
 }
 
 /** The discovery documents. Public, cacheable for a short while, and open to any origin, as browser-based clients fetch them. */
