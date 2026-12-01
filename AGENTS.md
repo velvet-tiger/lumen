@@ -114,13 +114,15 @@ lumen/
 │   │   ├── db/            # Connection, schema barrel, migrations, workspace scope, workspace, record, revision, link, link change, idempotency key, tag and page tree reads and writes, `make seed`
 │   │   ├── jobs/          # pg-boss queue and job definitions, such as the idempotency key and OAuth client purges
 │   │   └── testing/       # Test database, logger, sign-in and workspace helpers
+│   ├── instance/          # This instance's own choices (ADR-0020). `brand.ts` holds the name and colours, `BrandMark.tsx` the mark. Core reads it and never names a brand. See docs/customisation/
 │   └── web/               # React UI, built by Vite. `records/` holds the generic record screens, the Links panel and the History panel with its compare view; `records/recordSections.ts` maps a rail section to its type; `workspace/TagsPanel.tsx` is the Settings panel for tags; `handbook/` holds the handbook tree screen, the parent picker and the breadcrumb; `connect/` holds the OAuth consent page and Connected apps
 └── docs/
     ├── index.md       # Start of the docs
     ├── context/       # What Lumen is, and its domain terms
     ├── architecture/  # How it is (to be) built
     ├── adr/           # Architectural decision records
-    └── plans/         # The plan and the state tracker
+    ├── plans/         # The plan and the state tracker
+    └── customisation/ # How an instance changes its brand and other choices without editing core code
 ```
 
 Ask before adding a new top-level directory.

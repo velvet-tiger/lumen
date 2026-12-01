@@ -10,7 +10,7 @@ related:
 
 # State tracker
 
-Last evaluated 2026-12-01.
+Last evaluated 2026-12-02.
 
 Tick an item only when its work exists and is verified: code that builds and is tested, or a decision recorded in the plan's §12. Update this file in the same change as the work.
 
@@ -120,5 +120,10 @@ These issues have nothing left blocking them:
 - [ ] VEL-572 Semantic search
 - [ ] VEL-573 Search inside attached PDFs
 - [ ] VEL-574 Virus-scan attachments
+
+## L5: Starter kit
+
+- [x] VEL-587 Starter: move the product name and mark behind the instance folder (ADR-0020, step 4). Built and tested. `src/instance/brand.ts` holds the name and the three main colours, and `src/instance/BrandMark.tsx` holds the mark. Zod checks them when the app loads, and a bad value stops the app with the file and field named. The shell, the drawer title, the browser tab title and the name labels on the sign-in, loading, session error, sign-out error, status, not-found and account pages read the name. The colours are set as CSS variables when the app loads, and the accent utilities follow them (checked in the built CSS and in a browser). Messages still say Lumen, and the guide lists what does not change (`docs/customisation/brand.md`). Tests: the schema (`src/instance/brand.test.ts`), the apply functions (`src/web/shell/applyBrand.test.ts`), and the shell under another brand with no core edit (`src/web/shell/adopterBrand.test.tsx`). Not yet walked through in a real browser with a second brand.
+- [~] VEL-584 Starter: define the instance contract in `src/instance/`. Only the brand slice is built, under VEL-587: the name, the mark and the main colours. Still in core files: the record types, the rail sections and their order, the Person directory slug, the seeded workspaces, the starter tags, the contracting entities and the workspace error message. Their moves are VEL-585 and VEL-586. The start-up check for them is not built.
 
 Blockers between issues are recorded in Linear. Check an issue's "blocked by" list before starting it.

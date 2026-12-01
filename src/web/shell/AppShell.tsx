@@ -3,11 +3,12 @@ import { useCallback, useEffect, useRef, useState } from 'react'
 import type { ReactNode } from 'react'
 import { Link } from 'react-router'
 
+import { brand } from '../../instance/brand.ts'
 import { Button } from '../components/ui/button.tsx'
 import { Sheet, SheetContent, SheetTrigger } from '../components/ui/sheet.tsx'
 import type { Workspace } from '../session/session.ts'
 import { useSignedInSession } from '../session/sessionContext.ts'
-import { LumenMark } from './LumenMark.tsx'
+import { ProductMark } from './ProductMark.tsx'
 import { Rail } from './Rail.tsx'
 import type { Section } from './sections.ts'
 import { sectionPath } from './sections.ts'
@@ -90,8 +91,8 @@ export function AppShell({ workspace, section, children }: AppShellProps) {
 
       <aside className="fixed inset-y-0 left-0 hidden w-60 flex-col bg-sidebar text-sidebar-ink min-[68.75rem]:flex">
         <p className="flex h-14 items-center gap-2 px-5 text-sm font-medium">
-          <LumenMark />
-          Lumen
+          <ProductMark />
+          {brand.name}
         </p>
         <Rail {...railProps} />
       </aside>
@@ -105,7 +106,7 @@ export function AppShell({ workspace, section, children }: AppShellProps) {
               </Button>
             </SheetTrigger>
             <SheetContent
-              title="Lumen"
+              title={brand.name}
               closeLabel="Close navigation"
               className="bg-sidebar text-sidebar-ink"
               titleClassName="px-5 pt-5 pb-2 text-sm"
@@ -120,7 +121,7 @@ export function AppShell({ workspace, section, children }: AppShellProps) {
             </SheetContent>
           </Sheet>
           <span className="flex min-w-0 flex-1 items-center gap-2 truncate font-medium text-ink">
-            <LumenMark />
+            <ProductMark />
             {workspace.name}
           </span>
           <Link

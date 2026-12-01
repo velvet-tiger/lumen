@@ -1,6 +1,7 @@
 import { act, screen, waitFor, within } from '@testing-library/react'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 
+import { brand } from '../../instance/brand.ts'
 import type { Session } from '../session/session.ts'
 import { stubApi } from '../testing/fakeApi.ts'
 import { fakeSessionSource, renderApp } from '../testing/renderApp.tsx'
@@ -34,7 +35,7 @@ async function openAccountMenu(user: User): Promise<HTMLElement> {
 async function openDrawer(user: User): Promise<HTMLElement> {
   await user.click(await screen.findByRole('button', { name: 'Open navigation' }))
 
-  return screen.findByRole('dialog', { name: 'Lumen' })
+  return screen.findByRole('dialog', { name: brand.name })
 }
 
 /**
@@ -207,7 +208,7 @@ describe('the app shell', () => {
 
     const menu = await openAccountMenu(user)
     await user.click(within(menu).getByRole('menuitem', { name: 'Sign out' }))
-    await user.click(await screen.findByRole('button', { name: 'Back to Lumen' }))
+    await user.click(await screen.findByRole('button', { name: `Back to ${brand.name}` }))
 
     expect(await screen.findByRole('heading', { level: 1, name: 'People in Beta' })).toBeInTheDocument()
   })
@@ -228,7 +229,7 @@ describe('the app shell', () => {
 
     expect(await screen.findByRole('heading', { level: 1, name: 'Service status' })).toBeInTheDocument()
     expect(router.state.location.pathname).toBe('/status')
-    expect(screen.getByRole('link', { name: 'Back to Lumen' })).toHaveAttribute('href', '/w/beta/systems')
+    expect(screen.getByRole('link', { name: `Back to ${brand.name}` })).toHaveAttribute('href', '/w/beta/systems')
   })
 
   it('links the status page back to / when opened directly', async () => {
@@ -238,7 +239,7 @@ describe('the app shell', () => {
     )
     renderApp(fakeSessionSource({ session }), '/status')
 
-    expect(await screen.findByRole('link', { name: 'Back to Lumen' })).toHaveAttribute('href', '/')
+    expect(await screen.findByRole('link', { name: `Back to ${brand.name}` })).toHaveAttribute('href', '/')
   })
 
   it('opens a workspace at its handbook', async () => {

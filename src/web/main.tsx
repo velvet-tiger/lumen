@@ -2,9 +2,11 @@ import { StrictMode } from 'react'
 import { createRoot } from 'react-dom/client'
 import { createBrowserRouter } from 'react-router'
 
+import { brand } from '../instance/brand.ts'
 import { LumenApp } from './LumenApp.tsx'
 import { createRoutes } from './routes.tsx'
 import { createApiSessionSource } from './session/apiSessionSource.ts'
+import { applyBrand } from './shell/applyBrand.ts'
 import './styles.css'
 
 const router = createBrowserRouter(createRoutes())
@@ -20,6 +22,8 @@ const rootElement = document.getElementById('root')
 if (rootElement === null) {
   throw new Error('index.html has no #root element')
 }
+
+applyBrand(brand, document.documentElement, document)
 
 createRoot(rootElement).render(
   <StrictMode>

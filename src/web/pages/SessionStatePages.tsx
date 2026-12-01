@@ -1,6 +1,7 @@
 import type { ReactNode } from 'react'
 import { Link } from 'react-router'
 
+import { brand } from '../../instance/brand.ts'
 import { Button } from '../components/ui/button.tsx'
 import { buttonVariants } from '../components/ui/button-variants.ts'
 
@@ -9,7 +10,7 @@ function StatePanel({ title, children }: { readonly title: string; readonly chil
   return (
     <main className="flex min-h-full items-center justify-center bg-surface-sunken p-4">
       <div className="w-full max-w-md rounded-lg border border-border bg-surface-raised p-6">
-        <p className="text-sm font-semibold tracking-wide text-accent">Lumen</p>
+        <p className="text-sm font-semibold tracking-wide text-accent">{brand.name}</p>
         <h1 tabIndex={-1} className="mt-2 text-2xl font-medium text-ink outline-none">
           {title}
         </h1>
@@ -24,7 +25,7 @@ export function SessionLoadingPage() {
   return (
     <main className="flex min-h-full items-center justify-center p-4">
       <p role="status" className="text-ink-muted">
-        Loading Lumen…
+        Loading {brand.name}…
       </p>
     </main>
   )
@@ -71,7 +72,7 @@ export function SignOutFailedPage({
           {retrying ? 'Signing out…' : 'Try again'}
         </Button>
         <Button variant="secondary" onClick={onCancel} disabled={retrying}>
-          Back to Lumen
+          Back to {brand.name}
         </Button>
       </div>
     </StatePanel>
@@ -100,7 +101,7 @@ export function SignInPage({
   readonly onSignIn: () => void
 }) {
   return (
-    <StatePanel title={signedOut ? 'You have signed out' : 'Sign in to Lumen'}>
+    <StatePanel title={signedOut ? 'You have signed out' : `Sign in to ${brand.name}`}>
       <p>Use your company Google account. Lumen is open to invited people only.</p>
       {refusal === null ? null : (
         <p role="alert" className="mt-3 rounded-md bg-danger-soft p-3 text-sm text-danger">

@@ -1,6 +1,7 @@
 import { screen, within } from '@testing-library/react'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 
+import { brand } from '../../instance/brand.ts'
 import type { Session } from '../session/session.ts'
 import { noContent, refusal, stubApi } from '../testing/fakeApi.ts'
 import { fakeSessionSource, renderApp } from '../testing/renderApp.tsx'
@@ -108,7 +109,7 @@ describe('invitations for the person invited', () => {
     expect(await screen.findByRole('heading', { level: 1, name: 'Invitations' })).toBeInTheDocument()
     expect(await screen.findByText('You have no invitations waiting.')).toBeInTheDocument()
     expect(screen.getByRole('navigation', { name: 'Nextrad sections' })).toBeInTheDocument()
-    expect(screen.queryByRole('link', { name: 'Back to Lumen' })).not.toBeInTheDocument()
+    expect(screen.queryByRole('link', { name: `Back to ${brand.name}` })).not.toBeInTheDocument()
 
     await user.click(within(screen.getByRole('navigation', { name: 'Nextrad sections' })).getByRole('link', { name: 'Handbook' }))
     expect(await screen.findByRole('heading', { level: 1, name: 'Handbook in Nextrad' })).toBeInTheDocument()

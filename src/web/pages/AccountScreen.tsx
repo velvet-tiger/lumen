@@ -1,6 +1,7 @@
 import type { ReactNode } from 'react'
 import { Link, useLocation } from 'react-router'
 
+import { brand } from '../../instance/brand.ts'
 import { buttonVariants } from '../components/ui/button-variants.ts'
 import { useSignedInSession } from '../session/sessionContext.ts'
 import { AppShell } from '../shell/AppShell.tsx'
@@ -23,7 +24,7 @@ export function AccountScreen({ children }: { readonly children: ReactNode }) {
         {children}
         <div>
           <Link className={buttonVariants({ variant: 'secondary' })} to="/">
-            Back to Lumen
+            Back to {brand.name}
           </Link>
         </div>
       </main>

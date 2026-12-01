@@ -1,6 +1,7 @@
 import { act, screen, waitFor, within } from '@testing-library/react'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 
+import { brand } from '../../instance/brand.ts'
 import type { Session } from '../session/session.ts'
 import { stubApi } from '../testing/fakeApi.ts'
 import { fakeSessionSource, renderApp } from '../testing/renderApp.tsx'
@@ -161,6 +162,6 @@ describe('a person with no workspace', () => {
     expect(await screen.findByText('You have no invitations waiting.')).toBeInTheDocument()
     expect(screen.queryByRole('navigation')).not.toBeInTheDocument()
     expect(screen.queryByRole('button', { name: 'Open navigation' })).not.toBeInTheDocument()
-    expect(screen.getByRole('link', { name: 'Back to Lumen' })).toHaveAttribute('href', '/')
+    expect(screen.getByRole('link', { name: `Back to ${brand.name}` })).toHaveAttribute('href', '/')
   })
 })
