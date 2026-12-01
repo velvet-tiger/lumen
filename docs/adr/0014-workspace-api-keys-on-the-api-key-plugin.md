@@ -17,17 +17,17 @@ related:
 
 The ownership model here is superseded by ADR-0015: a key now belongs to a person, not a workspace. The plugin choice and the creation rule below still stand.
 
-Accepted on 2026-11-30 with the recommended answers to the open questions (LIT-36).
+Accepted on 2026-11-30 with the recommended answers to the open questions (VEL-542).
 
 ## Context
 
-Scripts, CI jobs and scheduled agents need to call `/v1` for one workspace and one role. No person signs in for them. Before LIT-36, the guard accepted only a session cookie (`src/server/routes/requireSession.ts`).
+Scripts, CI jobs and scheduled agents need to call `/v1` for one workspace and one role. No person signs in for them. Before VEL-542, the guard accepted only a session cookie (`src/server/routes/requireSession.ts`).
 
 Plan §3 names the machine principal: a key belongs to a workspace, has a role (editor or viewer), and is shown once. Plan §7.4 names Better Auth's API key plugin for this. Better Auth 1.7.28 is pinned, and its plugin is on the same version.
 
 The plugin answers most of the need. It hashes the secret, refuses a disabled key on its next check, and records the last request. Its default limit is 10 requests a day per key, which this decision turns off.
 
-The plugin's create call does not fit Lumen's transaction rules. Its writes run outside the transaction that holds Lumen's audit entry, so a failed audit write would leave a key behind (LIT-13). Better Auth's Drizzle adapter also drops fields the plugin does not know, such as Lumen's role. The spike found both in tests on 2026-11-30.
+The plugin's create call does not fit Lumen's transaction rules. Its writes run outside the transaction that holds Lumen's audit entry, so a failed audit write would leave a key behind (VEL-519). Better Auth's Drizzle adapter also drops fields the plugin does not know, such as Lumen's role. The spike found both in tests on 2026-11-30.
 
 ## Decision
 
@@ -37,10 +37,10 @@ The plugin's create call does not fit Lumen's transaction rules. Its writes run 
 4. **Only the record, link, tag and handbook routes take a key,** with the record types, owner candidates and link targets those routes need. Every other route keeps the session cookie (`requireSession`). A key cannot manage keys, so owner routes, member routes, invitations, admin, audit and session stay cookie-only. The route matrix test (`src/server/routes/apiKeyAccess.test.ts`) walks every registered route.
 5. **A key acts as the actor the service layer receives.** Services take an `Actor` (`src/server/actor.ts`), an account or a key. The workspace scope (`src/server/db/workspaceScope.ts`) decides what each actor reaches. A key reaches its own workspace, with its role. A revoked key reaches nothing.
 6. **Owners manage keys with a session cookie only.** Create, list and revoke are owner-only. The service refuses a key on those calls too, so a route that forgot the cookie guard still fails.
-7. **Revoking disables a key.** The row, its last use and its audit trail stay for the access review (LIT-46). A disabled key is refused on its next request.
+7. **Revoking disables a key.** The row, its last use and its audit trail stay for the access review (VEL-552). A disabled key is refused on its next request.
 8. **Each change is audited in its own transaction.** `api_key.created` and `api_key.revoked` are written by the change. `api_key.first_used` is written once per key, by the statement that sets `first_used_at`. Concurrent first requests therefore write one entry between them.
 9. **The secret is not stored.** The row holds the plugin's hash. Lumen keeps the last four characters for lists. The secret comes back once, in the create response.
-10. **No per-key request limit yet.** Lumen writes `rate_limit_enabled` as false on every key, and the plugin's own limit is off. Per-credential limits are LIT-43. *(Update 2026-12-01: Lumen now limits each key itself, in its own limiter, ADR-0017. The plugin's limit stays off.)*
+10. **No per-key request limit yet.** Lumen writes `rate_limit_enabled` as false on every key, and the plugin's own limit is off. Per-credential limits are VEL-549. *(Update 2026-12-01: Lumen now limits each key itself, in its own limiter, ADR-0017. The plugin's limit stays off.)*
 
 ## Consequences
 
@@ -48,11 +48,11 @@ The plugin's create call does not fit Lumen's transaction rules. Its writes run 
 
 - The hash, the create path and the immediate refusal on disable come from the plugin, which is tested against the pinned version.
 - One role check serves people and keys. A key's writes go through the same service checks as a member's.
-- Revision history names the key that made a change (`actor_kind` `api_key`, with the key's id), using the columns LIT-21 left for LIT-36.
+- Revision history names the key that made a change (`actor_kind` `api_key`, with the key's id), using the columns VEL-527 left for VEL-542.
 
 ### Negative
 
-- Services take an `Actor` rather than an account. Every service that reads or writes records changed. This is the largest part of LIT-36.
+- Services take an `Actor` rather than an account. Every service that reads or writes records changed. This is the largest part of VEL-542.
 - Lumen owns key creation. The plugin's create call and its list and update routes are not used, so a future plugin change to them does not reach Lumen's keys.
 - Each key request makes three reads: the plugin's lookup, Lumen's row, and the plugin's last-request write. The first use adds a transaction.
 - The role and last-four columns are nullable in the database. Migration 0018 was applied in development before the service began writing them in the insert. The service always writes both, and a row with no role reaches nothing (`src/server/db/workspaceScope.ts`). Making them NOT NULL needs a fresh migration, and a reset of local databases.
@@ -60,7 +60,7 @@ The plugin's create call does not fit Lumen's transaction rules. Its writes run 
 
 ### Risks
 
-- Until LIT-43 ships, a leaked key has no request limit. Revoking it is the only stop. *(Update 2026-12-01: LIT-43 limits each key to 120 requests and 30 writes a minute, ADR-0017. Revoking is still the only way to stop a leaked key.)*
+- Until VEL-549 ships, a leaked key has no request limit. Revoking it is the only stop. *(Update 2026-12-01: VEL-549 limits each key to 120 requests and 30 writes a minute, ADR-0017. Revoking is still the only way to stop a leaked key.)*
 - Writes made with a key do not need a summary or sources. The MCP rule (`provenance_required`) applies only to MCP. Revisions from keys therefore show `surface` `api`, with no summary unless the caller sends one.
 - Plugin upgrades must check the table, its columns, `defaultKeyHasher` and the key format again. `src/server/services/apiKeys.ts` copies the plugin's key format: the `lum_` prefix and 64 letters. `src/server/db/schema/apiKeys.ts` names the version it matches.
 

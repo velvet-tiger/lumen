@@ -8,7 +8,7 @@ import { provenanceArguments, recordIdArgument, refusalText, WRITE_ARGUMENT_NAME
 
 /**
  * `link_create`: links a record to another through the link service's
- * `create` (LIT-39, ADR-0008). The source record is in the workspace named;
+ * `create` (VEL-545, ADR-0008). The source record is in the workspace named;
  * the target may be in any workspace the credential reaches. It needs a
  * change summary and sources, which the link's change row keeps (ADR-0018).
  */

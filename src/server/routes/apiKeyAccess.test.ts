@@ -12,7 +12,7 @@ import { addMembership, signInPerson } from '../testing/workspaces.ts'
 import type { SignedInPerson } from '../testing/workspaces.ts'
 
 /**
- * Which routes a person's API key reaches (LIT-36, ADR-0015), over HTTP against
+ * Which routes a person's API key reaches (VEL-542, ADR-0015), over HTTP against
  * real Postgres. A key acts for its person in each workspace the person is in.
  * It reaches the record, link, tag and handbook routes, and the type list and
  * owner candidates those routes need. Every other route answers a key 401, so
@@ -69,7 +69,7 @@ function pageBody(ownerId: string, title: string) {
   return { type: 'page', title, status: 'published', ownerId, body: `# ${title}`, fields: {}, classification: 'internal' }
 }
 
-describe('workspace API keys over HTTP (LIT-36)', () => {
+describe('workspace API keys over HTTP (VEL-542)', () => {
   it('refuses a key on every route outside the record, link, tag and handbook routes, and admits it to those', async () => {
     const app: Hono = createTestApp(database.db, silentLogger)
     const t = await createRecordTeam(database.db, 'keymatrix')

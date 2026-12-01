@@ -9,7 +9,7 @@ import { staleText } from './staleAnswer.ts'
 
 /**
  * `record_archive`: archives a record through the record service's
- * `archive` (LIT-39). There is no hard delete over MCP, and no restore: a
+ * `archive` (VEL-545). There is no hard delete over MCP, and no restore: a
  * person restores a record in Lumen. It names the revision it was based on,
  * and needs a change summary and sources, like every write.
  */

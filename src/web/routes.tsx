@@ -37,7 +37,7 @@ export function createRoutes(): RouteObject[] {
         { path: INVITATIONS_PAGE_PATH.slice(1), element: <InvitationsPage /> },
         { path: API_KEYS_PAGE_PATH.slice(1), element: <ApiKeysPage /> },
         { path: CONNECTED_APPS_PAGE_PATH.slice(1), element: <ConnectedAppsPage /> },
-        // Where an MCP client sends a person to approve it (LIT-44). A signed-out person signs in here first.
+        // Where an MCP client sends a person to approve it (VEL-550). A signed-out person signs in here first.
         { path: CONNECT_PAGE_PATH.slice(1), element: <ConnectPage /> },
         // The API keys page moved under /account. The old address still works, for bookmarks.
         { path: 'api-keys', element: <Navigate replace to={API_KEYS_PAGE_PATH} /> },

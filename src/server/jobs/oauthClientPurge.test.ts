@@ -12,7 +12,7 @@ import { recordCaller, startTransactionOnOwnConnection } from '../testing/record
 import { OAUTH_CLIENT_PURGE_JOB, oauthClientPurgeJob, purgeUnusedOAuthClients, UNUSED_OAUTH_CLIENT_LIFETIME_MS } from './oauthClientPurge.ts'
 import { registerJob, startJobQueue } from './queue.ts'
 
-/** The job that deletes OAuth clients nobody approved (LIT-44, ADR-0019). */
+/** The job that deletes OAuth clients nobody approved (VEL-550, ADR-0019). */
 
 let database: TestDatabase
 let boss: PgBoss

@@ -76,4 +76,4 @@ Lumen checks the invitation on every request that uses a session: `GET /v1/sessi
 - What is built and what is next: [`docs/plans/state-tracker.md`](docs/plans/state-tracker.md).
 - Agents: read [`AGENTS.md`](AGENTS.md) first.
 
-Work is tracked in Linear, project Lumen (`P-LIT-3`).
+Work is tracked in Linear, project Lumen (`P-VEL-8`).

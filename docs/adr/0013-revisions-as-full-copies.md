@@ -17,7 +17,7 @@ related:
 
 ## Status
 
-Accepted. The owner approved the LIT-21 design on 2026-11-30 (plan §12, decisions 56 to 63).
+Accepted. The owner approved the VEL-527 design on 2026-11-30 (plan §12, decisions 56 to 63).
 
 ## Context
 
@@ -29,7 +29,7 @@ Until now a record kept only its current state and a revision counter for optimi
 
 - **A `record_revision` table holds one row per revision.** The row is a full copy of the record after the change: title, slug, status, owner, body, fields, classification, review date, whether it is archived, and its tags. Its key is (record, revision), so it stays in step with `record.revision`.
 - **Every write that raises a record's revision inserts exactly one row, in the same transaction.** That is create, update, archive, restore, revert and the handbook's move. A write that rolls back keeps no revision.
-- **Provenance is stored with each row.** The actor's kind, account and credential (null until API keys, LIT-36), the surface, an optional summary of up to 500 characters, up to 20 sources of up to 2,000 characters each, and, for a revert, the revision it restored. No email address and no account name is copied: the history shows the account's name as it is now.
+- **Provenance is stored with each row.** The actor's kind, account and credential (null until API keys, VEL-542), the surface, an optional summary of up to 500 characters, up to 20 sources of up to 2,000 characters each, and, for a revert, the revision it restored. No email address and no account name is copied: the history shows the account's name as it is now.
 - **Tags are copied with their names.** A later rename does not change history.
 - **The owner is copied as an id, with no foreign key.** A Person named only in an old revision can still be deleted. The history shows a current Person's name, which every member may see (decision 22).
 - **The database keeps rows as written.** A trigger refuses every UPDATE and TRUNCATE, and every DELETE except the cascade from the record's own hard delete. A hard delete removes the record's revisions; its audit entry stays.
@@ -54,7 +54,7 @@ Until now a record kept only its current state and a revision counter for optimi
 ### Risks
 
 - An old revision may no longer fit its type after a type changes. A revert then answers `invalid_input`, naming what no longer fits; the history still shows the old copy as stored.
-- The database owner can drop the trigger. Stopping that is a hosting decision (LIT-5), as for the audit log.
+- The database owner can drop the trigger. Stopping that is a hosting decision (VEL-511), as for the audit log.
 - The trigger also blocks data migrations on old revisions, such as renaming a status or a field key. A migration that must rewrite history has to drop the trigger and create it again, in the same migration.
 - Draft hiding reads the type's editor-only statuses as they are now, not as they were. If a status stops being editor-only, viewers can read the old revisions made in it.
 - The trigger function runs with a fixed search path and names `public.record` in full (migration 0016). Without that, a session with a temporary table called `record` could delete revisions.

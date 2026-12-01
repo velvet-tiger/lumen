@@ -9,7 +9,7 @@ import { farEndAnswer, recordIdArgument, refusalText } from './recordAnswers.ts'
 
 /**
  * `record_link_history`: the links made and removed from or to a record,
- * newest first, through the link service's `listChanges` (LIT-75,
+ * newest first, through the link service's `listChanges` (VEL-581,
  * ADR-0018). Links are not part of a record's revisions, so `record_history`
  * does not show them. The far end reads as in `record_get`. A change made
  * from a record the credential cannot see keeps its id, who, where from, why

@@ -16,21 +16,21 @@ related:
 
 ## Status
 
-Accepted on 2026-12-01 (LIT-39). The 24-hour window is an owner decision.
+Accepted on 2026-12-01 (VEL-545). The 24-hour window is an owner decision.
 
 ## Context
 
-LIT-39 lets agents write over MCP: `record_create`, `record_update`, `record_archive`, `link_create` and `link_delete`. Plan §9.1 asks that every agent write explains itself, and that a retry never makes a second copy.
+VEL-545 lets agents write over MCP: `record_create`, `record_update`, `record_archive`, `link_create` and `link_delete`. Plan §9.1 asks that every agent write explains itself, and that a retry never makes a second copy.
 
 An MCP exchange can end before its tool does: the client hangs up, or the exchange runs past its 30-second deadline (ADR-0016). The client then never sees the answer. A create that committed anyway, then retried, would make a duplicate. Update and archive already name the revision they are based on, so a retry of either is refused as stale. A create has no such guard.
 
-Records keep provenance in their revisions (ADR-0013): actor, surface, summary and sources. Links are not part of a revision. Before LIT-39 a link change left only an audit entry, which holds ids and the kind, and no summary or sources.
+Records keep provenance in their revisions (ADR-0013): actor, surface, summary and sources. Links are not part of a revision. Before VEL-545 a link change left only an audit entry, which holds ids and the kind, and no summary or sources.
 
 ## Decision
 
 **Idempotency keys on create.** `RecordService.createIdempotent` takes a key chosen by the caller. The MCP `record_create` tool requires one.
 
-- A key belongs to the credential that sent it. The table `idempotency_key` has the primary key (credential id, key), so two credentials never share a key. Only an API key has a credential id today. A session's create with a key is refused until REST takes keys (LIT-25).
+- A key belongs to the credential that sent it. The table `idempotency_key` has the primary key (credential id, key), so two credentials never share a key. Only an API key has a credential id today. A session's create with a key is refused until REST takes keys (VEL-531).
 - A key is 1 to 200 characters, with no invisible ones, and is matched exactly.
 - The row holds the operation (`record.create`), a SHA-256 hash of the arguments as canonical JSON (the operation, the workspace id and the parsed input, without the key), the record id and workspace id it made, and when.
 - The row is written in the create's transaction, after every check that answers a refusal and before the record's insert. A create and its key commit or roll back together.
@@ -57,7 +57,7 @@ A hard delete removes every link touching the record through the `record_link` c
 
 - A create with a key reads the key once before the transaction and writes it once inside.
 - A key's hash covers the summary and sources too. A retry that rewords the summary is refused as reused, not replayed.
-- Link changes are not part of `record_history`, which shows record revisions only. Since LIT-75 the History panel's "Link changes" section, `GET .../records/:id/link-changes` and the MCP tool `record_link_history` show them. A change whose far end no longer exists is shown only to a caller who is editor or owner in every workspace they reach, a viewer-level key counting as a viewer: a deleted record keeps no status or workspace, so Lumen cannot tell whether they could have seen it, such as a hard-deleted draft page in a workspace where they are a viewer (decision 91). The page cursor breaks ties on `md5(id)`, so it never names a change's id.
+- Link changes are not part of `record_history`, which shows record revisions only. Since VEL-581 the History panel's "Link changes" section, `GET .../records/:id/link-changes` and the MCP tool `record_link_history` show them. A change whose far end no longer exists is shown only to a caller who is editor or owner in every workspace they reach, a viewer-level key counting as a viewer: a deleted record keeps no status or workspace, so Lumen cannot tell whether they could have seen it, such as a hard-deleted draft page in a workspace where they are a viewer (decision 91). The page cursor breaks ties on `md5(id)`, so it never names a change's id.
 - An API key's name is now visible to every reader of a record's history, viewers included. That is wider than before: ADR-0015 showed key names only to the key's person and workspace owners. The API keys screen says so.
 
 ### Risks
@@ -86,5 +86,5 @@ ADR-0013 keeps links out of revisions: a link touches two records, and either ma
 ## References
 
 - Plan §7.3 and §9.1, decisions 63 and 88 to 90
-- LIT-39, LIT-25 (REST idempotency keys), LIT-42 (content guardrails), LIT-63 (proposals)
+- VEL-545, VEL-531 (REST idempotency keys), VEL-548 (content guardrails), VEL-569 (proposals)
 - `src/server/services/idempotency.ts`, `src/server/services/writeCancellation.ts`, `src/server/db/schema/idempotencyKeys.ts`, `src/server/db/schema/linkChanges.ts`, migration 0020

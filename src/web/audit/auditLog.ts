@@ -22,7 +22,7 @@ const entrySchema = z.object({
   workspace: z.object({ id: z.string(), slug: z.string().nullable() }).nullable(),
   target: z.object({ type: z.string(), id: z.string() }).nullable(),
   details: z.record(z.string(), z.union([z.string(), z.number(), z.boolean(), z.null()])),
-  // Whatever IP the client claimed, until LIT-5 configures trusted proxies.
+  // Whatever IP the client claimed, until VEL-511 configures trusted proxies.
   clientReportedIp: z.string().nullable(),
 })
 

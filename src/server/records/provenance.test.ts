@@ -33,7 +33,7 @@ describe('the summary and sources rules', () => {
 
   it('takes at most 20 sources of 1 to 2,000 characters', () => {
     expect(revisionSourcesSchema.parse([' https://example.com/a ', 'docs/plans/plan.md'])).toEqual(['https://example.com/a', 'docs/plans/plan.md'])
-    expect(revisionSourcesSchema.safeParse(Array.from({ length: 21 }, () => 'LIT-1')).success).toBe(false)
+    expect(revisionSourcesSchema.safeParse(Array.from({ length: 21 }, () => 'VEL-1')).success).toBe(false)
     expect(revisionSourcesSchema.safeParse(['x'.repeat(2001)]).success).toBe(false)
     expect(revisionSourcesSchema.safeParse(['']).success).toBe(false)
   })
@@ -45,15 +45,15 @@ describe('missingProvenanceIssues', () => {
 
     expect(paths(missingProvenanceIssues('mcp', {}))).toEqual(['summary', 'sources'])
     expect(paths(missingProvenanceIssues('mcp', { summary: 'Moves the page' }))).toEqual(['sources'])
-    expect(paths(missingProvenanceIssues('mcp', { sources: ['LIT-21'] }))).toEqual(['summary'])
-    expect(missingProvenanceIssues('mcp', { summary: 'Moves the page', sources: ['LIT-21'] })).toEqual([])
+    expect(paths(missingProvenanceIssues('mcp', { sources: ['VEL-527'] }))).toEqual(['summary'])
+    expect(missingProvenanceIssues('mcp', { summary: 'Moves the page', sources: ['VEL-527'] })).toEqual([])
     expect(missingProvenanceIssues('ui', {})).toEqual([])
   })
 
-  it('counts a summary or source of spaces only as left out, from MCP only (LIT-39)', () => {
+  it('counts a summary or source of spaces only as left out, from MCP only (VEL-545)', () => {
     const paths = (issues: readonly { readonly path: string }[]) => issues.map((issue) => issue.path)
 
-    expect(paths(missingProvenanceIssues('mcp', { summary: '   ', sources: ['LIT-39', ' '] }))).toEqual(['summary', 'sources.1'])
+    expect(paths(missingProvenanceIssues('mcp', { summary: '   ', sources: ['VEL-545', ' '] }))).toEqual(['summary', 'sources.1'])
     expect(missingProvenanceIssues('api', { summary: '   ', sources: [' '] })).toEqual([])
   })
 })

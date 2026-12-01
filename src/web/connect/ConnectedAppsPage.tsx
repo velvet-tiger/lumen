@@ -19,7 +19,7 @@ import { connectionLabels } from './connectionLabels.ts'
 
 /**
  * `/account/connected-apps`: the MCP clients the signed-in person approved
- * with OAuth (LIT-44, ADR-0019), beside their API keys. Only the person sees
+ * with OAuth (VEL-550, ADR-0019), beside their API keys. Only the person sees
  * their own. Revoking stops the app at its next request.
  */
 export function ConnectedAppsPage() {

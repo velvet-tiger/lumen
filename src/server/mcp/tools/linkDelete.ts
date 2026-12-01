@@ -5,7 +5,7 @@ import { provenanceArguments, recordIdArgument, refusalText, WRITE_ARGUMENT_NAME
 
 /**
  * `link_delete`: removes a link a record makes, through the link service's
- * `remove` (LIT-39). Only a link out from the record named. An owner link is
+ * `remove` (VEL-545). Only a link out from the record named. An owner link is
  * not a link here: it changes with the record's owner_id. It needs a change
  * summary and sources, which the link's change row keeps (ADR-0018).
  */

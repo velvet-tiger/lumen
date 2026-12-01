@@ -14,7 +14,7 @@ import { createRecordTeam, okValue, testNote, testRecordTypes } from '../testing
 import { IDEMPOTENCY_KEY_PURGE_JOB, idempotencyKeyPurgeJob, purgeExpiredIdempotencyKeys } from './idempotencyKeyPurge.ts'
 import { registerJob, startJobQueue } from './queue.ts'
 
-/** The job that deletes idempotency keys that no longer count (LIT-39, ADR-0018). */
+/** The job that deletes idempotency keys that no longer count (VEL-545, ADR-0018). */
 
 let database: TestDatabase
 let boss: PgBoss
@@ -35,7 +35,7 @@ describe('purging idempotency keys', () => {
     const created = okValue(await testApiKeyService(database.db).createMine(t.editor, { name: 'Purge key', role: 'editor' }))
     const agent: Caller = { actor: { kind: 'api_key', key: { keyId: created.key.id, accountId: t.editor.actor.account.id, role: 'editor' } }, surface: 'mcp' }
     const now = new Date()
-    const provenance = { summary: 'Add a note', sources: ['LIT-39'] }
+    const provenance = { summary: 'Add a note', sources: ['VEL-545'] }
     const at = (time: Date) => createRecordService({ db: database.db, registry: testRecordTypes, logger: silentLogger, now: () => time })
 
     okValue(await at(new Date(now.getTime() - IDEMPOTENCY_KEY_LIFETIME_MS - 60_000)).createIdempotent(agent, t.workspace.slug, testNote(t, { title: 'Old', ...provenance }), { idempotencyKey: 'old' }))

@@ -6,7 +6,7 @@ import { noContent, refusal, stubApi } from '../testing/fakeApi.ts'
 import { fakeSessionSource, renderApp } from '../testing/renderApp.tsx'
 import { browserNavigation } from './browserNavigation.ts'
 
-/** LIT-44: the consent page an MCP client sends a person to, and the connected apps page. */
+/** VEL-550: the consent page an MCP client sends a person to, and the connected apps page. */
 
 const session: Session = {
   account: { name: 'Sam Person', email: 'sam@example.invalid' },
@@ -107,7 +107,7 @@ describe('the consent page', () => {
   })
 })
 
-describe('the consent page with earlier connections (LIT-44 owner decision 2026-12-01)', () => {
+describe('the consent page with earlier connections (VEL-550 owner decision 2026-12-01)', () => {
   it('lists the person’s live connections to the app, says approving adds one, and links to Connected apps', async () => {
     const api = consentApi()
     api.on('GET', '/v1/oauth/consent', () =>
@@ -182,7 +182,7 @@ describe('the consent page with earlier connections (LIT-44 owner decision 2026-
   })
 })
 
-describe('the consent page, refusals and edge states (LIT-44 fix round 1)', () => {
+describe('the consent page, refusals and edge states (VEL-550 fix round 1)', () => {
   it('says there is nothing to connect when the person has no workspace, and offers no Allow', async () => {
     stubApi({
       'GET /v1/oauth/consent': () =>
@@ -265,7 +265,7 @@ describe('the connected apps page', () => {
   })
 })
 
-describe('several connections to one app (LIT-44 owner decision 2)', () => {
+describe('several connections to one app (VEL-550 owner decision 2)', () => {
   it('lists each with its own access, workspaces and times, and revokes only the one chosen', async () => {
     const readOne = {
       id: 'conn-read',
@@ -303,7 +303,7 @@ describe('several connections to one app (LIT-44 owner decision 2)', () => {
   })
 })
 
-describe('two connections that look alike (LIT-44)', () => {
+describe('two connections that look alike (VEL-550)', () => {
   it('gives each its own label and dialog title, to the second when made in the same minute', async () => {
     const base = {
       client: { clientId: 'abc', name: 'Claude', host: 'claude.ai', logoUri: null },
@@ -330,7 +330,7 @@ describe('two connections that look alike (LIT-44)', () => {
   })
 })
 
-describe('an ended connection (LIT-44)', () => {
+describe('an ended connection (VEL-550)', () => {
   it('shows Ended after live ones, and can still be revoked to remove it', async () => {
     const base = { client: { clientId: 'abc', name: 'Claude', host: 'claude.ai', logoUri: null }, access: 'read', workspaces: [], createdAt: '2026-11-01T00:00:00.000Z', lastUsedAt: null }
     stubApi({
@@ -348,7 +348,7 @@ describe('an ended connection (LIT-44)', () => {
   })
 })
 
-describe('a malformed /connect address (LIT-44 fix round 2)', () => {
+describe('a malformed /connect address (VEL-550 fix round 2)', () => {
   it('shows the expired-request message instead of failing', async () => {
     const api = stubApi({})
     renderApp(fakeSessionSource({ session }), '/connect?client_id=abc&%E0%A4%A=bad')

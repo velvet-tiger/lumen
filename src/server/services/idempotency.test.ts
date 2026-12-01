@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest'
 
 import { argumentsHash, canonicalJson, IDEMPOTENCY_KEY_LIFETIME_MS, idempotencyKeyCounts } from './idempotency.ts'
 
-/** The pure rules of idempotency keys (LIT-39, ADR-0018). */
+/** The pure rules of idempotency keys (VEL-545, ADR-0018). */
 
 describe('canonicalJson and argumentsHash', () => {
   it('give the same text and hash for the same arguments in any key order, leaving out undefined members', () => {

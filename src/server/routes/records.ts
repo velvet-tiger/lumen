@@ -19,7 +19,7 @@ import { WORKSPACES_PATH } from './workspaces.ts'
 
 /**
  * Record routes: thin adapters over `services/records.ts`, for every type in
- * the registry. The part of the REST API (LIT-25) the record screens need.
+ * the registry. The part of the REST API (VEL-531) the record screens need.
  *
  *   GET   /v1/record-types                                 every type, without its fields
  *   GET   /v1/record-types/:name                           one type, with the JSON Schema of its fields
@@ -56,8 +56,8 @@ import { WORKSPACES_PATH } from './workspaces.ts'
  *
  * Not here: hard delete, which is for platform admins only and has no screen
  * yet.
- * TODO(LIT-25): the OpenAPI document, idempotency keys on create, and API
- * keys (LIT-36) as a credential.
+ * TODO(VEL-531): the OpenAPI document, idempotency keys on create, and API
+ * keys (VEL-542) as a credential.
  */
 
 export const RECORD_TYPES_PATH = '/v1/record-types'
@@ -126,7 +126,7 @@ export const RECORD_REFUSAL_STATUSES = {
   no_change: 409,
   // Only a write given an abort signal can be cancelled. The routes pass none yet, so this is unused here.
   cancelled: 408,
-  // Only a create with an idempotency key, which the routes do not take yet (LIT-25).
+  // Only a create with an idempotency key, which the routes do not take yet (VEL-531).
   idempotency_key_reused: 422,
 } as const satisfies Record<RecordRefusal, number>
 
@@ -504,7 +504,7 @@ export function recordRoutes(dependencies: RecordRouteDependencies): Hono<Env> {
       return invalidRequest(c)
     }
 
-    // TODO(LIT-25): take an Idempotency-Key header and call `records.createIdempotent`, as the MCP `record_create` tool does.
+    // TODO(VEL-531): take an Idempotency-Key header and call `records.createIdempotent`, as the MCP `record_create` tool does.
     const outcome = await records.create(caller(c), slug.data, body)
 
     return outcome.kind === 'refused' ? refusal(c, outcome.refusal, outcome.issues) : recordResponse(c, outcome.value, 201)

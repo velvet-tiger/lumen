@@ -5,7 +5,7 @@ import { user } from './auth.ts'
 
 /**
  * The roles a key may hold. A key's role is a ceiling: it never grants more
- * than the person's own role in a workspace (LIT-36, ADR-0015). Owners do not
+ * than the person's own role in a workspace (VEL-542, ADR-0015). Owners do not
  * hold a key role, and a key cannot manage keys.
  */
 export const API_KEY_ROLES = ['editor', 'viewer'] as const
@@ -18,7 +18,7 @@ export const API_KEY_LAST_FOUR_LENGTH = 4
 const oneOfApiKeyRoles = sql.raw(`role in (${API_KEY_ROLES.map((role) => `'${role}'`).join(', ')})`)
 
 /**
- * A person's API keys (LIT-36, ADR-0015), stored by Better Auth's API key
+ * A person's API keys (VEL-542, ADR-0015), stored by Better Auth's API key
  * plugin, with Lumen's own columns for the person, the key's role ceiling, the
  * last four characters, and the first use.
  *
@@ -61,7 +61,7 @@ export const apiKeyTable = pgTable(
     requestCount: integer().notNull().default(0),
     remaining: integer(),
     lastRequest: timestamp({ withTimezone: true }),
-    // Set once, by the first request that the key authenticates (LIT-36).
+    // Set once, by the first request that the key authenticates (VEL-542).
     firstUsedAt: timestamp({ withTimezone: true }),
     expiresAt: timestamp({ withTimezone: true }),
     createdAt: timestamp({ withTimezone: true }).defaultNow().notNull(),

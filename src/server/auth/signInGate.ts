@@ -89,7 +89,7 @@ export function createSignInGate(dependencies: SignInGateDependencies) {
       return undefined
     }
 
-    // The same headers Better Auth reads a session's IP from. Until LIT-5 the
+    // The same headers Better Auth reads a session's IP from. Until VEL-511 the
     // IP is whatever the client claims. The audit log keeps the address
     // tried; the log stream does not.
     const headers = context?.headers ?? context?.request?.headers

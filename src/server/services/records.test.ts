@@ -397,7 +397,7 @@ describe('listing with filters and sorts', () => {
     expect(byReview.slice(3).sort()).toEqual([alpha, echo].sort())
   })
 
-  it('finds records by part of the title, ignoring case, with % and _ and \\ matching themselves (LIT-38)', async () => {
+  it('finds records by part of the title, ignoring case, with % and _ and \\ matching themselves (VEL-544)', async () => {
     const t = await team('list-title')
     const elsewhere = await team('list-title-elsewhere')
     const records = service()
@@ -421,7 +421,7 @@ describe('listing with filters and sorts', () => {
     expect(await ids('no such title')).toEqual([])
   })
 
-  it('refuses a title filter that is blank or too long (LIT-38)', async () => {
+  it('refuses a title filter that is blank or too long (VEL-544)', async () => {
     const t = await team('list-title-refuse')
     const records = service()
 
@@ -443,7 +443,7 @@ describe('listing with filters and sorts', () => {
   })
 })
 
-describe('owner names (LIT-38)', () => {
+describe('owner names (VEL-544)', () => {
   it('names a current Person to any member, and an archived one only to a caller who can read it', async () => {
     const t = await team('owner-names')
     const records = service()
@@ -469,7 +469,7 @@ describe('owner names (LIT-38)', () => {
   })
 })
 
-describe('record ids Postgres cannot store (LIT-38)', () => {
+describe('record ids Postgres cannot store (VEL-544)', () => {
   it('answers not_found for an id holding a NUL, on every call that takes a record id, without asking Postgres', async () => {
     const t = await team('nul-ids')
     const records = service()

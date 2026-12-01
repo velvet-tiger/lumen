@@ -16,7 +16,7 @@ related:
 
 ## Status
 
-Proposed. Nothing here is decided or built. The owner asked on 2026-12-02 for this option to be written up. Its work is LIT-78 to LIT-85.
+Proposed. Nothing here is decided or built. The owner asked on 2026-12-02 for this option to be written up. Its work is VEL-584 to VEL-591.
 
 ## Context
 
@@ -66,14 +66,14 @@ Proposed:
 
 Each step has its own issue, in the Lumen project.
 
-1. Define the instance contract as a typed module in `src/instance/`, and move Literad's values into it. No behaviour changes. (LIT-78)
-2. Point core at the contract: the registry, the Person directory slug, seeding, contracting entities and the workspace error message. (LIT-79)
-3. Serve sections from the server and remove `sections.ts` and the section map from the web code. (LIT-80)
-4. Move the name and mark behind the contract. (LIT-81)
-5. Make core tests run against a fixture instance, so they stop asserting Literad facts. (LIT-82)
-6. Add the separate instance migrations folder, and its order relative to core. (LIT-83)
-7. Split the docs into starter and instance docs. (LIT-84)
-8. Write the release and upgrade process. (LIT-85)
+1. Define the instance contract as a typed module in `src/instance/`, and move Literad's values into it. No behaviour changes. (VEL-584)
+2. Point core at the contract: the registry, the Person directory slug, seeding, contracting entities and the workspace error message. (VEL-585)
+3. Serve sections from the server and remove `sections.ts` and the section map from the web code. (VEL-586)
+4. Move the name and mark behind the contract. (VEL-587)
+5. Make core tests run against a fixture instance, so they stop asserting Literad facts. (VEL-588)
+6. Add the separate instance migrations folder, and its order relative to core. (VEL-589)
+7. Split the docs into starter and instance docs. (VEL-590)
+8. Write the release and upgrade process. (VEL-591)
 
 ## Consequences
 

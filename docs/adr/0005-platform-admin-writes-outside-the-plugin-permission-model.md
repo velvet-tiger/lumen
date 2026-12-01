@@ -16,11 +16,11 @@ related:
 
 ## Status
 
-Accepted with the LIT-16 design approval, 2026-11-28. It builds on ADR-0003 and ADR-0004.
+Accepted with the VEL-522 design approval, 2026-11-28. It builds on ADR-0003 and ADR-0004.
 
 ## Context
 
-LIT-16 needs a platform admin to set Lumen up from the UI alone: create and rename workspaces, invite people to sign in, make someone a workspace owner, and revoke or reinstate access. The L0 test is that a platform admin can set up all three workspaces and invite the first users without the command line.
+VEL-522 needs a platform admin to set Lumen up from the UI alone: create and rename workspaces, invite people to sign in, make someone a workspace owner, and revoke or reinstate access. The L0 test is that a platform admin can set up all three workspaces and invite the first users without the command line.
 
 Better Auth's organization plugin checks permissions through the caller's membership. Its update and role-change calls need a session that is an owner of that workspace. Plan §3 says a platform admin is not a member of every workspace, and has no access to workspace content without a membership. So the plugin's own checks would refuse most of what an admin needs to do.
 
@@ -105,5 +105,5 @@ Rejected. The plugin's permission checks read the caller's member row in that wo
 - Plan §3 and §7: [plan.md](../plans/plan.md)
 - ADR-0003: [Workspaces on Better Auth's organization plugin](0003-workspaces-on-better-auth-organization-plugin.md)
 - ADR-0004: [An append-only audit log](0004-append-only-audit-log-in-the-same-transaction.md)
-- LIT-16: https://linear.app/literad/issue/LIT-16
+- VEL-522: https://linear.app/velvet-tiger/issue/VEL-522
 - Better Auth 1.7.28 source, `node_modules/better-auth/dist/plugins/organization/`

@@ -15,7 +15,7 @@ related:
 
 ## Status
 
-Accepted with the LIT-13 plan approval, 2026-11-28. It depends on Better Auth internals (ADR-0002, still provisional). If D2 (LIT-7) changes the auth library or its version, the transaction mechanism is checked again.
+Accepted with the VEL-519 plan approval, 2026-11-28. It depends on Better Auth internals (ADR-0002, still provisional). If D2 (VEL-513) changes the auth library or its version, the transaction mechanism is checked again.
 
 ## Context
 
@@ -31,7 +31,7 @@ Three kinds of code write the changes Lumen must record:
 
 - **One table, `audit_entry`.** Columns: actor kind, actor account id, actor credential id, actor email, surface, workspace id, action, target type and id, details (JSON), client-reported IP and time. It has no foreign keys, so deleting an account or workspace never deletes or changes its history.
 - **Event types live in code.** `action` is plain text. A zod registry (`src/server/audit/events.ts`) defines each action and the shape of its details. A new event type needs no migration. Actor kind and surface are fixed lists, checked by CHECK constraints.
-- **Surfaces and actors.** Surfaces are `ui`, `api`, `mcp` and `cli`. Actor kinds are `account`, `api_key`, `oauth_client`, `operator` and `anonymous`. *Amended 2026-12-01 (LIT-44, ADR-0019):* `oauth_grant` replaced `oauth_client`, which nothing had written; the CHECK constraints changed in migration 0022. `cli` and `operator` cover `make` commands, which run with no account. Approved by the owner with this plan.
+- **Surfaces and actors.** Surfaces are `ui`, `api`, `mcp` and `cli`. Actor kinds are `account`, `api_key`, `oauth_client`, `operator` and `anonymous`. *Amended 2026-12-01 (VEL-550, ADR-0019):* `oauth_grant` replaced `oauth_client`, which nothing had written; the CHECK constraints changed in migration 0022. `cli` and `operator` cover `make` commands, which run with no account. Approved by the owner with this plan.
 - **The database makes it append-only.** Triggers refuse every UPDATE and TRUNCATE. They refuse DELETE of any entry under 7 years old. A BEFORE INSERT trigger sets the time itself, so nobody can insert an entry dated in the past and then delete it. The future retention job (§5.6) can delete entries past 7 years without changing the triggers. The app has no code that updates or deletes an entry.
 - **Same transaction, by three routes:**
   - Lumen's own writes run in one `db.transaction` with the audit insert.
@@ -54,7 +54,7 @@ Verified against Better Auth 1.7.28 in `node_modules`, and by tests against real
 
 Assumed, not verified:
 
-- Later Better Auth versions keep this behaviour. The transaction guard reads the store through `getCurrentDBAdapterAsyncLocalStorage`, which Better Auth marks for internal use. `@better-auth/core` is pinned at exactly the same version as `better-auth` and must move with it. Rerun the audit tests when the pin changes (LIT-7).
+- Later Better Auth versions keep this behaviour. The transaction guard reads the store through `getCurrentDBAdapterAsyncLocalStorage`, which Better Auth marks for internal use. `@better-auth/core` is pinned at exactly the same version as `better-auth` and must move with it. Rerun the audit tests when the pin changes (VEL-513).
 
 ## Consequences
 
@@ -72,8 +72,8 @@ Assumed, not verified:
 
 ### Risks
 
-- **The client IP can be spoofed until LIT-5.** `ip_address` comes from a header the client controls until `ipAddressHeaders` and `trustedProxies` are set. Entries cannot be corrected, so the API calls it `clientReportedIp`. LIT-5 must be done before LIT-11.
-- **The database owner can drop the triggers.** Stopping that needs the app to connect as a role with only INSERT and SELECT on `audit_entry`. That is a hosting decision (LIT-5).
+- **The client IP can be spoofed until VEL-511.** `ip_address` comes from a header the client controls until `ipAddressHeaders` and `trustedProxies` are set. Entries cannot be corrected, so the API calls it `clientReportedIp`. VEL-511 must be done before VEL-517.
+- **The database owner can drop the triggers.** Stopping that needs the app to connect as a role with only INSERT and SELECT on `audit_entry`. That is a hosting decision (VEL-511).
 
 ### Known limits
 
@@ -81,9 +81,9 @@ Lumen is internal, with about 5 users. These are accepted, not fixed:
 
 - Accepting an invitation while a membership is added at the same moment answers 500, not 409. Both changes roll back.
 - On a role change through the API, a concurrent change can make the recorded `from` role stale. `make member CHANGE=yes` reads it with a row lock.
-- Break-glass sign-ins will look like Google sign-ins until LIT-14 records the sign-in method.
+- Break-glass sign-ins will look like Google sign-ins until VEL-520 records the sign-in method.
 - Sign-out and session expiry are not recorded. The ticket does not ask for them.
-- Refused sign-ins add entries that cannot be deleted for 7 years. Each needs a real Google round trip, and the rate limit bounds them once LIT-5 fixes the client IP.
+- Refused sign-ins add entries that cannot be deleted for 7 years. Each needs a real Google round trip, and the rate limit bounds them once VEL-511 fixes the client IP.
 - The sign-in gate writes its refusal on a second pool connection while Better Auth holds one. The rate limit makes pool exhaustion unlikely.
 
 ## Alternatives considered
@@ -104,4 +104,4 @@ Rejected. Most plugin routes run no transaction, so the hooks run after the writ
 
 - Plan §5.6 and §12: [plan.md](../plans/plan.md)
 - ADR-0003: [Workspaces on Better Auth's organization plugin](0003-workspaces-on-better-auth-organization-plugin.md)
-- LIT-13: https://linear.app/literad/issue/LIT-13
+- VEL-519: https://linear.app/velvet-tiger/issue/VEL-519

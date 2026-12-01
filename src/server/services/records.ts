@@ -90,9 +90,9 @@ import type { WriteOptions } from './writeCancellation.ts'
 import { writeRoute } from './writeRoute.ts'
 
 /**
- * The record engine (LIT-20): create, read, list, update, archive, restore
+ * The record engine (VEL-526): create, read, list, update, archive, restore
  * and hard-delete records of any type in the registry. Knows nothing about
- * HTTP: the REST routes (LIT-25) and the MCP tools (L2) call it.
+ * HTTP: the REST routes (VEL-531) and the MCP tools (L2) call it.
  *
  * Every call reads the caller's workspace scope first. A workspace outside
  * it, and a record in one, is `not_found`, exactly like one that does not
@@ -158,7 +158,7 @@ import { writeRoute } from './writeRoute.ts'
 
 /**
  * Who is acting, and from which surface. A signed-in person, or a workspace API
- * key (LIT-36). A key reaches only its own workspace, through the scope.
+ * key (VEL-542). A key reaches only its own workspace, through the scope.
  */
 export type RecordCaller = Caller
 
@@ -382,7 +382,7 @@ export interface OwnerCandidateView {
 
 /**
  * The most owner candidates one answer holds. Lumen's people fit many times
- * over. Past this, the picker needs search (LIT-32).
+ * over. Past this, the picker needs search (VEL-538).
  */
 export const OWNER_CANDIDATES_MAX = 1_000
 
@@ -443,7 +443,7 @@ export interface RecordService {
    * A create keyed by the caller: the same key with the same arguments within
    * 24 hours answers with the record it made, as the caller can see it now,
    * and writes nothing. The same key with other arguments is refused as
-   * `idempotency_key_reused`. API keys only, for now (LIT-25).
+   * `idempotency_key_reused`. API keys only, for now (VEL-531).
    */
   readonly createIdempotent: (
     caller: RecordCaller,
@@ -1143,7 +1143,7 @@ async function createRecordOnce(
     return refused('invalid_input', toRecordIssues(key.error, IDEMPOTENCY_KEY_PATH))
   }
 
-  // TODO(LIT-25): REST will take an Idempotency-Key header. A session has no credential id to key it by, so it needs one first.
+  // TODO(VEL-531): REST will take an Idempotency-Key header. A session has no credential id to key it by, so it needs one first.
   // An API key keys by its id; an OAuth grant by its connection's (ADR-0019).
   const credentialId = credentialIdOf(caller.actor)
 
@@ -1282,7 +1282,7 @@ async function createRecord(
   }
 
   if (writeRoute(caller, definition.name) !== 'direct') {
-    throw new Error(`Only direct writes exist until proposals (LIT-63); a create of ${definition.name} was routed elsewhere`)
+    throw new Error(`Only direct writes exist until proposals (VEL-569); a create of ${definition.name} was routed elsewhere`)
   }
 
   if (parsed.value.parentId !== undefined && definition.name !== PAGE_RECORD_TYPE) {
@@ -1816,7 +1816,7 @@ async function applyChange(
   const kept = new Set(view.tags.map((tag) => tag.id))
 
   if (writeRoute(caller, row.type) !== 'direct') {
-    throw new Error(`Only direct writes exist until proposals (LIT-63); a change to record ${row.id} was routed elsewhere`)
+    throw new Error(`Only direct writes exist until proposals (VEL-569); a change to record ${row.id} was routed elsewhere`)
   }
 
   const write = (): Promise<Committed<RecordView | null>> =>

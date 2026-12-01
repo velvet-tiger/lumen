@@ -24,7 +24,7 @@ export interface RevisionProvenance {
   readonly actorKind: RevisionActorKind
   /** Null for an actor with no account. */
   readonly actorAccountId: string | null
-  /** An API key or OAuth client, once those exist (LIT-36). */
+  /** An API key or OAuth client, once those exist (VEL-542). */
   readonly actorCredentialId: string | null
   readonly surface: RevisionSurface
   readonly summary: string | null

@@ -45,7 +45,7 @@ describe('serving the built UI', () => {
     expect(await response.text()).toContain('Lumen shell')
   })
 
-  it('refuses to let another site frame a page, the consent page included (LIT-44)', async () => {
+  it('refuses to let another site frame a page, the consent page included (VEL-550)', async () => {
     const response = await app().request('/connect?client_id=x')
 
     expect(response.headers.get('x-frame-options')).toBe('DENY')

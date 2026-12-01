@@ -12,7 +12,7 @@ import { writtenRecordAnswer } from './recordGet.ts'
 
 /**
  * `record_create`: makes a record through the record service's
- * `createIdempotent` (LIT-39, ADR-0018). It needs a change summary and
+ * `createIdempotent` (VEL-545, ADR-0018). It needs a change summary and
  * sources (decision 63), and an idempotency key, so a retry after a lost
  * answer makes nothing new. It answers with the record in record_get's
  * shape, and `replayed: true` when the key had already made it.

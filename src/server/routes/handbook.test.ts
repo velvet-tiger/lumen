@@ -13,7 +13,7 @@ import type { SignedInPerson, TestWorkspace } from '../testing/workspaces.ts'
 
 /**
  * The handbook routes, and Pages through the record routes, with the
- * production registry and real sign-in (LIT-27). Includes the draft checks
+ * production registry and real sign-in (VEL-533). Includes the draft checks
  * on every HTTP answer a viewer gets (ADR-0011).
  */
 
@@ -216,14 +216,14 @@ describe('POST /v1/workspaces/:slug/handbook/:id/move', () => {
   it('keeps the summary and sources of a move in the revision it makes', async () => {
     const w = await world('hb-route-move-provenance')
     const revision = await revisionOf(w, w.other)
-    const body = { parentId: null, summary: 'Moves it to the top', sources: ['LIT-21'] }
+    const body = { parentId: null, summary: 'Moves it to the top', sources: ['VEL-527'] }
     const response = await w.app.request(handbookPath(w.workspace.slug, `/${w.other}/move`), moveRequest(w.editor, body, revision))
 
     expect(response.status, await response.clone().text()).toBe(200)
     const revisions = z
       .object({ revisions: z.array(z.object({ revision: z.number(), summary: z.string().nullable(), sources: z.array(z.string()) })) })
       .parse(await (await w.app.request(`/v1/workspaces/${w.workspace.slug}/records/${w.other}/revisions`, as(w.editor))).json()).revisions
-    expect(revisions[0]).toEqual({ revision: revision + 1, summary: 'Moves it to the top', sources: ['LIT-21'] })
+    expect(revisions[0]).toEqual({ revision: revision + 1, summary: 'Moves it to the top', sources: ['VEL-527'] })
   })
 
   it('answers 428 without If-Match, 409 stale with the page, 403 to a viewer and 422 for a loop', async () => {

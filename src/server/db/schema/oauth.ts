@@ -5,7 +5,7 @@ import { session, user } from './auth.ts'
 import { workspace } from './workspaces.ts'
 
 /**
- * OAuth for MCP clients (LIT-44, ADR-0019).
+ * OAuth for MCP clients (VEL-550, ADR-0019).
  *
  * The `oauth_*` tables up to `oauth_client_assertion` belong to Better Auth's
  * OAuth provider plugin, pinned at 1.7.28 with `better-auth`. Their columns

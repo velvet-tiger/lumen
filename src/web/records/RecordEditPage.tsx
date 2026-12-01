@@ -615,7 +615,7 @@ function TagPicker({
 
 /**
  * The markdown body, with a preview. Pasting images is not built.
- * TODO(LIT-24): paste-to-upload images once attachments exist.
+ * TODO(VEL-530): paste-to-upload images once attachments exist.
  */
 function BodyEditor({
   body,

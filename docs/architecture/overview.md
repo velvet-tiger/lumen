@@ -11,7 +11,7 @@ related:
 
 # Architecture overview
 
-**Status: proposed.** Only the scaffold is built (LIT-9): the service, the worker, the database connection and `/healthz`. The rest of this page describes the target. Update it as the code lands, and mark anything still unbuilt.
+**Status: proposed.** Only the scaffold is built (VEL-515): the service, the worker, the database connection and `/healthz`. The rest of this page describes the target. Update it as the code lands, and mark anything still unbuilt.
 
 ## Shape
 
@@ -53,15 +53,15 @@ One service and one background worker, sharing a PostgreSQL database.
 
 | Layer | Proposal | Decided? |
 |---|---|---|
-| Language | TypeScript on Node | Proposed. Built in LIT-9 |
-| Server | Hono | Proposed. Built in LIT-9 |
-| Database | PostgreSQL with Drizzle | Proposed. Built in LIT-9 |
+| Language | TypeScript on Node | Proposed. Built in VEL-515 |
+| Server | Hono | Proposed. Built in VEL-515 |
+| Database | PostgreSQL with Drizzle | Proposed. Built in VEL-515 |
 | Record storage | One generic records table with typed JSON fields | Decided: decision 21, ADR-0006 |
-| Jobs | pg-boss | Proposed. Built in LIT-9 |
-| Auth | Better Auth | Open: D2, LIT-7 |
-| UI | React, Vite, React Router, Tailwind, shadcn/ui | Proposed. Built in LIT-9, with shadcn/ui added in LIT-17 |
+| Jobs | pg-boss | Proposed. Built in VEL-515 |
+| Auth | Better Auth | Open: D2, VEL-513 |
+| UI | React, Vite, React Router, Tailwind, shadcn/ui | Proposed. Built in VEL-515, with shadcn/ui added in VEL-523 |
 | MCP | Official TypeScript MCP SDK, Streamable HTTP | Proposed |
-| Tests | Vitest against real Postgres in Docker | Proposed. Built in LIT-9 |
-| Hosting and region | Render Singapore, Fly.io Sydney, or another Australian host | Open: D4, LIT-5 |
+| Tests | Vitest against real Postgres in Docker | Proposed. Built in VEL-515 |
+| Hosting and region | Render Singapore, Fly.io Sydney, or another Australian host | Open: D4, VEL-511 |
 
 The plan's §7 and §10 give the reasons.

@@ -26,7 +26,7 @@ import { shippedMcpTools } from './tools/shippedTools.ts'
 import { UNKNOWN_WORKSPACE_MESSAGE } from './workspaceArgument.ts'
 
 /**
- * The MCP endpoint over HTTP against real Postgres (LIT-37, ADR-0016): the
+ * The MCP endpoint over HTTP against real Postgres (VEL-543, ADR-0016): the
  * Origin check, the bearer challenge, the methods and bodies it refuses, the
  * log line for each tool call, workspace-scoped tools, and a whole exchange
  * from `initialize` to a `workspaces_list` call.
@@ -133,7 +133,7 @@ function mcpOnlyApp(tools: readonly McpTool[], logger: Logger = silentLogger, re
   return app
 }
 
-/** The challenges with the protected resource metadata and scopes (LIT-44, ADR-0019). */
+/** The challenges with the protected resource metadata and scopes (VEL-550, ADR-0019). */
 const BARE_CHALLENGE = 'Bearer realm="lumen", resource_metadata="http://localhost/.well-known/oauth-protected-resource/mcp", scope="lumen:read lumen:write offline_access"'
 const INVALID_TOKEN_CHALLENGE = 'Bearer realm="lumen", error="invalid_token", resource_metadata="http://localhost/.well-known/oauth-protected-resource/mcp", scope="lumen:read lumen:write offline_access"'
 
@@ -141,7 +141,7 @@ function toolCallLines(lines: readonly string[]): readonly Record<string, unknow
   return lines.filter((line) => line.includes('"mcp tool call"')).map((line) => z.record(z.string(), z.unknown()).parse(JSON.parse(line)))
 }
 
-describe('the MCP endpoint refuses what it should (LIT-37)', () => {
+describe('the MCP endpoint refuses what it should (VEL-543)', () => {
   it('answers 401 with a Bearer challenge naming the resource metadata when no credential is sent', async () => {
     const response = await post(createTestApp(database.db, silentLogger), mcpHeaders())
 
@@ -257,7 +257,7 @@ describe('the MCP endpoint refuses what it should (LIT-37)', () => {
   })
 })
 
-describe('API keys of a person who lost access (LIT-37 review, ADR-0015)', () => {
+describe('API keys of a person who lost access (VEL-543 review, ADR-0015)', () => {
   it('refuses a revoked person’s key on /v1 and /mcp, and accepts it again once reinstated', async () => {
     const app = createTestApp(database.db, silentLogger)
     const team = await personInTwoWorkspaces('mcprevoked', ['editor', 'editor'], 'editor')
@@ -301,7 +301,7 @@ describe('API keys of a person who lost access (LIT-37 review, ADR-0015)', () =>
   })
 })
 
-describe('a whole MCP exchange with an API key (LIT-37)', () => {
+describe('a whole MCP exchange with an API key (VEL-543)', () => {
   it('initialises, lists workspaces_list, and lists both workspaces at the key’s role', async () => {
     const recording = createRecordingLogger()
     const app = createTestApp(database.db, recording.logger)
@@ -386,7 +386,7 @@ function globalProbe(name: string, behaviour: 'ok' | 'refused' | 'throws' | 'slo
   })
 }
 
-describe('the tool runner (LIT-37)', () => {
+describe('the tool runner (VEL-543)', () => {
   it('gives tools the key’s actor on the mcp surface', async () => {
     const { key, secret, person } = await personInTwoWorkspaces('mcpcaller', ['editor', 'editor'], 'editor')
     const seen: Caller[] = []
@@ -452,7 +452,7 @@ describe('the tool runner (LIT-37)', () => {
     expect(toolCallLines(recording.lines)).toMatchObject([{ tool: 'slow', outcome: 'timeout' }])
   })
 
-  it('ships the workspace, read and write tools, and no search until LIT-32', () => {
+  it('ships the workspace, read and write tools, and no search until VEL-538', () => {
     const services = {
       workspaces: { listForActor: () => Promise.resolve([]) },
       registry: RECORD_TYPES,
@@ -474,7 +474,7 @@ describe('the tool runner (LIT-37)', () => {
       'link_create',
       'link_delete',
     ])
-    // Every write tool counts against the write limit (LIT-43), and every read tool does not.
+    // Every write tool counts against the write limit (VEL-549), and every read tool does not.
     expect(shippedMcpTools(services).filter((tool) => !tool.readOnly).map((tool) => tool.name)).toEqual([
       'record_create',
       'record_update',
@@ -485,7 +485,7 @@ describe('the tool runner (LIT-37)', () => {
   })
 })
 
-describe('a workspace-scoped tool (LIT-37, ADR-0016)', () => {
+describe('a workspace-scoped tool (VEL-543, ADR-0016)', () => {
   /** A test-only workspace tool that records the workspace it was given. */
   function workspaceProbe(seen: WorkspaceView[]): McpTool {
     return defineMcpTool({
@@ -561,7 +561,7 @@ function levelsOf(lines: readonly string[]): readonly string[] {
   return lines.map((line) => z.object({ level: z.string() }).parse(JSON.parse(line)).level)
 }
 
-describe('LIT-37 review round 2', () => {
+describe('VEL-543 review round 2', () => {
   it('refuses a stranger before reading any of a large chunked body', async () => {
     const app = createTestApp(database.db, silentLogger)
     const unauthenticated = countedStream(MCP_REQUEST_MAX_BYTES + 1024 * 1024)

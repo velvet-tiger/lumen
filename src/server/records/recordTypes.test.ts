@@ -45,18 +45,18 @@ describe('the record type registry', () => {
     expect(listed[0]).not.toHaveProperty('fields')
   })
 
-  it('runs in production with Project, Person, Vendor, System and Page (LIT-29, LIT-31, LIT-28, LIT-30, LIT-27)', () => {
+  it('runs in production with Project, Person, Vendor, System and Page (VEL-535, VEL-537, VEL-534, VEL-536, VEL-533)', () => {
     expect(listRecordTypes(RECORD_TYPES).map((type) => type.name)).toEqual(['project', 'person', 'vendor', 'system', 'page'])
   })
 
-  it('gives every production type a description, which agents choose a type from (LIT-38)', () => {
+  it('gives every production type a description, which agents choose a type from (VEL-544)', () => {
     for (const type of listRecordTypes(RECORD_TYPES)) {
       expect(type.description.trim(), type.name).not.toBe('')
       expect(type.description.length, type.name).toBeLessThanOrEqual(TYPE_DESCRIPTION_MAX_CHARACTERS)
     }
   })
 
-  it('refuses a blank description, one with spaces at either end, or one too long (LIT-38)', () => {
+  it('refuses a blank description, one with spaces at either end, or one too long (VEL-544)', () => {
     const build = (description: string) => () => createRecordTypeRegistry([{ ...TEST_PERSON_TYPE, description }])
 
     expect(build('')).toThrow(InvalidRecordTypeError)

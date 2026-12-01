@@ -9,7 +9,7 @@ describe('actorLabel', () => {
     expect(actorLabel({ kind: 'oauth_grant', accountId: 'a-1', name: 'Sam Example', credential: null })).toBe('Sam Example (connected app)')
   })
 
-  it('names the API key an account acted through, or says it was deleted (LIT-39)', () => {
+  it('names the API key an account acted through, or says it was deleted (VEL-545)', () => {
     const key = { kind: 'api_key', accountId: 'a-1', name: 'Sam Example' }
 
     expect(actorLabel({ ...key, credential: { name: 'Laptop agent', deleted: false } })).toBe('Sam Example, via key Laptop agent')
@@ -34,6 +34,6 @@ describe('isLinkSource', () => {
     expect(isLinkSource('http://example.com/a')).toBe(true)
     expect(isLinkSource('javascript:alert(1)')).toBe(false)
     expect(isLinkSource('docs/plans/plan.md')).toBe(false)
-    expect(isLinkSource('LIT-21')).toBe(false)
+    expect(isLinkSource('VEL-527')).toBe(false)
   })
 })

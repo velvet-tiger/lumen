@@ -36,7 +36,7 @@ import type { WriteOptions } from './writeCancellation.ts'
 import { writeRoute } from './writeRoute.ts'
 
 /**
- * Links between records (LIT-22, plan §5.4, ADR-0008). Knows nothing about
+ * Links between records (VEL-528, plan §5.4, ADR-0008). Knows nothing about
  * HTTP: the REST routes and, later, the MCP tools call it.
  *
  * A link goes from a source record to a target record, with a kind the
@@ -172,7 +172,7 @@ export interface LinkTargets {
 /** The most links, or owned records, one list holds. Past this, the answer says it is cut short. */
 export const LINKS_LIST_MAX = 500
 
-/** The most link targets one answer holds, as for owner candidates. Past this, the picker needs search (LIT-32). */
+/** The most link targets one answer holds, as for owner candidates. Past this, the picker needs search (VEL-538). */
 export const LINK_TARGETS_MAX = 1_000
 
 /** How an owner link reads at each end. Owners are not declared in the registry (`OWNED_BY_LINK_KIND`). */
@@ -202,7 +202,7 @@ export interface LinkService {
   ) => Promise<LinkOutcome<null>>
   /** Current records of a type in every workspace the caller reaches, by workspace name, then title. */
   readonly listTargets: (caller: RecordCaller, type: string) => Promise<LinkOutcome<LinkTargets>>
-  /** The links made and removed from or to a record the caller can see, newest first (LIT-75). */
+  /** The links made and removed from or to a record the caller can see, newest first (VEL-581). */
   readonly listChanges: (caller: RecordCaller, workspaceSlug: string, recordId: string, input?: ListLinkChangesInput) => Promise<LinkOutcome<LinkChangePage>>
 }
 
@@ -653,7 +653,7 @@ async function createLink(
   const { reached, target, declared, note, provenance } = prepared.value
 
   if (writeRoute(caller, reached.record.type) !== 'direct') {
-    throw new Error(`Only direct writes exist until proposals (LIT-63); a link from record ${reached.record.id} was routed elsewhere`)
+    throw new Error(`Only direct writes exist until proposals (VEL-569); a link from record ${reached.record.id} was routed elsewhere`)
   }
 
   const write = (): Promise<Committed<LinkRow>> =>
@@ -767,7 +767,7 @@ async function removeLink(
   }
 
   if (writeRoute(caller, record.type) !== 'direct') {
-    throw new Error(`Only direct writes exist until proposals (LIT-63); a link removal from record ${record.id} was routed elsewhere`)
+    throw new Error(`Only direct writes exist until proposals (VEL-569); a link removal from record ${record.id} was routed elsewhere`)
   }
 
   const write = (): Promise<Committed<LinkRow>> => db.transaction(async (tx): Promise<Committed<LinkRow>> => {

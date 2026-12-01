@@ -10,7 +10,7 @@ import { recordCaller } from '../testing/records.ts'
 import { createTestWorkspace, addMembership, signInPerson } from '../testing/workspaces.ts'
 
 /**
- * LIT-36, ADR-0015: the API key plugin as Lumen configures it, against real
+ * VEL-542, ADR-0015: the API key plugin as Lumen configures it, against real
  * Postgres. These tests pin what the design rests on: a key's secret is stored
  * hashed, a key verifies to the person it belongs to, a disabled or deleted key
  * is refused on its next check, a key has no request limit, and the plugin's

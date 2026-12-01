@@ -15,7 +15,7 @@ import { idSchema, invalidRequest, noStore, readBody, requireSameOriginForCookie
 import { WORKSPACES_PATH } from './workspaces.ts'
 
 /**
- * Link routes: thin adapters over `services/links.ts` (LIT-22, ADR-0008).
+ * Link routes: thin adapters over `services/links.ts` (VEL-528, ADR-0008).
  *
  *   GET    /v1/workspaces/:slug/records/:id/links            every link touching the record, both ways
  *   POST   /v1/workspaces/:slug/records/:id/links            link the record to another
@@ -31,7 +31,7 @@ import { WORKSPACES_PATH } from './workspaces.ts'
  *
  * A create, and a removal's optional JSON body, may carry `summary` and
  * `sources`, which the link's change row keeps (ADR-0018). The link changes
- * route shows them (LIT-75). A change made from a record the caller cannot
+ * route shows them (VEL-581). A change made from a record the caller cannot
  * see has no `provenance`.
  */
 

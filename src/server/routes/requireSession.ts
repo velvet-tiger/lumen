@@ -17,7 +17,7 @@ import { refusesCookieChange } from './requestRules.ts'
  *
  * Two guards. `requireSession` accepts only a signed-in person's session
  * cookie, and it is the default for every route a person alone reaches.
- * `requireCaller` also accepts a workspace API key (LIT-36), in an
+ * `requireCaller` also accepts a workspace API key (VEL-542), in an
  * `Authorization: Bearer` header. Only the record, link, tag and handbook
  * routes use it, so a key reaches nothing else.
  *
@@ -27,7 +27,7 @@ import { refusesCookieChange } from './requestRules.ts'
  * session cookies, and answers 401.
  *
  * Both guards then count the request against its credential's limits
- * (LIT-43). A refused or missing credential has already had its 401, so only a
+ * (VEL-549). A refused or missing credential has already had its 401, so only a
  * proved credential is counted. The guards run once per request, so a request
  * is counted once.
  */
@@ -37,7 +37,7 @@ export interface SessionCheckDependencies {
   readonly access: SessionAccessRules
   readonly logger: Logger
   readonly apiKeys: Pick<ApiKeyService, 'authenticate'>
-  /** Per-credential request limits (LIT-43). */
+  /** Per-credential request limits (VEL-549). */
   readonly rateLimits: RateLimiting
   /** Lumen's public origin. A cookie change from any other origin is not counted. */
   readonly publicOrigin: string
@@ -187,7 +187,7 @@ export function bearerSecret(authorization: string): string | null {
 
 /**
  * Lets the request through with either a live session cookie or a workspace
- * API key (LIT-36). A request that carries an Authorization header is judged
+ * API key (VEL-542). A request that carries an Authorization header is judged
  * by that header alone: a refused key is not retried as a cookie.
  */
 export function requireCaller(dependencies: SessionCheckDependencies): MiddlewareHandler<{ Variables: SessionVariables }> {

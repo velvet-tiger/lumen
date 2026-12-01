@@ -55,7 +55,7 @@ export function SessionRoot() {
   // Better Auth sends a refused sign-in back here with `?error=<code>`.
   const [searchParams] = useSearchParams()
   const location = useLocation()
-  // On the consent page, sign-in carries the client's signed request through Google and back (LIT-44).
+  // On the consent page, sign-in carries the client's signed request through Google and back (VEL-550).
   const oauthQuery = location.pathname === CONNECT_PAGE_PATH ? (oauthQueryFrom(location.search) ?? undefined) : undefined
   const refusal = signInErrorMessage(searchParams.get('error'))
   const [state, setState] = useState<SessionState>({ kind: 'loading' })

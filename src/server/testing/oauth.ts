@@ -9,7 +9,7 @@ import type { SignedInPerson } from './workspaces.ts'
 import { as } from './workspaces.ts'
 
 /**
- * An MCP client's side of OAuth (LIT-44) for tests: register, authorise with
+ * An MCP client's side of OAuth (VEL-550) for tests: register, authorise with
  * PKCE, approve on the consent route, swap the code for tokens. Every step
  * goes through the real routes and the real plugin.
  */

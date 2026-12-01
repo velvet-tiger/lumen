@@ -15,7 +15,7 @@ import type { RecordSort } from './recordSorts.ts'
  *
  * The registry is the one source for validation, the links each type may
  * make, the OpenAPI document
- * (LIT-25) and the MCP tools `types_list` and `type_describe` (L2).
+ * (VEL-531) and the MCP tools `types_list` and `type_describe` (L2).
  */
 
 /** A value JSON can hold. `fields` is stored as JSONB, so a type's fields must be made of these. */

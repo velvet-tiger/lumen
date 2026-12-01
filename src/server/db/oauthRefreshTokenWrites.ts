@@ -5,7 +5,7 @@ import { oauthRefreshToken } from './schema/index.ts'
 
 /**
  * Clears the refresh rotation answers whose replay window ended before
- * `cutoff` (LIT-44, ADR-0019). On each rotation the OAuth plugin stores its
+ * `cutoff` (VEL-550, ADR-0019). On each rotation the OAuth plugin stores its
  * whole answer, the new access and refresh tokens included, encrypted with
  * the auth secret, on the old refresh token row, so a retry within the
  * window gets the same answer. It never clears it. Lumen keeps tokens only

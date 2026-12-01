@@ -15,7 +15,7 @@ related:
 
 ## Status
 
-Accepted on 2026-12-01 (LIT-43). The limits and the audit rule are owner decisions.
+Accepted on 2026-12-01 (VEL-549). The limits and the audit rule are owner decisions.
 
 ## Context
 
@@ -27,7 +27,7 @@ Lumen has about five users and runs as one service instance. Better Auth already
 
 Lumen counts requests per credential, in process memory, over a fixed one-minute window (`src/server/rateLimit/`).
 
-- **The credential.** An API key counts by its key id. A signed-in person counts by account id, across all their sessions. An OAuth grant will count by its grant (LIT-44).
+- **The credential.** An API key counts by its key id. A signed-in person counts by account id, across all their sessions. An OAuth grant will count by its grant (VEL-550).
 - **Two limits.** Every request counts against the request limit. A write also counts against the tighter write limit. On `/v1` a write is any method other than GET, HEAD or OPTIONS. On `/mcp` a write is a `tools/call` for a tool that is not read-only.
 
 | Credential | Requests a minute | Writes a minute |
@@ -57,7 +57,7 @@ Lumen counts requests per credential, in process memory, over a fixed one-minute
 
 ### Risks
 
-- A second instance would count separately, so each limit would multiply by the number of instances. Revisit when Lumen runs more than one instance (LIT-5).
+- A second instance would count separately, so each limit would multiply by the number of instances. Revisit when Lumen runs more than one instance (VEL-511).
 - A bad bearer token is refused before the limiter runs, so these limits do not slow down someone guessing tokens. Per-IP limits for unauthenticated requests are not part of this decision.
 
 ## Alternatives considered
@@ -77,4 +77,4 @@ A looping agent would fill the audit log. The log is append-only (ADR-0004), so 
 ## References
 
 - Plan §9.1 "Guardrails"
-- LIT-43, LIT-44
+- VEL-549, VEL-550

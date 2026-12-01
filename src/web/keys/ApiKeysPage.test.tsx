@@ -73,7 +73,7 @@ describe('the API keys page', () => {
     })
     const { user } = renderApp(fakeSessionSource({ session: ownerSession }), '/account/api-keys')
     const panel = within(await screen.findByRole('region', { name: 'Your keys' }))
-    // A key's name is shown in record history (LIT-39), so the screen says so before one is named.
+    // A key's name is shown in record history (VEL-545), so the screen says so before one is named.
     expect(panel.getByText('Colleagues who can read a record will see the key’s name in its history.')).toBeInTheDocument()
 
     await user.type(panel.getByRole('textbox', { name: 'Key name' }), 'Nightly import')

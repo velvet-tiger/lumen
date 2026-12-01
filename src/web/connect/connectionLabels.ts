@@ -3,7 +3,7 @@ import { formatDate } from '../workspace/labels.ts'
 
 /**
  * How a connection is named on screen, on Connected apps and on the consent
- * page alike (LIT-44): the app, its access, its workspaces and when it was
+ * page alike (VEL-550): the app, its access, its workspaces and when it was
  * made, so two connections to one app can be told apart. The consent page
  * names the app by its host, as its heading does, since a client's name is
  * only what it says it is (ADR-0019); Connected apps uses the name.

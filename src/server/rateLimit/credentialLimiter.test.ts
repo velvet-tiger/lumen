@@ -3,7 +3,7 @@ import { describe, expect, it } from 'vitest'
 import { CREDENTIAL_RATE_LIMITS, RATE_LIMIT_WINDOW_MS, createCredentialLimiter, createInspectableCredentialLimiter } from './credentialLimiter.ts'
 import type { Credential, CredentialLimitTable, LimitDecision } from './credentialLimiter.ts'
 
-/** The per-credential counter (LIT-43), with a fake clock. */
+/** The per-credential counter (VEL-549), with a fake clock. */
 
 const SMALL_LIMITS: CredentialLimitTable = {
   api_key: { requests: 3, writes: 2 },

@@ -182,7 +182,7 @@ describe('making, reading and removing a link', () => {
     expect(await again.json()).toEqual({ error: 'not_found' })
   })
 
-  it('keeps a summary and sources sent with a create or a removal, and refuses a removal body of the wrong shape (LIT-39)', async () => {
+  it('keeps a summary and sources sent with a create or a removal, and refuses a removal body of the wrong shape (VEL-545)', async () => {
     const w = await world('link-provenance')
     const provenance = { summary: 'They share a backup plan', sources: ['https://example.com/backups'] }
     const created = await w.app.request(
@@ -197,14 +197,14 @@ describe('making, reading and removing a link', () => {
     expect(wrongShape.status).toBe(400)
     expect(await wrongShape.json()).toEqual({ error: 'invalid_request' })
 
-    const removed = await w.app.request(linkPath, as(w.editor, { method: 'DELETE', body: { summary: 'Not related after all', sources: ['LIT-39'] } }))
+    const removed = await w.app.request(linkPath, as(w.editor, { method: 'DELETE', body: { summary: 'Not related after all', sources: ['VEL-545'] } }))
     expect(removed.status).toBe(204)
 
     const rows = await database.db.select().from(recordLinkChange).where(eq(recordLinkChange.linkId, link.id ?? ''))
     expect(rows.map((row) => [row.action, row.surface, row.summary, row.sources]).sort()).toEqual(
       [
         ['created', 'ui', provenance.summary, provenance.sources],
-        ['deleted', 'ui', 'Not related after all', ['LIT-39']],
+        ['deleted', 'ui', 'Not related after all', ['VEL-545']],
       ].sort(),
     )
   })
@@ -266,7 +266,7 @@ describe('link refusals', () => {
     expect(await response.json()).toEqual({ error: 'too_large' })
   })
 
-  it('accepts the most provenance a write may carry, on a create and a removal, in three-byte characters (LIT-39)', async () => {
+  it('accepts the most provenance a write may carry, on a create and a removal, in three-byte characters (VEL-545)', async () => {
     const w = await world('link-max-provenance')
     // '€' is three bytes in UTF-8: the largest of these bodies is well over the old 16 KiB limit.
     const provenance = {
@@ -358,7 +358,7 @@ describe('link targets', () => {
   })
 })
 
-describe('link changes (LIT-75)', () => {
+describe('link changes (VEL-581)', () => {
   const changesSchema = z.object({
     changes: z.array(
       z
@@ -394,7 +394,7 @@ describe('link changes (LIT-75)', () => {
     const w = await world('link-changes-route', steppingClock())
     const made = await w.app.request(
       linksPath(w.workspace.slug, w.noteA),
-      as(w.cross, { method: 'POST', body: { targetId: w.noteB, kind: 'relates_to', summary: 'Same supplier', sources: ['LIT-75'] } }),
+      as(w.cross, { method: 'POST', body: { targetId: w.noteB, kind: 'relates_to', summary: 'Same supplier', sources: ['VEL-581'] } }),
     )
     expect(made.status).toBe(201)
     const linkId = createdLinkSchema.parse(await made.json()).link.id ?? ''
@@ -418,7 +418,7 @@ describe('link changes (LIT-75)', () => {
       actor: { kind: 'account', accountId: w.cross.accountId, name: expect.any(String), credential: null },
       surface: 'ui',
       summary: 'Same supplier',
-      sources: ['LIT-75'],
+      sources: ['VEL-581'],
     })
 
     const first = changesSchema.parse(await (await w.app.request(changesPath(w.workspace.slug, w.noteA, '?limit=1'), as(w.viewer))).json())

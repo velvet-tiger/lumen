@@ -152,7 +152,7 @@ interface ScopeRow {
   readonly id: string
   readonly slug: string
   readonly name: string
-  /** Null only for a key whose creating transaction has not committed (LIT-36). Such a row reaches nothing. */
+  /** Null only for a key whose creating transaction has not committed (VEL-542). Such a row reaches nothing. */
   readonly role: string | null
 }
 
@@ -374,7 +374,7 @@ export function linksTouching(scope: WorkspaceScope, seen: VisibleRecord): SQL {
 }
 
 /**
- * The link changes touching a visible record (LIT-75, ADR-0018), on
+ * The link changes touching a visible record (VEL-581, ADR-0018), on
  * `record_link_change`: the same exception as `linksTouching`, for links
  * that were made or removed. A row for a link from another record is in that
  * record's workspace, which may be outside the caller's scope. A query under
@@ -412,7 +412,7 @@ export function farEndNotHiddenInScope(scope: WorkspaceScope): SQL {
 
 /**
  * For a link change's far end, joined with a left join so a far end that no
- * longer exists comes back with a null id (LIT-75). Leaves out a far end
+ * longer exists comes back with a null id (VEL-581). Leaves out a far end
  * hidden in the caller's own workspace, as `farEndNotHiddenInScope` does.
  *
  * A far end that no longer exists is shown only to a caller who is editor or

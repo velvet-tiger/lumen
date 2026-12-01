@@ -15,7 +15,7 @@ related:
 
 ## Status
 
-Accepted with the LIT-15 plan approval, 2026-11-28. It builds on ADR-0002, which is still provisional. If D2 (LIT-7) picks another auth library, this decision is revisited with it.
+Accepted with the VEL-521 plan approval, 2026-11-28. It builds on ADR-0002, which is still provisional. If D2 (VEL-513) picks another auth library, this decision is revisited with it.
 
 ## Context
 
@@ -38,8 +38,8 @@ Use the plugin as the engine. Lumen owns the surface.
 - **Revoking access keeps the row.** `make revoke` marks the sign-in invitation revoked (`invitation.revoked_at`) and ends every session. Sign-in and the per-request re-check treat a revoked invitation as no invitation. Inviting the address again, to sign in or to a workspace, is refused (409 `revoked`) and never clears it. Only `make reinstate` does, and the person gets back exactly the memberships they had. Deleting the row instead, as the first version of the README said, would let any workspace owner's invitation restore those memberships.
 - **Creating workspaces.** `allowUserToCreateOrganization` returns true only for platform admins (Lumen's `platform_admin` table). Lumen does not call the plugin's create, though. A platform admin creates and renames workspaces through `/v1/admin`, which writes the workspace row directly and adds the first owner through the plugin (ADR-0005). `make seed` writes the three starting workspaces straight into the table too.
 - **Two invitations.** Inviting someone to a workspace also creates their sign-in invitation, in the same service call. The sign-in gate is unchanged. The workspace invitation is created first, and the sign-in invitation only once that succeeds, so a refused invitation leaves nothing behind. If the second write fails, a retry finds the pending workspace invitation, writes the sign-in invitation (idempotent) and returns the same invitation with 200. A pending invitation with a different role answers 409. A partial unique index allows one pending invitation per address per workspace. The plugin leaves an expired invitation "pending", so the service cancels it before inviting the address again.
-- **Cancelling.** Cancelling a workspace invitation also deletes the person's sign-in invitation, but only when the canceller sent it, it was never accepted, is not revoked, and the address has no other live workspace invitation and no membership (the first condition since LIT-16, ADR-0005).
-- **Changes made with a session cookie must come from Lumen's own origin.** The workspace routes refuse a POST, PUT or DELETE authenticated by the session cookie whose `Origin` is missing, `null` or another site. GET, HEAD and OPTIONS are reads. A future API-key credential (LIT-36) skips the check, because browsers do not send it on their own.
+- **Cancelling.** Cancelling a workspace invitation also deletes the person's sign-in invitation, but only when the canceller sent it, it was never accepted, is not revoked, and the address has no other live workspace invitation and no membership (the first condition since VEL-522, ADR-0005).
+- **Changes made with a session cookie must come from Lumen's own origin.** The workspace routes refuse a POST, PUT or DELETE authenticated by the session cookie whose `Origin` is missing, `null` or another site. GET, HEAD and OPTIONS are reads. A future API-key credential (VEL-542) skips the check, because browsers do not send it on their own.
 - **Names come from Google.** Better Auth's `/update-user` is in `disabledPaths` too, so a member cannot set a display name that others then see.
 - **Limits.** Lumen keeps the plugin's defaults: 100 members and 100 pending invitations per workspace. About 5 people use Lumen (plan §3). Reaching either answers 409 `limit_reached`.
 - **The platform admin sees no workspace content without a membership.** Scope comes only from memberships.
@@ -56,7 +56,7 @@ Verified against the installed package (`node_modules/better-auth/dist/plugins/o
   - Without the constraints, `admin` and `member` were stored by all three calls. With them, all three are refused, and so is `owner,editor`. Test: `workspacePlugin.test.ts`.
 - **Types and runtime differ.** The plugin's TypeScript types for `createInvitation` and `addMember` already refuse `admin`. Its types for `updateMemberRole` accept any string. The runtime accepts the defaults everywhere.
 - **Stored default roles grant nothing.** Permission checks use only the custom roles (`has-permission.mjs:25`). So a stored `admin` would have granted no permission, but it would still have been shown as a role.
-- **Invitation lifetime is 48 hours by default** (`invitationExpiresIn`, 172800 seconds, `adapter.mjs:738`). Lumen sets it to seven days (LIT-16, `WORKSPACE_INVITATION_LIFETIME_SECONDS`). Measured in a test.
+- **Invitation lifetime is 48 hours by default** (`invitationExpiresIn`, 172800 seconds, `adapter.mjs:738`). Lumen sets it to seven days (VEL-522, `WORKSPACE_INVITATION_LIFETIME_SECONDS`). Measured in a test.
 - **The platform admin check applies only to calls with a session.** A server-side `createOrganization` with `userId` and no session is a "system action" that skips `allowUserToCreateOrganization` (`routes/crud-org.mjs`). Only trusted server code can make one, because the HTTP path is closed.
 - **The plugin's own last-owner check is partial.** It refuses to remove the last owner. On a role change it checks only when an owner demotes themselves (`routes/crud-members.mjs:284-298`). Lumen's service checks every removal and demotion of the last owner.
 - **The plugin tolerates a null inviter.** `workspace_invitation.inviter_id` is nullable with `ON DELETE SET NULL`, so deleting the inviter's account keeps the invitation. The plugin reads `inviterId` only in get-invitation, a closed path. Accepting an invitation whose inviter was deleted works (test in `routes/workspaces.test.ts`).
@@ -81,8 +81,8 @@ Assumed, not verified:
 - Two invitation tables: Lumen's sign-in `invitation` and the plugin's `workspace_invitation`.
 - The plugin's error codes are mapped by hand. A new code in a later version is rethrown, and fails the request as a 500, until it is mapped.
 - `make member` changes an existing role only with `CHANGE=yes` (`--change-role`). That write bypasses the plugin, because the plugin's role change needs an owner's session. The role constraint and the owner trigger still hold. It is the recovery path when no owner can use the API. An explicit flag was chosen over "only when the workspace has no owner", because the trigger means that state cannot arise for a workspace with members, so that path could never be tested.
-- Revocation is a platform admin's step, on the admin screens or at the command line (LIT-16, ADR-0005).
-- Workspace changes are recorded in the audit log, in the same transaction (LIT-13, ADR-0004). The audit log holds invitees' addresses. The log stream carries ids only.
+- Revocation is a platform admin's step, on the admin screens or at the command line (VEL-522, ADR-0005).
+- Workspace changes are recorded in the audit log, in the same transaction (VEL-519, ADR-0004). The audit log holds invitees' addresses. The log stream carries ids only.
 
 ### Risks
 
@@ -94,7 +94,7 @@ Assumed, not verified:
 Lumen is internal, with about 5 users. These edge cases are accepted, not fixed:
 
 - The trigger requires an owner only while a workspace has members. If the only two members are both owners and remove each other at the same moment, the workspace is left empty. `make member EMAIL=… WORKSPACE=… ROLE=owner` adds an owner again.
-- Inviting a revoked address answers 409 `revoked`, so any workspace owner can tell that an address's access was revoked. Reviewed with the admin screens (LIT-16) and kept: the owner needs to know why the invitation failed, and only a platform admin can reinstate.
+- Inviting a revoked address answers 409 `revoked`, so any workspace owner can tell that an address's access was revoked. Reviewed with the admin screens (VEL-522) and kept: the owner needs to know why the invitation failed, and only a platform admin can reinstate.
 
 ## Alternatives considered
 
@@ -114,5 +114,5 @@ Rejected by the owner in favour of a database constraint, which holds for every 
 
 - Plan §3 and §5.4: [plan.md](../plans/plan.md)
 - ADR-0002: [Better Auth as the auth library (provisional)](0002-better-auth-provisional.md)
-- LIT-15: https://linear.app/literad/issue/LIT-15
+- VEL-521: https://linear.app/velvet-tiger/issue/VEL-521
 - Better Auth 1.7.28 source, `node_modules/better-auth/dist/plugins/organization/`

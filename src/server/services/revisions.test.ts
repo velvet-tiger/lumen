@@ -22,7 +22,7 @@ import { createTagService } from './tags.ts'
 import type { AccountRecordCaller } from '../testing/records.ts'
 
 /**
- * Revisions (LIT-21, ADR-0013): every write keeps exactly one full copy of
+ * Revisions (VEL-527, ADR-0013): every write keeps exactly one full copy of
  * the record, with who made it, where from, a summary and sources; history
  * reads follow the record's reach, and hide draft-era revisions from
  * viewers; a revert restores an earlier copy through the same checks as an
@@ -69,7 +69,7 @@ describe('every write keeps one revision', () => {
     const created = okValue(await records().create(t.editor, t.workspace.slug, testNote(t, { tagIds: [legal], summary: '  First draft  ', sources: ['https://example.com/a'] })))
     okValue(await records().update(t.editor, t.workspace.slug, created.id, { expectedRevision: 1, changes: { body: 'v2', tagIds: [] } }))
     okValue(await records().archive(t.owner, t.workspace.slug, created.id, { expectedRevision: 2, summary: 'No longer used' }))
-    okValue(await records().restore(t.owner, t.workspace.slug, created.id, { expectedRevision: 3, sources: ['LIT-21'] }))
+    okValue(await records().restore(t.owner, t.workspace.slug, created.id, { expectedRevision: 3, sources: ['VEL-527'] }))
 
     const rows = await storedRevisions(created.id)
 
@@ -95,7 +95,7 @@ describe('every write keeps one revision', () => {
     })
     expect(rows[1]).toMatchObject({ body: 'v2', tags: [], summary: null, sources: [] })
     expect(rows[2]).toMatchObject({ archived: true, actorAccountId: t.owner.actor.account.id, summary: 'No longer used' })
-    expect(rows[3]).toMatchObject({ archived: false, sources: ['LIT-21'] })
+    expect(rows[3]).toMatchObject({ archived: false, sources: ['VEL-527'] })
     expect(rows[0]?.createdAt.toISOString()).toBe(created.createdAt.toISOString())
   })
 

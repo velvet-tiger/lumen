@@ -845,13 +845,13 @@ describe('the history', () => {
     expect(history.queryByRole('button', { name: 'Load more' })).toBeNull()
   })
 
-  it('names the API key a revision was made through, or says the key was deleted (LIT-39)', async () => {
+  it('names the API key a revision was made through, or says the key was deleted (VEL-545)', async () => {
     const api = widgetApi()
     const viaKey = (name: string | null, deleted: boolean) => ({ kind: 'api_key', accountId: 'account-1', name: 'Editor Person', credential: { name, deleted } })
     api.on('GET', '/v1/workspaces/alpha/records/w-1/revisions', () =>
       Response.json({
         revisions: [
-          revisionSummary(3, { actor: viaKey('Laptop agent', false), surface: 'mcp', summary: 'Adds the renewal date', sources: ['LIT-39'] }),
+          revisionSummary(3, { actor: viaKey('Laptop agent', false), surface: 'mcp', summary: 'Adds the renewal date', sources: ['VEL-545'] }),
           revisionSummary(2, { actor: viaKey(null, true), surface: 'mcp' }),
           revisionSummary(1),
         ],
@@ -866,7 +866,7 @@ describe('the history', () => {
     expect(third.getByText('Editor Person, via key Laptop agent')).toBeInTheDocument()
     expect(third.getByText('via MCP')).toBeInTheDocument()
     expect(third.getByText('Adds the renewal date')).toBeInTheDocument()
-    expect(within(third.getByRole('list', { name: 'Sources' })).getByText('LIT-39')).toBeInTheDocument()
+    expect(within(third.getByRole('list', { name: 'Sources' })).getByText('VEL-545')).toBeInTheDocument()
     expect(within(history.getByRole('listitem', { name: 'Revision 2' })).getByText('Editor Person, via a deleted key')).toBeInTheDocument()
     expect(within(history.getByRole('listitem', { name: 'Revision 1' })).getByText('Editor Person')).toBeInTheDocument()
   })
@@ -1025,11 +1025,11 @@ describe('the history', () => {
 
     const notes = within(await screen.findByRole('group', { name: 'About this change (optional)' }))
     await user.type(notes.getByRole('textbox', { name: 'Summary' }), 'Fixes the colour')
-    await user.type(notes.getByRole('textbox', { name: 'Sources' }), 'https://example.com/a{Enter}{Enter}  LIT-21  ')
+    await user.type(notes.getByRole('textbox', { name: 'Sources' }), 'https://example.com/a{Enter}{Enter}  VEL-527  ')
     await user.click(screen.getByRole('button', { name: 'Save' }))
 
     await waitFor(() => expect(api.sent('PATCH', '/v1/workspaces/alpha/records/w-1')).toHaveLength(1))
-    expect(api.sent('PATCH', '/v1/workspaces/alpha/records/w-1')[0]?.body).toMatchObject({ summary: 'Fixes the colour', sources: ['https://example.com/a', 'LIT-21'] })
+    expect(api.sent('PATCH', '/v1/workspaces/alpha/records/w-1')[0]?.body).toMatchObject({ summary: 'Fixes the colour', sources: ['https://example.com/a', 'VEL-527'] })
   })
 
   it('sends no summary or sources when they are left empty', async () => {
@@ -1063,7 +1063,7 @@ describe('the history', () => {
   })
 })
 
-describe('link changes in the history (LIT-75)', () => {
+describe('link changes in the history (VEL-581)', () => {
   /** The list's own items, not the items of the source lists inside them. */
   function changeItems(list: HTMLElement): readonly HTMLElement[] {
     return [...list.children].filter((child): child is HTMLElement => child instanceof HTMLElement && child.tagName === 'LI')
@@ -1083,7 +1083,7 @@ describe('link changes in the history (LIT-75)', () => {
       direction: 'outgoing',
       createdAt: '2026-11-20T00:00:00.000Z',
       far: { deleted: false, restricted: false, id: 'w-2', workspace: alpha, type: 'test_widget', title: 'Second widget', status: 'open', archived: false },
-      provenance: { actor: byKey, surface: 'mcp', summary: 'Same supplier, per the contract', sources: ['https://example.com/contract', 'LIT-75'] },
+      provenance: { actor: byKey, surface: 'mcp', summary: 'Same supplier, per the contract', sources: ['https://example.com/contract', 'VEL-581'] },
       ...overrides,
     }
   }
@@ -1130,7 +1130,7 @@ describe('link changes in the history (LIT-75)', () => {
     expect(first.getByText('Same supplier, per the contract')).toBeInTheDocument()
     const sources = within(first.getByRole('list', { name: 'Sources' }))
     expect(sources.getByRole('link', { name: 'https://example.com/contract' })).toHaveAttribute('rel', 'noopener noreferrer')
-    expect(sources.getByText('LIT-75').closest('a')).toBeNull()
+    expect(sources.getByText('VEL-581').closest('a')).toBeNull()
 
     const second = within(unlinked as HTMLElement)
     expect(second.getByText('Unlinked')).toBeInTheDocument()

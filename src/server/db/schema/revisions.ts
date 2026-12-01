@@ -69,7 +69,7 @@ export const recordRevision = pgTable(
     tags: jsonb().notNull(),
     actorKind: text().notNull(),
     actorAccountId: text(),
-    // An API key or OAuth client id, once those exist (LIT-36, L2).
+    // An API key or OAuth client id, once those exist (VEL-542, L2).
     actorCredentialId: text(),
     surface: text().notNull(),
     summary: text(),

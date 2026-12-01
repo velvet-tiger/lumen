@@ -5,8 +5,8 @@ import type { WorkspaceRole } from './workspaceRole.ts'
 
 /**
  * Who is making a request: a signed-in person, one of that person's API keys
- * (LIT-36, ADR-0015), or an MCP client acting through the person's approval
- * (LIT-44, ADR-0019).
+ * (VEL-542, ADR-0015), or an MCP client acting through the person's approval
+ * (VEL-550, ADR-0019).
  *
  * A key acts for the person it belongs to. It reaches the workspaces that
  * person is in, at the lower of its own role and the person's role in each. An

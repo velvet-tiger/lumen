@@ -47,9 +47,9 @@ export interface AppDependencies {
   readonly sessionAccess: SessionAccessRules
   /** Workspaces, members and workspace invitations. */
   readonly workspaces: WorkspaceService
-  /** Workspace API keys: created by owners, checked on each request that carries one (LIT-36). */
+  /** Workspace API keys: created by owners, checked on each request that carries one (VEL-542). */
   readonly apiKeys: ApiKeyService
-  /** MCP clients a person connected with OAuth: consent, connected apps, and token checks on `/mcp` (LIT-44). */
+  /** MCP clients a person connected with OAuth: consent, connected apps, and token checks on `/mcp` (VEL-550). */
   readonly oauthConnections: OAuthConnectionService
   /** Reading the audit log. Writing it is part of each change, never a route. */
   readonly audit: AuditService
@@ -66,7 +66,7 @@ export interface AppDependencies {
   /** Each workspace's handbook tree. A Page's content changes through `records`. */
   readonly handbook: HandbookService
   /**
-   * Per-credential request limits on `/v1` and `/mcp` (LIT-43). Not on
+   * Per-credential request limits on `/v1` and `/mcp` (VEL-549). Not on
    * /healthz, and not on Better Auth's own paths, which have sign-in limits of
    * their own.
    */
@@ -142,7 +142,7 @@ export function createApp(dependencies: AppDependencies): Hono {
   // Better Auth routes its own paths: sign-in, the Google callback, sign-out,
   // and its session endpoints. The guard first ends any session whose access
   // was withdrawn, which Better Auth itself would still accept.
-  // Open client registration needs no sign-in, so its body is capped before Better Auth reads it (LIT-44).
+  // Open client registration needs no sign-in, so its body is capped before Better Auth reads it (VEL-550).
   app.use(`${AUTH_BASE_PATH}/oauth2/register`, bodyLimit({ maxSize: OAUTH_REGISTRATION_MAX_BYTES, onError: (c) => c.json({ error: 'invalid_client_metadata', error_description: 'The request is too large.' }, 413) }))
   // The token and revocation endpoints need no sign-in either, so their bodies are capped the same way.
   for (const path of ['oauth2/token', 'oauth2/revoke']) {

@@ -17,7 +17,7 @@ const apiKeyRoleSchema = z.enum(API_KEY_ROLES)
  * it is about nothing in particular.
  *
  * Details hold flat values only: strings, numbers, booleans and null. Email
- * addresses are allowed here (owner decision, LIT-13). The log stream carries
+ * addresses are allowed here (owner decision, VEL-519). The log stream carries
  * ids only.
  */
 
@@ -116,7 +116,7 @@ export const AUDIT_EVENTS = {
   },
   'workspace.member_removed': { target: 'account', details: z.object({ role: workspaceRoleSchema }).strict() },
 
-  // Record writes (LIT-20). The type and the revision the write made. Never
+  // Record writes (VEL-526). The type and the revision the write made. Never
   // the title, the slug, the fields or the body: a slug is usually made from
   // the title, which can be a person's name, and this log outlives a hard
   // delete. The target id names the record. A deleted record's entry is in
@@ -125,13 +125,13 @@ export const AUDIT_EVENTS = {
   'record.updated': { target: 'record', details: recordDetails },
   'record.archived': { target: 'record', details: recordDetails },
   'record.restored': { target: 'record', details: recordDetails },
-  // A revert (LIT-21, ADR-0013): `revision` is the new revision the revert
+  // A revert (VEL-527, ADR-0013): `revision` is the new revision the revert
   // made, `revertedFrom` the earlier one whose content it restored.
   'record.reverted': { target: 'record', details: recordDetails.extend({ revertedFrom: z.number().int().positive() }).strict() },
   // `links`: how many links touching the record the delete removed (ADR-0008).
   'record.deleted': { target: 'record', details: recordDetails.extend({ links: z.number().int().nonnegative() }).strict() },
 
-  // A handbook Page moved in its workspace's tree (LIT-27, ADR-0012): the
+  // A handbook Page moved in its workspace's tree (VEL-533, ADR-0012): the
   // revision the move made and the parent before and after, as ids, null
   // for the top of the tree. Never a title. The target id names the Page.
   'page.moved': {
@@ -141,13 +141,13 @@ export const AUDIT_EVENTS = {
       .strict(),
   },
 
-  // Links between records (LIT-22, ADR-0008). The kind and both ends' ids,
+  // Links between records (VEL-528, ADR-0008). The kind and both ends' ids,
   // never a title or the note. The entry is in the source record's
   // workspace, which the link belongs to. The target id names the link.
   'link.created': { target: 'record_link', details: linkDetails },
   'link.deleted': { target: 'record_link', details: linkDetails },
 
-  // A workspace's tags (LIT-23, ADR-0009). Nothing but the target id, which
+  // A workspace's tags (VEL-529, ADR-0009). Nothing but the target id, which
   // names the tag: like a record's title, a tag's name is left out of the log.
   // Putting a tag on a record, or taking it off, is a `record.updated`.
   'tag.created': { target: 'tag', details: z.object({}).strict() },
@@ -156,7 +156,7 @@ export const AUDIT_EVENTS = {
   'tag.restored': { target: 'tag', details: z.object({}).strict() },
   'tag.deleted': { target: 'tag', details: z.object({}).strict() },
 
-  // Workspace API keys (LIT-36). The target id is the key's id. The log never
+  // Workspace API keys (VEL-542). The target id is the key's id. The log never
   // holds the secret, the key's name or its hash, only the role, which is what
   // a reader needs to tell what the key could do.
   'api_key.created': { target: 'api_key', details: z.object({ role: apiKeyRoleSchema }).strict() },
@@ -165,7 +165,7 @@ export const AUDIT_EVENTS = {
   // same statement that sets `first_used_at` (services/apiKeys.ts).
   'api_key.first_used': { target: 'api_key', details: z.object({}).strict() },
 
-  // MCP clients connected with OAuth (LIT-44, ADR-0019). The target id is the
+  // MCP clients connected with OAuth (VEL-550, ADR-0019). The target id is the
   // connection's id, the person's approval of one client. Details hold the
   // client's id and, for an approval, the workspace ids ticked (comma-separated:
   // details hold flat values only) and the access level. Never a token.
@@ -181,7 +181,7 @@ export const AUDIT_EVENTS = {
   // The first request a token of the connection authenticates. Written once per connection.
   'oauth_grant.first_used': { target: 'oauth_connection', details: z.object({ clientId: z.string().min(1) }).strict() },
 
-  // A credential went over its request or write limit (LIT-43). The actor is
+  // A credential went over its request or write limit (VEL-549). The actor is
   // the credential. Written once per credential, per limit, per one-minute
   // window, on the first refused request, not on every refusal
   // (rateLimit/rateLimitRefusal.ts). The log has a line for each refusal.
@@ -208,9 +208,9 @@ export type AuditDetails<Action extends AuditAction> = z.input<(typeof AUDIT_EVE
 /** Who acted. Each kind matches one in `AUDIT_ACTOR_KINDS`, which the database checks. */
 export type AuditActor =
   | { readonly kind: 'account'; readonly accountId: string; readonly email: string }
-  /** A person's API key (LIT-36, ADR-0015). It acts for its person, whose id is recorded; the key's address is not. */
+  /** A person's API key (VEL-542, ADR-0015). It acts for its person, whose id is recorded; the key's address is not. */
   | { readonly kind: 'api_key'; readonly keyId: string; readonly accountId: string }
-  /** An MCP client acting through a person's approval (LIT-44, ADR-0019). The connection id is the credential. */
+  /** An MCP client acting through a person's approval (VEL-550, ADR-0019). The connection id is the credential. */
   | { readonly kind: 'oauth_grant'; readonly connectionId: string; readonly accountId: string }
   /** Someone at the command line. The `make` commands have no account. */
   | { readonly kind: 'operator' }

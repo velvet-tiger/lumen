@@ -22,7 +22,7 @@ import { createRecordService } from './records.ts'
 import type { CreateRecordInput, RecordService } from './records.ts'
 
 /**
- * The write safety LIT-39 adds to the record and link services: an abort
+ * The write safety VEL-545 adds to the record and link services: an abort
  * signal checked before commit, idempotency keys on create, and the
  * provenance of link changes in `record_link_change` with its trigger
  * (ADR-0018).
@@ -129,7 +129,7 @@ function keyIdOf(caller: Caller): string {
   return caller.actor.key.keyId
 }
 
-describe('an aborted signal (LIT-39)', () => {
+describe('an aborted signal (VEL-545)', () => {
   it('rolls back a create, an idempotent create, an update and an archive, writing nothing', async () => {
     const t = await createRecordTeam(database.db, 'abort-records')
     const agent = await editorKeyCaller(t)
@@ -158,7 +158,7 @@ describe('an aborted signal (LIT-39)', () => {
     expect((await auditEntriesAbout(database.db, kept.id)).map((entry) => entry.action)).toEqual(['record.created'])
   })
 
-  it('rolls back a create, an idempotent create, an update and an archive whose signal aborts at the last write (LIT-39)', async () => {
+  it('rolls back a create, an idempotent create, an update and an archive whose signal aborts at the last write (VEL-545)', async () => {
     const t = await createRecordTeam(database.db, 'abort-last-write')
     const agent = await editorKeyCaller(t)
     const atLastWrite = (): { readonly service: RecordService; readonly signal: AbortSignal } => {
@@ -196,7 +196,7 @@ describe('an aborted signal (LIT-39)', () => {
     expect(retried.replayed).toBe(false)
   })
 
-  it('rolls back a link create and a link removal whose signal aborts at the last write, with no link change and no audit entry (LIT-39)', async () => {
+  it('rolls back a link create and a link removal whose signal aborts at the last write, with no link change and no audit entry (VEL-545)', async () => {
     const t = await createRecordTeam(database.db, 'abort-links')
     const from = okValue(await records().create(t.editor, t.workspace.slug, testNote(t, { title: 'From' })))
     const to = okValue(await records().create(t.editor, t.workspace.slug, testNote(t, { title: 'To' })))
@@ -232,7 +232,7 @@ describe('an aborted signal (LIT-39)', () => {
   })
 })
 
-describe('idempotency keys on create (LIT-39, ADR-0018)', () => {
+describe('idempotency keys on create (VEL-545, ADR-0018)', () => {
   it('answers a repeat with the record it made, writing nothing, and refuses the key with other arguments', async () => {
     const t = await createRecordTeam(database.db, 'idem-repeat')
     const agent = await editorKeyCaller(t)
@@ -347,7 +347,7 @@ async function waitForKeyClaim(): Promise<void> {
   throw new Error('No create waited on the idempotency key within five seconds')
 }
 
-describe('link changes (LIT-39, ADR-0018)', () => {
+describe('link changes (VEL-545, ADR-0018)', () => {
   it('keeps who made and removed each link, from where, why and from what', async () => {
     const t = await createRecordTeam(database.db, 'linkchange-rows')
     const agent = await editorKeyCaller(t)
@@ -358,7 +358,7 @@ describe('link changes (LIT-39, ADR-0018)', () => {
     const viaRest = okValue(await links().create(t.editor, t.workspace.slug, from.id, { targetId: third.id, kind: 'relates_to' }))
     const viaMcp = okValue(await links().create(agent, t.workspace.slug, from.id, { targetId: to.id, kind: 'relates_to', ...PROVENANCE }))
     okValue(
-      await links().remove(agent, t.workspace.slug, from.id, viaMcp.id ?? '', { summary: 'The two notes are not related', sources: ['LIT-39'] }),
+      await links().remove(agent, t.workspace.slug, from.id, viaMcp.id ?? '', { summary: 'The two notes are not related', sources: ['VEL-545'] }),
     )
 
     const rows = await database.db.select().from(recordLinkChange).where(eq(recordLinkChange.recordId, from.id))
@@ -369,7 +369,7 @@ describe('link changes (LIT-39, ADR-0018)', () => {
       expect.arrayContaining([
         [viaRest.id, 'created', 'api', 'account', null, []],
         [viaMcp.id, 'created', 'mcp', 'api_key', PROVENANCE.summary, PROVENANCE.sources],
-        [viaMcp.id, 'deleted', 'mcp', 'api_key', 'The two notes are not related', ['LIT-39']],
+        [viaMcp.id, 'deleted', 'mcp', 'api_key', 'The two notes are not related', ['VEL-545']],
       ]),
     )
     expect(rows.find((row) => row.linkId === viaMcp.id && row.action === 'created')).toMatchObject({ workspaceId: t.workspace.id, targetId: to.id, kind: 'relates_to', actorAccountId: t.editor.actor.account.id, actorCredentialId: keyIdOf(agent) })
@@ -433,7 +433,7 @@ describe('link changes (LIT-39, ADR-0018)', () => {
     expect(await database.db.select().from(recordLinkChange).where(ofFrom)).toEqual([])
   })
 
-  it('records the removal of each link to a hard-deleted record from another record, in its own workspace, with no admin text (LIT-39)', async () => {
+  it('records the removal of each link to a hard-deleted record from another record, in its own workspace, with no admin text (VEL-545)', async () => {
     const t = await createRecordTeam(database.db, 'linkchange-target')
     const elsewhere = await createRecordTeam(database.db, 'linkchange-target-elsewhere')
     // An editor in the other workspace who may view this one, so they can link to a record here.
@@ -454,7 +454,7 @@ describe('link changes (LIT-39, ADR-0018)', () => {
     expect(await records().hardDelete(admin, to.id, { expectedRevision: 1 })).toMatchObject({ kind: 'stale' })
     expect(await deletedRows()).toEqual([])
 
-    const adminText = { summary: 'Remove the duplicate note', sources: ['LIT-39'] }
+    const adminText = { summary: 'Remove the duplicate note', sources: ['VEL-545'] }
     okValue(await records().hardDelete(admin, to.id, { expectedRevision: 2, ...adminText }))
 
     // Each surviving source keeps a deleted row, by the admin, with none of the admin's text.

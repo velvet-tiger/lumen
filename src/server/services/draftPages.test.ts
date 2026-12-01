@@ -27,7 +27,7 @@ import { createTagService } from './tags.ts'
 import type { AccountRecordCaller } from '../testing/records.ts'
 
 /**
- * Draft pages are seen by editors and owners only (LIT-27, ADR-0011). To a
+ * Draft pages are seen by editors and owners only (VEL-533, ADR-0011). To a
  * viewer of the page's workspace, a draft is out of reach on every read
  * path, exactly like a record in a workspace they cannot reach. Each check
  * looks at the serialised output, so a draft's title or id cannot slip out
@@ -169,7 +169,7 @@ describe('a draft page, read by a viewer of its workspace', () => {
     expect(editorView.incoming.filter((link) => !link.derived).map((link) => [link.far.restricted, link.note])).toEqual([[false, DRAFT_NOTE]])
   })
 
-  it('is left out of link history, either way, in the viewer’s own workspace (LIT-75)', async () => {
+  it('is left out of link history, either way, in the viewer’s own workspace (VEL-581)', async () => {
     const w = await world('draft-link-history')
 
     const onProject = okValue(await links().listChanges(w.viewer, w.workspace.slug, w.project.id))
@@ -186,7 +186,7 @@ describe('a draft page, read by a viewer of its workspace', () => {
     expect(editorView.changes.map((change) => [change.action, change.direction, change.far.deleted ? null : change.far.restricted])).toEqual([['created', 'incoming', false]])
   })
 
-  it('is left out of a viewer’s link history once it is hard-deleted, and shows as deleted to an editor everywhere (LIT-75)', async () => {
+  it('is left out of a viewer’s link history once it is hard-deleted, and shows as deleted to an editor everywhere (VEL-581)', async () => {
     const w = await world('draft-link-history-deleted')
     // An editor here and nowhere else: editor or owner in every workspace they reach.
     const onlyEditor = await member(w.workspace, 'draft-link-history-deleted-only-editor', 'editor')
@@ -208,7 +208,7 @@ describe('a draft page, read by a viewer of its workspace', () => {
     expect(forEditorViewingCompany.changes.filter((change) => change.far.deleted)).toEqual([])
   })
 
-  it('leaves a hard-deleted draft in another workspace out for an editor here who is a viewer there, and for a viewer-level key (LIT-75)', async () => {
+  it('leaves a hard-deleted draft in another workspace out for an editor here who is a viewer there, and for a viewer-level key (VEL-581)', async () => {
     const label = 'draft-link-history-cross'
     const w = await world(label)
     const home = await createTestWorkspace(database.db, `${label}-home`)

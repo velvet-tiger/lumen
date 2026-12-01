@@ -18,7 +18,7 @@ import type { AccountRecordCaller } from '../testing/records.ts'
 
 /**
  * The Vendor type end to end, with the production registry against real
- * Postgres (LIT-28): a vendor outside Company with a Company Person as
+ * Postgres (VEL-534): a vendor outside Company with a Company Person as
  * reviewer, the renewal order, a Project that depends on it, and a Person's
  * hard delete while a vendor names them.
  */

@@ -25,7 +25,7 @@ import type { WorkspaceRole } from '../workspaceRole.ts'
 import type { RecordCaller } from './records.ts'
 
 /**
- * A workspace's tags (LIT-23, plan §5.2, ADR-0009): the areas of the
+ * A workspace's tags (VEL-529, plan §5.2, ADR-0009): the areas of the
  * business its records belong to. Knows nothing about HTTP: the REST routes
  * and, later, the MCP tools call it.
  *

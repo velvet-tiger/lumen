@@ -32,7 +32,7 @@ Lumen is the internal context layer for Literad and Nextrad. It holds the handbo
 
 ## Work tracking
 
-Work is tracked in Linear: workspace **literad**, team **Literad** (key `LIT`), project **Lumen** (`P-LIT-3`), milestones L0 to L4. Ask the maintainer for access. Each issue says what done looks like, and lists the issues that block it. Name the issue in every commit message and pull request title, for example `LIT-9: Scaffold the app`.
+Work is tracked in Linear: workspace **velvet-tiger**, team **Velvet-tiger** (key `VEL`), project **Lumen** (`P-VEL-8`), milestones L0 to L4. Ask the maintainer for access. Each issue says what done looks like, and lists the issues that block it. Name the issue in every commit message and pull request title, for example `VEL-515: Scaffold the app`.
 
 ## Material outside this repository
 

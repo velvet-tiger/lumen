@@ -14,7 +14,7 @@ related:
 
 ## Status
 
-Accepted. The owner chose "One generic table" on LIT-19 (D3) on 2026-11-28. Recorded here with the LIT-20 plan.
+Accepted. The owner chose "One generic table" on VEL-525 (D3) on 2026-11-28. Recorded here with the VEL-526 plan.
 
 ## Context
 
@@ -27,7 +27,7 @@ Plan §5.1 offered two shapes. One table for every type, with the typed fields i
 - **One `record` table.** It has a `type` column, a JSONB `fields` column and a markdown `body`, alongside the envelope columns.
 - **A type registry in code.** Each type declares its fields as a Zod schema, its allowed statuses, its default review interval, whether it has a classification, and its allowed links. Every write checks `fields` against the schema. Types are not listed in the database, the same as audit actions (ADR-0004).
 - **Adding a type is a code change.** It needs no new table, routes or MCP tools.
-- **The database still checks what it can.** The envelope columns have real types and CHECK constraints. Links get their own table with foreign keys (plan §5.4, LIT-22), not ids inside JSON.
+- **The database still checks what it can.** The envelope columns have real types and CHECK constraints. Links get their own table with foreign keys (plan §5.4, VEL-528), not ids inside JSON.
 - **Fields we filter on get indexes.** Envelope columns are indexed directly. A typed field we filter on, such as a vendor's renewal date, gets an expression index when its type is built.
 
 ## Consequences
@@ -36,7 +36,7 @@ Plan §5.1 offered two shapes. One table for every type, with the typed fields i
 
 - Search, revisions, links, review dates and permissions are written once for every type.
 - Agents get one set of tools that works for every type, and discover each type's fields at run time.
-- The registry is the one source for validation, the OpenAPI document (LIT-25) and MCP tool descriptions (L2).
+- The registry is the one source for validation, the OpenAPI document (VEL-531) and MCP tool descriptions (L2).
 
 ### Negative
 
@@ -51,9 +51,9 @@ Plan §5.1 offered two shapes. One table for every type, with the typed fields i
 
 ### A table per type
 
-Simpler to query and stricter at the database. Each new type would need new tables, routes and MCP tools. Compliance types are still to be designed (LIT-60), and more will follow, so this cost would repeat.
+Simpler to query and stricter at the database. Each new type would need new tables, routes and MCP tools. Compliance types are still to be designed (VEL-566), and more will follow, so this cost would repeat.
 
 ## References
 
 - Plan §4, §5.1, §5.4 and §12 decision 21
-- LIT-19 (D3), LIT-20 (record engine)
+- VEL-525 (D3), VEL-526 (record engine)

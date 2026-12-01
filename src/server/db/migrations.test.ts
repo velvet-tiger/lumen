@@ -176,7 +176,7 @@ describe('revisions (migration 0015)', () => {
   })
 })
 
-describe('OAuth connection data fixes (migrations 0026 and 0027, LIT-44)', () => {
+describe('OAuth connection data fixes (migrations 0026 and 0027, VEL-550)', () => {
   /**
    * A copy of the migrations folder holding only migrations 0000 to `last`,
    * so the real migrator stops there. Removed by the caller.

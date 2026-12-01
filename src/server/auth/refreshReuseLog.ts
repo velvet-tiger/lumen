@@ -10,7 +10,7 @@ import { safeErrorMessage } from '../safeErrorMessage.ts'
 import { OAUTH_REFRESH_TOKEN_PREFIX, oauthTokenHash } from './oauthProviderPlugin.ts'
 
 /**
- * Makes refresh token replays and reuse attempts visible in the log (LIT-44,
+ * Makes refresh token replays and reuse attempts visible in the log (VEL-550,
  * ADR-0019). The 30-second replay window means a refresh token used again
  * soon after its rotation is answered, not flagged; this line is how such a
  * use is seen at all.
@@ -24,7 +24,7 @@ import { OAUTH_REFRESH_TOKEN_PREFIX, oauthTokenHash } from './oauthProviderPlugi
  *   plugin may answer with the same tokens;
  * - a refresh after its window, or any revocation of such a row, logs
  *   `oauth.refresh_reuse` (warn): the plugin may end every refresh-linked
- *   token of that token's connection (LIT-76 patch, ADR-0019). A token
+ *   token of that token's connection (VEL-582 patch, ADR-0019). A token
  *   with no authorisation code falls back to every refresh-linked token of
  *   that person and client.
  *

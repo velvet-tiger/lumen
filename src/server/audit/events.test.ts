@@ -32,7 +32,7 @@ import { addMembership, as, createTestWorkspace, signInPerson } from '../testing
 import type { SignedInPerson, TestWorkspace } from '../testing/workspaces.ts'
 
 /**
- * Every L0 event, and every record write (LIT-20), writes exactly one audit
+ * Every L0 event, and every record write (VEL-526), writes exactly one audit
  * entry, with the right action, actor and surface, through the real code
  * path. A repeat that changes nothing writes nothing. A failed audit write
  * undoes the change it would record.
@@ -173,7 +173,7 @@ describe('sign-in', () => {
       targetType: null,
       targetId: null,
       details: { reason: 'not_invited', hostedDomain: 'example.com' },
-      // The same IP a session would record: the client's own x-forwarded-for until LIT-5.
+      // The same IP a session would record: the client's own x-forwarded-for until VEL-511.
       ipAddress: clientIp,
     })
   })
@@ -776,7 +776,7 @@ describe('a change and its audit entry commit together', () => {
   })
 })
 
-describe('record writes through the service (LIT-20)', () => {
+describe('record writes through the service (VEL-526)', () => {
   async function storedRow(id: string) {
     const [row] = await database.db.select().from(record).where(eq(record.id, id))
     return row

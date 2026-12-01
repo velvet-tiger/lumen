@@ -12,7 +12,7 @@ import type { Provenance } from '../records/provenance.ts'
 import type { RecordCaller } from './records.ts'
 
 /**
- * A record's history (LIT-21, ADR-0013): its revisions as callers see them,
+ * A record's history (VEL-527, ADR-0013): its revisions as callers see them,
  * and the provenance a write puts in the revision it makes. The record
  * service reaches the workspace and the record first; everything here works
  * inside that reach. Knows nothing about HTTP.

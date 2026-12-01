@@ -15,7 +15,7 @@ related:
 
 ## Status
 
-Accepted. The owner chose the recommended options D1 to D7 on the LIT-31 plan on 2026-11-29.
+Accepted. The owner chose the recommended options D1 to D7 on the VEL-537 plan on 2026-11-29.
 
 ## Context
 
@@ -41,7 +41,7 @@ Plan §5.3 says Person records live in the Company workspace, and every record's
 ### Negative
 
 - Any member of any workspace can see every current Person's name.
-- The manager is an id inside JSON, so the database does not check it. The service does, and LIT-22 should turn it into a link.
+- The manager is an id inside JSON, so the database does not check it. The service does, and VEL-528 should turn it into a link.
 - Person writes are serialised on one row lock. With about five users this costs nothing.
 
 ### Risks
@@ -53,9 +53,9 @@ Plan §5.3 says Person records live in the Company workspace, and every record's
 
 - **Full Person records for every member.** Simpler, but it shows work email, location and dates to all three workspaces.
 - **A stored account link.** Needs a column and a hook at sign-in or on save, and can drift from the email.
-- **Wait for links (LIT-22) for the manager.** Would leave the field out of the directory for now.
+- **Wait for links (VEL-528) for the manager.** Would leave the field out of the directory for now.
 
 ## References
 
 - Plan §3, §4, §5.3 and §12 decisions 22 to 26
-- LIT-31 (Person type), LIT-22 (links), LIT-23 (tags, which replace a Person's capabilities field: ADR-0009)
+- VEL-537 (Person type), VEL-528 (links), VEL-529 (tags, which replace a Person's capabilities field: ADR-0009)

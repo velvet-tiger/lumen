@@ -18,7 +18,7 @@ import { registerJob, startJobQueue } from './queue.ts'
 import { jobDefinitions } from './definitions.ts'
 import { purgeExpiredRefreshReplays, REFRESH_REPLAY_CLOCK_MARGIN_MS, REFRESH_REPLAY_PURGE_JOB, refreshReplayPurgeJob } from './refreshReplayPurge.ts'
 
-/** The job that clears the OAuth plugin's stored refresh answers after their replay window (LIT-44, ADR-0019). */
+/** The job that clears the OAuth plugin's stored refresh answers after their replay window (VEL-550, ADR-0019). */
 
 let database: TestDatabase
 let boss: PgBoss
@@ -107,7 +107,7 @@ describe('purging expired refresh replays', () => {
     const reused = await tokenRequest(app, { grant_type: 'refresh_token', refresh_token: oldRefresh, client_id: a.clientId, resource: TEST_MCP_RESOURCE })
 
     expect(reused.status).toBe(400)
-    // A's rotated tokens end. B, another approval of the same client, keeps working (LIT-76).
+    // A's rotated tokens end. B, another approval of the same client, keeps working (VEL-582).
     expect((await callTool(app, aNext.access_token, 'workspaces_list')).status).toBe(401)
     expect((await callTool(app, b.tokens.access_token, 'workspaces_list')).status).toBe(200)
     expect((await tokenRequest(app, { grant_type: 'refresh_token', refresh_token: b.tokens.refresh_token ?? '', client_id: a.clientId, resource: TEST_MCP_RESOURCE })).status).toBe(200)

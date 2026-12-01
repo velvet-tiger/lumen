@@ -10,7 +10,7 @@ import type { OAuthConnectionService } from '../services/oauthConnections.ts'
  * browser sends it on its own, and an agent has no reason to hold one.
  *
  * A token is either an OAuth access token an MCP client got with a person's
- * approval (LIT-44, ADR-0019), or a person's API key (ADR-0015). Each kind has
+ * approval (VEL-550, ADR-0019), or a person's API key (ADR-0015). Each kind has
  * a `BearerTokenVerifier`, tried in turn.
  */
 

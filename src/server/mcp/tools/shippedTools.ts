@@ -26,7 +26,7 @@ export interface ShippedToolServices {
 
 /**
  * Every tool `/mcp` offers. Add a new tool here.
- * TODO(LIT-32): `search`, once full-text search exists. Until then
+ * TODO(VEL-538): `search`, once full-text search exists. Until then
  * `records_list` finds a record by part of its title.
  */
 export function shippedMcpTools(services: ShippedToolServices): readonly McpTool[] {
@@ -38,7 +38,7 @@ export function shippedMcpTools(services: ShippedToolServices): readonly McpTool
     recordGetTool(services.records, services.links),
     recordHistoryTool(services.records),
     recordLinkHistoryTool(services.links),
-    // Write tools (LIT-39). Each is not read-only, so each call counts against the write limit (LIT-43).
+    // Write tools (VEL-545). Each is not read-only, so each call counts against the write limit (VEL-549).
     recordCreateTool(services.registry, services.records, services.links),
     recordUpdateTool(services.records, services.links),
     recordArchiveTool(services.records, services.links),

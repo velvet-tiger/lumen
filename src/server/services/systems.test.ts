@@ -20,7 +20,7 @@ import type { AccountRecordCaller } from '../testing/records.ts'
 
 /**
  * The System type end to end, with the production registry against real
- * Postgres (LIT-30): a system outside Company with a Company Person as owner
+ * Postgres (VEL-536): a system outside Company with a Company Person as owner
  * and access grantor, its links to a Project, Vendors and another System,
  * the list that hides retired systems, the restore-test sort, and a
  * Person's hard delete while a system names them.

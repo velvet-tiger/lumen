@@ -70,7 +70,7 @@ describe('signIn', () => {
     expect(JSON.parse(String(init?.body))).toEqual({ provider: 'google', callbackURL: '/', errorCallbackURL: '/' })
   })
 
-  it('passes an MCP client’s signed request through, so the OAuth plugin brings the browser back to consent (LIT-44)', async () => {
+  it('passes an MCP client’s signed request through, so the OAuth plugin brings the browser back to consent (VEL-550)', async () => {
     const fetch = answering(() => Response.json({ url: 'https://accounts.google.com/o/oauth2/v2/auth?state=test', redirect: true }))
 
     await source(fetch).signIn('client_id=abc&sig=signed')

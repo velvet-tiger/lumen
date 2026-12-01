@@ -8,7 +8,7 @@ type: Plan
 
 # Lumen: plan
 
-Draft v0.5, 2026-11-28. Moved here from `docs/lumen/plan.md` in the Literad working folder (the folder that holds this repository on the maintainer's machine). Section numbers are unchanged, so Linear issues that cite "`docs/lumen/plan.md` §N" mean §N of this file. Only the app scaffold (LIT-9) is built. Only the items in §12 "Decided" are decided. Everything else is a proposal.
+Draft v0.5, 2026-11-28. Moved here from `docs/lumen/plan.md` in the Literad working folder (the folder that holds this repository on the maintainer's machine). Section numbers are unchanged, so Linear issues that cite "`docs/lumen/plan.md` §N" mean §N of this file. Only the app scaffold (VEL-515) is built. Only the items in §12 "Decided" are decided. Everything else is a proposal.
 
 ## 1. What Lumen is
 
@@ -134,9 +134,9 @@ The cost is weaker database-level integrity on typed fields. Mitigations: Zod va
 
 The alternative was a table per type. It is simpler to query and stricter, and it suits a small, fixed set of types. D3 chose the generic table (decision 21, ADR-0006).
 
-### 5.2 Tags (built: LIT-23, decisions 32 to 41, ADR-0009)
+### 5.2 Tags (built: VEL-529, decisions 32 to 41, ADR-0009)
 
-Tags are the areas of the business a record belongs to: HR, IT, Software engineering, Finance, Legal, Clinical operations, Sales and marketing, and so on. They were called capabilities until LIT-23 (decision 32). They are used across every type. The handbook is browsed by tag.
+Tags are the areas of the business a record belongs to: HR, IT, Software engineering, Finance, Legal, Clinical operations, Sales and marketing, and so on. They were called capabilities until VEL-529 (decision 32). They are used across every type. The handbook is browsed by tag.
 
 - **Each workspace has its own list** (decision 33). Any member reads it. Editors and owners add, rename, archive, restore and delete tags, in the workspace's Settings or through `/v1/workspaces/:slug/tags`. Names are unique in a workspace, ignoring case.
 - **A starter list** is seeded by `make seed` in Company, Nextrad and Literad: HR, IT, Software engineering, Finance, Legal, Clinical operations, Sales and marketing (decision 34).
@@ -153,7 +153,7 @@ Tags are the areas of the business a record belongs to: HR, IT, Software enginee
 
 Fields marked * are required. "Person" means a link to a Person record.
 
-**Page** (handbook). Built (LIT-27, decisions 50 to 55). Pages can be in any workspace. Each workspace has its own handbook tree.
+**Page** (handbook). Built (VEL-533, decisions 50 to 55). Pages can be in any workspace. Each workspace has its own handbook tree.
 
 | Field | Notes |
 |---|---|
@@ -171,7 +171,7 @@ A Page links to other Pages ("Related pages" both ways) and is "About" Projects,
 
 The Handbook section opens on the tree. Editors and owners move a page by dragging it, or with buttons for up, down, indent and outdent (decision 55). A move names the page's revision and makes a new one, with a `page.moved` audit entry. A page cannot go under itself, under an archived page, or move while archived. An archived page's current children show at the top of the tree, marked as having an archived parent. A page that is still a parent cannot be hard-deleted. A tag filter shows the pages with that tag as a flat list by title. The list view stays at `?view=list`.
 
-**Vendor**: a system or service provider we buy from or outsource to. Built (LIT-28, decisions 42 to 45). Vendors can be in any workspace. The contracting entity is a field, apart from the workspace.
+**Vendor**: a system or service provider we buy from or outsource to. Built (VEL-534, decisions 42 to 45). Vendors can be in any workspace. The contracting entity is a field, apart from the workspace.
 
 | Field | Notes |
 |---|---|
@@ -186,10 +186,10 @@ The Handbook section opens on the tree. Editors and owners move a page by draggi
 | data handled | None, internal, personal information, health information. Feeds compliance (§5.6). It is the record's classification, so it is not a separate field |
 | data location | Countries or regions where the vendor stores or accesses our data. Needed for APP 8 |
 | due diligence | Status (not started, in review, approved, approved with conditions, rejected), risk rating (low, medium, high), last reviewed, next review, reviewer (Person). The next review is the record's review date (decision 43), every 12 months by default. Certifications held (ISO 27001, SOC 2, other) with expiry dates. DPA signed (yes/no, date). Breach notification terms. Sub-processors (text or links) |
-| documents | Attachments: contract, DPA, SOC 2 report, quotes. Not built: waits on attachments (LIT-24) |
+| documents | Attachments: contract, DPA, SOC 2 report, quotes. Not built: waits on attachments (VEL-530) |
 | Kelpie company | KelpieRef to the vendor's Company in Kelpie. Contacts come from Kelpie Positions (§8) |
 
-Category is one of SaaS, infrastructure, professional services, clinical software or other. The vendor list opens soonest renewal first and shows the contracting entity and renewal date (decision 44). Ended vendors are left out of the list unless the person ticks "Show ended" or filters on that status (decision 46). The renewal date and the earliest certification expiry are indexed for the needs-attention view (LIT-33).
+Category is one of SaaS, infrastructure, professional services, clinical software or other. The vendor list opens soonest renewal first and shows the contracting entity and renewal date (decision 44). Ended vendors are left out of the list unless the person ticks "Show ended" or filters on that status (decision 46). The renewal date and the earliest certification expiry are indexed for the needs-attention view (VEL-539).
 
 Examples from this workspace: Adva, Kailo Hub, Render, the payout provider.
 
@@ -206,7 +206,7 @@ Examples from this workspace: Adva, Kailo Hub, Render, the payout provider.
 
 Examples: Literad, Nextrad operations, Job board, Lumen itself.
 
-**System**: something we build and deploy for a Project. Built (LIT-30, decisions 47 to 49). Systems can be in any workspace.
+**System**: something we build and deploy for a Project. Built (VEL-536, decisions 47 to 49). Systems can be in any workspace.
 
 | Field | Notes |
 |---|---|
@@ -221,9 +221,9 @@ Examples: Literad, Nextrad operations, Job board, Lumen itself.
 | access | Who grants access (a Person picker) and how (for example "Google group X"). Never credentials. Nothing checks the text for a pasted secret |
 | backups | Where, how often, and when a restore was last tested (a date the list can sort on) |
 | dependencies | "Depends on" links to other Systems and to Vendors |
-| runbooks | "Runbooks" links to Pages (LIT-27) |
+| runbooks | "Runbooks" links to Pages (VEL-533) |
 
-Fields are flat, with titles naming their group, because the generic form shows no nested objects. Two records have at most one link of each kind, so a Vendor that hosts several environments is one "Hosted on" link, its note naming them, such as "prod, staging". Web addresses on every type refuse sign-in details, such as `https://user:token@host`. A System's Projects are required by this plan, but a link can only be made once the record exists, so create does not check them. A System with no "Belongs to" link is a gap for the needs-attention view (LIT-33). Retired systems are left out of the list unless the person ticks "Show retired" or filters on that status (decision 49). The list opens on the last update and shows the kind. The review interval is 12 months, a proposal to confirm.
+Fields are flat, with titles naming their group, because the generic form shows no nested objects. Two records have at most one link of each kind, so a Vendor that hosts several environments is one "Hosted on" link, its note naming them, such as "prod, staging". Web addresses on every type refuse sign-in details, such as `https://user:token@host`. A System's Projects are required by this plan, but a link can only be made once the record exists, so create does not check them. A System with no "Belongs to" link is a gap for the needs-attention view (VEL-539). Retired systems are left out of the list unless the person ticks "Show retired" or filters on that status (decision 49). The list opens on the last update and shows the kind. The review interval is 12 months, a proposal to confirm.
 
 Examples: `ravana-server`, the Literad back office, the Adva connector, Lumen.
 
@@ -246,7 +246,7 @@ No pay, leave, performance, health, home address or emergency contacts. Those be
 
 ### 5.4 Links
 
-A `record_link` table (built, LIT-22, ADR-0008): from record, to record, link kind, optional note of up to 500 characters. Foreign keys hold both ends. Kinds are declared per type pair in the type registry, by the source type, with a label for each end (for example Person "Works on" Project, and Project "People on it"). Links are shown on both ends. Owners stay in `record.owner_id` and show as derived `owned_by` links, so "everything Alex owns" is one query (decision 27).
+A `record_link` table (built, VEL-528, ADR-0008): from record, to record, link kind, optional note of up to 500 characters. Foreign keys hold both ends. Kinds are declared per type pair in the type registry, by the source type, with a label for each end (for example Person "Works on" Project, and Project "People on it"). Links are shown on both ends. Owners stay in `record.owner_id` and show as derived `owned_by` links, so "everything Alex owns" is one query (decision 27).
 
 **Cross-workspace links are allowed** (decided). For example, a Nextrad Project can use a Literad System, and any record's owner is a Person in the Company workspace. Rules (decided, decision 30):
 
@@ -284,7 +284,7 @@ Each requirement below shapes something in L0 to L2. Control numbers are ISO 270
 | Policies approved, communicated and reviewed | A.5.1, clause 7.5 | Page kind "policy", review dates, revisions. Approval needed for agent edits (D5). L1 to L4 |
 | Documented operating procedures | A.5.37 | Runbooks as Pages, linked from Systems. L1 |
 | Access control and periodic access review | A.5.15, A.5.18 | Workspace roles. An export of members, roles, API keys and OAuth grants, with last use, for a quarterly review. L0 and L2 |
-| Logging | A.8.15 | The audit log covers sign-ins, membership changes, key and grant changes, and every record write. It is append-only and kept for 7 years (decided). Built in L0 (LIT-13, ADR-0004). Retention rule: an entry may be deleted only once it is more than 7 years old. The database refuses any earlier delete and every change. A scheduled clean-up job deletes older entries; it is not needed until the first entries reach 7 years, in 2033 |
+| Logging | A.8.15 | The audit log covers sign-ins, membership changes, key and grant changes, and every record write. It is append-only and kept for 7 years (decided). Built in L0 (VEL-519, ADR-0004). Retention rule: an entry may be deleted only once it is more than 7 years old. The database refuses any earlier delete and every change. A scheduled clean-up job deletes older entries; it is not needed until the first entries reach 7 years, in 2033 |
 | Controlled change to documented information | Clause 7.5 | Revisions with actor, summary and sources. Revert. L1 |
 
 Lumen is itself an in-scope System. Its own record should cover hosting region, backups and restore tests, encryption at rest, who has admin access, and its audit log retention.
@@ -316,7 +316,7 @@ Design matters (goal 3). Proposal: start from a component kit (shadcn/ui on Tail
 
 ### 7.3 MCP server
 
-Streamable HTTP at `/mcp` on the same service, using the official TypeScript MCP SDK. Stateless, with bearer tokens only: API keys, and OAuth access tokens issued for `<public URL>/mcp` (LIT-44, ADR-0019). A session cookie is not accepted (decisions 75 and 76, ADR-0016).
+Streamable HTTP at `/mcp` on the same service, using the official TypeScript MCP SDK. Stateless, with bearer tokens only: API keys, and OAuth access tokens issued for `<public URL>/mcp` (VEL-550, ADR-0019). A session cookie is not accepted (decisions 75 and 76, ADR-0016).
 
 Proposed tools:
 
@@ -324,15 +324,15 @@ Proposed tools:
 |---|---|
 | `lumen_guide` | Returns how to use Lumen: types, conventions, what not to store, how to cite sources. Also exposed as an MCP resource |
 | `workspaces_list` | Workspaces this credential can reach |
-| `types_list`, `type_describe` | Record types, what each is for, and their field schemas. Built (LIT-38) |
-| `search` | Full-text search with filters. Waits for LIT-32 (decision 85) |
-| `records_list` | Filtered list of one type, including by part of the title and by tag name. Built (LIT-38) |
-| `record_get` | One record, with links and Kelpie refs. Built with links (LIT-38); Kelpie refs come with LIT-58 |
+| `types_list`, `type_describe` | Record types, what each is for, and their field schemas. Built (VEL-544) |
+| `search` | Full-text search with filters. Waits for VEL-538 (decision 85) |
+| `records_list` | Filtered list of one type, including by part of the title and by tag name. Built (VEL-544) |
+| `record_get` | One record, with links and Kelpie refs. Built with links (VEL-544); Kelpie refs come with VEL-564 |
 | `record_create`, `record_update` | Update needs `expected_revision`. Both take `change_summary` and `sources` |
 | `record_archive` | Soft delete only. No hard delete over MCP |
 | `link_create`, `link_delete` | |
-| `record_history` | Revisions of a record. Built (LIT-38) |
-| `record_link_history` | Links made and removed from or to a record, with who, where from, why and from what. Built (LIT-75) |
+| `record_history` | Revisions of a record. Built (VEL-544) |
+| `record_link_history` | Links made and removed from or to a record, with who, where from, why and from what. Built (VEL-581) |
 | `review_queue` | Records past review date, renewals due, pending proposals |
 | `record_verify` | Marks a record checked and still correct, and sets the next review date |
 
@@ -344,10 +344,10 @@ Better Auth (the user's suggestion, proposed for D2), with these plugins:
 
 - **organization**: workspaces, members, roles, invitations.
 - **api-key**: workspace-owned keys, hashed at rest, shown once.
-- **OAuth 2.1 provider** (`@better-auth/oauth-provider`) and **CIMD** (`@better-auth/cimd`), both pinned at exactly 1.7.28: Lumen is its own authorisation server for MCP clients, with protected resource metadata, PKCE, dynamic client registration and client ID metadata documents. Access tokens are opaque and looked up on each request; there is no JWT plugin (LIT-44, ADR-0019).
+- **OAuth 2.1 provider** (`@better-auth/oauth-provider`) and **CIMD** (`@better-auth/cimd`), both pinned at exactly 1.7.28: Lumen is its own authorisation server for MCP clients, with protected resource metadata, PKCE, dynamic client registration and client ID metadata documents. Access tokens are opaque and looked up on each request; there is no JWT plugin (VEL-550, ADR-0019).
 - **Google** as the only sign-in provider (decided), limited to the company's Google Workspace domain or domains and to invited addresses. No email and password. The one exception is the platform admin's break-glass passkey (§3).
 
-Caution: Better Auth's MCP and OAuth provider plugins changed shape between 1.5, 1.6 and the 1.8 beta. The 1.8 beta docs say the `mcp()` plugin *is* the OAuth provider and must not be combined with `oauthProvider()`. Pin a version at the start of L0, in the LIT-7 spike, and test against real clients (Claude Code, Claude.ai connectors, ChatGPT) before relying on it.
+Caution: Better Auth's MCP and OAuth provider plugins changed shape between 1.5, 1.6 and the 1.8 beta. The 1.8 beta docs say the `mcp()` plugin *is* the OAuth provider and must not be combined with `oauthProvider()`. Pin a version at the start of L0, in the VEL-513 spike, and test against real clients (Claude Code, Claude.ai connectors, ChatGPT) before relying on it.
 
 Kelpie built its own OAuth for MCP (`kelpie/docs/plans/features/mcp-oauth.md`). Its spec is a good checklist of what the MCP authorisation spec requires, even though Lumen will use Better Auth instead.
 
@@ -417,8 +417,8 @@ Lumen's repository is `literad/lumen` on GitHub (private), cloned at `projects/l
 Each phase ends with something usable.
 
 **L0: Foundation**
-- Linear project Lumen (P-LIT-3) exists, with L0 to L4 as milestones. File L0 issues there.
-- Repository (`literad/lumen` on GitHub, created; docs added in LIT-8), agent instructions, docs tree, CI, `render.yaml`, staging deploy.
+- Linear project Lumen (P-VEL-8) exists, with L0 to L4 as milestones. File L0 issues there.
+- Repository (`literad/lumen` on GitHub, created; docs added in VEL-514), agent instructions, docs tree, CI, `render.yaml`, staging deploy.
 - Better Auth: Google sign-in, invitations, workspaces, roles. Platform admin screens.
 - Audit log, and the access-review export (§5.6).
 - Done when: a platform admin can create the Company, Nextrad and Literad workspaces and invite people, and each person sees only the workspaces they belong to.
@@ -465,7 +465,7 @@ L1 and L2 can overlap: an early read-only MCP server helps seed content.
 | 5 | The Kelpie integration targets **Kelpie Cloud** (§8) |
 | 6 | Lumen holds **no HR data**. Pay, leave and employment records stay in Xero (§5.3) |
 | 7 | **Lumen's handbook is canonical**. Kelpie's handbook, if kept, links to it (§1) |
-| 8 | Work is tracked in **Linear**: project Lumen (P-LIT-3) in the Literad team, with milestones L0 to L4 (§11) |
+| 8 | Work is tracked in **Linear**: project Lumen (P-VEL-8) in the Velvet-tiger team, with milestones L0 to L4 (§11) |
 | 9 | No compliance programme yet, but build for **the Privacy Act and APPs, vendor due diligence and ISO 27001** from the start (§5.6). Clinical credentialing belongs in Literad, not Lumen |
 | 10 | About **5 users** at first (§3, §10) |
 | 11 | Literad and Nextrad are **separate legal entities**, each its own APP entity (§3) |
@@ -478,87 +478,87 @@ L1 and L2 can overlap: an early read-only MCP server helps seed content.
 | 18 | The audit log holds **email addresses** of actors and invitees. The log stream carries ids only (§5.6) |
 | 19 | A platform admin administers Lumen through **`/v1/admin`**: create and rename workspaces, give any account a role, invite to sign in, revoke and reinstate. Anyone else gets 404. Some of these writes bypass the organization plugin's permission model (§3, §7, ADR-0005) |
 | 20 | Workspace invitations last **seven days**, and an owner can resend one, which replaces it with a new invitation (§3) |
-| 21 | Records are stored in **one generic `record` table** with a type column, typed fields in JSONB checked by Zod in code, and a markdown body (D3, LIT-19, §5.1, ADR-0006) |
-| 22 | **Person names are visible to every member** of any workspace, to choose an owner. A full Person record and its owned records are for Company members only (LIT-31, §5.3, ADR-0007) |
-| 23 | A Person **matches a platform account by work email**, compared when read. No link is stored. Work emails are unique among Persons (LIT-31, §5.3) |
-| 24 | A Person's **manager is a Person id in the typed fields**, checked by the service, until links (LIT-22) can hold it (LIT-31, §5.3) |
-| 25 | Superseded by decision 39. It was: a Person's **capabilities are short text values** until the capabilities taxonomy (LIT-23) replaces them (LIT-31, §5.2) |
-| 26 | **Every Person record is classified as personal information**. A Person's page lists current owned records only, at most 500 (LIT-31, §5.3, §5.6) |
-| 27 | **Owners stay in `record.owner_id`** and show as derived `owned_by` links. They are not copied into the links table (LIT-22, §5.4, ADR-0008) |
-| 28 | A Person's **manager stays in the typed fields** for now (decision 24). A follow-up will move it to a link (LIT-22, §5.3) |
-| 29 | A **hard delete removes the record's links**, both ways, and the `record.deleted` audit entry counts them (LIT-22, §5.4, ADR-0008) |
-| 30 | A link's far end that the caller cannot reach **shows only its workspace** (LIT-22, §5.4, ADR-0008) |
-| 31 | A restricted far end that is a **current Person shows the Person's name**, with the workspace in brackets, as decision 22 allows. Nothing else about the Person, and no link to their page. An archived Person stays restricted (LIT-22, §5.4, ADR-0008) |
-| 32 | Capabilities are renamed **Tags** throughout: the domain term, the plan, the code and the UI (LIT-23, §5.2, ADR-0009) |
-| 33 | **Each workspace has its own tag list.** Owners and editors manage it; viewers read it (LIT-23, §5.2, ADR-0009) |
-| 34 | `make seed` gives Company, Nextrad and Literad the **starter tags**: HR, IT, Software engineering, Finance, Legal, Clinical operations, Sales and marketing (LIT-23, §5.2) |
-| 35 | A **tag in use is archived, not deleted**. Archived tags are hidden from pickers but stay on records that have them. Delete works only on an unused tag (LIT-23, §5.2, ADR-0009) |
-| 36 | A record list **filters by one tag at a time**, in the UI and the API (LIT-23, §5.2) |
-| 37 | **Tag renames have no `If-Match`.** The record envelope keeps `If-Match` (LIT-23, §5.2) |
-| 38 | **Tags are part of the record envelope** and change through record create and update, so revision, `If-Match` and `record.updated` apply (LIT-23, §5.2, ADR-0009) |
-| 39 | A **Person's free-text `capabilities` field is replaced by envelope tags** from the Company list. Supersedes decision 25 (LIT-23, §5.2, §5.3) |
-| 40 | **Audit entries for tags hold ids only**, no names, as record entries omit titles (LIT-23, §5.2, §5.6) |
-| 41 | A record has **at most 20 tags** (LIT-23, §5.2) |
-| 42 | A Vendor's **renewal date is required** on every vendor, an evaluated one included: it is then the date a decision is due. The term is in whole months and the notice period in whole days (LIT-28, §5.3) |
-| 43 | A Vendor's **next due-diligence review is the record's review date**, with a 12-month interval to confirm. There is no separate field (LIT-28, §5.3, §5.6) |
-| 44 | **Record types declare their list sorts and columns**: date fields a list may sort on, a default sort, and fields shown as columns. The vendor list opens soonest renewal first (LIT-28, §5.1, ADR-0010) |
-| 45 | **Vendors can be in any workspace.** The contracting entity, Literad, Nextrad or both, is a required field (LIT-28, §3, §5.3) |
-| 46 | **A type can hide statuses from its list.** A list of one type leaves them out unless asked: `includeHidden=true`, or a filter on the status. Vendor hides `ended`, so an ended vendor's old renewal date does not put it first (LIT-28, §5.3, ADR-0010) |
-| 47 | A **System's Projects are "Belongs to" links**, not a field. They are not enforced on create, because a link needs the record to exist first. The needs-attention view (LIT-33) flags a System with none (LIT-30, §5.3, §5.4) |
-| 48 | A **System's hosting provider is a "Hosted on" link to a Vendor**, with the environment or environments in the link's note, such as "prod, staging". One link per Vendor, since two records have at most one link of each kind. A location row holds the environment, region and addresses only (LIT-30, §5.3) |
-| 49 | **System hides `retired` from its list**, as Vendor hides `ended`. Kind is optional. Systems can be in any workspace. The 12-month review interval is a proposal to confirm (LIT-30, §5.3) |
-| 50 | **The handbook tree lives in its own table**, `page_tree`, not in a Page's fields: one row per Page, with its parent and a sort key among its siblings. Both keys name the pair (id, workspace), so a parent is always in the Page's workspace. Sort keys leave room between them, so a move rewrites only the moved row (LIT-27, §5.3, ADR-0012) |
-| 51 | **Page statuses are draft and published only.** The record archive stands in for "archived" (LIT-27, §5.3) |
-| 52 | **A Page needs an owner** (LIT-27, §5.3) |
-| 53 | **Drafts are seen by editors and owners only.** A type may declare editor-only statuses; to a viewer, a record in one is out of reach on every read. A link to or from a draft the caller cannot see, in a workspace the caller reaches, is left out of their link lists, both ways and on a Person's owner links. Link ends in workspaces the caller cannot reach stay restricted. A published child of a hidden draft shows at the top with no parent. A platform admin gets no other view (LIT-27, §3, §5.4, ADR-0011) |
-| 54 | **Page links**: `related` Page to Page ("Related pages" both ways), and `about` Page to Project, System and Vendor ("About", inverse "Handbook pages"). A System's `runbook` link to a Page now works (LIT-27, §5.3, §5.4) |
-| 55 | **Pages move by drag and drop** (dnd-kit) **and by keyboard buttons**: up, down, indent (last child of the page above) and outdent (next sibling of the parent). Editors and owners only. A move needs `If-Match`; a stale move reloads the tree (LIT-27, §5.3, §7.1) |
-| 56 | **Revisions are full copies in their own table**, `record_revision`: one row per revision with the whole record after the change, and its provenance: the actor (account, API key or OAuth client), the surface, a summary and sources. Every write that raises a record's revision makes exactly one, in the same transaction. The database keeps rows as written (LIT-21, §9.1, ADR-0013) |
-| 57 | **Viewers do not see draft-era revisions.** In a workspace where the caller is a viewer, a revision made while the record was in an editor-only status is left out; the history says how many are hidden (LIT-21, ADR-0011, ADR-0013) |
-| 58 | **A hard delete removes the record's revisions.** The audit entry of the delete stays (LIT-21, ADR-0013) |
-| 59 | **A revert restores** the title, slug, status, owner, body, fields, classification, review date and tags of an earlier revision, as a new revision. It does not change the archive state, links or a Page's place in the tree. It runs through the update checks and refuses an archived record (LIT-21, ADR-0013) |
-| 60 | **Each revision stores its tags with their names at the time**, so a later rename does not change history (LIT-21, LIT-23, ADR-0013) |
-| 61 | **Editors and owners revert.** Viewers see history only (LIT-21) |
-| 62 | **A summary is at most 500 characters, and a write cites at most 20 sources of at most 2,000 characters each.** The owner approved these limits (LIT-21) |
-| 63 | **MCP writes need a summary and at least one source**, refused as `provenance_required` otherwise. The UI and REST API may leave them out (LIT-21, §9.1) |
-| 64 | ~~**Workspace API keys belong to a workspace and act with an editor or viewer role there.** Owners create, list and revoke them. A key cannot manage keys (LIT-36, ADR-0014)~~ Superseded by 71 to 74 |
-| 65 | **Revoking a key disables it and keeps its row, last use and audit trail.** A disabled key is refused on its next request. The access review (LIT-46) reads it (LIT-36, ADR-0014) |
-| 66 | **A key's rights are its role's rights in its workspace.** Scopes, which plan §3 mentions, are not built (LIT-36, ADR-0014) |
-| 67 | **Keys reach the record, link, tag and handbook routes, and the type list, owner candidates and link targets those routes need.** Every other route keeps the session cookie (LIT-36, ADR-0014) |
-| 68 | **A key's secret is stored as a hash only.** Lumen keeps the last four characters for lists. A hash is not the credential, so AGENTS.md's rule against holding credentials allows it (LIT-36, ADR-0014) |
-| 69 | **No per-key request limit until LIT-43.** The plugin's default limit of 10 requests a day is off (LIT-36, ADR-0014). Lumen's own per-credential limits replace this (decision 80) |
-| 70 | **LIT-7 and LIT-25 do not block LIT-36.** The API key part of LIT-7 is covered by the spike, and keys need neither the OpenAPI document nor idempotency keys (LIT-36) |
-| 71 | **API keys belong to a person.** A key is the person's credential, so it goes when the person goes, and it follows their access. Migration 0019 moves keys from workspaces to people (LIT-36, ADR-0015) |
-| 72 | **A key acts for its person in every workspace they are in, at the lower of the key's role and the person's role there.** The key's role is a ceiling of editor or viewer, so a key never grants more than its person has (LIT-36, ADR-0015) |
-| 73 | **Any signed-in person makes keys for themselves, if they are in at least one workspace.** A key stops at once when its person loses a workspace (LIT-36, ADR-0015) |
-| 74 | **Revoking a key disables it. The person revokes their own keys, and an owner of a workspace revokes a key whose person is a member there.** Owners see those members' keys in the workspace's Settings (LIT-36, ADR-0015) |
-| 75 | **The MCP endpoint is stateless Streamable HTTP at `/mcp`.** Each POST gets a fresh server whose tools act as that request's caller on the `mcp` surface. Answers are JSON. GET and DELETE answer 405 (LIT-37, §7.3, ADR-0016) |
-| 76 | **MCP takes a bearer token only**, never the session cookie. A 401 carries `WWW-Authenticate: Bearer realm="lumen"`, with `error="invalid_token"` when a token was refused; `resource_metadata` comes with LIT-44. A request with a foreign Origin is refused with 403 (LIT-37, §7.3, ADR-0016) |
-| 77 | **Every workspace-scoped MCP tool takes `workspace_id`, for every credential**, not only one that reaches several workspaces. An unknown id and an unreachable id get the same answer. `workspaces_list` gives the ids (LIT-37, §7.3, ADR-0016) |
-| 78 | **MCP reads record no audit entry.** Each tool call writes one log line with ids only (LIT-37, §5.6, ADR-0016) |
-| 79 | **`workspaces_list` gives each workspace's id, slug, name and the credential's role there.** For an API key that is the lower of the key's role and its person's role (LIT-37, §7.3, ADR-0015) |
-| 80 | **Rate limits count per credential, in process memory, over a one-minute window.** An API key and an OAuth grant: 120 requests and 30 writes a minute. A signed-in person, across their sessions: 600 requests and 120 writes. A write also counts as a request. Over a limit: 429 with `Retry-After` (LIT-43, §9.1, ADR-0017) |
-| 81 | **The first refused request of each window writes one `rate_limit.exceeded` audit entry** per credential and limit. Later refusals in that window are logged only (LIT-43, §9.1, ADR-0017) |
-| 82 | **Rate limits are constants in code**, not configuration (LIT-43, ADR-0017) |
-| 83 | **Every record type declares a short description in the registry**, and the registry refuses a blank one. `types_list`, the MCP tool descriptions and the types API show it (LIT-38, §5, §7.3) |
-| 84 | **A record list filters by part of the title**, ignoring case, with `%`, `_` and `\` matching themselves. `title` in the service and on `records_list`, `title=` on the REST list (LIT-38, §7.3) |
-| 85 | **The MCP `search` tool waits for full-text search (LIT-32).** Until then `records_list` with `title` finds a record by name (LIT-38, §6, §7.3) |
-| 86 | **MCP tools answer with compact JSON as text only**, with no `structuredContent` and no `outputSchema`, since agents pay for every token. Keys are short and in snake_case (LIT-38, §7.3) |
-| 87 | **A record list filters by a tag's name** as well as its id: ignoring case, archived tags included. A name the workspace has no tag for is refused as `tag_invalid`, so an agent learns it guessed wrong. An unknown tag id still gives an empty page. `tag` on `records_list`, `tagName=` on the REST list (LIT-38, §5.2, §7.3) |
-| 88 | **MCP `record_create` requires an idempotency key**, kept per credential for 24 hours (the window is the owner's decision). The same key with the same arguments answers with the record it made and writes nothing; with other arguments it is refused as `idempotency_key_reused`. The key commits with the create, in `idempotency_key` (LIT-39, §9.1, ADR-0018) |
-| 89 | **MCP link writes need a change summary and sources**, like record writes (decision 63). Every link created or removed, from any surface, writes a row in the append-only `record_link_change` table in the same transaction (LIT-39, §9.1, ADR-0018) |
-| 90 | **MCP writes check the exchange's abort signal just before commit; an aborted one rolls back and answers `cancelled`.** So an abandoned MCP exchange leaves nothing behind unless it had already committed (LIT-39, §7.3, ADR-0018) |
-| 91 | **A record's link history follows the source and the far end.** Provenance belongs to the link's source: a change made to the record from a source the caller cannot see shows no id, actor, surface, summary or sources. A far end kept from the caller in their own workspace, such as a draft page a viewer cannot see, leaves the change out. A far end that no longer exists is shown, as deleted, only to a caller who is editor or owner in every workspace they reach, by effective role, so a viewer-level key counts as a viewer: a deleted record keeps no status or workspace, so Lumen cannot tell whether the caller could have seen it. A viewer role anywhere leaves those changes out. The owner kept this broad rule on 2026-12-01, since hard deletes are rare; storing the target's workspace on each change would narrow it to viewers of that workspace, if people miss those rows. The label falls back to the stored kind when the registry no longer declares the pair. A link change keeps no status, so a viewer sees the link changes made while the record was a draft, though not its draft revisions: an accepted limit (LIT-75, §9.1, ADR-0018) |
-| 92 | **OAuth access tokens work on `/mcp` only.** `/v1` keeps sessions and API keys. The only resource a token may be issued for is `<public URL>/mcp` (LIT-44, §7.2, §7.4, ADR-0019) |
-| 93 | **MCP clients register by Client ID Metadata Documents and by open dynamic client registration** (RFC 7591), limited per client IP. Registering grants no access (LIT-44, §7.4, ADR-0019) |
-| 94 | **OAuth scopes are `lumen:read`, `lumen:write` and `offline_access`.** One access level per approval, for every workspace ticked; write includes read. Read acts at most as a viewer, write at most as an editor, and never above the person's own role. A workspace not ticked is not found (LIT-44, ADR-0019) |
-| 95 | **Each approval keeps its own connection.** Approving the same client again, from another device or to step up to write, makes a new connection and leaves the earlier one working; each is listed and revoked on its own. A token is bound to the connection whose approval issued its code. A step-up keeps the earlier connection (decision 100) (LIT-44, owner decision 2026-12-01, ADR-0019) |
-| 96 | **Only the person sees and revokes their own connected apps.** An owner or admin view waits for LIT-46. The owner connected Claude.ai through a tunnel on 2026-12-02 (LIT-44, ADR-0019) |
-| 97 | **Confidential clients' secrets are stored encrypted, not hashed.** The OAuth plugin refuses hashed client secrets without its JWT plugin; Lumen issues no ID tokens and a secret alone grants nothing (LIT-44, owner decision 2026-12-01, ADR-0019) |
-| 98 | **A client's redirect URIs must all send codes to one host**, loopback on any port counting as one. Confirmed by the owner's Claude.ai test on 2026-12-02: Claude.ai registers by CIMD with its client id and redirect on `claude.ai` (LIT-44, owner decision 2026-12-01, ADR-0019) |
-| 99 | **A rotated refresh token may be sent again for 30 seconds** and gets the same answer, with no new tokens, when the request matches. A different request inside the window is refused and ends nothing. Outside the window, reuse is refused and ends every refresh-linked token of the person and client (narrowed to one connection by decision 101). Cost: a stolen refresh token used within 30 seconds of its rotation is not detected as reuse (LIT-44, owner decision 2026-12-01, ADR-0019). *Implementation measures, not owner decisions:* the plugin keeps each rotation's answer encrypted on the old refresh token row, so a job of Lumen's clears it a minute or so after the window; every replay and reuse is logged, with ids only |
-| 100 | **A step-up keeps the earlier connection.** The consent page lists the person's live connections to the same app (the same client registration: an app that registers again is a new client, listed separately), with access, workspaces and times, says approving adds a connection, and links to Connected apps to revoke an earlier one. It offers no revoke itself (LIT-44, owner decision 2026-12-01, ADR-0019) |
-| 101 | **Reusing a refresh token ends only that token's connection.** Reuse of a rotated refresh token after the 30-second window, or revoking an already-rotated or already-revoked one, ends that connection's refresh tokens and their access tokens, and leaves the person's other connections to the same client working. Done with a `patch-package` patch to the pinned OAuth plugin, applied on install and failing the install if it no longer applies; an upstream change is to follow (LIT-76, owner decision 2026-12-02, ADR-0019) |
+| 21 | Records are stored in **one generic `record` table** with a type column, typed fields in JSONB checked by Zod in code, and a markdown body (D3, VEL-525, §5.1, ADR-0006) |
+| 22 | **Person names are visible to every member** of any workspace, to choose an owner. A full Person record and its owned records are for Company members only (VEL-537, §5.3, ADR-0007) |
+| 23 | A Person **matches a platform account by work email**, compared when read. No link is stored. Work emails are unique among Persons (VEL-537, §5.3) |
+| 24 | A Person's **manager is a Person id in the typed fields**, checked by the service, until links (VEL-528) can hold it (VEL-537, §5.3) |
+| 25 | Superseded by decision 39. It was: a Person's **capabilities are short text values** until the capabilities taxonomy (VEL-529) replaces them (VEL-537, §5.2) |
+| 26 | **Every Person record is classified as personal information**. A Person's page lists current owned records only, at most 500 (VEL-537, §5.3, §5.6) |
+| 27 | **Owners stay in `record.owner_id`** and show as derived `owned_by` links. They are not copied into the links table (VEL-528, §5.4, ADR-0008) |
+| 28 | A Person's **manager stays in the typed fields** for now (decision 24). A follow-up will move it to a link (VEL-528, §5.3) |
+| 29 | A **hard delete removes the record's links**, both ways, and the `record.deleted` audit entry counts them (VEL-528, §5.4, ADR-0008) |
+| 30 | A link's far end that the caller cannot reach **shows only its workspace** (VEL-528, §5.4, ADR-0008) |
+| 31 | A restricted far end that is a **current Person shows the Person's name**, with the workspace in brackets, as decision 22 allows. Nothing else about the Person, and no link to their page. An archived Person stays restricted (VEL-528, §5.4, ADR-0008) |
+| 32 | Capabilities are renamed **Tags** throughout: the domain term, the plan, the code and the UI (VEL-529, §5.2, ADR-0009) |
+| 33 | **Each workspace has its own tag list.** Owners and editors manage it; viewers read it (VEL-529, §5.2, ADR-0009) |
+| 34 | `make seed` gives Company, Nextrad and Literad the **starter tags**: HR, IT, Software engineering, Finance, Legal, Clinical operations, Sales and marketing (VEL-529, §5.2) |
+| 35 | A **tag in use is archived, not deleted**. Archived tags are hidden from pickers but stay on records that have them. Delete works only on an unused tag (VEL-529, §5.2, ADR-0009) |
+| 36 | A record list **filters by one tag at a time**, in the UI and the API (VEL-529, §5.2) |
+| 37 | **Tag renames have no `If-Match`.** The record envelope keeps `If-Match` (VEL-529, §5.2) |
+| 38 | **Tags are part of the record envelope** and change through record create and update, so revision, `If-Match` and `record.updated` apply (VEL-529, §5.2, ADR-0009) |
+| 39 | A **Person's free-text `capabilities` field is replaced by envelope tags** from the Company list. Supersedes decision 25 (VEL-529, §5.2, §5.3) |
+| 40 | **Audit entries for tags hold ids only**, no names, as record entries omit titles (VEL-529, §5.2, §5.6) |
+| 41 | A record has **at most 20 tags** (VEL-529, §5.2) |
+| 42 | A Vendor's **renewal date is required** on every vendor, an evaluated one included: it is then the date a decision is due. The term is in whole months and the notice period in whole days (VEL-534, §5.3) |
+| 43 | A Vendor's **next due-diligence review is the record's review date**, with a 12-month interval to confirm. There is no separate field (VEL-534, §5.3, §5.6) |
+| 44 | **Record types declare their list sorts and columns**: date fields a list may sort on, a default sort, and fields shown as columns. The vendor list opens soonest renewal first (VEL-534, §5.1, ADR-0010) |
+| 45 | **Vendors can be in any workspace.** The contracting entity, Literad, Nextrad or both, is a required field (VEL-534, §3, §5.3) |
+| 46 | **A type can hide statuses from its list.** A list of one type leaves them out unless asked: `includeHidden=true`, or a filter on the status. Vendor hides `ended`, so an ended vendor's old renewal date does not put it first (VEL-534, §5.3, ADR-0010) |
+| 47 | A **System's Projects are "Belongs to" links**, not a field. They are not enforced on create, because a link needs the record to exist first. The needs-attention view (VEL-539) flags a System with none (VEL-536, §5.3, §5.4) |
+| 48 | A **System's hosting provider is a "Hosted on" link to a Vendor**, with the environment or environments in the link's note, such as "prod, staging". One link per Vendor, since two records have at most one link of each kind. A location row holds the environment, region and addresses only (VEL-536, §5.3) |
+| 49 | **System hides `retired` from its list**, as Vendor hides `ended`. Kind is optional. Systems can be in any workspace. The 12-month review interval is a proposal to confirm (VEL-536, §5.3) |
+| 50 | **The handbook tree lives in its own table**, `page_tree`, not in a Page's fields: one row per Page, with its parent and a sort key among its siblings. Both keys name the pair (id, workspace), so a parent is always in the Page's workspace. Sort keys leave room between them, so a move rewrites only the moved row (VEL-533, §5.3, ADR-0012) |
+| 51 | **Page statuses are draft and published only.** The record archive stands in for "archived" (VEL-533, §5.3) |
+| 52 | **A Page needs an owner** (VEL-533, §5.3) |
+| 53 | **Drafts are seen by editors and owners only.** A type may declare editor-only statuses; to a viewer, a record in one is out of reach on every read. A link to or from a draft the caller cannot see, in a workspace the caller reaches, is left out of their link lists, both ways and on a Person's owner links. Link ends in workspaces the caller cannot reach stay restricted. A published child of a hidden draft shows at the top with no parent. A platform admin gets no other view (VEL-533, §3, §5.4, ADR-0011) |
+| 54 | **Page links**: `related` Page to Page ("Related pages" both ways), and `about` Page to Project, System and Vendor ("About", inverse "Handbook pages"). A System's `runbook` link to a Page now works (VEL-533, §5.3, §5.4) |
+| 55 | **Pages move by drag and drop** (dnd-kit) **and by keyboard buttons**: up, down, indent (last child of the page above) and outdent (next sibling of the parent). Editors and owners only. A move needs `If-Match`; a stale move reloads the tree (VEL-533, §5.3, §7.1) |
+| 56 | **Revisions are full copies in their own table**, `record_revision`: one row per revision with the whole record after the change, and its provenance: the actor (account, API key or OAuth client), the surface, a summary and sources. Every write that raises a record's revision makes exactly one, in the same transaction. The database keeps rows as written (VEL-527, §9.1, ADR-0013) |
+| 57 | **Viewers do not see draft-era revisions.** In a workspace where the caller is a viewer, a revision made while the record was in an editor-only status is left out; the history says how many are hidden (VEL-527, ADR-0011, ADR-0013) |
+| 58 | **A hard delete removes the record's revisions.** The audit entry of the delete stays (VEL-527, ADR-0013) |
+| 59 | **A revert restores** the title, slug, status, owner, body, fields, classification, review date and tags of an earlier revision, as a new revision. It does not change the archive state, links or a Page's place in the tree. It runs through the update checks and refuses an archived record (VEL-527, ADR-0013) |
+| 60 | **Each revision stores its tags with their names at the time**, so a later rename does not change history (VEL-527, VEL-529, ADR-0013) |
+| 61 | **Editors and owners revert.** Viewers see history only (VEL-527) |
+| 62 | **A summary is at most 500 characters, and a write cites at most 20 sources of at most 2,000 characters each.** The owner approved these limits (VEL-527) |
+| 63 | **MCP writes need a summary and at least one source**, refused as `provenance_required` otherwise. The UI and REST API may leave them out (VEL-527, §9.1) |
+| 64 | ~~**Workspace API keys belong to a workspace and act with an editor or viewer role there.** Owners create, list and revoke them. A key cannot manage keys (VEL-542, ADR-0014)~~ Superseded by 71 to 74 |
+| 65 | **Revoking a key disables it and keeps its row, last use and audit trail.** A disabled key is refused on its next request. The access review (VEL-552) reads it (VEL-542, ADR-0014) |
+| 66 | **A key's rights are its role's rights in its workspace.** Scopes, which plan §3 mentions, are not built (VEL-542, ADR-0014) |
+| 67 | **Keys reach the record, link, tag and handbook routes, and the type list, owner candidates and link targets those routes need.** Every other route keeps the session cookie (VEL-542, ADR-0014) |
+| 68 | **A key's secret is stored as a hash only.** Lumen keeps the last four characters for lists. A hash is not the credential, so AGENTS.md's rule against holding credentials allows it (VEL-542, ADR-0014) |
+| 69 | **No per-key request limit until VEL-549.** The plugin's default limit of 10 requests a day is off (VEL-542, ADR-0014). Lumen's own per-credential limits replace this (decision 80) |
+| 70 | **VEL-513 and VEL-531 do not block VEL-542.** The API key part of VEL-513 is covered by the spike, and keys need neither the OpenAPI document nor idempotency keys (VEL-542) |
+| 71 | **API keys belong to a person.** A key is the person's credential, so it goes when the person goes, and it follows their access. Migration 0019 moves keys from workspaces to people (VEL-542, ADR-0015) |
+| 72 | **A key acts for its person in every workspace they are in, at the lower of the key's role and the person's role there.** The key's role is a ceiling of editor or viewer, so a key never grants more than its person has (VEL-542, ADR-0015) |
+| 73 | **Any signed-in person makes keys for themselves, if they are in at least one workspace.** A key stops at once when its person loses a workspace (VEL-542, ADR-0015) |
+| 74 | **Revoking a key disables it. The person revokes their own keys, and an owner of a workspace revokes a key whose person is a member there.** Owners see those members' keys in the workspace's Settings (VEL-542, ADR-0015) |
+| 75 | **The MCP endpoint is stateless Streamable HTTP at `/mcp`.** Each POST gets a fresh server whose tools act as that request's caller on the `mcp` surface. Answers are JSON. GET and DELETE answer 405 (VEL-543, §7.3, ADR-0016) |
+| 76 | **MCP takes a bearer token only**, never the session cookie. A 401 carries `WWW-Authenticate: Bearer realm="lumen"`, with `error="invalid_token"` when a token was refused; `resource_metadata` comes with VEL-550. A request with a foreign Origin is refused with 403 (VEL-543, §7.3, ADR-0016) |
+| 77 | **Every workspace-scoped MCP tool takes `workspace_id`, for every credential**, not only one that reaches several workspaces. An unknown id and an unreachable id get the same answer. `workspaces_list` gives the ids (VEL-543, §7.3, ADR-0016) |
+| 78 | **MCP reads record no audit entry.** Each tool call writes one log line with ids only (VEL-543, §5.6, ADR-0016) |
+| 79 | **`workspaces_list` gives each workspace's id, slug, name and the credential's role there.** For an API key that is the lower of the key's role and its person's role (VEL-543, §7.3, ADR-0015) |
+| 80 | **Rate limits count per credential, in process memory, over a one-minute window.** An API key and an OAuth grant: 120 requests and 30 writes a minute. A signed-in person, across their sessions: 600 requests and 120 writes. A write also counts as a request. Over a limit: 429 with `Retry-After` (VEL-549, §9.1, ADR-0017) |
+| 81 | **The first refused request of each window writes one `rate_limit.exceeded` audit entry** per credential and limit. Later refusals in that window are logged only (VEL-549, §9.1, ADR-0017) |
+| 82 | **Rate limits are constants in code**, not configuration (VEL-549, ADR-0017) |
+| 83 | **Every record type declares a short description in the registry**, and the registry refuses a blank one. `types_list`, the MCP tool descriptions and the types API show it (VEL-544, §5, §7.3) |
+| 84 | **A record list filters by part of the title**, ignoring case, with `%`, `_` and `\` matching themselves. `title` in the service and on `records_list`, `title=` on the REST list (VEL-544, §7.3) |
+| 85 | **The MCP `search` tool waits for full-text search (VEL-538).** Until then `records_list` with `title` finds a record by name (VEL-544, §6, §7.3) |
+| 86 | **MCP tools answer with compact JSON as text only**, with no `structuredContent` and no `outputSchema`, since agents pay for every token. Keys are short and in snake_case (VEL-544, §7.3) |
+| 87 | **A record list filters by a tag's name** as well as its id: ignoring case, archived tags included. A name the workspace has no tag for is refused as `tag_invalid`, so an agent learns it guessed wrong. An unknown tag id still gives an empty page. `tag` on `records_list`, `tagName=` on the REST list (VEL-544, §5.2, §7.3) |
+| 88 | **MCP `record_create` requires an idempotency key**, kept per credential for 24 hours (the window is the owner's decision). The same key with the same arguments answers with the record it made and writes nothing; with other arguments it is refused as `idempotency_key_reused`. The key commits with the create, in `idempotency_key` (VEL-545, §9.1, ADR-0018) |
+| 89 | **MCP link writes need a change summary and sources**, like record writes (decision 63). Every link created or removed, from any surface, writes a row in the append-only `record_link_change` table in the same transaction (VEL-545, §9.1, ADR-0018) |
+| 90 | **MCP writes check the exchange's abort signal just before commit; an aborted one rolls back and answers `cancelled`.** So an abandoned MCP exchange leaves nothing behind unless it had already committed (VEL-545, §7.3, ADR-0018) |
+| 91 | **A record's link history follows the source and the far end.** Provenance belongs to the link's source: a change made to the record from a source the caller cannot see shows no id, actor, surface, summary or sources. A far end kept from the caller in their own workspace, such as a draft page a viewer cannot see, leaves the change out. A far end that no longer exists is shown, as deleted, only to a caller who is editor or owner in every workspace they reach, by effective role, so a viewer-level key counts as a viewer: a deleted record keeps no status or workspace, so Lumen cannot tell whether the caller could have seen it. A viewer role anywhere leaves those changes out. The owner kept this broad rule on 2026-12-01, since hard deletes are rare; storing the target's workspace on each change would narrow it to viewers of that workspace, if people miss those rows. The label falls back to the stored kind when the registry no longer declares the pair. A link change keeps no status, so a viewer sees the link changes made while the record was a draft, though not its draft revisions: an accepted limit (VEL-581, §9.1, ADR-0018) |
+| 92 | **OAuth access tokens work on `/mcp` only.** `/v1` keeps sessions and API keys. The only resource a token may be issued for is `<public URL>/mcp` (VEL-550, §7.2, §7.4, ADR-0019) |
+| 93 | **MCP clients register by Client ID Metadata Documents and by open dynamic client registration** (RFC 7591), limited per client IP. Registering grants no access (VEL-550, §7.4, ADR-0019) |
+| 94 | **OAuth scopes are `lumen:read`, `lumen:write` and `offline_access`.** One access level per approval, for every workspace ticked; write includes read. Read acts at most as a viewer, write at most as an editor, and never above the person's own role. A workspace not ticked is not found (VEL-550, ADR-0019) |
+| 95 | **Each approval keeps its own connection.** Approving the same client again, from another device or to step up to write, makes a new connection and leaves the earlier one working; each is listed and revoked on its own. A token is bound to the connection whose approval issued its code. A step-up keeps the earlier connection (decision 100) (VEL-550, owner decision 2026-12-01, ADR-0019) |
+| 96 | **Only the person sees and revokes their own connected apps.** An owner or admin view waits for VEL-552. The owner connected Claude.ai through a tunnel on 2026-12-02 (VEL-550, ADR-0019) |
+| 97 | **Confidential clients' secrets are stored encrypted, not hashed.** The OAuth plugin refuses hashed client secrets without its JWT plugin; Lumen issues no ID tokens and a secret alone grants nothing (VEL-550, owner decision 2026-12-01, ADR-0019) |
+| 98 | **A client's redirect URIs must all send codes to one host**, loopback on any port counting as one. Confirmed by the owner's Claude.ai test on 2026-12-02: Claude.ai registers by CIMD with its client id and redirect on `claude.ai` (VEL-550, owner decision 2026-12-01, ADR-0019) |
+| 99 | **A rotated refresh token may be sent again for 30 seconds** and gets the same answer, with no new tokens, when the request matches. A different request inside the window is refused and ends nothing. Outside the window, reuse is refused and ends every refresh-linked token of the person and client (narrowed to one connection by decision 101). Cost: a stolen refresh token used within 30 seconds of its rotation is not detected as reuse (VEL-550, owner decision 2026-12-01, ADR-0019). *Implementation measures, not owner decisions:* the plugin keeps each rotation's answer encrypted on the old refresh token row, so a job of Lumen's clears it a minute or so after the window; every replay and reuse is logged, with ids only |
+| 100 | **A step-up keeps the earlier connection.** The consent page lists the person's live connections to the same app (the same client registration: an app that registers again is a new client, listed separately), with access, workspaces and times, says approving adds a connection, and links to Connected apps to revoke an earlier one. It offers no revoke itself (VEL-550, owner decision 2026-12-01, ADR-0019) |
+| 101 | **Reusing a refresh token ends only that token's connection.** Reuse of a rotated refresh token after the 30-second window, or revoking an already-rotated or already-revoked one, ends that connection's refresh tokens and their access tokens, and leaves the person's other connections to the same client working. Done with a `patch-package` patch to the pinned OAuth plugin, applied on install and failing the install if it no longer applies; an upstream change is to follow (VEL-582, owner decision 2026-12-02, ADR-0019) |
 
 ### To decide
 

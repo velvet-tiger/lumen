@@ -53,7 +53,7 @@ describe('the sign-in rate limit without a client IP', () => {
     // The bucket is now full for every client without an IP.
     expect((await app.request('/v1/auth/sign-in/social', start())).status).toBe(429)
 
-    // With no trusted proxies configured (TODO(LIT-5)), Better Auth ignores
+    // With no trusted proxies configured (TODO(VEL-511)), Better Auth ignores
     // an x-forwarded-for holding more than one address, so a forwarded chain
     // lands in the same full bucket.
     expect((await app.request('/v1/auth/sign-in/social', start({ 'x-forwarded-for': `${testClientIp()}, 192.0.2.1` }))).status).toBe(429)

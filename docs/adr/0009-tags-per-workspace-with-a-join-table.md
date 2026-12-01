@@ -17,7 +17,7 @@ related:
 
 ## Status
 
-Accepted. The owner approved the LIT-23 plan on 2026-11-29, with the decisions in plan §12 (decisions 32 to 41).
+Accepted. The owner approved the VEL-529 plan on 2026-11-29, with the decisions in plan §12 (decisions 32 to 41).
 
 ## Context
 
@@ -47,9 +47,9 @@ Plan §5.2 asks for a list of business areas, such as HR, IT and Software engine
 ### Negative
 
 - Each record read makes one more query, for the tags of the records on the page.
-- The audit log says a record was updated, not which tags changed. Revision history (LIT-21) can add that.
+- The audit log says a record was updated, not which tags changed. Revision history (VEL-527) can add that.
 - A rename has no conflict check: two people renaming one tag at once leave the last name.
-- The audit log cannot rebuild a tag's past names or a record's past tags. Revisions (LIT-21) must store them.
+- The audit log cannot rebuild a tag's past names or a record's past tags. Revisions (VEL-527) must store them.
 - Record titles do not yet get the visible-text rule that tag names have.
 - `make seed` matches starter tags by name. A starter tag someone renamed is created again under its original name on the next seed.
 

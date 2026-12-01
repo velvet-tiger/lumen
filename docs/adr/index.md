@@ -35,9 +35,9 @@ Write an ADR for a decision that shapes the architecture and would be costly to 
 
 ## Expected next
 
-These open decisions shape the architecture, so each should become an ADR when made. D5 (which agent writes need approval, LIT-59) is a product rule, recorded in the plan only.
+These open decisions shape the architecture, so each should become an ADR when made. D5 (which agent writes need approval, VEL-565) is a product rule, recorded in the plan only.
 
 | Decision | Issue |
 |---|---|
-| D2: auth library | LIT-7 |
-| D4: hosting region | LIT-5 |
+| D2: auth library | VEL-513 |
+| D4: hosting region | VEL-511 |

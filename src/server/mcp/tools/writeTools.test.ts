@@ -28,7 +28,7 @@ import { recordUpdateTool } from './recordUpdate.ts'
 
 /**
  * The MCP write tools over HTTP against real Postgres, with the production
- * types (LIT-39): record_create with an idempotency key, record_update and
+ * types (VEL-545): record_create with an idempotency key, record_update and
  * record_archive with the expected revision, link_create and link_delete,
  * the provenance every write needs, and the L2 milestone check.
  */
@@ -168,7 +168,7 @@ async function world(label: string): Promise<WriteWorld> {
   }
 }
 
-const SOURCES = ['https://example.com/contracts/acme', 'LIT-39'] as const
+const SOURCES = ['https://example.com/contracts/acme', 'VEL-545'] as const
 
 /** record_create's arguments for a vendor, with provenance and a fresh key. */
 function vendorArgs(w: WriteWorld, title: string, overrides: Readonly<Record<string, unknown>> = {}): Record<string, unknown> {
@@ -200,7 +200,7 @@ async function revisionCount(recordId: string): Promise<number> {
   return row?.n ?? 0
 }
 
-describe('the write tools describe themselves (LIT-39)', () => {
+describe('the write tools describe themselves (VEL-545)', () => {
   it('lists each write tool as not read-only, with change_summary and sources required, and an idempotency_key on record_create', async () => {
     const w = await world('mcpwrite-list')
     const listed = z
@@ -229,7 +229,7 @@ describe('the write tools describe themselves (LIT-39)', () => {
   })
 })
 
-describe('record_create (LIT-39)', () => {
+describe('record_create (VEL-545)', () => {
   it('creates a vendor with its provenance, on the mcp surface, through the key', async () => {
     const w = await world('mcpwrite-create')
     const created = createAnswerSchema.parse(await answer(w.app, w.editorKey.secret, 'record_create', vendorArgs(w, 'Acme Hosting')))
@@ -275,10 +275,10 @@ describe('record_create (LIT-39)', () => {
       'provenance_required: Every write over MCP needs change_summary, saying what the change does, and sources, at least one real URL, file path or ticket id it is based on. sources: Cite at least one source: a URL, a file path or a ticket id',
     )
     // Spaces only count as left out over MCP, so the agent is told to give one, not to leave it out.
-    expect(await refusal(w.app, w.editorKey.secret, 'record_create', { ...bare, change_summary: '   ', sources: ['LIT-39'] })).toMatch(
+    expect(await refusal(w.app, w.editorKey.secret, 'record_create', { ...bare, change_summary: '   ', sources: ['VEL-545'] })).toMatch(
       /^provenance_required: .* change_summary: Say what this change does$/u,
     )
-    expect(await refusal(w.app, w.editorKey.secret, 'record_create', { ...bare, change_summary: 'Add a vendor', sources: ['LIT-39', '  '] })).toMatch(
+    expect(await refusal(w.app, w.editorKey.secret, 'record_create', { ...bare, change_summary: 'Add a vendor', sources: ['VEL-545', '  '] })).toMatch(
       /^provenance_required: .* sources\.1: Give this source, or leave it out of the list$/u,
     )
 
@@ -351,7 +351,7 @@ describe('record_create (LIT-39)', () => {
   })
 })
 
-describe('record_update and record_archive (LIT-39)', () => {
+describe('record_update and record_archive (VEL-545)', () => {
   it('updates with the expected revision, and refuses a stale one with the record as it is now', async () => {
     const w = await world('mcpwrite-update')
     const vendor = createAnswerSchema.parse(await answer(w.app, w.editorKey.secret, 'record_create', vendorArgs(w, 'Acme Hosting')))
@@ -374,7 +374,7 @@ describe('record_update and record_archive (LIT-39)', () => {
       expected_revision: 1,
       title: 'Acme Overwritten',
       change_summary: 'Rename',
-      sources: ['LIT-39'],
+      sources: ['VEL-545'],
     })
     expect(stale).toMatch(/^stale: .*nothing was saved.*expected_revision 2\. Current record: /u)
     const current = recordAnswerSchema.parse(JSON.parse(stale.slice(stale.indexOf('Current record: ') + 'Current record: '.length)))
@@ -382,7 +382,7 @@ describe('record_update and record_archive (LIT-39)', () => {
     expect(await revisionCount(vendor.id)).toBe(2)
 
     expect(
-      await refusal(w.app, w.editorKey.secret, 'record_update', { workspace_id: w.home.id, record_id: vendor.id, expected_revision: 2, change_summary: 'Nothing', sources: ['LIT-39'] }),
+      await refusal(w.app, w.editorKey.secret, 'record_update', { workspace_id: w.home.id, record_id: vendor.id, expected_revision: 2, change_summary: 'Nothing', sources: ['VEL-545'] }),
     ).toBe('invalid_input Name at least one change')
     expect(await refusal(w.app, w.editorKey.secret, 'record_update', { workspace_id: w.home.id, record_id: vendor.id, expected_revision: 2, title: 'x' })).toContain(
       'change_summary: Required',
@@ -395,7 +395,7 @@ describe('record_update and record_archive (LIT-39)', () => {
         expected_revision: 2,
         review_by: 'next spring',
         change_summary: 'Set a review date',
-        sources: ['LIT-39'],
+        sources: ['VEL-545'],
       }),
     ).toMatch(/^invalid_review_by review_by: /u)
     expect(
@@ -405,7 +405,7 @@ describe('record_update and record_archive (LIT-39)', () => {
         expected_revision: 2,
         title: 'Viewer rename',
         change_summary: 'Rename',
-        sources: ['LIT-39'],
+        sources: ['VEL-545'],
       }),
     ).toMatch(/^forbidden: /u)
   })
@@ -438,7 +438,7 @@ describe('record_update and record_archive (LIT-39)', () => {
   })
 })
 
-describe('link_create and link_delete (LIT-39)', () => {
+describe('link_create and link_delete (VEL-545)', () => {
   it('links a system to its vendor and removes the link, each with a change row', async () => {
     const w = await world('mcpwrite-links')
     const vendor = createAnswerSchema.parse(await answer(w.app, w.editorKey.secret, 'record_create', vendorArgs(w, 'Acme Hosting')))
@@ -479,7 +479,7 @@ describe('link_create and link_delete (LIT-39)', () => {
       await refusal(w.app, w.viewerKey.secret, 'link_create', { workspace_id: w.home.id, record_id: system.id, target_id: vendor.id, kind: 'depends_on', ...provenance }),
     ).toMatch(/^forbidden: /u)
 
-    const removal = { change_summary: 'The rota app moved off Acme', sources: ['LIT-39'] }
+    const removal = { change_summary: 'The rota app moved off Acme', sources: ['VEL-545'] }
     expect(await refusal(w.app, w.editorKey.secret, 'link_delete', { workspace_id: w.home.id, record_id: system.id, link_id: randomUUID(), ...removal })).toMatch(
       /^not_found: No link with that link_id/u,
     )
@@ -496,7 +496,7 @@ describe('link_create and link_delete (LIT-39)', () => {
       ].sort(),
     )
 
-    // record_link_history shows both changes on each record, newest first, with who, from where, why and from what (LIT-75).
+    // record_link_history shows both changes on each record, newest first, with who, from where, why and from what (VEL-581).
     const historySchema = z.object({
       changes: z.array(
         z.object({
@@ -527,14 +527,14 @@ describe('link_create and link_delete (LIT-39)', () => {
   })
 })
 
-describe('the L2 milestone (LIT-39)', () => {
+describe('the L2 milestone (VEL-545)', () => {
   it('an editor’s API key adds a vendor with sources over /mcp, and a signed-in person sees the key’s person, the key, the summary and the sources in its history', async () => {
     const w = await world('mcpwrite-l2')
     const created = createAnswerSchema.parse(
       await answer(w.app, w.editorKey.secret, 'record_create', {
         ...vendorArgs(w, 'Contoso Payroll'),
         change_summary: 'Add Contoso as our payroll vendor',
-        sources: ['https://example.com/contracts/contoso', 'LIT-39'],
+        sources: ['https://example.com/contracts/contoso', 'VEL-545'],
       }),
     )
 
@@ -563,13 +563,13 @@ describe('the L2 milestone (LIT-39)', () => {
         actor: { kind: 'api_key', name: w.person.actor.account.name, credential: { name: 'Laptop agent', deleted: false } },
         surface: 'mcp',
         summary: 'Add Contoso as our payroll vendor',
-        sources: ['https://example.com/contracts/contoso', 'LIT-39'],
+        sources: ['https://example.com/contracts/contoso', 'VEL-545'],
       },
     ])
   })
 })
 
-describe('history after a key is gone (LIT-39)', () => {
+describe('history after a key is gone (VEL-545)', () => {
   it('says the key was deleted when its row no longer exists', async () => {
     const w = await world('mcpwrite-deleted-key')
     const doomed = await keyFor(w.person, 'Short-lived agent', 'editor')
@@ -588,7 +588,7 @@ describe('history after a key is gone (LIT-39)', () => {
   })
 })
 
-describe('a write whose links cannot be read afterwards (LIT-39)', () => {
+describe('a write whose links cannot be read afterwards (VEL-545)', () => {
   it('answers ok with the record as written, links null and links_unavailable true, not a refusal', async () => {
     const w = await world('mcpwrite-links-gone')
     const vendor = createAnswerSchema.parse(await answer(w.app, w.editorKey.secret, 'record_create', vendorArgs(w, 'Acme Hosting')))
@@ -615,7 +615,7 @@ describe('a write whose links cannot be read afterwards (LIT-39)', () => {
         rateLimits: noRateLimits,
       }),
     )
-    const provenance = { change_summary: 'Record the renewal', sources: ['LIT-39'] }
+    const provenance = { change_summary: 'Record the renewal', sources: ['VEL-545'] }
     const withoutLinks = { links: null, links_truncated: null, links_unavailable: true }
 
     const updated = await answer(app, w.editorKey.secret, 'record_update', { workspace_id: w.home.id, record_id: vendor.id, expected_revision: 1, title: 'Acme Cloud', ...provenance })

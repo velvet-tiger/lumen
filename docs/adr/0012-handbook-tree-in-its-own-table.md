@@ -15,7 +15,7 @@ related:
 
 ## Status
 
-Accepted. The owner approved the LIT-27 plan on 2026-11-30 (plan §12, decisions 50 and 55).
+Accepted. The owner approved the VEL-533 plan on 2026-11-30 (plan §12, decisions 50 and 55).
 
 ## Context
 

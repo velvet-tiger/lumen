@@ -16,7 +16,7 @@ related:
 
 ## Status
 
-Accepted. The owner approved the LIT-22 plan on 2026-11-29.
+Accepted. The owner approved the VEL-528 plan on 2026-11-29.
 
 ## Context
 
@@ -32,7 +32,7 @@ Plan §5.4 asks for named links between records, shown on both ends, across work
 - **Owners stay in `record.owner_id`** and show as derived `owned_by` links: on a record, its owner; on a Person, what they own. A derived link has no id and is changed by changing the owner, never through the links API.
 - **Archiving keeps links.** A visible far end that is archived is marked `archived`. An archived record can gain no link and lose none until it is restored. Create and remove check both ends inside the transaction, with both locked for share. The one exception: removing a link whose target is in a workspace the caller cannot reach goes ahead even if the target is archived, because refusing would tell the caller it is archived.
 - **A hard delete removes every link touching the record**, by cascade, and its `record.deleted` audit entry counts them. It locks the record for update before counting, so no link write can land between the count and the delete.
-- **Links do not change a record's revision.** Revision history (LIT-21) will decide whether links appear in it.
+- **Links do not change a record's revision.** Revision history (VEL-527) will decide whether links appear in it.
 - **Every link write commits with its audit entry**: `link.created` and `link.deleted`, with the kind and both ends' ids. Never a title or the note.
 
 ## Consequences

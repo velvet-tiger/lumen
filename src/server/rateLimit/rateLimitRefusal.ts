@@ -12,7 +12,7 @@ import { safeErrorMessage } from '../safeErrorMessage.ts'
 import type { Credential, CredentialLimiter, LimitDecision, LimitKind } from './credentialLimiter.ts'
 
 /**
- * What happens when a credential is over its limit (LIT-43): a 429, a warning
+ * What happens when a credential is over its limit (VEL-549): a 429, a warning
  * in the log on every refusal, and one `rate_limit.exceeded` audit entry per
  * credential, per limit, per window. The limiter decides; this module acts on
  * the decision.

@@ -12,7 +12,7 @@ import { idSchema, invalidRequest, noStore, readBody, requireSameOriginForCookie
 import { WORKSPACES_PATH } from './workspaces.ts'
 
 /**
- * API key routes (LIT-36, ADR-0015). Thin adapters over `services/apiKeys.ts`.
+ * API key routes (VEL-542, ADR-0015). Thin adapters over `services/apiKeys.ts`.
  * Only a signed-in person reaches them, through a session cookie: a key cannot
  * manage keys.
  *

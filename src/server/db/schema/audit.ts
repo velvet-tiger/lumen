@@ -2,7 +2,7 @@ import { sql } from 'drizzle-orm'
 import { check, index, jsonb, pgTable, text, timestamp } from 'drizzle-orm/pg-core'
 
 /**
- * The audit log (LIT-13): an append-only record of what matters for security
+ * The audit log (VEL-519): an append-only record of what matters for security
  * and compliance, kept for 7 years.
  *
  * It has no foreign keys on purpose. Deleting an account or a workspace must
@@ -19,7 +19,7 @@ import { check, index, jsonb, pgTable, text, timestamp } from 'drizzle-orm/pg-co
 
 /**
  * Who acted. `operator` is someone at the command line, with no account.
- * `oauth_grant` is an MCP client acting through a person's approval (LIT-44,
+ * `oauth_grant` is an MCP client acting through a person's approval (VEL-550,
  * ADR-0019); it replaced `oauth_client`, which nothing ever wrote.
  */
 export const AUDIT_ACTOR_KINDS = ['account', 'api_key', 'oauth_grant', 'operator', 'anonymous'] as const

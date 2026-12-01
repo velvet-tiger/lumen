@@ -33,7 +33,7 @@ const components: Components = {
   a: ({ href, children }) => <SafeLink href={href}>{children}</SafeLink>,
   // An image would load from its address in every reader's browser, which
   // tells that site who read the record and when. Images wait on
-  // attachments, which Lumen stores itself (LIT-24). Until then an image is
+  // attachments, which Lumen stores itself (VEL-530). Until then an image is
   // shown as text naming its address.
   img: ({ src, alt }) => {
     const address = typeof src === 'string' && src !== '' ? src : null

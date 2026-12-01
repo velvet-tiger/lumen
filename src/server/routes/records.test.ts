@@ -616,7 +616,7 @@ describe('input Postgres would refuse', () => {
     expect(await storedRevision(w.note.id)).toBe(1)
   })
 
-  it('answers 404, never 500, for a record id holding a NUL (LIT-38)', async () => {
+  it('answers 404, never 500, for a record id holding a NUL (VEL-544)', async () => {
     const w = await world('rec-nul-id')
     const paths = [
       recordsPath(w.workspace.slug, '/a%00b'),
@@ -635,7 +635,7 @@ describe('input Postgres would refuse', () => {
     expect(archive.status).toBe(404)
   })
 
-  it('filters by a tag’s name with tagName=, and answers 422 tag_invalid for a name with no tag (LIT-38)', async () => {
+  it('filters by a tag’s name with tagName=, and answers 422 tag_invalid for a name with no tag (VEL-544)', async () => {
     const w = await world('rec-tag-name')
     const tagged = await w.app.request(`/v1/workspaces/${w.workspace.slug}/tags`, as(w.editor, { method: 'POST', body: { name: 'Legal' } }))
     expect(tagged.status).toBe(201)

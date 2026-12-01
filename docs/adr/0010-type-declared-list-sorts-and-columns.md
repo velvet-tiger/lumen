@@ -15,11 +15,11 @@ related:
 
 ## Status
 
-Accepted. The owner approved the LIT-28 plan on 2026-11-30, with the decisions in plan §12 (decisions 42 to 46).
+Accepted. The owner approved the VEL-534 plan on 2026-11-30, with the decisions in plan §12 (decisions 42 to 46).
 
 ## Context
 
-The vendor list must open on "renewal soonest" and show when each vendor renews (LIT-28). Lists sorted only by last update, title and review date, which every record has. They showed only envelope columns. The renewal date is a typed field in `record.fields` (ADR-0006).
+The vendor list must open on "renewal soonest" and show when each vendor renews (VEL-534). Lists sorted only by last update, title and review date, which every record has. They showed only envelope columns. The renewal date is a typed field in `record.fields` (ADR-0006).
 
 Other types will need the same. A System may sort on its last restore test, and a Page on its review date. Hard-coding one vendor sort into the engine would add a special case for each type.
 
@@ -44,7 +44,7 @@ Other types will need the same. A System may sort on its last restore test, and 
 
 ### Negative
 
-- The list query passes the field name as a parameter, so Postgres cannot match it to an expression index. The list sort scans the workspace's records of the type. At Lumen's size this costs nothing. The indexes serve queries that name the field in the SQL, such as the needs-attention view (LIT-33).
+- The list query passes the field name as a parameter, so Postgres cannot match it to an expression index. The list sort scans the workspace's records of the type. At Lumen's size this costs nothing. The indexes serve queries that name the field in the SQL, such as the needs-attention view (VEL-539).
 - Only top-level date fields can be sorted on. A date inside a list of rows, such as a certification's expiry, needs its own index and query.
 
 - A field marked as a Person picker on any type but Person must name a current Person in Company. The registry refuses the hint anywhere but on a top-level text field. A Person's hard delete is refused (`person_field_in_use`) while any record's Person field names them. That check runs outside the transaction of the write that sets the field, the same gap the owner check has: a field set while the Person was current, just before the archive and the delete, could still point at a deleted Person.

@@ -14,8 +14,8 @@ export interface JobDependencies {
 
 /**
  * Every job the worker processes. Add each definition here and the worker
- * picks it up. The plan also names Kelpie reconcile (LIT-57), reminders
- * (LIT-64) and PDF text extraction (LIT-67).
+ * picks it up. The plan also names Kelpie reconcile (VEL-563), reminders
+ * (VEL-570) and PDF text extraction (VEL-573).
  */
 export function jobDefinitions(dependencies: JobDependencies): readonly JobDefinition<object>[] {
   return [idempotencyKeyPurgeJob(dependencies), oauthClientPurgeJob(dependencies), refreshReplayPurgeJob(dependencies)]

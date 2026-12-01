@@ -23,7 +23,7 @@ import { createRecordTypeRegistry } from '../records/recordTypes.ts'
 import type { RecordView } from './records.ts'
 
 /**
- * A record's link history (LIT-75, ADR-0018): who made or removed each link
+ * A record's link history (VEL-581, ADR-0018): who made or removed each link
  * from or to it, where from, why and from what, with the far end shown as
  * the Links panel shows it. Each leak check looks at the serialised answer,
  * so a restricted record's title or id cannot slip out through any field.
@@ -94,7 +94,7 @@ async function historyOf(caller: Caller, slug: string, recordId: string, input: 
   return okValue(await links().listChanges(caller, slug, recordId, input))
 }
 
-const PROVENANCE = { summary: 'Both notes cover the same backups', sources: ['https://example.com/backups', 'LIT-75'] }
+const PROVENANCE = { summary: 'Both notes cover the same backups', sources: ['https://example.com/backups', 'VEL-581'] }
 
 describe('a record’s link history', () => {
   it('shows a link made and removed, newest first, on both records, with who, where from, why and from what', async () => {

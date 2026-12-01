@@ -25,7 +25,7 @@ import type { AccountRecordCaller } from '../testing/records.ts'
 
 /**
  * The handbook end to end, with the production registry against real
- * Postgres (LIT-27): placing a new Page, reading the tree, and moving Pages,
+ * Postgres (VEL-533): placing a new Page, reading the tree, and moving Pages,
  * with the refusals, the audit entry and concurrent moves.
  */
 

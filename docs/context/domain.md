@@ -39,7 +39,7 @@ Use these names in code, the API, MCP tools and docs. If a concept is missing, a
 | **Project** | Something we run or operate |
 | **System** | Something we build and deploy for a Project |
 | **Person** | One of our internal people. Lives in the Company workspace. Owners are always Persons |
-| **Tag** | An area of the business, such as HR, IT or Software engineering, used to group records. Each workspace has its own list. A record can have several. Called a capability until LIT-23 (decision 32) |
+| **Tag** | An area of the business, such as HR, IT or Software engineering, used to group records. Each workspace has its own list. A record can have several. Called a capability until VEL-529 (decision 32) |
 | **Classification** | How sensitive a record's data is: none, internal, personal information, health information |
 | **Contracting entity** | The legal entity on a contract or policy: Literad, Nextrad, or both |
 | **APP entity** | An organisation the Australian Privacy Principles apply to. Literad and Nextrad are each one |
@@ -79,4 +79,4 @@ In Kelpie, a Person links to a Company only through a **Position**, which holds 
 | **Control** | What we do about an obligation |
 | **Evidence** | Proof a control works, with a date and an expiry |
 
-The compliance types are not designed yet (LIT-60). Treat these three as working names.
+The compliance types are not designed yet (VEL-566). Treat these three as working names.

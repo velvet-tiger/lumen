@@ -24,7 +24,7 @@ import { assessSession } from './session.ts'
 import type { SessionAccessRules } from './session.ts'
 
 /**
- * A person's API keys (LIT-36, ADR-0015).
+ * A person's API keys (VEL-542, ADR-0015).
  *
  * A key belongs to the person who made it. It acts for that person in every
  * workspace they are in, at the lower of the key's role and the person's role
@@ -35,10 +35,10 @@ import type { SessionAccessRules } from './session.ts'
  *
  * The secret is shown once, at creation. Lumen keeps the plugin's hash and the
  * last four characters. Revoking disables a key and keeps its row, so the access
- * review (LIT-46) still sees it and its last use. A disabled key is refused on
+ * review (VEL-552) still sees it and its last use. A disabled key is refused on
  * its next request.
  *
- * Every change commits with its audit entry (LIT-13). The first request a key
+ * Every change commits with its audit entry (VEL-519). The first request a key
  * authenticates writes one `api_key.first_used` entry, in the statement that
  * sets `first_used_at`, so concurrent first requests write one between them.
  */
@@ -223,7 +223,7 @@ async function createMine(dependencies: ApiKeyServiceDependencies, caller: Calle
         prefix: API_KEY_PREFIX,
         key: hashed,
         enabled: true,
-        // Lumen sets no per-key limit. Limits per credential are LIT-43.
+        // Lumen sets no per-key limit. Limits per credential are VEL-549.
         rateLimitEnabled: false,
         createdAt: now,
         updatedAt: now,

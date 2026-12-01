@@ -23,7 +23,7 @@ Against that:
 
 - Kelpie's core is a CRM. Its core modules (deals, enquiries, raises and more) would come with it.
 - Kelpie's custom object types are specified but not built.
-- Kelpie has its own auth. Lumen is planned on Better Auth (pending the LIT-7 spike).
+- Kelpie has its own auth. Lumen is planned on Better Auth (pending the VEL-513 spike).
 - Lumen's model is internal knowledge with revisions, review dates and proposals. It differs from Kelpie's.
 - Kelpie is busy with its own packaging work. Coupling the two release cycles would slow both.
 

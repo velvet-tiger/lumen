@@ -48,7 +48,7 @@ export function serveWebBundle(app: Hono, directory: string): void {
 
   app.notFound((c) => {
     if (c.req.method === 'GET' && !isApiPath(c.req.path)) {
-      // No page may be framed by another site. The consent page (LIT-44)
+      // No page may be framed by another site. The consent page (VEL-550)
       // above all: a framed Allow button could be clicked by trickery.
       c.header('X-Frame-Options', 'DENY')
       c.header('Content-Security-Policy', "frame-ancestors 'none'")

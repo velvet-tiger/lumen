@@ -14,7 +14,7 @@ import { formatDate, roleLabel } from '../workspace/labels.ts'
 type Reported = { readonly onChanged: (message: string) => void; readonly onFailed: (message: string) => void }
 
 /**
- * The API keys of this workspace's members, for its owner (LIT-36, ADR-0015). A
+ * The API keys of this workspace's members, for its owner (VEL-542, ADR-0015). A
  * key acts for its person in every workspace they are in, so an owner can revoke
  * a key whose person is a member here. Nobody else sees these keys.
  */

@@ -58,7 +58,7 @@ import type { SignedInPerson, TestWorkspace } from '../testing/workspaces.ts'
 import type { WorkspaceRole } from '../workspaceRole.ts'
 
 /**
- * OAuth 2.1 for MCP clients (LIT-44, ADR-0019) over HTTP, against real
+ * OAuth 2.1 for MCP clients (VEL-550, ADR-0019) over HTTP, against real
  * Postgres and the real OAuth provider plugin: registration, authorisation
  * with PKCE, Lumen's consent, the token endpoint, tokens on `/mcp`, the
  * discovery documents, and connected apps.
@@ -135,7 +135,7 @@ async function liveConnections(accountId: string) {
     .where(and(eq(oauthConnection.accountId, accountId)))
 }
 
-describe('the whole flow (LIT-44)', () => {
+describe('the whole flow (VEL-550)', () => {
   it('registers, authorises with PKCE, asks for consent, and issues tokens bound to /mcp', async () => {
     const { person, first, second } = await personInTwo('oauth-flow', ['editor', 'owner'])
     const clientId = await registerClient(app)
@@ -216,7 +216,7 @@ describe('the whole flow (LIT-44)', () => {
   })
 })
 
-describe('the authorisation request (LIT-44)', () => {
+describe('the authorisation request (VEL-550)', () => {
   it('refuses a request without PKCE, with iss in the error redirect', async () => {
     const person = await signInPerson(database.db, app, 'oauth-no-pkce')
     const clientId = await registerClient(app)
@@ -311,7 +311,7 @@ describe('the authorisation request (LIT-44)', () => {
   })
 })
 
-describe('the token endpoint (LIT-44)', () => {
+describe('the token endpoint (VEL-550)', () => {
   async function codeFor(label: string) {
     const { person, first } = await personInTwo(label, ['editor', 'viewer'])
     const clientId = await registerClient(app)
@@ -402,7 +402,7 @@ describe('the token endpoint (LIT-44)', () => {
   })
 })
 
-describe('tokens on /mcp (LIT-44)', () => {
+describe('tokens on /mcp (VEL-550)', () => {
   it('refuses a token bound to a key (DPoP cnf), which /mcp cannot check', async () => {
     const { person, first } = await personInTwo('oauth-dpop', ['editor', 'viewer'])
     const { tokens } = await connectClient(app, person, { workspaceIds: [first.id], access: 'read' })
@@ -503,7 +503,7 @@ describe('tokens on /mcp (LIT-44)', () => {
   })
 })
 
-describe('consent (LIT-44)', () => {
+describe('consent (VEL-550)', () => {
   async function consentFor(label: string) {
     const world = await personInTwo(label, ['editor', 'viewer'])
     const clientId = await registerClient(app)
@@ -697,7 +697,7 @@ describe('consent (LIT-44)', () => {
   })
 })
 
-describe('connected apps (LIT-44)', () => {
+describe('connected apps (VEL-550)', () => {
   const listSchema = z.object({
     connections: z.array(
       z.object({
@@ -795,7 +795,7 @@ describe('connected apps (LIT-44)', () => {
   })
 })
 
-describe('discovery (LIT-44)', () => {
+describe('discovery (VEL-550)', () => {
   const resourceSchema = z.object({
     resource: z.string(),
     authorization_servers: z.array(z.string()),
@@ -877,7 +877,7 @@ describe('the connection tables', () => {
   })
 })
 
-describe('the host a person approves (LIT-44 security review, fix round 1)', () => {
+describe('the host a person approves (VEL-550 security review, fix round 1)', () => {
   const hostSchema = z.object({ client: z.object({ host: z.string().nullable() }) })
 
   it('refuses to register redirect URIs on more than one host: the reviewers’ probe', async () => {
@@ -958,7 +958,7 @@ describe('the host a person approves (LIT-44 security review, fix round 1)', () 
   })
 })
 
-describe('refresh tokens with the challenge’s scope (LIT-44 fix round 1, H2)', () => {
+describe('refresh tokens with the challenge’s scope (VEL-550 fix round 1, H2)', () => {
   it('a client asking for exactly the 401 challenge’s scope gets a refresh token that works after the person signs out', async () => {
     const { person, first } = await personInTwo('oauth-challenge-scope', ['editor', 'viewer'])
     const challenge = (await app.request('/mcp', { method: 'POST', headers: { 'content-type': 'application/json' }, body: '{}' })).headers.get('www-authenticate') ?? ''
@@ -1012,7 +1012,7 @@ describe('refresh tokens with the challenge’s scope (LIT-44 fix round 1, H2)',
   })
 })
 
-describe('approvals that fail (LIT-44 fix round 1, M2)', () => {
+describe('approvals that fail (VEL-550 fix round 1, M2)', () => {
   it('leaves the old connection working, and records nothing, when the plugin refuses after Allow', async () => {
     const { person, first, second } = await personInTwo('oauth-plugin-refuses', ['editor', 'editor'])
     const before = await connectClient(app, person, { workspaceIds: [first.id], access: 'write' })
@@ -1062,7 +1062,7 @@ describe('discovery, fix round 1 (M3, L1)', () => {
   })
 })
 
-describe('open registration caps (LIT-44 fix round 1, L2)', () => {
+describe('open registration caps (VEL-550 fix round 1, L2)', () => {
   function register(body: Readonly<Record<string, unknown>>) {
     return app.request('/v1/auth/oauth2/register', {
       method: 'POST',
@@ -1090,7 +1090,7 @@ describe('open registration caps (LIT-44 fix round 1, L2)', () => {
   })
 })
 
-describe('the idempotency key trigger (LIT-44 fix round 1, L4)', () => {
+describe('the idempotency key trigger (VEL-550 fix round 1, L4)', () => {
   it('deletes a connection’s idempotency keys with the connection', async () => {
     const { person, first } = await personInTwo('oauth-idem-trigger', ['editor', 'viewer'])
     await connectClient(app, person, { workspaceIds: [first.id], access: 'read' })
@@ -1113,7 +1113,7 @@ describe('the idempotency key trigger (LIT-44 fix round 1, L4)', () => {
 })
 
 
-describe('signing in from the consent page (LIT-44)', () => {
+describe('signing in from the consent page (VEL-550)', () => {
   it('sends a refused sign-in back to /connect with the signed query and the reason', async () => {
     const email = uniqueEmail('oauth-sign-in-refused')
     const clientId = await registerClient(app)
@@ -1183,7 +1183,7 @@ describe('signing in from the consent page (LIT-44)', () => {
   })
 })
 
-describe('fix round 2 (LIT-44)', () => {
+describe('fix round 2 (VEL-550)', () => {
   /** A Person in Company to own records, written with the production types. */
   async function ownerPerson(label: string) {
     const directory = await ensureDirectoryWorkspace(database.db)
@@ -1220,7 +1220,7 @@ describe('fix round 2 (LIT-44)', () => {
       fields: { contractingEntity: 'nextrad', renewalDate: '2027-07-01' },
       classification: 'internal',
       change_summary: 'Add a vendor after stepping up',
-      sources: ['LIT-44'],
+      sources: ['VEL-550'],
       idempotency_key: randomUUID(),
     }
 
@@ -1357,7 +1357,7 @@ describe('fix round 2 (LIT-44)', () => {
   })
 })
 
-describe('a client registered by a person who is later deleted (LIT-44 fix round 3)', () => {
+describe('a client registered by a person who is later deleted (VEL-550 fix round 3)', () => {
   it('keeps the client, with no owner, and another person’s connection to it keeps working', async () => {
     const registrant = await signInPerson(database.db, app, 'oauth-registrant')
     const { person, first } = await personInTwo('oauth-registrant-other', ['editor', 'viewer'])
@@ -1380,7 +1380,7 @@ describe('a client registered by a person who is later deleted (LIT-44 fix round
   })
 })
 
-describe('after the owner decisions, review fixes (LIT-44)', () => {
+describe('after the owner decisions, review fixes (VEL-550)', () => {
   const listSchema = z.object({ connections: z.array(z.object({ id: z.string(), status: z.enum(['live', 'ended']) })) })
 
   async function listed(person: SignedInPerson) {
@@ -1424,7 +1424,7 @@ describe('after the owner decisions, review fixes (LIT-44)', () => {
     expect(await workspacesReached(app, refreshAnswer.parse(await refreshed.json()).access_token)).toEqual([{ id: workspaceId, role: 'viewer' }])
   }
 
-  // LIT-76: the plugin's family wipe is scoped to the reused token's connection by the patch in
+  // VEL-582: the plugin's family wipe is scoped to the reused token's connection by the patch in
   // patches/@better-auth+oauth-provider+1.7.28.patch. Without it these tests fail on connection B.
   it('reusing a rotated refresh token after the window ends only that connection: another connection to the same client keeps working', async () => {
     const { person, first, second } = await personInTwo('oauth-family-wipe', ['editor', 'editor'])
@@ -1625,7 +1625,7 @@ describe('after the owner decisions, review fixes (LIT-44)', () => {
   })
 })
 
-describe('the refresh replay window (LIT-44, owner decision 2026-12-01)', () => {
+describe('the refresh replay window (VEL-550, owner decision 2026-12-01)', () => {
   const refreshAnswer = z.object({ access_token: z.string(), refresh_token: z.string(), scope: z.string() })
 
   it('answers a retry of the same refresh within 30 seconds with the same tokens, and ends nothing', async () => {
@@ -1699,7 +1699,7 @@ describe('the refresh replay window (LIT-44, owner decision 2026-12-01)', () => 
   })
 })
 
-describe('earlier connections on the consent page (LIT-44 owner decision 2026-12-01)', () => {
+describe('earlier connections on the consent page (VEL-550 owner decision 2026-12-01)', () => {
   const consentSchema = z.object({ existingConnections: z.array(z.object({ id: z.string(), access: z.string(), status: z.string(), client: z.object({ clientId: z.string() }) })) })
 
   it('lists only this person’s live connections to this client', async () => {
@@ -1730,7 +1730,7 @@ describe('earlier connections on the consent page (LIT-44 owner decision 2026-12
   })
 })
 
-describe('logging refresh replays and reuse (LIT-44)', () => {
+describe('logging refresh replays and reuse (VEL-550)', () => {
   const refreshAnswer = z.object({ access_token: z.string(), refresh_token: z.string() })
 
   it('logs a replay within the window, a reuse after it, nothing for a first use, and never a token', async () => {
@@ -1764,7 +1764,7 @@ describe('logging refresh replays and reuse (LIT-44)', () => {
   })
 })
 
-describe('earlier connections exclude ended ones (LIT-44)', () => {
+describe('earlier connections exclude ended ones (VEL-550)', () => {
   it('does not list a connection that has ended but was not revoked', async () => {
     const { person, first } = await personInTwo('oauth-existing-ended', ['editor', 'viewer'])
     const ended = await connectClient(app, person, { workspaceIds: [first.id], access: 'read' })
@@ -1778,7 +1778,7 @@ describe('earlier connections exclude ended ones (LIT-44)', () => {
   })
 })
 
-describe('more refresh logging and body caps (LIT-44)', () => {
+describe('more refresh logging and body caps (VEL-550)', () => {
   it('logs revoking an already-rotated refresh token as a reuse attempt, with ids only', async () => {
     const { logger, lines } = createRecordingLogger()
     const logged = createTestApp(database.db, logger)

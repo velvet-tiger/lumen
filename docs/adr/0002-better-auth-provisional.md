@@ -16,7 +16,7 @@ related:
 
 Proposed, 2026-11-28. Provisional.
 
-The result comes from a docs review only. Nothing has been installed or run. The decision is not yet recorded in the plan's §12, and D2 stays open. LIT-7 stays in progress.
+The result comes from a docs review only. Nothing has been installed or run. The decision is not yet recorded in the plan's §12, and D2 stays open. VEL-513 stays in progress.
 
 ## Context
 
@@ -28,9 +28,9 @@ Lumen needs five auth capabilities from one library and one pinned version:
 4. API keys owned by a workspace, not a user.
 5. An OAuth 2.1 authorisation server for MCP clients, with PKCE, dynamic client registration and protected resource metadata.
 
-Plan §7.4 proposes Better Auth. Its MCP and OAuth plugins changed shape between 1.6, 1.7 and the 1.8 beta. Four issues depend on this decision: LIT-12, LIT-15, LIT-36 and LIT-44.
+Plan §7.4 proposes Better Auth. Its MCP and OAuth plugins changed shape between 1.6, 1.7 and the 1.8 beta. Four issues depend on this decision: VEL-518, VEL-521, VEL-542 and VEL-550.
 
-LIT-7 asks for a pinned version and a write-up. This ADR is the write-up of the docs review. The combined test is still missing.
+VEL-513 asks for a pinned version and a write-up. This ADR is the write-up of the docs review. The combined test is still missing.
 
 ## Decision
 
@@ -61,7 +61,7 @@ Conditions for the MCP capability:
 - The `mcp()` plugin needs the JWT plugin. Tokens bound to a resource are JWTs. Kelpie's spec rules out JWT access tokens, so this difference needs a decision.
 - The resource URL must use HTTPS, with no query, fragment or credentials. Local testing needs TLS or a tunnel.
 - Dynamic client registration is off by default. Turning it on lets anyone register a client. Client ID metadata documents are the recommended route.
-- Refresh tokens rotate. A replayed token can succeed within 30 seconds by default. Setting `refreshTokenReuseInterval` to 0 disables that window. *Amended 2026-12-01 (LIT-44, ADR-0019):* in `@better-auth/oauth-provider` 1.7.28 the default is 0; Lumen sets 30 seconds, by the owner's decision.
+- Refresh tokens rotate. A replayed token can succeed within 30 seconds by default. Setting `refreshTokenReuseInterval` to 0 disables that window. *Amended 2026-12-01 (VEL-550, ADR-0019):* in `@better-auth/oauth-provider` 1.7.28 the default is 0; Lumen sets 30 seconds, by the owner's decision.
 - The docs require the MCP 2026-07-28 profile and SDK v2. They also set `legacy: "reject"`. Whether Claude Code supports that profile is not checked.
 - If a JWKS refetch fails, a key set under 10 minutes old still verifies tokens.
 - DPoP replay records stay in memory by default. That is unsafe across several server instances.
@@ -96,7 +96,7 @@ None evaluated yet. If the combined test fails, a follow-up ADR records the alte
 ## References
 
 - Plan §3, §7.4 and §12 (decision D2): [plan.md](../plans/plan.md)
-- LIT-7: https://linear.app/literad/issue/LIT-7/spike-confirm-better-auth-covers-lumens-auth-needs-d2
+- VEL-513: https://linear.app/velvet-tiger/issue/VEL-513/spike-confirm-better-auth-covers-lumens-auth-needs-d2
 - npm dist-tags for `better-auth`, read 2026-11-28.
 - Better Auth docs, linked in the docs review table above.
 - Kelpie MCP OAuth spec, in the Kelpie docs folder on the maintainer's machine.

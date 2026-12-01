@@ -19,11 +19,11 @@ import { webAddressSchema } from './webAddress.ts'
  * top-level fields and lists of rows only. Their titles say which group
  * each belongs to.
  *
- * TODO(LIT-24): documents (contract, DPA, SOC 2 report, quotes) are
+ * TODO(VEL-530): documents (contract, DPA, SOC 2 report, quotes) are
  * attachments, which are not built yet. They will attach to the record, not
  * sit in these fields.
- * The vendor's Company in Kelpie (LIT-53) will be a Kelpie reference on the
- * record (LIT-51), not a field here.
+ * The vendor's Company in Kelpie (VEL-559) will be a Kelpie reference on the
+ * record (VEL-557), not a field here.
  */
 
 export const CONTRACTING_ENTITIES = ['literad', 'nextrad', 'both'] as const
@@ -33,7 +33,7 @@ export const DUE_DILIGENCE_STATUSES = ['not_started', 'in_review', 'approved', '
 export const RISK_RATINGS = ['low', 'medium', 'high'] as const
 export const CERTIFICATION_KINDS = ['iso_27001', 'soc_2', 'other'] as const
 
-/** The field every vendor list sorts on by default, and the needs-attention view reads (LIT-33). */
+/** The field every vendor list sorts on by default, and the needs-attention view reads (VEL-539). */
 export const VENDOR_RENEWAL_DATE_FIELD = 'renewalDate'
 
 const TEXT_MAX_CHARACTERS = 200

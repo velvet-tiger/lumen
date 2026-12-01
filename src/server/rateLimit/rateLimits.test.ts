@@ -36,7 +36,7 @@ import type { CredentialLimitTable } from './credentialLimiter.ts'
 import type { RateLimiting } from './rateLimitRefusal.ts'
 
 /**
- * Per-credential rate limits over HTTP against real Postgres (LIT-43): a
+ * Per-credential rate limits over HTTP against real Postgres (VEL-549): a
  * looping key is slowed down with 429 while other credentials carry on, one
  * audit entry per credential, limit and window, and the same limits on MCP.
  *
@@ -139,7 +139,7 @@ function appWithLimits(rateLimits: RateLimiting, logger: Logger = silentLogger):
   return createTestApp(database.db, logger, testAuthConfig, RECORD_TYPES, rateLimits)
 }
 
-describe('rate limits on /v1 (LIT-43)', () => {
+describe('rate limits on /v1 (VEL-549)', () => {
   it('slows down a key that loops on writes, while the same person’s other key and session carry on', async () => {
     const clock = fakeClock()
     clock.advance(15_500)
@@ -377,7 +377,7 @@ describe('rate limits on /v1 (LIT-43)', () => {
   })
 })
 
-describe('rate limits on /mcp (LIT-43)', () => {
+describe('rate limits on /mcp (VEL-549)', () => {
   function mcpHeaders(secret: string): Record<string, string> {
     return { accept: 'application/json, text/event-stream', 'content-type': 'application/json', authorization: `Bearer ${secret}` }
   }
@@ -468,7 +468,7 @@ describe('rate limits on /mcp (LIT-43)', () => {
     expect(entries[0]).toMatchObject({ surface: 'mcp', details: { limit: 'request' } })
   })
 
-  it('counts calls to the shipped write tools against the write limit, and calls to the read tools only as requests (LIT-39)', async () => {
+  it('counts calls to the shipped write tools against the write limit, and calls to the read tools only as requests (VEL-545)', async () => {
     const app = mcpApp(testRateLimits(database.db, SMALL_LIMITS, fakeClock().now), silentLogger, 'shipped')
     const { key } = await mcpKey('mcpshippedwrites')
 

@@ -9,8 +9,8 @@ import { VENDOR_TYPE } from './vendorType.ts'
  * The record types Lumen runs with. Adding a type is adding its definition
  * here (ADR-0006).
  *
- * Project (LIT-29), Person (LIT-31), Vendor (LIT-28), System (LIT-30) and
- * Page (LIT-27) are built. Tests that need other shapes build
+ * Project (VEL-535), Person (VEL-537), Vendor (VEL-534), System (VEL-536) and
+ * Page (VEL-533) are built. Tests that need other shapes build
  * their own registry (`testing/records.ts`).
  */
 export const RECORD_TYPES = createRecordTypeRegistry([PROJECT_TYPE, PERSON_TYPE, VENDOR_TYPE, SYSTEM_TYPE, PAGE_TYPE])

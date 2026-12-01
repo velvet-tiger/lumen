@@ -15,7 +15,7 @@ import type { RecordOutcome, RecordView, RecordWriteOutcome } from './records.ts
 import { createTagService } from './tags.ts'
 import type { TagOutcome, TagView } from './tags.ts'
 
-/** Tags on records (LIT-23, ADR-0009): part of the envelope, so they change through create and update. */
+/** Tags on records (VEL-529, ADR-0009): part of the envelope, so they change through create and update. */
 
 let database: TestDatabase
 
@@ -205,7 +205,7 @@ describe('tags on records', () => {
     expect(okValue(await records().list(t.viewer, t.workspace.slug, { tag: 'no-such-tag' })).records).toEqual([])
   })
 
-  it('filters a list by a tag’s name, ignoring case, archived tags too, and refuses a name the workspace has no tag for (LIT-38)', async () => {
+  it('filters a list by a tag’s name, ignoring case, archived tags too, and refuses a name the workspace has no tag for (VEL-544)', async () => {
     const t = await createRecordTeam(database.db, 'rtags-name')
     const other = await createRecordTeam(database.db, 'rtags-name-b')
     const hr = await newTag(t, 'Human resources')

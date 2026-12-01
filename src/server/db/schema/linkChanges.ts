@@ -6,7 +6,7 @@ import { record } from './records.ts'
 import { REVISION_SUMMARY_MAX_CHARACTERS } from './revisions.ts'
 
 /**
- * Link changes (LIT-39, ADR-0018): who made or removed a link, where from,
+ * Link changes (VEL-545, ADR-0018): who made or removed a link, where from,
  * why and from what. Links are not part of a record's revisions (ADR-0013),
  * so this table keeps their provenance, as `record_revision` does for
  * records. One row for each link made or removed, written in the same
@@ -59,7 +59,7 @@ export const recordLinkChange = pgTable(
       foreignColumns: [record.id, record.workspaceId],
     }).onDelete('cascade'),
     index('record_link_change_record_idx').on(table.recordId, table.workspaceId),
-    // A record's link history reads the changes made to it as well as from it, newest first (LIT-75).
+    // A record's link history reads the changes made to it as well as from it, newest first (VEL-581).
     index('record_link_change_target_idx').on(table.targetId, table.createdAt.desc(), table.id.desc()),
     check('record_link_change_action_check', oneOf('action', LINK_CHANGE_ACTIONS)),
     check('record_link_change_actor_kind_check', oneOf('actor_kind', LINK_CHANGE_ACTOR_KINDS)),

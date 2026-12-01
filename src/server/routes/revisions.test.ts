@@ -15,7 +15,7 @@ import { addMembership, as, createTestWorkspace, ensureDirectoryWorkspace, signI
 import type { SignedInPerson, TestWorkspace } from '../testing/workspaces.ts'
 
 /**
- * The history routes (LIT-21, ADR-0013): listing a record's revisions, reading
+ * The history routes (VEL-527, ADR-0013): listing a record's revisions, reading
  * one, reverting, and the provenance every write route takes.
  */
 
@@ -143,7 +143,7 @@ describe('provenance on the write routes', () => {
     const w = await world('rev-route-provenance')
     const path = (suffix = '') => recordsPath(w.workspace.slug, `/${w.noteId}${suffix}`)
 
-    const patched = await w.app.request(path(), as(w.editor, { method: 'PATCH', body: { body: 'v2', summary: 'Second', sources: ['LIT-21'] }, headers: ifMatch(1) }))
+    const patched = await w.app.request(path(), as(w.editor, { method: 'PATCH', body: { body: 'v2', summary: 'Second', sources: ['VEL-527'] }, headers: ifMatch(1) }))
     expect(patched.status, await patched.clone().text()).toBe(200)
 
     expect((await w.app.request(path('/archive'), as(w.editor, { method: 'POST', headers: ifMatch(2) }))).status).toBe(200)
@@ -153,7 +153,7 @@ describe('provenance on the write routes', () => {
     const rows = await storedRevisions(w.noteId)
     expect(rows.map((row) => [row.revision, row.surface, row.summary, row.sources])).toEqual([
       [1, 'ui', 'First version', ['https://example.com/backups']],
-      [2, 'ui', 'Second', ['LIT-21']],
+      [2, 'ui', 'Second', ['VEL-527']],
       [3, 'ui', null, []],
       [4, 'ui', 'Back in use', []],
     ])

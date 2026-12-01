@@ -15,7 +15,7 @@ import { connectionLabels } from './connectionLabels.ts'
 import { CONNECTED_APPS_PAGE_PATH, oauthQueryFrom } from './connectPaths.ts'
 
 /**
- * `/connect`: where an MCP client sends a person to approve it (LIT-44,
+ * `/connect`: where an MCP client sends a person to approve it (VEL-550,
  * ADR-0019). The server's OAuth plugin sends the browser here with a signed
  * query; a signed-out person signs in first, and comes back here.
  *

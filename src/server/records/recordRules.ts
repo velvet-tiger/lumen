@@ -96,7 +96,7 @@ export function checkFields(definition: RecordTypeDefinition, fields: unknown): 
 /**
  * The longest body a record may have, in characters. Far above any handbook
  * page, but it stops one write from filling the database or the log of
- * revisions (LIT-21).
+ * revisions (VEL-527).
  */
 export const RECORD_BODY_MAX_CHARACTERS = 1_000_000
 

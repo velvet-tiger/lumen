@@ -24,7 +24,7 @@ import { UNKNOWN_WORKSPACE_MESSAGE } from '../workspaceArgument.ts'
 
 /**
  * The MCP read tools over HTTP against real Postgres, with the production
- * types (LIT-38): what they say about the types, finding a vendor by part of
+ * types (VEL-544): what they say about the types, finding a vendor by part of
  * its name, reading it with its links and history, paging, workspace
  * isolation, drafts kept from viewers, and restricted link ends.
  */
@@ -250,7 +250,7 @@ async function createIn(caller: AccountRecordCaller, workspace: TestWorkspace, i
   return okValue(await records().create(caller, workspace.slug, input))
 }
 
-describe('the read tools describe themselves from the registry (LIT-38)', () => {
+describe('the read tools describe themselves from the registry (VEL-544)', () => {
   it('lists every read tool with a description, the type names in the type argument, and no output schema', async () => {
     const w = await world('mcpread-list')
     const listed = z
@@ -268,7 +268,7 @@ describe('the read tools describe themselves from the registry (LIT-38)', () => 
     const byName = new Map(listed.tools.map((tool) => [tool.name, tool]))
     const typeNames = RECORD_TYPES.types.map((type) => type.name)
 
-    // The write tools (LIT-39) follow the read tools.
+    // The write tools (VEL-545) follow the read tools.
     expect([...byName.keys()].slice(0, 7)).toEqual(['workspaces_list', 'types_list', 'type_describe', 'records_list', 'record_get', 'record_history', 'record_link_history'])
     expect(byName.has('search')).toBe(false)
 
@@ -325,7 +325,7 @@ describe('the read tools describe themselves from the registry (LIT-38)', () => 
   })
 })
 
-describe('records_list (LIT-38)', () => {
+describe('records_list (VEL-544)', () => {
   it('finds a vendor by part of its name, ignoring case, only in the workspace named', async () => {
     const w = await world('mcpread-find')
     const acme = await createIn(w.person, w.home, vendor(w, 'Acme Hosting'))
@@ -379,7 +379,7 @@ describe('records_list (LIT-38)', () => {
     expect(await refused({ tag: 'a​b' })).toMatch(/^invalid_input tag: /u)
   })
 
-  it('trims the title before its length check, as REST does (LIT-38)', async () => {
+  it('trims the title before its length check, as REST does (VEL-544)', async () => {
     const w = await world('mcpread-title-trim')
     const padded = ` ${'x'.repeat(200)}`
 
@@ -387,7 +387,7 @@ describe('records_list (LIT-38)', () => {
     expect(await refusal(w.app, w.viewerKey, 'records_list', { workspace_id: w.home.id, type: 'vendor', title: 'x'.repeat(201) })).not.toBe('')
   })
 
-  it('filters by a tag’s name, ignoring case, archived tags too, and refuses a name with no tag (LIT-38)', async () => {
+  it('filters by a tag’s name, ignoring case, archived tags too, and refuses a name with no tag (VEL-544)', async () => {
     const w = await world('mcpread-tag')
     const tagService = createTagService({ db: database.db, registry: RECORD_TYPES, logger: silentLogger, now: () => new Date() })
     const tagged = await tagService.create(w.person, w.home.slug, { name: 'Software engineering' })
@@ -412,7 +412,7 @@ describe('records_list (LIT-38)', () => {
   })
 })
 
-describe('owner names in records_list and record_get (LIT-38)', () => {
+describe('owner names in records_list and record_get (VEL-544)', () => {
   it('name an archived owner only for a credential that can read the Person, the same in both tools', async () => {
     const w = await world('mcpread-owner')
     const hosted = await createIn(w.person, w.home, vendor(w, 'Acme Hosting'))
@@ -439,7 +439,7 @@ describe('owner names in records_list and record_get (LIT-38)', () => {
   })
 })
 
-describe('a viewer and a draft page (LIT-38, ADR-0011)', () => {
+describe('a viewer and a draft page (VEL-544, ADR-0011)', () => {
   it('never shows a draft page to a viewer key, through records_list, record_get or record_history', async () => {
     const w = await world('mcpread-draft')
     const draftTitle = `Draft plan ${randomUUID()}`
@@ -469,7 +469,7 @@ describe('a viewer and a draft page (LIT-38, ADR-0011)', () => {
   })
 })
 
-describe('record_get (LIT-38)', () => {
+describe('record_get (VEL-544)', () => {
   it('reads a record with its links grouped, and a link from an unreachable workspace as a restricted end with no title', async () => {
     const w = await world('mcpread-get')
     const hosted = await createIn(w.person, w.home, vendor(w, 'Acme Hosting'))
@@ -506,7 +506,7 @@ describe('record_get (LIT-38)', () => {
         kind: 'hosted_on',
         direction: 'in',
         derived: false,
-        // The link's source is in reach, so it carries the id link_delete takes on that source (LIT-39).
+        // The link's source is in reach, so it carries the id link_delete takes on that source (VEL-545).
         records: [{ link_id: hostedOn.id, id: app.id, workspace_id: w.home.id, type: 'system', title: 'Rota app', status: 'live', archived: false, note: 'production' }],
       },
       {
@@ -530,7 +530,7 @@ describe('record_get (LIT-38)', () => {
     expect(await refusal(w.app, w.viewerKey, 'record_get', { workspace_id: w.second.id, record_id: hosted.id })).toMatch(/^not_found: /u)
   })
 
-  it('answers not_found, never internal_error, for a record id holding a NUL (LIT-38)', async () => {
+  it('answers not_found, never internal_error, for a record id holding a NUL (VEL-544)', async () => {
     const w = await world('mcpread-nul')
     const unknown = await refusal(w.app, w.viewerKey, 'record_get', { workspace_id: w.home.id, record_id: randomUUID() })
 
@@ -538,7 +538,7 @@ describe('record_get (LIT-38)', () => {
     expect(await refusal(w.app, w.viewerKey, 'record_history', { workspace_id: w.home.id, record_id: 'a\u0000b' })).toBe(unknown)
   })
 
-  it('reads an archived record (LIT-38)', async () => {
+  it('reads an archived record (VEL-544)', async () => {
     const w = await world('mcpread-archived')
     const hosted = await createIn(w.person, w.home, vendor(w, 'Acme Hosting'))
     okValue(await records().archive(w.person, w.home.slug, hosted.id, { expectedRevision: 1 }))
@@ -549,7 +549,7 @@ describe('record_get (LIT-38)', () => {
   })
 })
 
-describe('record_history (LIT-38)', () => {
+describe('record_history (VEL-544)', () => {
   it('shows each revision’s actor, surface, summary and sources, newest first, in pages', async () => {
     const w = await world('mcpread-history')
     const hosted = await createIn(w.person, w.home, vendor(w, 'Acme Hosting'))
@@ -588,7 +588,7 @@ describe('record_history (LIT-38)', () => {
     expect(second.next_cursor).toBeNull()
   })
 
-  it('shows reverted_from on a revert (LIT-38)', async () => {
+  it('shows reverted_from on a revert (VEL-544)', async () => {
     const w = await world('mcpread-revert')
     const hosted = await createIn(w.person, w.home, vendor(w, 'Acme Hosting'))
     okValue(await records().update(w.person, w.home.slug, hosted.id, { expectedRevision: 1, changes: { body: '# Changed' } }))
@@ -602,7 +602,7 @@ describe('record_history (LIT-38)', () => {
     ])
   })
 
-  it('counts the revisions a viewer may not see, made while a page was a draft (LIT-38)', async () => {
+  it('counts the revisions a viewer may not see, made while a page was a draft (VEL-544)', async () => {
     const w = await world('mcpread-hidden')
     const page = await createIn(w.person, w.home, { type: 'page', title: 'Leave policy', status: 'draft', ownerId: w.owner.id, body: '# Draft', fields: {}, classification: 'internal' })
     okValue(await records().update(w.person, w.home.slug, page.id, { expectedRevision: 1, changes: { status: 'published' } }))
@@ -617,7 +617,7 @@ describe('record_history (LIT-38)', () => {
   })
 })
 
-describe('the LIT-38 done check', () => {
+describe('the VEL-544 done check', () => {
   it('discovers the types, finds a vendor by name, and reads it with its links and history, from the answers alone', async () => {
     const w = await world('mcpread-done')
     await createIn(w.person, w.home, vendor(w, 'Northwind Cloud'))

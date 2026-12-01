@@ -1,5 +1,5 @@
 /**
- * Cancelling a write before it commits (LIT-39, ADR-0016, ADR-0018).
+ * Cancelling a write before it commits (VEL-545, ADR-0016, ADR-0018).
  *
  * A write may take an `AbortSignal`, such as an MCP request's: it aborts when
  * the client has gone or the exchange ran past its deadline, and nobody will

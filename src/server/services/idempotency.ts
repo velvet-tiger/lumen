@@ -6,7 +6,7 @@ import { IDEMPOTENCY_KEY_MAX_CHARACTERS } from '../db/schema/index.ts'
 import { hasInvisibleCharacter, INVISIBLE_CHARACTER_MESSAGE } from '../records/textRules.ts'
 
 /**
- * Idempotency keys (LIT-39, ADR-0018): the rules a create with a key follows.
+ * Idempotency keys (VEL-545, ADR-0018): the rules a create with a key follows.
  * Pure. The record service applies them; `db/idempotencyKey*.ts` stores them.
  *
  * A key belongs to the credential that sent it. Sent again within

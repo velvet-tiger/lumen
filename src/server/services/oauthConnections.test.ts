@@ -15,7 +15,7 @@ import { redirectHostKey, redirectUrisShareOneHost } from '../auth/oauthProvider
 import { acceptedScopeFor, clientHostOf, isCodeRedirect, requestedAccessOf } from './oauthConnections.ts'
 
 /**
- * An MCP client acting through a person's approval (LIT-44, ADR-0019), at the
+ * An MCP client acting through a person's approval (VEL-550, ADR-0019), at the
  * service layer: what a write records, and how far the grant reaches. The
  * connection rows are written directly; the flow that makes them is tested
  * over HTTP in `routes/oauth.test.ts`.
@@ -101,7 +101,7 @@ describe('the pure rules', () => {
     expect(redirectUrisShareOneHost(['x-claude://claude.ai/callback', 'https://evil.example/cb'])).toBe(false)
   })
 
-  it('counts a grant’s requests against its connection (LIT-43)', () => {
+  it('counts a grant’s requests against its connection (VEL-549)', () => {
     const grant = { connectionId: 'conn-1', accountId: 'acc-1', clientId: 'client-1', access: 'read' } as const
 
     expect(credentialOf({ kind: 'oauth_grant', grant })).toEqual({ kind: 'oauth_grant', id: 'conn-1' })

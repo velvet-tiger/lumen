@@ -1,5 +1,5 @@
 /**
- * Request limits per credential (LIT-43), so one runaway agent or script
+ * Request limits per credential (VEL-549), so one runaway agent or script
  * cannot flood Lumen while every other credential carries on.
  *
  * A fixed one-minute window, counted in process memory. Right for one server
@@ -30,7 +30,7 @@ export type CredentialKind =
   /** A signed-in person, by account id. All their sessions share one count. */
   | 'account'
   /**
-   * An MCP client's OAuth grant, by connection id (LIT-44, ADR-0019). Every
+   * An MCP client's OAuth grant, by connection id (VEL-550, ADR-0019). Every
    * token issued under one approval shares its count, so refreshing a token
    * does not reset it.
    */

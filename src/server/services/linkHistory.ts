@@ -15,7 +15,7 @@ import type { LinkEndView } from './links.ts'
 import type { RevisionActorView, RevisionCredentialView } from './revisionHistory.ts'
 
 /**
- * The link changes in a record's history (LIT-75, ADR-0018): each link made
+ * The link changes in a record's history (VEL-581, ADR-0018): each link made
  * or removed from the record or to it, with who, where from, why and from
  * what. The link service reaches the workspace and the record first, inside
  * one read-only snapshot; everything here works inside that reach. Knows

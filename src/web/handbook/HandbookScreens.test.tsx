@@ -7,7 +7,7 @@ import type { FakeApi } from '../testing/fakeApi.ts'
 import { fakeSessionSource, renderApp } from '../testing/renderApp.tsx'
 
 /**
- * The handbook screens (LIT-27): the tree, its keyboard moves and their
+ * The handbook screens (VEL-533): the tree, its keyboard moves and their
  * refusals, the tag filter, the parent picker on a new page, and a page's
  * breadcrumb. Dragging is not driven here: jsdom has no layout for dnd-kit
  * to measure. The move a drop sends is tested in `treeMoves.test.ts`.

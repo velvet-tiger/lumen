@@ -14,7 +14,7 @@ import { addMembership, createTestWorkspace } from '../testing/workspaces.ts'
 import type { ApiKeyAuthentication, ApiKeyOutcome, ApiKeyService } from './apiKeys.ts'
 
 /**
- * A person's API keys (LIT-36, ADR-0015) at the service, against real Postgres:
+ * A person's API keys (VEL-542, ADR-0015) at the service, against real Postgres:
  * who may make, list and revoke them, what a key reaches, the first-use record,
  * and the audit entries that every change commits with.
  */
@@ -58,7 +58,7 @@ function keyCaller(principal: ApiKeyPrincipal): Caller {
   return { actor: { kind: 'api_key', key: principal }, surface: 'api' }
 }
 
-describe('a person’s API keys (LIT-36, ADR-0015)', () => {
+describe('a person’s API keys (VEL-542, ADR-0015)', () => {
   it('lets a person make a key for themselves, shows the secret once, and stores only its hash', async () => {
     const t = await createRecordTeam(database.db, 'keys-create')
 
