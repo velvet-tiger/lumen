@@ -552,8 +552,10 @@ L1 and L2 can overlap: an early read-only MCP server helps seed content.
 | 92 | **OAuth access tokens work on `/mcp` only.** `/v1` keeps sessions and API keys. The only resource a token may be issued for is `<public URL>/mcp` (LIT-44, §7.2, §7.4, ADR-0019) |
 | 93 | **MCP clients register by Client ID Metadata Documents and by open dynamic client registration** (RFC 7591), limited per client IP. Registering grants no access (LIT-44, §7.4, ADR-0019) |
 | 94 | **OAuth scopes are `lumen:read`, `lumen:write` and `offline_access`.** One access level per approval, for every workspace ticked; write includes read. Read acts at most as a viewer, write at most as an editor, and never above the person's own role. A workspace not ticked is not found (LIT-44, ADR-0019) |
-| 95 | **Approving the same client again replaces the old approval**, and its tokens end at once (LIT-44, ADR-0019) |
+| 95 | **Each approval keeps its own connection.** Approving the same client again, from another device or to step up to write, makes a new connection and leaves the earlier one working. Each is listed and revoked on its own. A token is bound to the connection whose approval issued its code (LIT-44, owner decision 2026-12-01, ADR-0019) |
 | 96 | **Only the person sees and revokes their own connected apps.** An owner or admin view waits for LIT-46. Claude.ai is tried later by the owner through a tunnel (LIT-44, ADR-0019) |
+| 97 | **Confidential clients' secrets are stored encrypted, not hashed.** The OAuth plugin refuses hashed client secrets without its JWT plugin; Lumen issues no ID tokens and a secret alone grants nothing (LIT-44, owner decision 2026-12-01, ADR-0019) |
+| 98 | **A client's redirect URIs must all send codes to one host**, loopback on any port counting as one. Kept until the owner's Claude.ai test through a tunnel; if Claude.ai is refused, the rule becomes several hosts with every host shown on the consent page (LIT-44, owner decision 2026-12-01, ADR-0019) |
 
 ### To decide
 
