@@ -183,6 +183,13 @@
       "when": 1796110948442,
       "tag": "0025_oauth_connection_per_approval",
       "breakpoints": true
+    },
+    {
+      "idx": 26,
+      "version": "7",
+      "when": 1796111688141,
+      "tag": "0026_oauth_connection_bound",
+      "breakpoints": true
     }
   ]
 }

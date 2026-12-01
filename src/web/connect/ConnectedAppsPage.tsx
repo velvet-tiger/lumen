@@ -10,6 +10,7 @@ import { ConfirmDialog } from '../components/ConfirmDialog.tsx'
 import { Notice } from '../components/Notice.tsx'
 import type { NoticeValue } from '../components/Notice.tsx'
 import { ReadStatus } from '../components/ReadStatus.tsx'
+import { Badge } from '../components/ui/badge.tsx'
 import { Button } from '../components/ui/button.tsx'
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '../components/ui/table.tsx'
 import { AccountScreen } from '../pages/AccountScreen.tsx'
@@ -56,6 +57,15 @@ export function ConnectedAppsPage() {
   )
 }
 
+/** What a revoke notice adds when the person has other live connections to the same app. Pure. */
+function othersNotice(name: string, others: number): string {
+  if (others === 0) {
+    return ''
+  }
+
+  return others === 1 ? ` Your other connection to ${name} still works.` : ` Your ${others} other connections to ${name} still work.`
+}
+
 type Reported = { readonly onChanged: (message: string) => void; readonly onFailed: (message: string) => void }
 
 function ConnectionTable({ connections, onChanged, onFailed }: { readonly connections: readonly OAuthConnection[] } & Reported) {
@@ -71,6 +81,7 @@ function ConnectionTable({ connections, onChanged, onFailed }: { readonly connec
           <TableHead>Workspaces</TableHead>
           <TableHead>Connected</TableHead>
           <TableHead>Last used</TableHead>
+          <TableHead>Status</TableHead>
           <TableHead>
             <span className="sr-only">Actions</span>
           </TableHead>
@@ -79,6 +90,9 @@ function ConnectionTable({ connections, onChanged, onFailed }: { readonly connec
       <TableBody>
         {connections.map((connection) => {
           const name = connection.client.name ?? 'Unnamed app'
+          const access = connection.access === 'write' ? 'Read and write' : 'Read'
+          const label = `${name} (${access}), connected ${formatDate(connection.createdAt)}`
+          const others = connections.filter((other) => other.id !== connection.id && other.client.clientId === connection.client.clientId && other.status === 'live').length
           const revoke = (): Promise<void> =>
             run(connection.id, async () => {
               try {
@@ -89,7 +103,7 @@ function ConnectionTable({ connections, onChanged, onFailed }: { readonly connec
                   return
                 }
 
-                onChanged(`Revoked ${name}.`)
+                onChanged(`Revoked ${label}.${othersNotice(name, others)}`)
               } catch (error: unknown) {
                 onFailed(messageOf(error))
               }
@@ -99,19 +113,24 @@ function ConnectionTable({ connections, onChanged, onFailed }: { readonly connec
             <TableRow key={connection.id}>
               <TableCell>{name}</TableCell>
               <TableCell className="font-mono text-sm text-ink-muted">{connection.client.host ?? 'Unknown'}</TableCell>
-              <TableCell className="text-ink-muted">{connection.access === 'write' ? 'Read and write' : 'Read'}</TableCell>
+              <TableCell className="text-ink-muted">{access}</TableCell>
               <TableCell className="text-ink-muted">{connection.workspaces.map((workspace) => workspace.name).join(', ') || 'None you still belong to'}</TableCell>
               <TableCell className="text-ink-muted">{formatDate(connection.createdAt)}</TableCell>
               <TableCell className="text-ink-muted">{connection.lastUsedAt === null ? 'Never' : formatDate(connection.lastUsedAt)}</TableCell>
+              <TableCell>{connection.status === 'live' ? <Badge>Live</Badge> : <Badge tone="warning">Ended</Badge>}</TableCell>
               <TableCell className="text-right whitespace-nowrap">
                 <ConfirmDialog
                   trigger={
-                    <Button variant="ghost" size="sm" aria-label={`Revoke ${name}, connected ${formatDate(connection.createdAt)}`} disabled={busy !== null} aria-busy={busy === connection.id}>
+                    <Button variant="ghost" size="sm" aria-label={`Revoke ${label}`} disabled={busy !== null} aria-busy={busy === connection.id}>
                       Revoke
                     </Button>
                   }
-                  title={`Revoke ${name}, connected ${formatDate(connection.createdAt)}?`}
-                  description="This connection stops at its next request. Your other connections to the app, on other devices or with other access, keep working."
+                  title={`Revoke ${label}?`}
+                  description={
+                    connection.status === 'live'
+                      ? 'This connection stops at its next request. Your other connections to the app, on other devices or with other access, keep working.'
+                      : 'This connection has already ended: nothing of it can be used. Revoking removes it from the list.'
+                  }
                   confirmLabel="Revoke"
                   onConfirm={revoke}
                 />

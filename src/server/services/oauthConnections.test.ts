@@ -38,7 +38,7 @@ async function grantFor(team: RecordTeam, workspaceIds: readonly string[], acces
   const accountId = team.editor.actor.account.id
 
   await database.db.insert(oauthClient).values({ id: randomUUID(), clientId, redirectUris: ['http://127.0.0.1:1/callback'], name: 'Test client' })
-  await database.db.insert(oauthConnection).values({ id: connectionId, accountId, clientId, access, createdAt: new Date() })
+  await database.db.insert(oauthConnection).values({ id: connectionId, accountId, clientId, access, createdAt: new Date(), authorizationCodeId: randomUUID() })
   await database.db.insert(oauthConnectionWorkspace).values(workspaceIds.map((workspaceId) => ({ connectionId, workspaceId })))
 
   return { actor: { kind: 'oauth_grant', grant: { connectionId, accountId, clientId, access } }, surface: 'mcp' }

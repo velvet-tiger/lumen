@@ -1,6 +1,6 @@
 import { randomUUID } from 'node:crypto'
 
-import { and, desc, eq, inArray, isNull } from 'drizzle-orm'
+import { and, desc, eq, gt, inArray, isNull } from 'drizzle-orm'
 import { z } from 'zod'
 
 import type { Caller, OAuthGrantPrincipal } from '../actor.ts'
@@ -21,6 +21,7 @@ import {
   oauthRefreshToken,
   session,
   user,
+  verification,
 } from '../db/schema/index.ts'
 import type { OAuthAccessLevel } from '../db/schema/index.ts'
 import { findPostgresError } from '../db/workspaceConstraints.ts'
@@ -37,17 +38,20 @@ import type { SessionAccessRules } from './session.ts'
  * A person's connected apps: MCP clients they approved with OAuth (LIT-44,
  * ADR-0019).
  *
- * The OAuth provider plugin issues the tokens. Lumen keeps the approval: one
- * connection per person and client, with the access level and the workspaces
- * ticked. A token acts only through its person's live connection to its
- * client, so revoking the connection stops every token at its next request.
+ * The OAuth provider plugin issues the tokens. Lumen keeps the approvals:
+ * each approval is its own connection, with the access level, the workspaces
+ * ticked, and the hash of the authorisation code it issued. The plugin copies
+ * that hash onto every token descended from the code, so each token acts
+ * through exactly one connection, and revoking a connection stops its tokens
+ * at their next request while the person's other connections carry on.
  *
  * Only the person sees and revokes their own connections. Approving a client
- * again replaces the live connection, so a narrower choice takes effect at
- * once. Every approval and revocation commits with its audit entry. The
- * plugin's own consent and authorisation code are written after the approval
- * commits, by the plugin, outside the transaction: a failure there leaves a
- * connection no token uses yet, which the next approval replaces.
+ * again makes another connection; it does not replace the first. The order
+ * of an approval: the plugin issues the code (and stores its consent and the
+ * code, outside Lumen's transactions); Lumen checks the code and records the
+ * connection, its workspaces and the audit entry in one transaction, and
+ * deletes the plugin's consent; only then does the browser get the code. A
+ * failure before the commit leaves nothing a client can use.
  */
 
 /**
@@ -118,6 +122,13 @@ export interface OAuthConnectionView {
   readonly workspaces: readonly { readonly id: string; readonly slug: string; readonly name: string }[]
   readonly createdAt: Date
   readonly lastUsedAt: Date | null
+  /**
+   * `live` while any token or unexchanged code of the connection can still
+   * be used; `ended` once none can, such as after the plugin ended its
+   * refresh tokens or they expired. An ended connection reaches nothing, and
+   * revoking it removes it from the list.
+   */
+  readonly status: 'live' | 'ended'
 }
 
 /** Where to send the browser next: back to the client. */
@@ -397,7 +408,12 @@ async function forgetPluginConsent(db: DatabaseExecutor, accountId: string, clie
  */
 async function deleteConnectionTokens(tx: DatabaseExecutor, connection: { readonly accountId: string; readonly clientId: string; readonly authorizationCodeId: string | null }): Promise<void> {
   if (connection.authorizationCodeId !== null) {
-    // Access tokens first: one may point at a refresh token.
+    // The code itself first, if it was never exchanged: the plugin keeps it
+    // in `verification`, keyed by the code's hash (Lumen sets no
+    // `verification.storeIdentifier`, so the plugin's hash is stored as is).
+    // Gone, a held-back code can no longer be swapped for tokens.
+    await tx.delete(verification).where(eq(verification.identifier, connection.authorizationCodeId))
+    // Access tokens before refresh tokens: one may point at a refresh token.
     await tx.delete(oauthAccessToken).where(eq(oauthAccessToken.authorizationCodeId, connection.authorizationCodeId))
     await tx.delete(oauthRefreshToken).where(eq(oauthRefreshToken.authorizationCodeId, connection.authorizationCodeId))
   }
@@ -416,6 +432,51 @@ function revokedEntry(caller: Caller, connectionId: string, clientId: string): A
   }
 }
 
+/** Thrown inside an approval's transaction when its code is not one the plugin issued for this person and client. Rolls it back. */
+class CodeNotIssuedError extends Error {
+  override readonly name = 'CodeNotIssuedError'
+}
+
+/** The parts of the plugin's stored authorisation code Lumen checks (1.7.28, `redirectWithAuthorizationCode`). */
+const storedCodeSchema = z.object({ type: z.literal('authorization_code'), userId: z.string(), query: z.object({ client_id: z.string() }) })
+
+/**
+ * True when the plugin stored an unexpired code with this hash, issued to
+ * this person for this client. A defence in depth: the code comes from the
+ * plugin's own answer, but nothing is recorded for a code that does not
+ * check out. Reads only.
+ */
+export async function codeWasIssued(
+  db: DatabaseExecutor,
+  code: { readonly authorizationCodeId: string; readonly accountId: string; readonly clientId: string; readonly now: Date },
+): Promise<boolean> {
+  const [row] = await db
+    .select({ value: verification.value, expiresAt: verification.expiresAt })
+    .from(verification)
+    .where(eq(verification.identifier, code.authorizationCodeId))
+
+  if (row === undefined || row.expiresAt <= code.now) {
+    return false
+  }
+
+  let value: unknown
+
+  try {
+    value = JSON.parse(row.value)
+  } catch (error: unknown) {
+    // A row that is not JSON is not a code the plugin issued.
+    if (error instanceof SyntaxError) {
+      return false
+    }
+
+    throw error
+  }
+
+  const parsed = storedCodeSchema.safeParse(value)
+
+  return parsed.success && parsed.data.userId === code.accountId && parsed.data.query.client_id === code.clientId
+}
+
 /**
  * Records one approval as a new connection, bound to the authorisation code
  * the plugin issued for it, in one transaction. Earlier connections to the
@@ -430,6 +491,11 @@ async function recordApproval(
 ): Promise<string> {
   return dependencies.db.transaction(async (tx) => {
     const now = dependencies.now()
+
+    if (!(await codeWasIssued(tx, { authorizationCodeId: approval.authorizationCodeId, accountId, clientId, now }))) {
+      throw new CodeNotIssuedError(`The code for client ${clientId} was not issued to account ${accountId}`)
+    }
+
     // The plugin's stored consent, written just now, would let the client skip /connect next time.
     await forgetPluginConsent(tx, accountId, clientId)
 
@@ -541,6 +607,10 @@ async function approve(
       return refused('not_found')
     }
 
+    if (error instanceof CodeNotIssuedError) {
+      return refused('consent_refused')
+    }
+
     throw error
   }
 
@@ -589,6 +659,7 @@ async function listMine(dependencies: OAuthConnectionServiceDependencies, caller
       createdAt: oauthConnection.createdAt,
       lastUsedAt: oauthConnection.lastUsedAt,
       clientHost: oauthConnection.clientHost,
+      authorizationCodeId: oauthConnection.authorizationCodeId,
       client: { clientId: oauthClient.clientId, name: oauthClient.name, icon: oauthClient.icon, disabled: oauthClient.disabled },
     })
     .from(oauthConnection)
@@ -604,24 +675,60 @@ async function listMine(dependencies: OAuthConnectionServiceDependencies, caller
           .from(oauthConnectionWorkspace)
           .where(inArray(oauthConnectionWorkspace.connectionId, rows.map((row) => row.id)))
 
+  const usable = await usableCodes(
+    dependencies.db,
+    rows.flatMap((row) => (row.authorizationCodeId === null ? [] : [row.authorizationCodeId])),
+    dependencies.now(),
+  )
+
   // Names come from the person's own scope, so a workspace they have left is not named.
   const scope = await loadWorkspaceScope(dependencies.db, caller.actor)
   const workspaces = new Map(scope.workspaces.map((candidate) => [candidate.id, { id: candidate.id, slug: candidate.slug, name: candidate.name }]))
 
-  return ok(
-    rows.map((row) => ({
-      id: row.id,
-      client: toClientView(row.client, row.clientHost),
-      access: accessLevelSchema.parse(row.access),
-      workspaces: ticked.flatMap((entry) => {
-        const named = entry.connectionId === row.id ? workspaces.get(entry.workspaceId) : undefined
+  const views: OAuthConnectionView[] = rows.map((row) => ({
+    id: row.id,
+    client: toClientView(row.client, row.clientHost),
+    access: accessLevelSchema.parse(row.access),
+    workspaces: ticked.flatMap((entry) => {
+      const named = entry.connectionId === row.id ? workspaces.get(entry.workspaceId) : undefined
 
-        return named === undefined ? [] : [named]
-      }),
-      createdAt: row.createdAt,
-      lastUsedAt: row.lastUsedAt,
-    })),
-  )
+      return named === undefined ? [] : [named]
+    }),
+    createdAt: row.createdAt,
+    lastUsedAt: row.lastUsedAt,
+    status: row.authorizationCodeId !== null && usable.has(row.authorizationCodeId) ? 'live' : 'ended',
+  }))
+
+  // Live first, each group newest first (the query's order, which sort keeps).
+  return ok([...views].sort((a, b) => (a.status === b.status ? 0 : a.status === 'live' ? -1 : 1)))
+}
+
+/**
+ * Of these authorisation code hashes, the ones something can still be done
+ * with: an unexpired, unrevoked access or refresh token descended from the
+ * code, or the code itself not yet exchanged and not expired. Reads only.
+ */
+async function usableCodes(db: DatabaseExecutor, codeIds: readonly string[], now: Date): Promise<ReadonlySet<string>> {
+  if (codeIds.length === 0) {
+    return new Set()
+  }
+
+  const [access, refresh, codes] = await Promise.all([
+    db
+      .selectDistinct({ id: oauthAccessToken.authorizationCodeId })
+      .from(oauthAccessToken)
+      .where(and(inArray(oauthAccessToken.authorizationCodeId, [...codeIds]), isNull(oauthAccessToken.revoked), gt(oauthAccessToken.expiresAt, now))),
+    db
+      .selectDistinct({ id: oauthRefreshToken.authorizationCodeId })
+      .from(oauthRefreshToken)
+      .where(and(inArray(oauthRefreshToken.authorizationCodeId, [...codeIds]), isNull(oauthRefreshToken.revoked), gt(oauthRefreshToken.expiresAt, now))),
+    db
+      .selectDistinct({ id: verification.identifier })
+      .from(verification)
+      .where(and(inArray(verification.identifier, [...codeIds]), gt(verification.expiresAt, now))),
+  ])
+
+  return new Set([...access, ...refresh, ...codes].flatMap((row) => (row.id === null ? [] : [row.id])))
 }
 
 async function revokeMine(dependencies: OAuthConnectionServiceDependencies, caller: Caller, connectionId: string): Promise<OAuthConnectionOutcome<null>> {

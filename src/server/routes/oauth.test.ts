@@ -7,10 +7,10 @@ import { z } from 'zod'
 
 import { OAUTH_ACCESS_TOKEN_PREFIX, oauthTokenHash } from '../auth/oauthProviderPlugin.ts'
 import { reinstateAccess, revokeAccess } from '../auth/revocation.ts'
-import { auditEntry, record, user, idempotencyKey, oauthClient, oauthClientResource, verification, oauthAccessToken, oauthConnection, oauthConnectionWorkspace, oauthConsent, workspaceMember } from '../db/schema/index.ts'
+import { auditEntry, record, user, idempotencyKey, oauthRefreshToken, oauthClient, oauthClientResource, verification, oauthAccessToken, oauthConnection, oauthConnectionWorkspace, oauthConsent, workspaceMember } from '../db/schema/index.ts'
 import { auditEntriesAbout, auditEntriesBy, failAuditEntries } from '../testing/audit.ts'
 import { createInvitation } from '../auth/invitations.ts'
-import { createOAuthConnectionService } from '../services/oauthConnections.ts'
+import { codeWasIssued, createOAuthConnectionService } from '../services/oauthConnections.ts'
 import type { OAuthAuthority } from '../auth/createAuth.ts'
 import type { Database } from '../db/connection.ts'
 import type { Logger } from '../logger.ts'
@@ -1246,6 +1246,19 @@ describe('fix round 2 (LIT-44)', () => {
     })
   }
 
+  /** A code stored as the plugin stores one it issued to `accountId` for `clientId`, for a plugin double to answer with. */
+  async function issuedCode(accountId: string, clientId: string): Promise<string> {
+    const code = randomUUID().replaceAll('-', '')
+    await database.db.insert(verification).values({
+      id: randomUUID(),
+      identifier: oauthTokenHash(code),
+      value: JSON.stringify({ type: 'authorization_code', userId: accountId, query: { client_id: clientId, redirect_uri: TEST_REDIRECT_URI } }),
+      expiresAt: new Date(Date.now() + 600_000),
+    })
+
+    return code
+  }
+
   function callerOf(person: SignedInPerson) {
     return { actor: { kind: 'account' as const, account: { id: person.accountId, name: 'Person', email: person.email } }, surface: 'ui' as const }
   }
@@ -1260,9 +1273,10 @@ describe('fix round 2 (LIT-44)', () => {
     const clientId = await registerClient(app)
     const oauthQuery = consentQueryOf(await authorize(app, authorizeQuery(clientId, newPkce()), person))
     const service = refusingService(async () => {
-      // The purge job got there first.
+      const code = await issuedCode(person.accountId, clientId)
+      // The purge job got there first. The code's row is in `verification`, which does not reference the client.
       await database.db.delete(oauthClient).where(eq(oauthClient.clientId, clientId))
-      return { kind: 'redirect', url: `${TEST_REDIRECT_URI}?code=c&state=test-state` }
+      return { kind: 'redirect', url: `${TEST_REDIRECT_URI}?code=${code}&state=test-state` }
     })
 
     const outcome = await service.approve(callerOf(person), { headers: new Headers({ cookie: person.cookie }) }, { oauthQuery, workspaceIds: [first.id], access: 'read' })
@@ -1308,7 +1322,7 @@ describe('fix round 2 (LIT-44)', () => {
         return Reflect.get(target, property, receiver) as unknown
       },
     })
-    const service = refusingService(async () => ({ kind: 'redirect', url: `${TEST_REDIRECT_URI}?code=c&state=test-state` }), failingDeletes, logger)
+    const service = refusingService(async () => ({ kind: 'redirect', url: `${TEST_REDIRECT_URI}?code=${await issuedCode(person.accountId, clientId)}&state=test-state` }), failingDeletes, logger)
 
     try {
       await expect(service.approve(callerOf(person), { headers: new Headers({ cookie: person.cookie }) }, { oauthQuery, workspaceIds: [first.id], access: 'read' })).rejects.toThrow(
@@ -1347,3 +1361,134 @@ describe('a client registered by a person who is later deleted (LIT-44 fix round
     expect(await workspacesReached(app, tokens.access_token)).toEqual([{ id: first.id, role: 'viewer' }])
   })
 })
+
+describe('after the owner decisions, review fixes (LIT-44)', () => {
+  const listSchema = z.object({ connections: z.array(z.object({ id: z.string(), status: z.enum(['live', 'ended']) })) })
+
+  async function listed(person: SignedInPerson) {
+    return listSchema.parse(await (await app.request('/v1/oauth/connections', as(person))).json()).connections
+  }
+
+  it('pins the plugin: reusing a rotated refresh token ends every refresh-linked token of the person and client, across connections', async () => {
+    const { person, first, second } = await personInTwo('oauth-family-wipe', ['editor', 'editor'])
+    const a = await connectClient(app, person, { workspaceIds: [first.id], access: 'read' })
+    const b = await connectClient(app, person, { workspaceIds: [second.id], access: 'read' }, a.clientId)
+
+    expect((await tokenRequest(app, { grant_type: 'refresh_token', refresh_token: a.tokens.refresh_token ?? '', client_id: a.clientId, resource: TEST_MCP_RESOURCE })).status).toBe(200)
+    expect((await tokenRequest(app, { grant_type: 'refresh_token', refresh_token: a.tokens.refresh_token ?? '', client_id: a.clientId })).status).toBe(400)
+
+    // A plugin upgrade that changes this should fail here, so ADR-0019's Risks get updated.
+    expect((await callTool(app, b.tokens.access_token, 'workspaces_list')).status).toBe(401)
+    expect((await tokenRequest(app, { grant_type: 'refresh_token', refresh_token: b.tokens.refresh_token ?? '', client_id: a.clientId })).status).toBe(400)
+
+    // Both connections now show as ended, not live.
+    expect((await listed(person)).map((connection) => connection.status)).toEqual(['ended', 'ended'])
+  })
+
+  it('revoking a live refresh token at the revocation endpoint ends only that token, and the other connection keeps working', async () => {
+    const { person, first, second } = await personInTwo('oauth-revoke-live-refresh', ['editor', 'editor'])
+    const a = await connectClient(app, person, { workspaceIds: [first.id], access: 'read' })
+    const b = await connectClient(app, person, { workspaceIds: [second.id], access: 'read' }, a.clientId)
+
+    const revoked = await app.request('/v1/auth/oauth2/revoke', {
+      method: 'POST',
+      headers: { 'content-type': 'application/x-www-form-urlencoded', 'x-forwarded-for': testClientIp() },
+      body: new URLSearchParams({ token: a.tokens.refresh_token ?? '', client_id: a.clientId, token_type_hint: 'refresh_token' }).toString(),
+    })
+
+    expect(revoked.status).toBe(200)
+    expect(await workspacesReached(app, b.tokens.access_token)).toEqual([{ id: second.id, role: 'viewer' }])
+    expect((await tokenRequest(app, { grant_type: 'refresh_token', refresh_token: b.tokens.refresh_token ?? '', client_id: a.clientId, resource: TEST_MCP_RESOURCE })).status).toBe(200)
+  })
+
+  it('shows a connection whose code is not yet exchanged as live, and lists live ones first', async () => {
+    const { person, first, second } = await personInTwo('oauth-status-order', ['editor', 'editor'])
+    const clientId = await registerClient(app)
+    const ended = await connectClient(app, person, { workspaceIds: [first.id], access: 'read' }, clientId)
+    // End the first connection's tokens directly, as their expiry would.
+    await database.db.update(oauthAccessToken).set({ expiresAt: new Date(Date.now() - 1000) }).where(eq(oauthAccessToken.clientId, clientId))
+    await database.db.update(oauthRefreshToken).set({ expiresAt: new Date(Date.now() - 1000) }).where(eq(oauthRefreshToken.clientId, clientId))
+    const pending = consentQueryOf(await authorize(app, authorizeQuery(clientId, newPkce()), person))
+    await codeOf(await approve(app, person, { oauthQuery: pending, workspaceIds: [second.id], access: 'read' }))
+
+    const connections = await listed(person)
+
+    expect(connections.map((connection) => connection.status)).toEqual(['live', 'ended'])
+    expect(connections[1]?.id).toBe(await connectionOfToken(ended.tokens.access_token))
+  })
+
+  it('deletes a held-back code on revoke, so it can no longer be swapped for tokens', async () => {
+    const { person, first } = await personInTwo('oauth-revoke-code', ['editor', 'viewer'])
+    const clientId = await registerClient(app)
+    const pkce = newPkce()
+    const oauthQuery = consentQueryOf(await authorize(app, authorizeQuery(clientId, pkce), person))
+    const code = await codeOf(await approve(app, person, { oauthQuery, workspaceIds: [first.id], access: 'read' }))
+    const connection = (await liveConnections(person.accountId)).find((row) => row.authorizationCodeId === oauthTokenHash(code))
+
+    expect((await app.request(`/v1/oauth/connections/${connection?.id ?? ''}`, as(person, { method: 'DELETE' }))).status).toBe(204)
+
+    const exchanged = await tokenRequest(app, { grant_type: 'authorization_code', code, code_verifier: pkce.verifier, redirect_uri: TEST_REDIRECT_URI, client_id: clientId })
+    expect(exchanged.status).toBe(400)
+    expect(await exchanged.json()).toMatchObject({ error: 'invalid_grant' })
+  })
+
+  it('refuses a code in the plugin’s answer that the plugin did not issue to this person, and records nothing', async () => {
+    const { person, first } = await personInTwo('oauth-forged-code', ['editor', 'viewer'])
+    const clientId = await registerClient(app)
+    const oauthQuery = consentQueryOf(await authorize(app, authorizeQuery(clientId, newPkce()), person))
+    const auth = createTestAuth(database.db, silentLogger)
+    const forging = createOAuthConnectionService({
+      db: database.db,
+      oauth: { readConsentRequest: auth.oauth.readConsentRequest, completeConsent: () => Promise.resolve({ kind: 'redirect', url: `${TEST_REDIRECT_URI}?code=forged&state=test-state` }) },
+      mcpResource: TEST_MCP_RESOURCE,
+      access: testSessionAccess(database.db),
+      now: () => new Date(),
+      logger: silentLogger,
+    })
+    const caller = { actor: { kind: 'account' as const, account: { id: person.accountId, name: 'Forged', email: person.email } }, surface: 'ui' as const }
+
+    const outcome = await forging.approve(caller, { headers: new Headers({ cookie: person.cookie }) }, { oauthQuery, workspaceIds: [first.id], access: 'read' })
+
+    expect(outcome).toMatchObject({ kind: 'refused', refusal: 'consent_refused' })
+    expect(await liveConnections(person.accountId)).toEqual([])
+  })
+
+  it('checks a code was issued to this person for this client', async () => {
+    const { person } = await personInTwo('oauth-code-check', ['editor', 'viewer'])
+    const stranger = await signInPerson(database.db, app, 'oauth-code-check-stranger')
+    const clientId = await registerClient(app)
+    const pkce = newPkce()
+    const oauthQuery = consentQueryOf(await authorize(app, authorizeQuery(clientId, pkce), person))
+    const auth = createTestAuth(database.db, silentLogger)
+    const finished = await auth.oauth.completeConsent({ headers: new Headers({ cookie: person.cookie }) }, { oauthQuery, accept: true, scope: null })
+    const code = finished.kind === 'redirect' ? (new URL(finished.url).searchParams.get('code') ?? '') : ''
+    const now = new Date()
+
+    expect(await codeWasIssued(database.db, { authorizationCodeId: oauthTokenHash(code), accountId: person.accountId, clientId, now })).toBe(true)
+    expect(await codeWasIssued(database.db, { authorizationCodeId: oauthTokenHash(code), accountId: stranger.accountId, clientId, now })).toBe(false)
+    expect(await codeWasIssued(database.db, { authorizationCodeId: oauthTokenHash(code), accountId: person.accountId, clientId: 'another-client', now })).toBe(false)
+    expect(await codeWasIssued(database.db, { authorizationCodeId: oauthTokenHash('forged'), accountId: person.accountId, clientId, now })).toBe(false)
+    expect(await codeWasIssued(database.db, { authorizationCodeId: oauthTokenHash(code), accountId: person.accountId, clientId, now: new Date(now.getTime() + 3_600_000) })).toBe(false)
+  })
+
+  it('refuses a token whose authorizationCodeId is null on /mcp', async () => {
+    const { person, first } = await personInTwo('oauth-null-code', ['editor', 'viewer'])
+    const { tokens } = await connectClient(app, person, { workspaceIds: [first.id], access: 'read' })
+    const hash = oauthTokenHash(tokens.access_token.slice(OAUTH_ACCESS_TOKEN_PREFIX.length))
+    await database.db.update(oauthAccessToken).set({ authorizationCodeId: null }).where(eq(oauthAccessToken.token, hash))
+
+    const response = await callTool(app, tokens.access_token, 'workspaces_list')
+
+    expect(response.status).toBe(401)
+    expect(response.headers.get('www-authenticate')).toContain('error="invalid_token"')
+  })
+
+  it('keeps every live connection bound to a code (migration 0026)', async () => {
+    const person = await signInPerson(database.db, app, 'oauth-bound-check')
+    const clientId = await registerClient(app)
+
+    await expect(database.db.insert(oauthConnection).values({ id: `unbound-${clientId}`, accountId: person.accountId, clientId, access: 'read', createdAt: new Date() })).rejects.toThrow()
+    await database.db.insert(oauthConnection).values({ id: `revoked-${clientId}`, accountId: person.accountId, clientId, access: 'read', createdAt: new Date(), revokedAt: new Date() })
+  })
+})
+

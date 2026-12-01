@@ -238,9 +238,10 @@ export const oauthConnection = pgTable(
     clientHost: text(),
     // The hash of the authorisation code this approval issued (the plugin's
     // `authorizationCodeId`, SHA-256 base64url). The plugin copies it onto
-    // every access and refresh token descended from the code, refreshes
-    // included, so each token resolves to exactly this connection. Null only
-    // for a row made before migration 0025, which no token reaches.
+    // every access and refresh token descended from the code, refreshed ones
+    // included, so a token acts only through the connection whose code issued
+    // it. Null only on a revoked row made before migration 0025: migration
+    // 0026 revoked any live one, and a CHECK keeps every live row bound.
     authorizationCodeId: text(),
     createdAt: timestampColumn().notNull(),
     // Set by the first request a token of this connection authenticates.
@@ -250,6 +251,7 @@ export const oauthConnection = pgTable(
   },
   (table) => [
     check('oauth_connection_access_check', oneOfAccessLevels),
+    check('oauth_connection_bound_check', sql`revoked_at is not null or authorization_code_id is not null`),
     index('oauth_connection_account_id_idx').on(table.accountId),
     // A person may have several connections to one client: each approval is its own (ADR-0019).
     index('oauth_connection_account_client_idx').on(table.accountId, table.clientId),

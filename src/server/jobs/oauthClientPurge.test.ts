@@ -78,7 +78,7 @@ describe('purging unused OAuth clients', () => {
   it('cannot delete a client from under a connection', async () => {
     const clientId = await client('connected', new Date())
     const person = await recordCaller(database.db, 'purge-restrict')
-    await database.db.insert(oauthConnection).values({ id: randomUUID(), accountId: person.actor.account.id, clientId, access: 'read', createdAt: new Date() })
+    await database.db.insert(oauthConnection).values({ id: randomUUID(), accountId: person.actor.account.id, clientId, access: 'read', createdAt: new Date(), authorizationCodeId: randomUUID() })
 
     await expect(database.db.delete(oauthClient).where(eq(oauthClient.clientId, clientId))).rejects.toThrow()
   })
@@ -90,8 +90,8 @@ describe('purging unused OAuth clients', () => {
     await database.db.insert(oauthClient).values({ id: ownClient, clientId: ownClient, userId: accountId, redirectUris: ['http://127.0.0.1:1/cb'], createdAt: new Date() })
     const otherClient = await client('other', new Date())
     await database.db.insert(oauthConnection).values([
-      { id: randomUUID(), accountId, clientId: ownClient, access: 'read', createdAt: new Date() },
-      { id: randomUUID(), accountId, clientId: otherClient, access: 'write', createdAt: new Date() },
+      { id: randomUUID(), accountId, clientId: ownClient, access: 'read', createdAt: new Date(), authorizationCodeId: randomUUID() },
+      { id: randomUUID(), accountId, clientId: otherClient, access: 'write', createdAt: new Date(), authorizationCodeId: randomUUID() },
     ])
 
     await database.db.delete(user).where(eq(user.id, accountId))

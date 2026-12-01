@@ -42,6 +42,8 @@ const connectionSchema = z.object({
   workspaces: z.array(z.object({ id: z.string().min(1), slug: z.string().min(1), name: z.string().min(1) })).readonly(),
   createdAt: z.iso.datetime(),
   lastUsedAt: z.iso.datetime().nullable(),
+  // `ended`: nothing of this connection can be used any more. Revoking it removes it from the list.
+  status: z.enum(['live', 'ended']),
 })
 
 export type OAuthConnection = Readonly<z.infer<typeof connectionSchema>>

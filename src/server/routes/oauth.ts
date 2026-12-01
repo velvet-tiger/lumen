@@ -84,6 +84,7 @@ export function connectionJson(view: OAuthConnectionView) {
     workspaces: view.workspaces,
     createdAt: view.createdAt.toISOString(),
     lastUsedAt: view.lastUsedAt?.toISOString() ?? null,
+    status: view.status,
   }
 }
 

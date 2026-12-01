@@ -165,6 +165,7 @@ describe('the connected apps page', () => {
     workspaces: [{ id: 'ws-1', slug: 'alpha', name: 'Alpha' }],
     createdAt: '2026-11-01T00:00:00.000Z',
     lastUsedAt: null,
+    status: 'live',
   }
 
   it('lists the apps and revokes one after confirming', async () => {
@@ -179,10 +180,10 @@ describe('the connected apps page', () => {
     expect(within(row).getByText('Alpha')).toBeInTheDocument()
 
     api.on('GET', '/v1/oauth/connections', () => Response.json({ connections: [] }))
-    await user.click(within(row).getByRole('button', { name: /^Revoke Claude, connected /u }))
+    await user.click(within(row).getByRole('button', { name: /^Revoke Claude \(Read\), connected /u }))
     await user.click(await screen.findByRole('button', { name: 'Revoke' }))
 
-    expect(await screen.findByText('Revoked Claude.')).toBeInTheDocument()
+    expect(await screen.findByText(/^Revoked Claude \(Read\), connected .*\.$/u)).toBeInTheDocument()
     expect(api.sent('DELETE', '/v1/oauth/connections/conn-1')).toHaveLength(1)
     expect(await screen.findByText('You have not connected any apps.')).toBeInTheDocument()
   })
@@ -197,6 +198,7 @@ describe('several connections to one app (LIT-44 owner decision 2)', () => {
       workspaces: [{ id: 'ws-1', slug: 'alpha', name: 'Alpha' }],
       createdAt: '2026-11-01T00:00:00.000Z',
       lastUsedAt: '2026-11-02T00:00:00.000Z',
+      status: 'live',
     }
     const writeOne = { ...readOne, id: 'conn-write', access: 'write', workspaces: [{ id: 'ws-2', slug: 'beta', name: 'Beta' }], createdAt: '2026-11-05T00:00:00.000Z', lastUsedAt: null }
     const api = stubApi({
@@ -212,14 +214,34 @@ describe('several connections to one app (LIT-44 owner decision 2)', () => {
     expect(within(rows[1] as HTMLElement).getByText('Read')).toBeInTheDocument()
     expect(within(rows[1] as HTMLElement).getByText('Alpha')).toBeInTheDocument()
 
-    const revokeButtons = screen.getAllByRole('button', { name: /^Revoke Claude, connected /u })
+    const revokeButtons = screen.getAllByRole('button', { name: /^Revoke Claude \((Read|Read and write)\), connected /u })
     expect(new Set(revokeButtons.map((button) => button.getAttribute('aria-label'))).size).toBe(2)
     await user.click(revokeButtons[0] as HTMLElement)
+    // The confirm dialog names the chosen connection: its access and when it was made.
+    expect(await screen.findByRole('dialog', { name: /^Revoke Claude \(Read and write\), connected .*\?$/u })).toBeInTheDocument()
     await user.click(await screen.findByRole('button', { name: 'Revoke' }))
 
-    expect(await screen.findByText(/^Revoked Claude/u)).toBeInTheDocument()
+    expect(await screen.findByText(/^Revoked Claude \(Read and write\), connected .*\. Your other connection to Claude still works\.$/u)).toBeInTheDocument()
     expect(api.sent('DELETE', '/v1/oauth/connections/conn-write')).toHaveLength(1)
     expect(api.sent('DELETE', '/v1/oauth/connections/conn-read')).toHaveLength(0)
+  })
+})
+
+describe('an ended connection (LIT-44)', () => {
+  it('shows Ended after live ones, and can still be revoked to remove it', async () => {
+    const base = { client: { clientId: 'abc', name: 'Claude', host: 'claude.ai', logoUri: null }, access: 'read', workspaces: [], createdAt: '2026-11-01T00:00:00.000Z', lastUsedAt: null }
+    stubApi({
+      'GET /v1/oauth/connections': () => Response.json({ connections: [{ ...base, id: 'live-1', status: 'live' }, { ...base, id: 'ended-1', status: 'ended' }] }),
+      'DELETE /v1/oauth/connections/ended-1': () => noContent(),
+    })
+    const { user } = renderApp(fakeSessionSource({ session }), '/account/connected-apps')
+
+    const rows = (await screen.findAllByText('Claude')).map((cell) => cell.closest('tr') as HTMLElement)
+    expect(within(rows[0] as HTMLElement).getByText('Live')).toBeInTheDocument()
+    expect(within(rows[1] as HTMLElement).getByText('Ended')).toBeInTheDocument()
+
+    await user.click(within(rows[1] as HTMLElement).getByRole('button', { name: /^Revoke Claude/u }))
+    expect(await screen.findByText(/already ended/u)).toBeInTheDocument()
   })
 })
 
