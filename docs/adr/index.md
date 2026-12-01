@@ -29,6 +29,7 @@ Write an ADR for a decision that shapes the architecture and would be costly to 
 | [0015](0015-api-keys-belong-to-a-person.md) | API keys belong to a person | Accepted | 2026-11-30 |
 | [0016](0016-stateless-mcp-endpoint-with-bearer-tokens.md) | A stateless MCP endpoint that takes bearer tokens only | Accepted | 2026-12-01 |
 | [0017](0017-in-memory-rate-limits-per-credential.md) | In-memory rate limits per credential | Accepted | 2026-12-01 |
+| [0018](0018-idempotency-keys-and-link-provenance.md) | Idempotency keys on create, and link provenance in its own table | Accepted | 2026-12-01 |
 
 ## Expected next
 
