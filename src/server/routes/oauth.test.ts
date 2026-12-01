@@ -5,7 +5,7 @@ import type { Hono } from 'hono'
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest'
 import { z } from 'zod'
 
-import { OAUTH_ACCESS_TOKEN_PREFIX, oauthTokenHash } from '../auth/oauthProviderPlugin.ts'
+import { OAUTH_ACCESS_TOKEN_PREFIX, OAUTH_REFRESH_TOKEN_PREFIX, oauthTokenHash } from '../auth/oauthProviderPlugin.ts'
 import { reinstateAccess, revokeAccess } from '../auth/revocation.ts'
 import { auditEntry, record, user, idempotencyKey, oauthRefreshToken, oauthClient, oauthClientResource, verification, oauthAccessToken, oauthConnection, oauthConnectionWorkspace, oauthConsent, workspaceMember } from '../db/schema/index.ts'
 import { auditEntriesAbout, auditEntriesBy, failAuditEntries } from '../testing/audit.ts'
@@ -95,6 +95,21 @@ async function personInTwo(label: string, roles: readonly [WorkspaceRole, Worksp
   return { person, first, second }
 }
 
+/**
+ * Moves a rotated refresh token's replay window into the past, as 30 seconds
+ * passing would. The plugin reads `rotation_replay_expires_at` from the row
+ * (1.7.28, `isWithinRefreshTokenReuseInterval`), so no clock is faked.
+ */
+async function endReplayWindow(refreshToken: string): Promise<void> {
+  const ended = await database.db
+    .update(oauthRefreshToken)
+    .set({ rotationReplayExpiresAt: new Date(Date.now() - 1000) })
+    .where(eq(oauthRefreshToken.token, oauthTokenHash(refreshToken.slice(OAUTH_REFRESH_TOKEN_PREFIX.length))))
+    .returning({ id: oauthRefreshToken.id })
+
+  expect(ended).toHaveLength(1)
+}
+
 /** The connection a token resolves to: the one whose approval issued the token's code. */
 async function connectionOfToken(accessToken: string): Promise<string | null> {
   const [token] = await database.db
@@ -177,10 +192,11 @@ describe('the whole flow (LIT-44)', () => {
     expect(next.refresh_token).not.toBe(refreshToken)
     expect(await workspacesReached(app, next.access_token)).toEqual([{ id: first.id, role: 'viewer' }])
 
-    const reused = await tokenRequest(app, { grant_type: 'refresh_token', refresh_token: refreshToken, client_id: clientId })
+    // After the replay window, reuse is refused and ends the whole family, the new tokens included.
+    await endReplayWindow(refreshToken)
+    const reused = await tokenRequest(app, { grant_type: 'refresh_token', refresh_token: refreshToken, client_id: clientId, resource: TEST_MCP_RESOURCE })
     expect(reused.status).toBe(400)
     expect(await reused.json()).toMatchObject({ error: 'invalid_grant' })
-    // Reuse ends the whole family, the new tokens included.
     expect((await callTool(app, next.access_token, 'workspaces_list')).status).toBe(401)
   })
 
@@ -1376,7 +1392,9 @@ describe('after the owner decisions, review fixes (LIT-44)', () => {
     const b = await connectClient(app, person, { workspaceIds: [second.id], access: 'read' }, a.clientId)
 
     expect((await tokenRequest(app, { grant_type: 'refresh_token', refresh_token: a.tokens.refresh_token ?? '', client_id: a.clientId, resource: TEST_MCP_RESOURCE })).status).toBe(200)
-    expect((await tokenRequest(app, { grant_type: 'refresh_token', refresh_token: a.tokens.refresh_token ?? '', client_id: a.clientId })).status).toBe(400)
+    // Reuse after the 30-second replay window.
+    await endReplayWindow(a.tokens.refresh_token ?? '')
+    expect((await tokenRequest(app, { grant_type: 'refresh_token', refresh_token: a.tokens.refresh_token ?? '', client_id: a.clientId, resource: TEST_MCP_RESOURCE })).status).toBe(400)
 
     // A plugin upgrade that changes this should fail here, so ADR-0019's Risks get updated.
     expect((await callTool(app, b.tokens.access_token, 'workspaces_list')).status).toBe(401)
@@ -1500,6 +1518,77 @@ describe('after the owner decisions, review fixes (LIT-44)', () => {
     expect(refusal?.code).toBe('23514')
     expect(refusal?.constraint_name).toBe('oauth_connection_bound_check')
     await database.db.insert(oauthConnection).values({ id: `revoked-${clientId}`, accountId: person.accountId, clientId, access: 'read', createdAt: new Date(), revokedAt: new Date() })
+  })
+})
+
+describe('the refresh replay window (LIT-44, owner decision 2026-12-01)', () => {
+  const refreshAnswer = z.object({ access_token: z.string(), refresh_token: z.string(), scope: z.string() })
+
+  it('answers a retry of the same refresh within 30 seconds with the same tokens, and ends nothing', async () => {
+    const { person, first, second } = await personInTwo('oauth-replay', ['editor', 'editor'])
+    const a = await connectClient(app, person, { workspaceIds: [first.id], access: 'read' })
+    const b = await connectClient(app, person, { workspaceIds: [second.id], access: 'read' }, a.clientId)
+    const request = { grant_type: 'refresh_token', refresh_token: a.tokens.refresh_token ?? '', client_id: a.clientId, resource: TEST_MCP_RESOURCE }
+
+    const firstAnswer = refreshAnswer.parse(await (await tokenRequest(app, request)).json())
+    const retry = await tokenRequest(app, request)
+
+    expect(retry.status).toBe(200)
+    const replayed = refreshAnswer.parse(await retry.json())
+    expect(replayed.access_token).toBe(firstAnswer.access_token)
+    expect(replayed.refresh_token).toBe(firstAnswer.refresh_token)
+    // The replayed tokens descend from A's code, so they act under A.
+    expect(await connectionOfToken(replayed.access_token)).toBe(await connectionOfToken(a.tokens.access_token))
+    expect(await workspacesReached(app, replayed.access_token)).toEqual([{ id: first.id, role: 'viewer' }])
+    // No wipe: B keeps working, and the replayed refresh token still refreshes.
+    expect(await workspacesReached(app, b.tokens.access_token)).toEqual([{ id: second.id, role: 'viewer' }])
+    expect((await tokenRequest(app, { ...request, refresh_token: replayed.refresh_token })).status).toBe(200)
+  })
+
+  it('refuses a retry within the window that asks for other scopes, without ending other connections', async () => {
+    const { person, first, second } = await personInTwo('oauth-replay-mismatch', ['editor', 'editor'])
+    const a = await connectClient(app, person, { workspaceIds: [first.id], access: 'read' })
+    const b = await connectClient(app, person, { workspaceIds: [second.id], access: 'read' }, a.clientId)
+
+    expect((await tokenRequest(app, { grant_type: 'refresh_token', refresh_token: a.tokens.refresh_token ?? '', client_id: a.clientId, resource: TEST_MCP_RESOURCE })).status).toBe(200)
+    // The same refresh again, asking for fewer scopes: not the same request, so no replay. (Leaving out
+    // `resource` is the same request: the plugin falls back to the refresh token's own resources.)
+    const mismatched = await tokenRequest(app, { grant_type: 'refresh_token', refresh_token: a.tokens.refresh_token ?? '', client_id: a.clientId, resource: TEST_MCP_RESOURCE, scope: 'lumen:read' })
+
+    expect(mismatched.status).toBe(400)
+    expect(await mismatched.json()).toMatchObject({ error: 'invalid_grant' })
+    expect(await workspacesReached(app, b.tokens.access_token)).toEqual([{ id: second.id, role: 'viewer' }])
+  })
+})
+
+describe('earlier connections on the consent page (LIT-44 owner decision 2026-12-01)', () => {
+  const consentSchema = z.object({ existingConnections: z.array(z.object({ id: z.string(), access: z.string(), status: z.string(), client: z.object({ clientId: z.string() }) })) })
+
+  it('lists only this person’s live connections to this client', async () => {
+    const { person, first, second } = await personInTwo('oauth-existing', ['editor', 'editor'])
+    const other = await personInTwo('oauth-existing-other', ['editor', 'viewer'])
+    const kept = await connectClient(app, person, { workspaceIds: [first.id], access: 'read' })
+    const revoked = await connectClient(app, person, { workspaceIds: [second.id], access: 'read' }, kept.clientId)
+    await connectClient(app, other.person, { workspaceIds: [other.first.id], access: 'read' }, kept.clientId)
+    await connectClient(app, person, { workspaceIds: [first.id], access: 'read' })
+    const revokedId = await connectionOfToken(revoked.tokens.access_token)
+    expect((await app.request(`/v1/oauth/connections/${revokedId ?? ''}`, as(person, { method: 'DELETE' }))).status).toBe(204)
+
+    const oauthQuery = consentQueryOf(await authorize(app, authorizeQuery(kept.clientId, newPkce()), person))
+    const consent = consentSchema.parse(await (await app.request(`/v1/oauth/consent?query=${encodeURIComponent(oauthQuery)}`, as(person))).json())
+
+    expect(consent.existingConnections.map((connection) => connection.id)).toEqual([await connectionOfToken(kept.tokens.access_token)])
+    expect(consent.existingConnections[0]).toMatchObject({ access: 'read', status: 'live', client: { clientId: kept.clientId } })
+  })
+
+  it('lists none for a client the person never connected', async () => {
+    const { person } = await personInTwo('oauth-existing-none', ['editor', 'viewer'])
+    const clientId = await registerClient(app)
+    const oauthQuery = consentQueryOf(await authorize(app, authorizeQuery(clientId, newPkce()), person))
+
+    const consent = consentSchema.parse(await (await app.request(`/v1/oauth/consent?query=${encodeURIComponent(oauthQuery)}`, as(person))).json())
+
+    expect(consent.existingConnections).toEqual([])
   })
 })
 

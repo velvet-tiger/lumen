@@ -27,6 +27,7 @@ function consentApi(requestedAccess: 'read' | 'write' = 'write') {
         client: { clientId: 'abc', name: 'Claude', host: 'claude.ai', logoUri: null },
         requestedAccess,
         workspaces: session.workspaces,
+        existingConnections: [],
       }),
     'POST /v1/oauth/consent/approve': () => Response.json({ redirectUrl: 'https://claude.ai/callback?code=c&state=s&iss=x' }),
     'POST /v1/oauth/consent/deny': () => Response.json({ redirectUrl: 'https://claude.ai/callback?error=access_denied' }),
@@ -106,11 +107,52 @@ describe('the consent page', () => {
   })
 })
 
+describe('the consent page with earlier connections (LIT-44 owner decision 2026-12-01)', () => {
+  it('lists the person’s live connections to the app, says approving adds one, and links to Connected apps', async () => {
+    const api = consentApi()
+    api.on('GET', '/v1/oauth/consent', () =>
+      Response.json({
+        client: { clientId: 'abc', name: 'Claude', host: 'claude.ai', logoUri: null },
+        requestedAccess: 'write',
+        workspaces: session.workspaces,
+        existingConnections: [
+          {
+            id: 'conn-read',
+            client: { clientId: 'abc', name: 'Claude', host: 'claude.ai', logoUri: null },
+            access: 'read',
+            workspaces: [{ id: 'ws-1', slug: 'alpha', name: 'Alpha' }],
+            createdAt: '2026-11-01T00:00:00.000Z',
+            lastUsedAt: null,
+            status: 'live',
+          },
+        ],
+      }),
+    )
+    const { user, router } = renderApp(fakeSessionSource({ session }), `/connect?${SIGNED_QUERY}`)
+
+    const section = within(await screen.findByRole('region', { name: 'You have already connected this app' }))
+    expect(section.getByText(/Approving adds a new connection\. It does not change this one/u)).toBeInTheDocument()
+    expect(section.getByText(/^Read: Alpha\. Connected /u)).toBeInTheDocument()
+
+    await user.click(section.getByRole('link', { name: 'Revoke an earlier connection on Connected apps' }))
+    expect(router.state.location.pathname).toBe('/account/connected-apps')
+  })
+
+  it('shows nothing about earlier connections when there are none', async () => {
+    consentApi()
+    renderApp(fakeSessionSource({ session }), `/connect?${SIGNED_QUERY}`)
+
+    await screen.findByRole('form', { name: 'Approve the app' })
+
+    expect(screen.queryByRole('region', { name: 'You have already connected this app' })).toBeNull()
+  })
+})
+
 describe('the consent page, refusals and edge states (LIT-44 fix round 1)', () => {
   it('says there is nothing to connect when the person has no workspace, and offers no Allow', async () => {
     stubApi({
       'GET /v1/oauth/consent': () =>
-        Response.json({ client: { clientId: 'abc', name: 'Claude', host: 'claude.ai', logoUri: null }, requestedAccess: 'read', workspaces: [] }),
+        Response.json({ client: { clientId: 'abc', name: 'Claude', host: 'claude.ai', logoUri: null }, requestedAccess: 'read', workspaces: [], existingConnections: [] }),
     })
     renderApp(fakeSessionSource({ session: { ...session, workspaces: [] } }), `/connect?${SIGNED_QUERY}`)
 

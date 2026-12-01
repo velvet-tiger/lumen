@@ -112,6 +112,12 @@ export interface ConsentView {
   readonly requestedAccess: OAuthAccessLevel
   /** The person's workspaces, with their role in each. */
   readonly workspaces: readonly ConsentWorkspaceView[]
+  /**
+   * The person's live connections to this same client, newest first, so the
+   * page can say that approving adds a connection and changes none of these
+   * (owner decision, 2026-12-01). Never anyone else's.
+   */
+  readonly existingConnections: readonly OAuthConnectionView[]
 }
 
 export interface OAuthConnectionView {
@@ -386,11 +392,14 @@ async function describeConsent(dependencies: OAuthConnectionServiceDependencies,
   }
 
   const scope = await loadWorkspaceScope(dependencies.db, caller.actor)
+  const mine = await listMine(dependencies, caller)
+  const existingConnections = mine.kind === 'ok' ? mine.value.filter((connection) => connection.client.clientId === read.client.clientId && connection.status === 'live') : []
 
   return ok({
     client: toClientView(read.client, clientHostOf(read.client.clientId, read.request.redirectUri)),
     requestedAccess: read.requested,
     workspaces: scope.workspaces.map(({ id, slug, name, role }) => ({ id, slug, name, role })),
+    existingConnections,
   })
 }
 

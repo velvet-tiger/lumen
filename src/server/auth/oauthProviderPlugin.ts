@@ -38,6 +38,9 @@ export const OAUTH_CONSENT_PAGE = '/connect'
 export const OAUTH_ACCESS_TOKEN_PREFIX = 'lumat_'
 export const OAUTH_REFRESH_TOKEN_PREFIX = 'lumrt_'
 
+/** How long a rotated refresh token may be sent again and get the same answer (the plugin's `refreshTokenReuseInterval`). */
+export const OAUTH_REFRESH_REPLAY_SECONDS = 30
+
 /** An access token lasts an hour. A refresh token lasts 30 days, and each use replaces it. */
 export const OAUTH_ACCESS_TOKEN_SECONDS = 60 * 60
 export const OAUTH_REFRESH_TOKEN_SECONDS = 30 * 24 * 60 * 60
@@ -231,8 +234,12 @@ export function oauthProviderPlugins(publicUrl: URL) {
     storeClientSecret: 'encrypted',
     accessTokenExpiresIn: OAUTH_ACCESS_TOKEN_SECONDS,
     refreshTokenExpiresIn: OAUTH_REFRESH_TOKEN_SECONDS,
-    // A rotated refresh token used again ends the whole family at once.
-    refreshTokenReuseInterval: 0,
+    // A client that lost the answer to a refresh may send the same refresh
+    // again within this many seconds and gets the same answer back, with no
+    // new tokens (owner decision, 2026-12-01). Used again after that, or with
+    // other scopes or resources, it is refused; after the window the plugin
+    // also ends every refresh-linked token of the person and client (ADR-0019).
+    refreshTokenReuseInterval: OAUTH_REFRESH_REPLAY_SECONDS,
     allowDynamicClientRegistration: true,
     allowUnauthenticatedClientRegistration: true,
     // Native clients such as Claude Code often leave out application_type and

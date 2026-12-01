@@ -1,6 +1,6 @@
 import { useState } from 'react'
 import type { FormEvent } from 'react'
-import { useLocation } from 'react-router'
+import { Link, useLocation } from 'react-router'
 
 import { approveConsent, denyConsent, fetchConsentRequest } from '../api/oauthApi.ts'
 import type { ConsentRequest, OAuthAccessLevel } from '../api/oauthApi.ts'
@@ -9,9 +9,9 @@ import type { ApiResult } from '../api/request.ts'
 import { useApiRead } from '../api/useApiRead.ts'
 import { ReadStatus } from '../components/ReadStatus.tsx'
 import { Button } from '../components/ui/button.tsx'
-import { roleLabel } from '../workspace/labels.ts'
+import { formatDate, roleLabel } from '../workspace/labels.ts'
 import { browserNavigation } from './browserNavigation.ts'
-import { oauthQueryFrom } from './connectPaths.ts'
+import { CONNECTED_APPS_PAGE_PATH, oauthQueryFrom } from './connectPaths.ts'
 
 /**
  * `/connect`: where an MCP client sends a person to approve it (LIT-44,
@@ -144,6 +144,8 @@ function ConsentForm({ oauthQuery, request }: { readonly oauthQuery: string; rea
         <p className="text-sm text-ink-muted">Check this address. An app can call itself anything; the address is what you can trust.</p>
       </div>
 
+      <ExistingConnections request={request} />
+
       {request.workspaces.length === 0 ? (
         <p className="text-ink-muted">You are not a member of any workspace, so there is nothing to connect. Ask an owner to add you.</p>
       ) : (
@@ -192,3 +194,41 @@ function ConsentForm({ oauthQuery, request }: { readonly oauthQuery: string; rea
     </form>
   )
 }
+
+/**
+ * The person's live connections to this same app, if any (owner decision,
+ * 2026-12-01). Approving adds a new connection and changes none of these;
+ * the person revokes an earlier one on Connected apps.
+ */
+function ExistingConnections({ request }: { readonly request: ConsentRequest }) {
+  const existing = request.existingConnections
+
+  if (existing.length === 0) {
+    return null
+  }
+
+  return (
+    <section aria-labelledby="existing-connections-heading" className="flex flex-col gap-2 rounded-md border border-border p-4">
+      <h2 id="existing-connections-heading" className="font-medium text-ink">
+        You have already connected this app
+      </h2>
+      <p className="text-sm text-ink-muted">
+        Approving adds a new connection. It does not change {existing.length === 1 ? 'this one' : `these ${existing.length}`}, which keep their own access until you revoke them.
+      </p>
+      <ul className="flex flex-col gap-1 text-sm text-ink">
+        {existing.map((connection) => (
+          <li key={connection.id}>
+            {connection.access === 'write' ? 'Read and write' : 'Read'}: {connection.workspaces.map((workspace) => workspace.name).join(', ') || 'no workspaces you still belong to'}. Connected{' '}
+            {formatDate(connection.createdAt)}, last used {connection.lastUsedAt === null ? 'never' : formatDate(connection.lastUsedAt)}.
+          </li>
+        ))}
+      </ul>
+      <p className="text-sm">
+        <Link className="underline" to={CONNECTED_APPS_PAGE_PATH}>
+          Revoke an earlier connection on Connected apps
+        </Link>
+      </p>
+    </section>
+  )
+}
+

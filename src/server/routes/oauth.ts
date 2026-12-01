@@ -72,7 +72,7 @@ function caller(c: Context<Env>): Caller {
 }
 
 function consentJson(view: ConsentView) {
-  return { client: view.client, requestedAccess: view.requestedAccess, workspaces: view.workspaces }
+  return { client: view.client, requestedAccess: view.requestedAccess, workspaces: view.workspaces, existingConnections: view.existingConnections.map(connectionJson) }
 }
 
 /** A connection as JSON: times are ISO 8601. */

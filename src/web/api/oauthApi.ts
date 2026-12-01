@@ -23,16 +23,6 @@ const clientSchema = z.object({
 
 export type OAuthClient = Readonly<z.infer<typeof clientSchema>>
 
-const consentSchema = z.object({
-  client: clientSchema,
-  requestedAccess: z.enum(OAUTH_ACCESS_LEVELS),
-  workspaces: z
-    .array(z.object({ id: z.string().min(1), slug: z.string().min(1), name: z.string().min(1), role: z.enum(['owner', 'editor', 'viewer']) }))
-    .readonly(),
-})
-
-export type ConsentRequest = Readonly<z.infer<typeof consentSchema>>
-
 const redirectSchema = z.object({ redirectUrl: z.url() })
 
 const connectionSchema = z.object({
@@ -47,6 +37,18 @@ const connectionSchema = z.object({
 })
 
 export type OAuthConnection = Readonly<z.infer<typeof connectionSchema>>
+
+const consentSchema = z.object({
+  client: clientSchema,
+  requestedAccess: z.enum(OAUTH_ACCESS_LEVELS),
+  workspaces: z
+    .array(z.object({ id: z.string().min(1), slug: z.string().min(1), name: z.string().min(1), role: z.enum(['owner', 'editor', 'viewer']) }))
+    .readonly(),
+  // The person's live connections to this same app. Approving adds another; it changes none of these.
+  existingConnections: z.array(connectionSchema).readonly(),
+})
+
+export type ConsentRequest = Readonly<z.infer<typeof consentSchema>>
 
 const connectionListSchema = z.object({ connections: z.array(connectionSchema).readonly() })
 
