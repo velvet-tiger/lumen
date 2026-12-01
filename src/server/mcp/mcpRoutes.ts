@@ -254,34 +254,44 @@ export function mcpRoutes(dependencies: McpRouteDependencies): Hono<McpEnv> {
         maxRequestBodySize: MCP_REQUEST_MAX_BYTES,
       })
 
-      await server.connect(transport)
+      // The server is closed here unless an abandoned exchange hands it to
+      // `closeWhenSettled`, so a throw anywhere below still closes it.
+      let closeHandedOff = false
 
-      const work = transport.handleRequest(c.req.raw, { parsedBody: message })
-      // If the deadline wins, the exchange may still fail later. Log it rather than leave it unhandled.
-      work.catch((error: unknown) => logger.warn('mcp exchange failed after it was abandoned', { error: safeErrorMessage(error) }))
+      try {
+        await server.connect(transport)
 
-      const settled = await settleWithin(work, dependencies.requestTimeoutMs, c.req.raw.signal)
-      recordUnreachedCall(callLog, calledTool(message), knownTools, settled)
+        const work = transport.handleRequest(c.req.raw, { parsedBody: message })
+        // If the deadline wins, the exchange may still fail later. Log it rather than leave it unhandled.
+        work.catch((error: unknown) => logger.warn('mcp exchange failed after it was abandoned', { error: safeErrorMessage(error) }))
 
-      if (settled.kind === 'answered') {
-        sdkErrors.flush(settled.response.status)
-        await server.close()
-        return settled.response
+        const settled = await settleWithin(work, dependencies.requestTimeoutMs, c.req.raw.signal)
+        recordUnreachedCall(callLog, calledTool(message), knownTools, settled)
+
+        if (settled.kind === 'answered') {
+          sdkErrors.flush(settled.response.status)
+          return settled.response
+        }
+
+        // The client gets its answer now. The tool may still be working, and a
+        // write may still commit: the signal tells it to stop, and the server
+        // stays open until it settles or the grace period ends.
+        abandoned.abort()
+        sdkErrors.flush(settled.kind === 'timeout' ? 504 : 499)
+        closeHandedOff = true
+        closeWhenSettled(server, work, logger).catch((error: unknown) => logger.error('mcp server failed to close', { error: safeErrorMessage(error) }))
+
+        if (settled.kind === 'timeout') {
+          return c.json({ error: 'timeout' }, 504)
+        }
+
+        // The client has gone, so nobody reads this. 499 is the usual code for it.
+        return new Response(JSON.stringify({ error: 'client_closed_request' }), { status: 499, headers: { 'content-type': 'application/json' } })
+      } finally {
+        if (!closeHandedOff) {
+          await server.close()
+        }
       }
-
-      // The client gets its answer now. The tool may still be working, and a
-      // write may still commit: the signal tells it to stop, and the server
-      // stays open until it settles or the grace period ends.
-      abandoned.abort()
-      sdkErrors.flush(settled.kind === 'timeout' ? 504 : 499)
-      closeWhenSettled(server, work, logger).catch((error: unknown) => logger.error('mcp server failed to close', { error: safeErrorMessage(error) }))
-
-      if (settled.kind === 'timeout') {
-        return c.json({ error: 'timeout' }, 504)
-      }
-
-      // The client has gone, so nobody reads this. 499 is the usual code for it.
-      return new Response(JSON.stringify({ error: 'client_closed_request' }), { status: 499, headers: { 'content-type': 'application/json' } })
     },
   )
 
