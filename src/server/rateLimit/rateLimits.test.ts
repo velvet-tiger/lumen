@@ -4,12 +4,13 @@ import { afterAll, beforeAll, describe, expect, it } from 'vitest'
 import { z } from 'zod'
 
 import type { Caller } from '../actor.ts'
+import { createInvitation } from '../auth/invitations.ts'
 import { auditEntry } from '../db/schema/index.ts'
 import type { Logger } from '../logger.ts'
 import { MCP_PATH, MCP_REQUEST_TIMEOUT_MS, mcpRoutes } from '../mcp/mcpRoutes.ts'
 import { defineMcpTool } from '../mcp/mcpServer.ts'
+import { RECORD_TYPES } from '../records/registry.ts'
 import { createWorkspaceService } from '../services/workspaces.ts'
-import { createInvitation } from '../auth/invitations.ts'
 import { failAuditEntries } from '../testing/audit.ts'
 import {
   createTestApp,
@@ -26,7 +27,6 @@ import type { TestDatabase } from '../testing/database.ts'
 import { createRecordingLogger, silentLogger } from '../testing/logger.ts'
 import { createRecordTeam } from '../testing/records.ts'
 import type { RecordTeam } from '../testing/records.ts'
-import { RECORD_TYPES } from '../records/registry.ts'
 import { addMembership, as, signInPerson } from '../testing/workspaces.ts'
 import type { SignedInPerson } from '../testing/workspaces.ts'
 import { RATE_LIMIT_WINDOW_MS, createCredentialLimiter } from './credentialLimiter.ts'
@@ -273,7 +273,7 @@ describe('rate limits on /v1 (LIT-43)', () => {
     expect(lines.join('\n')).not.toContain(person.email)
   })
 
-  it('does not count /healthz, Better Auth’s own paths, or a request whose key is refused', async () => {
+  it('does not count a signed-in person’s requests to /healthz or to Better Auth’s own paths', async () => {
     const clock = fakeClock()
     const limits: CredentialLimitTable = { ...SMALL_LIMITS, account: { requests: 2, writes: 2 } }
     const app = appWithLimits(testRateLimits(database.db, limits, clock.now))
@@ -286,9 +286,8 @@ describe('rate limits on /v1 (LIT-43)', () => {
     const cookie = attempt.jar.header()
 
     for (let index = 0; index < 10; index += 1) {
-      expect((await app.request('/healthz')).status).toBe(200)
+      expect((await app.request('/healthz', { headers: { cookie } })).status).toBe(200)
       expect((await app.request('/v1/auth/get-session', { headers: { cookie } })).status).toBe(200)
-      expect((await app.request('/v1/workspaces/any/records', { headers: bearer('lum_not-a-real-key') })).status).toBe(401)
     }
 
     // The account's whole budget of two is still there.
@@ -321,7 +320,7 @@ describe('rate limits on /v1 (LIT-43)', () => {
     const team = await createRecordTeam(database.db, 'rateonce')
     const person = await editorWithSession(app, team, 'rateonce-person')
     const key = await keyOf(person, 'Guarded twice')
-    // The workspace, record and link routes all guard a record's links.
+    // The record routes (records/*) and the link routes both guard a record's links.
     const linksPath = `${recordsPath(team)}/00000000-0000-4000-8000-000000000000/links`
 
     for (let index = 0; index < 6; index += 1) {

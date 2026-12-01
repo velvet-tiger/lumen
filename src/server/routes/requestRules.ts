@@ -42,8 +42,22 @@ export function invalidRequest(c: Context): Response {
   return c.json({ error: 'invalid_request' }, 400)
 }
 
-/** Methods that change nothing. Every other method is a change. */
-const SAFE_METHODS = new Set(['GET', 'HEAD', 'OPTIONS'])
+/**
+ * Methods that change nothing: GET, HEAD and OPTIONS. Every other method is a
+ * change. The rate limits count the same methods as reads (LIT-43).
+ */
+const SAFE_METHODS: ReadonlySet<string> = new Set(['GET', 'HEAD', 'OPTIONS'])
+
+/** True for a method that changes nothing. Hono gives the method in upper case. */
+export function isSafeMethod(method: string): boolean {
+  return SAFE_METHODS.has(method)
+}
+
+/** The answer to a cookie change from another origin. */
+function forbiddenOrigin(c: Context): Response {
+  c.header('Cache-Control', 'no-store')
+  return c.json({ error: 'forbidden_origin' }, 403)
+}
 
 /**
  * True for a change, made with a session cookie, whose Origin is not
@@ -52,7 +66,7 @@ const SAFE_METHODS = new Set(['GET', 'HEAD', 'OPTIONS'])
  * person's rate limits (LIT-43).
  */
 export function refusesCookieChange(method: string, originHeader: string | undefined, ownOrigin: string): boolean {
-  return !SAFE_METHODS.has(method) && originHeader !== ownOrigin
+  return !isSafeMethod(method) && originHeader !== ownOrigin
 }
 
 /**
@@ -67,8 +81,7 @@ export function requireSameOriginForCookies(publicOrigin: string) {
 
   return createMiddleware<Env>(async (c, next) => {
     if (c.get('credential') === 'session_cookie' && refusesCookieChange(c.req.method, c.req.header('origin'), origin)) {
-      c.header('Cache-Control', 'no-store')
-      return c.json({ error: 'forbidden_origin' }, 403)
+      return forbiddenOrigin(c)
     }
 
     await next()

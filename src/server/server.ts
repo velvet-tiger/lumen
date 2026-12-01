@@ -72,7 +72,8 @@ function main(): void {
     tags: createTagService({ db: connection.db, registry: RECORD_TYPES, logger, now }),
     handbook: createHandbookService({ db: connection.db, registry: RECORD_TYPES, logger, now }),
     rateLimits: {
-      limiter: createCredentialLimiter({ limits: CREDENTIAL_RATE_LIMITS, now: Date.now }),
+      // A monotonic clock: a wall-clock jump forward, later corrected, cannot hold credentials in a future window.
+      limiter: createCredentialLimiter({ limits: CREDENTIAL_RATE_LIMITS, now: () => performance.timeOrigin + performance.now() }),
       recordExceeded: databaseRateLimitRecorder(connection.db),
     },
     publicOrigin: config.auth.url,

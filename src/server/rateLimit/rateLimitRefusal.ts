@@ -7,6 +7,7 @@ import { recordAuditEntry } from '../audit/record.ts'
 import { drizzleAuditWriter } from '../db/auditWrites.ts'
 import type { Database } from '../db/connection.ts'
 import type { Logger } from '../logger.ts'
+import { isSafeMethod } from '../routes/requestRules.ts'
 import { safeErrorMessage } from '../safeErrorMessage.ts'
 import type { Credential, CredentialLimiter, LimitDecision, LimitKind } from './credentialLimiter.ts'
 
@@ -50,6 +51,9 @@ export function databaseRateLimitRecorder(db: Database): RateLimiting['recordExc
 
 /** The credential an actor is counted against. A person's sessions share one count; each key has its own. */
 export function credentialOf(actor: Actor): Credential {
+  // Only the kind goes in an error message. An account's actor holds an email.
+  const kind: string = actor.kind
+
   switch (actor.kind) {
     case 'account':
       return { kind: 'account', id: actor.account.id }
@@ -59,20 +63,19 @@ export function credentialOf(actor: Actor): Credential {
       // A new kind of actor, such as an OAuth grant (LIT-44), must say which
       // credential it is counted against, so this fails to typecheck until it does.
       const unhandled: never = actor
-      throw new Error(`No rate limit credential for actor ${JSON.stringify(unhandled)}`)
+      void unhandled
+      throw new Error(`No rate limit credential for actor kind ${kind}`)
     }
   }
 }
 
 /**
- * Request methods that count only against the request limit on `/v1`. Every
- * other method is a write. OPTIONS changes nothing, so it is a read if it
- * ever reaches a guard.
+ * True for a request that counts against the write limit on `/v1`: any method
+ * the origin check treats as a change. GET, HEAD and OPTIONS count only as
+ * requests, so OPTIONS is a read if it ever reaches a guard.
  */
-const READ_METHODS: ReadonlySet<string> = new Set(['GET', 'HEAD', 'OPTIONS'])
-
 export function isWriteMethod(method: string): boolean {
-  return !READ_METHODS.has(method.toUpperCase())
+  return !isSafeMethod(method)
 }
 
 type Refusal = Extract<LimitDecision, { readonly kind: 'refused' }>

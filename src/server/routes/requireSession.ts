@@ -8,9 +8,9 @@ import type { Logger } from '../logger.ts'
 import { isWriteMethod, refuseRateLimited, takeRequest } from '../rateLimit/rateLimitRefusal.ts'
 import type { RateLimiting } from '../rateLimit/rateLimitRefusal.ts'
 import type { ApiKeyService } from '../services/apiKeys.ts'
-import { refusesCookieChange } from './requestRules.ts'
 import { assessSession, endRevokedSessions } from '../services/session.ts'
 import type { SessionAccessRules, SignedInAccount } from '../services/session.ts'
+import { refusesCookieChange } from './requestRules.ts'
 
 /**
  * Who a request is, shared by every route that needs a caller.
@@ -39,7 +39,7 @@ export interface SessionCheckDependencies {
   readonly apiKeys: Pick<ApiKeyService, 'authenticate'>
   /** Per-credential request limits (LIT-43). */
   readonly rateLimits: RateLimiting
-  /** Lumen's public origin. A cookie change from any other origin is refused, and not counted. */
+  /** Lumen's public origin. A cookie change from any other origin is not counted. */
   readonly publicOrigin: string
 }
 
@@ -72,17 +72,15 @@ type SessionCheck =
   | { readonly kind: 'allowed'; readonly account: SignedInAccount; readonly setCookies: readonly string[] }
 
 /**
- * A cookie change from another origin. `requireSameOriginForCookies`, which
- * every route taking changes runs after the guard, answers it 403. It is not
- * counted, so a page on another origin cannot spend a person's budget.
- */
-function crossOriginCookieChange(c: Context, credential: RequestCredential, publicOrigin: string): boolean {
-  return credential === 'session_cookie' && refusesCookieChange(c.req.method, c.req.header('origin'), new URL(publicOrigin).origin)
-}
-
-/**
  * Counts the request against the actor's credential, then sets the actor and
  * goes on, or answers 429. A write is any method but GET, HEAD and OPTIONS.
+ *
+ * A cookie change from another origin is not counted, so a page on another
+ * origin cannot spend a person's budget. The guard does not answer it:
+ * `requireSameOriginForCookies`, which every route taking changes runs after
+ * the guard, answers 403. That middleware's place is the route's choice. The
+ * admin routes run it after their platform admin check, so anyone else gets
+ * 404 there first (ADR-0005).
  */
 async function admit(
   c: Context<{ Variables: SessionVariables }>,
@@ -90,8 +88,11 @@ async function admit(
   actor: Actor,
   credential: RequestCredential,
   dependencies: SessionCheckDependencies,
+  ownOrigin: string,
 ): Promise<Response | undefined> {
-  if (!crossOriginCookieChange(c, credential, dependencies.publicOrigin)) {
+  const crossOriginCookieChange = credential === 'session_cookie' && refusesCookieChange(c.req.method, c.req.header('origin'), ownOrigin)
+
+  if (!crossOriginCookieChange) {
     const decision = takeRequest(dependencies.rateLimits.limiter, actor, isWriteMethod(c.req.method))
 
     if (decision.kind === 'refused') {
@@ -147,6 +148,8 @@ async function checkSession(c: Context, dependencies: SessionCheckDependencies):
  * holds. A key is refused here, whatever it says.
  */
 export function requireSession(dependencies: SessionCheckDependencies): MiddlewareHandler<{ Variables: SessionVariables }> {
+  const ownOrigin = new URL(dependencies.publicOrigin).origin
+
   return createMiddleware<{ Variables: SessionVariables }>(async (c, next) => {
     // Two route groups can both guard one path. The first check stands for the
     // request; a second would read the session again for nothing.
@@ -167,7 +170,7 @@ export function requireSession(dependencies: SessionCheckDependencies): Middlewa
       return unauthenticated(c)
     }
 
-    return admit(c, next, { kind: 'account', account: check.account }, 'session_cookie', dependencies)
+    return admit(c, next, { kind: 'account', account: check.account }, 'session_cookie', dependencies, ownOrigin)
   })
 }
 
@@ -189,6 +192,7 @@ export function bearerSecret(authorization: string): string | null {
  */
 export function requireCaller(dependencies: SessionCheckDependencies): MiddlewareHandler<{ Variables: SessionVariables }> {
   const cookieGuard = requireSession(dependencies)
+  const ownOrigin = new URL(dependencies.publicOrigin).origin
 
   return createMiddleware<{ Variables: SessionVariables }>(async (c, next) => {
     if (c.get('credential') !== undefined) {
@@ -214,7 +218,7 @@ export function requireCaller(dependencies: SessionCheckDependencies): Middlewar
       return unauthenticated(c)
     }
 
-    return admit(c, next, { kind: 'api_key', key: authentication.key }, 'api_key', dependencies)
+    return admit(c, next, { kind: 'api_key', key: authentication.key }, 'api_key', dependencies, ownOrigin)
   })
 }
 

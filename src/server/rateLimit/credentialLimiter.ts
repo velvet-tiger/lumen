@@ -85,7 +85,7 @@ export interface CredentialLimiter {
 
 export interface CredentialLimiterOptions {
   readonly limits: CredentialLimitTable
-  /** Milliseconds since the epoch. `Date.now` in production; tests pass a fake clock. */
+  /** Milliseconds since the epoch. A monotonic clock in production (server.ts); tests pass a fake one. */
   readonly now: () => number
   /** `RATE_LIMIT_WINDOW_MS` unless a test passes another. */
   readonly windowMs?: number
