@@ -116,8 +116,8 @@ export function testLinkService(db: Database, now: () => Date = () => new Date()
 /**
  * A clock that starts now and moves on one millisecond each time it is read,
  * so changes written one after another never share a time. Two changes in
- * the same millisecond have no set order (ADR-0018), which a test of order
- * must not depend on.
+ * the same millisecond have no set order (a known limit of LIT-75 in
+ * `docs/plans/state-tracker.md`), which a test of order must not depend on.
  */
 export function steppingClock(): () => Date {
   let at = Date.now()

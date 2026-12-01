@@ -1166,7 +1166,7 @@ describe('link changes in the history (LIT-75)', () => {
 
     const changes = within(await screen.findByRole('region', { name: 'Link changes' }))
     await user.click(await changes.findByRole('button', { name: 'Load more link changes' }))
-    expect(await changes.findByRole('alert')).toHaveTextContent('Lumen could not use that link.')
+    expect(await changes.findByRole('alert')).toHaveTextContent('Lumen could not load more link changes. Reload the page and try again.')
     expect(changeItems(changes.getByRole('list', { name: 'Link changes' }))).toHaveLength(1)
 
     api.on('GET', '/v1/workspaces/alpha/records/w-1/link-changes', (request) =>

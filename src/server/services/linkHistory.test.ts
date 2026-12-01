@@ -1,9 +1,12 @@
-import { randomUUID } from 'node:crypto'
+import { createHash, randomUUID } from 'node:crypto'
+
+import { eq } from 'drizzle-orm'
 
 import { afterAll, beforeAll, describe, expect, it } from 'vitest'
 
 import type { Caller } from '../actor.ts'
 import { grantPlatformAdmin } from '../auth/platformAdmins.ts'
+import { recordLinkChange } from '../db/schema/index.ts'
 import { testApiKeyService } from '../testing/auth.ts'
 import { connectTestDatabase } from '../testing/database.ts'
 import type { TestDatabase } from '../testing/database.ts'
@@ -198,7 +201,8 @@ describe('a record’s link history', () => {
     okValue(await clockedRecords.archive(w.otherOwner, w.other.slug, w.noteB.id, { expectedRevision: 1 }))
     expect(await clockedRecords.hardDelete(admin, w.noteB.id, { expectedRevision: 2 })).toEqual({ kind: 'ok', value: null })
 
-    for (const editor of [w.crossEditor, w.t.editor]) {
+    // The team's editor is editor or owner in every workspace they reach.
+    for (const editor of [w.t.editor]) {
       const page = await historyOf(editor, w.t.workspace.slug, w.noteA.id)
       expect(page.changes.map((change) => [change.action, change.label, change.far])).toEqual([
         ['deleted', 'relates_to', { deleted: true }],
@@ -209,9 +213,11 @@ describe('a record’s link history', () => {
       expect(page.changes[1]?.provenance?.summary).toBe('Linked before the delete')
     }
 
-    // A deleted record keeps no status, so a viewer of A sees none of it, though B was never theirs to see.
-    const forViewer = await historyOf(w.t.viewer, w.t.workspace.slug, w.noteA.id)
-    expect(forViewer).toEqual({ changes: [], nextCursor: null })
+    // A deleted record keeps no status or workspace, so a viewer anywhere sees none of it: the viewer of A,
+    // and the cross editor, who edits A but is a viewer in B, where the deleted note was.
+    for (const viewerSomewhere of [w.t.viewer, w.crossEditor]) {
+      expect(await historyOf(viewerSomewhere, w.t.workspace.slug, w.noteA.id)).toEqual({ changes: [], nextCursor: null })
+    }
   })
 
   it('falls back to the stored kind when the registry no longer declares the pair', async () => {
@@ -251,14 +257,35 @@ describe('a record’s link history', () => {
 
     expect(seen).toHaveLength(4)
     expect(new Set(seen.map((change) => change.id)).size).toBe(4)
-    // Equal times fall back to the id, newest-first order still holds.
-    expect(seen.map((change) => change.id)).toEqual([...seen.map((change) => change.id)].sort().reverse())
+    // Equal times fall back to the md5 of the id, newest-first order still holds.
+    const tieKeys = seen.map((change) => createHash('md5').update(change.id ?? '').digest('hex'))
+    expect(tieKeys).toEqual([...tieKeys].sort().reverse())
+  })
+
+  it('gives a cursor that names no row id, even when the page ends on a change shown without one', async () => {
+    const w = await historyWorld('link-history-cursor-leak')
+    // A millisecond apart: the outgoing change first, then the incoming one from B, which A's viewer sees without an id.
+    const clocked = testLinkService(database.db, steppingClock())
+    okValue(await clocked.create(w.t.editor, w.t.workspace.slug, w.noteA.id, { targetId: w.secondA.id, kind: 'relates_to' }))
+    okValue(await clocked.create(w.otherEditor, w.other.slug, w.noteB.id, { targetId: w.noteA.id, kind: 'relates_to', summary: 'From B' }))
+    const [hidden] = await database.db.select({ id: recordLinkChange.id }).from(recordLinkChange).where(eq(recordLinkChange.recordId, w.noteB.id))
+
+    const first = await historyOf(w.t.viewer, w.t.workspace.slug, w.noteA.id, { limit: 1 })
+    expect(first.changes).toMatchObject([{ id: null, provenance: null, direction: 'incoming' }])
+    expect(first.nextCursor).not.toBeNull()
+    expect(hidden?.id).toBeDefined()
+    expect(first.nextCursor).not.toContain(hidden?.id)
+    expect(JSON.stringify(first)).not.toContain(hidden?.id)
+
+    const second = await historyOf(w.t.viewer, w.t.workspace.slug, w.noteA.id, { limit: 1, cursor: first.nextCursor ?? '' })
+    expect(second.changes).toMatchObject([{ direction: 'outgoing', far: { id: w.secondA.id } }])
+    expect(second.nextCursor).toBeNull()
   })
 
   it('refuses a cursor it did not make, and a limit out of range, as invalid_input', async () => {
     const w = await historyWorld('link-history-bad-input')
 
-    for (const cursor of ['nope', '2026-02-31T00:00:00.000Z~00000000-0000-0000-0000-000000000000', `2026-11-30T01:02:03.456Z~${'x'.repeat(36)}`]) {
+    for (const cursor of ['nope', `2026-02-31T00:00:00.000Z~${'0'.repeat(32)}`, `2026-11-30T01:02:03.456Z~${'x'.repeat(32)}`, `2026-11-30T01:02:03.456Z~${randomUUID()}`]) {
       expect(refusalOf(await links().listChanges(w.t.viewer, w.t.workspace.slug, w.noteA.id, { cursor }))).toBe('invalid_input')
     }
 
@@ -280,11 +307,12 @@ describe('a record’s link history', () => {
 
 describe('link change cursors', () => {
   it('decodes only what it encodes', () => {
-    const position = { createdAt: new Date('2026-11-30T01:02:03.456Z'), id: randomUUID() }
+    const position = { createdAt: new Date('2026-11-30T01:02:03.456Z'), tieKey: createHash('md5').update(randomUUID()).digest('hex') }
 
     expect(decodeLinkChangeCursor(encodeLinkChangeCursor(position))).toEqual(position)
     expect(decodeLinkChangeCursor('')).toBeNull()
-    expect(decodeLinkChangeCursor(`2026-11-30T01:02:03Z~${position.id}`)).toBeNull()
-    expect(decodeLinkChangeCursor(`2026-11-30T01:02:03.456Z~${position.id}~extra`)).toBeNull()
+    expect(decodeLinkChangeCursor(`2026-11-30T01:02:03Z~${position.tieKey}`)).toBeNull()
+    expect(decodeLinkChangeCursor(`2026-11-30T01:02:03.456Z~${position.tieKey}~extra`)).toBeNull()
+    expect(decodeLinkChangeCursor(`2026-11-30T01:02:03.456Z~${position.tieKey.toUpperCase()}`)).toBeNull()
   })
 })

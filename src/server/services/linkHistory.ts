@@ -25,9 +25,10 @@ import type { RevisionActorView, RevisionCredentialView } from './revisionHistor
  * caller can see it, as a restricted record in its workspace when they cannot,
  * and as deleted when it no longer exists. A far end kept from the caller in
  * their own workspace, such as a draft page a viewer cannot see, leaves the
- * change out. So does a far end that no longer exists, for a viewer of the
- * record's workspace: a deleted record keeps no status, so Lumen cannot tell
- * whether they could have seen it. Editors and owners see those changes.
+ * change out. So does a far end that no longer exists, for a caller with a
+ * viewer role in any workspace they reach: a deleted record keeps no status
+ * or workspace, so Lumen cannot tell whether they could have seen it. A
+ * caller who is editor or owner everywhere they reach sees those changes.
  *
  * Provenance belongs to the link's source. A change made to the record from
  * a source the caller cannot see shows no id, actor, surface, summary or
@@ -87,30 +88,34 @@ export interface ListLinkChangesInput {
 export const LINK_CHANGE_PAGE_LIMIT_DEFAULT = 50
 export const LINK_CHANGE_PAGE_LIMIT_MAX = 100
 
-/** A cursor is the last change's time, in ISO 8601 to the millisecond, a `~` and its id. */
-const CURSOR_PATTERN = /^(\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}\.\d{3}Z)~([0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})$/u
+/**
+ * A cursor is the last change's time, in ISO 8601 to the millisecond, a `~`
+ * and the md5 of its id in hex. Never the id: a change from a source the
+ * caller cannot see is shown without one.
+ */
+const CURSOR_PATTERN = /^(\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}\.\d{3}Z)~([0-9a-f]{32})$/u
 
-/** The longest cursor this service makes: 24 characters of time, the `~` and a 36-character id. */
-export const LINK_CHANGE_CURSOR_MAX_CHARACTERS = 61
+/** The length of every cursor this service makes: 24 characters of time, the `~` and 32 of hash. */
+export const LINK_CHANGE_CURSOR_MAX_CHARACTERS = 57
 
 /** The cursor for the page after `position`. Pure. */
 export function encodeLinkChangeCursor(position: LinkChangePosition): string {
-  return `${position.createdAt.toISOString()}~${position.id}`
+  return `${position.createdAt.toISOString()}~${position.tieKey}`
 }
 
 /** The position a cursor names, or null when it is not one this service made. Pure. */
 export function decodeLinkChangeCursor(cursor: string): LinkChangePosition | null {
   const match = CURSOR_PATTERN.exec(cursor)
-  const [, time, id] = match ?? []
+  const [, time, tieKey] = match ?? []
 
-  if (time === undefined || id === undefined) {
+  if (time === undefined || tieKey === undefined) {
     return null
   }
 
   const createdAt = new Date(time)
 
   // A time that is not on the calendar, such as the 31st of February, does not come back as written.
-  return !Number.isNaN(createdAt.getTime()) && createdAt.toISOString() === time ? { createdAt, id } : null
+  return !Number.isNaN(createdAt.getTime()) && createdAt.toISOString() === time ? { createdAt, tieKey } : null
 }
 
 const actionSchema = z.enum(LINK_CHANGE_ACTIONS)
@@ -285,6 +290,6 @@ export async function readLinkChangePage(
 
   return {
     changes: kept.map((row) => toView(registry, record, row, visible)),
-    nextCursor: rows.length > page.limit && last !== undefined ? encodeLinkChangeCursor({ createdAt: last.change.createdAt, id: last.change.id }) : null,
+    nextCursor: rows.length > page.limit && last !== undefined ? encodeLinkChangeCursor({ createdAt: last.change.createdAt, tieKey: last.tieKey }) : null,
   }
 }

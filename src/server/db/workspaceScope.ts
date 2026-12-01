@@ -352,20 +352,24 @@ export function farEndNotHiddenInScope(scope: WorkspaceScope): SQL {
  * For a link change's far end, joined with a left join so a far end that no
  * longer exists comes back with a null id (LIT-75). Leaves out a far end
  * hidden in the caller's own workspace, as `farEndNotHiddenInScope` does.
- * A far end that no longer exists is shown to an editor or owner of `seen`'s
- * workspace, and left out for a viewer there, a key acting as one included.
- * A deleted record keeps no status, so Lumen cannot tell whether a viewer
- * could have seen it, such as a draft page that was hard-deleted
- * (ADR-0011). Leaving it out never shows a viewer a record they could not
- * see. In SQL, so a page's limit counts only the changes that are shown.
+ *
+ * A far end that no longer exists is shown only to a caller who is editor or
+ * owner in every workspace their scope reaches, by effective role, so a key
+ * acting as a viewer counts as a viewer. A viewer role anywhere leaves it
+ * out. A deleted record keeps no status or workspace here, so Lumen cannot
+ * tell whether the caller could have seen it, such as a hard-deleted draft
+ * page in a workspace where they are a viewer (ADR-0011). What holds: such a
+ * caller sees every record, drafts included, in each workspace they reach, so
+ * a deleted far end they could not have seen in full was in a workspace they
+ * do not reach, where it would have shown as restricted. In SQL, so a page's
+ * limit counts only the changes that are shown.
  */
-export function linkChangeFarEndShown(scope: WorkspaceScope, seen: VisibleRecord): SQL {
-  const role = scope.workspaces.find((candidate) => candidate.id === seen.workspaceId)?.role ?? null
+export function linkChangeFarEndShown(scope: WorkspaceScope): SQL {
   const hiddenOk = farEndNotHiddenInScope(scope)
-  const exists = isNotNull(record.id)
+  const viewerSomewhere = scope.workspaces.some((candidate) => candidate.role === 'viewer')
 
-  if (role === null || role === 'viewer') {
-    return and(exists, hiddenOk) ?? sql`false`
+  if (viewerSomewhere) {
+    return and(isNotNull(record.id), hiddenOk) ?? sql`false`
   }
 
   return or(isNull(record.id), hiddenOk) ?? sql`true`

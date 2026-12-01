@@ -24,7 +24,7 @@ import { FarEnd } from './LinksPanel.tsx'
 import { fetchLinkChanges, fetchRevisions, revertRecord } from './recordApi.ts'
 import type { LinkChange, LumenRecord, OwnerCandidate, RevisionSummary } from './recordApi.ts'
 import { formatTime } from './recordLabels.ts'
-import { linkRefusalMessage, recordRefusalMessage, revertRefusalMessage } from './recordMessages.ts'
+import { linkChangesRefusalMessage, recordRefusalMessage, revertRefusalMessage } from './recordMessages.ts'
 import { RevisionCompare } from './RevisionCompare.tsx'
 
 interface HistoryProps {
@@ -165,8 +165,9 @@ export function HistoryPanel({ workspaceSlug, record, controls, candidates, writ
 }
 
 /**
- * The history: the revisions, then the link changes, then the compare view. Each has its own slot, so the
- * link changes keep their place, and their state, however the revisions read.
+ * The history: the revisions, then the compare view or its hint, right under the revisions' checkboxes, then
+ * the link changes. Each has its own slot, so the link changes keep their place, and their state, however
+ * the revisions read.
  */
 function HistorySection({ children, linkChanges, compare }: { readonly children: ReactNode; readonly linkChanges: ReactNode; readonly compare: ReactNode }) {
   return (
@@ -175,8 +176,8 @@ function HistorySection({ children, linkChanges, compare }: { readonly children:
         History
       </h2>
       {children}
-      {linkChanges}
       {compare}
+      {linkChanges}
     </section>
   )
 }
@@ -264,7 +265,7 @@ function LinkChanges({ workspaceSlug, record, linksVersion }: { readonly workspa
         const result = await fetchLinkChanges(workspaceSlug, record.id, { cursor })
 
         if (result.kind === 'refused') {
-          setNotice({ tone: 'error', text: linkRefusalMessage(result.error) })
+          setNotice({ tone: 'error', text: linkChangesRefusalMessage(result.error) })
           return
         }
 

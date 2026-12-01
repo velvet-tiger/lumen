@@ -57,7 +57,7 @@ A hard delete removes every link touching the record through the `record_link` c
 
 - A create with a key reads the key once before the transaction and writes it once inside.
 - A key's hash covers the summary and sources too. A retry that rewords the summary is refused as reused, not replayed.
-- Link changes are not part of `record_history`, which shows record revisions only. Since LIT-75 the History panel's "Link changes" section, `GET .../records/:id/link-changes` and the MCP tool `record_link_history` show them. A viewer of a record's workspace does not see a change whose far end no longer exists: a deleted record keeps no status, so Lumen cannot tell whether they could have seen it, such as a hard-deleted draft page (decision 91).
+- Link changes are not part of `record_history`, which shows record revisions only. Since LIT-75 the History panel's "Link changes" section, `GET .../records/:id/link-changes` and the MCP tool `record_link_history` show them. A change whose far end no longer exists is shown only to a caller who is editor or owner in every workspace they reach, a viewer-level key counting as a viewer: a deleted record keeps no status or workspace, so Lumen cannot tell whether they could have seen it, such as a hard-deleted draft page in a workspace where they are a viewer (decision 91). The page cursor breaks ties on `md5(id)`, so it never names a change's id.
 - An API key's name is now visible to every reader of a record's history, viewers included. That is wider than before: ADR-0015 showed key names only to the key's person and workspace owners. The API keys screen says so.
 
 ### Risks
