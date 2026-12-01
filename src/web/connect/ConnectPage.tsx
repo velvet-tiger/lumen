@@ -203,7 +203,8 @@ function ConsentForm({ oauthQuery, request }: { readonly oauthQuery: string; rea
  */
 function ExistingConnections({ request }: { readonly request: ConsentRequest }) {
   const existing = request.existingConnections
-  const labels = connectionLabels(existing)
+  // By host, as the page's heading names the app: a client's name is only what it says it is.
+  const labels = connectionLabels(existing, 'host')
 
   if (existing.length === 0) {
     return null

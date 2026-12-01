@@ -158,6 +158,13 @@ export function isAllowedRedirectUri(redirectUri: string, registeredUris: readon
 /** The most bytes a registration body may have. Read by the route in app.ts before Better Auth sees it. */
 export const OAUTH_REGISTRATION_MAX_BYTES = 16 * 1024
 
+/**
+ * The most bytes a token or revocation body may have. Both are open to
+ * anyone, and Lumen's log hook hashes the presented token before the client
+ * is checked, so a large body is refused first.
+ */
+export const OAUTH_TOKEN_REQUEST_MAX_BYTES = 16 * 1024
+
 const MAX_URI_CHARACTERS = 2_000
 const uriField = z.string().max(MAX_URI_CHARACTERS)
 

@@ -132,7 +132,8 @@ describe('the consent page with earlier connections (LIT-44 owner decision 2026-
 
     const section = within(await screen.findByRole('region', { name: 'You have already connected this app' }))
     expect(section.getByText(/Approving adds a new connection\. It does not change this one/u)).toBeInTheDocument()
-    expect(section.getByText(/^Claude \(Read: Alpha\), connected .*, last used never\.$/u)).toBeInTheDocument()
+    // Named by host, as the heading does, not by the name the client gave itself.
+    expect(section.getByText(/^claude\.ai \(Read: Alpha\), connected .*, last used never\.$/u)).toBeInTheDocument()
 
     // A new tab, so the consent flow is not lost.
     const link = section.getByRole('link', { name: 'Revoke an earlier connection on Connected apps (opens in a new tab)' })
@@ -167,7 +168,7 @@ describe('the consent page with earlier connections (LIT-44 owner decision 2026-
     expect(section.getByText(/It does not change these 2,/u)).toBeInTheDocument()
     const items = section.getAllByRole('listitem').map((item) => item.textContent ?? '')
     expect(items).toHaveLength(2)
-    expect(items.every((text) => text.startsWith('Claude (Read: no workspaces), connected ') && text.endsWith(', last used never.'))).toBe(true)
+    expect(items.every((text) => text.startsWith('claude.ai (Read: no workspaces), connected ') && text.endsWith(', last used never.'))).toBe(true)
     expect(new Set(items).size).toBe(2)
   })
 

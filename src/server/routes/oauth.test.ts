@@ -1674,3 +1674,68 @@ describe('earlier connections exclude ended ones (LIT-44)', () => {
   })
 })
 
+describe('more refresh logging and body caps (LIT-44)', () => {
+  it('logs revoking an already-rotated refresh token as a reuse attempt, with ids only', async () => {
+    const { logger, lines } = createRecordingLogger()
+    const logged = createTestApp(database.db, logger)
+    const { person, first } = await personInTwo('oauth-revoke-log', ['editor', 'viewer'])
+    const a = await connectClient(logged, person, { workspaceIds: [first.id], access: 'read' })
+    // Read before the revoke ends the family and its tokens.
+    const connectionId = await connectionOfToken(a.tokens.access_token)
+    expect((await tokenRequest(logged, { grant_type: 'refresh_token', refresh_token: a.tokens.refresh_token ?? '', client_id: a.clientId, resource: TEST_MCP_RESOURCE })).status).toBe(200)
+
+    await logged.request('/v1/auth/oauth2/revoke', {
+      method: 'POST',
+      headers: { 'content-type': 'application/x-www-form-urlencoded', 'x-forwarded-for': testClientIp() },
+      body: new URLSearchParams({ token: a.tokens.refresh_token ?? '', client_id: a.clientId, token_type_hint: 'refresh_token' }).toString(),
+    })
+
+    const reuse = lines.filter((line) => line.includes('oauth.refresh_reuse')).map((line) => JSON.parse(line) as Record<string, unknown>)
+    expect(reuse).toHaveLength(1)
+    expect(reuse[0]).toMatchObject({ level: 'warn', client_id: a.clientId, account_id: person.accountId, revocation: true, connection_id: connectionId })
+    expect(lines.join('\n')).not.toContain((a.tokens.refresh_token ?? '').slice('lumrt_'.length))
+  })
+
+  it('logs a refresh naming another client than the token’s, with both client ids', async () => {
+    const { logger, lines } = createRecordingLogger()
+    const logged = createTestApp(database.db, logger)
+    const { person, first } = await personInTwo('oauth-mismatch-log', ['editor', 'viewer'])
+    const a = await connectClient(logged, person, { workspaceIds: [first.id], access: 'read' })
+    const otherClient = await registerClient(logged)
+
+    const refused = await tokenRequest(logged, { grant_type: 'refresh_token', refresh_token: a.tokens.refresh_token ?? '', client_id: otherClient, resource: TEST_MCP_RESOURCE })
+
+    expect(refused.status).toBe(400)
+    const mismatch = lines.filter((line) => line.includes('oauth.refresh_reuse')).map((line) => JSON.parse(line) as Record<string, unknown>)
+    expect(mismatch).toHaveLength(1)
+    expect(mismatch[0]).toMatchObject({ level: 'warn', client_mismatch: true, client_id: a.clientId, request_client_id: otherClient, account_id: person.accountId })
+  })
+
+  it('refuses a token or revocation body over 16 KiB with 413', async () => {
+    for (const path of ['/v1/auth/oauth2/token', '/v1/auth/oauth2/revoke']) {
+      const response = await app.request(path, {
+        method: 'POST',
+        headers: { 'content-type': 'application/x-www-form-urlencoded', 'x-forwarded-for': testClientIp() },
+        body: new URLSearchParams({ grant_type: 'refresh_token', refresh_token: `lumrt_${'a'.repeat(20_000)}`, token: 'x', client_id: 'x' }).toString(),
+      })
+
+      expect(response.status, path).toBe(413)
+      expect(await response.json()).toMatchObject({ error: 'invalid_request' })
+    }
+  })
+
+  it('refuses a refresh for another resource outside the window too, with invalid_target, and ends nothing', async () => {
+    const { person, first, second } = await personInTwo('oauth-resource-outside', ['editor', 'editor'])
+    const a = await connectClient(app, person, { workspaceIds: [first.id], access: 'read' })
+    const b = await connectClient(app, person, { workspaceIds: [second.id], access: 'read' }, a.clientId)
+    expect((await tokenRequest(app, { grant_type: 'refresh_token', refresh_token: a.tokens.refresh_token ?? '', client_id: a.clientId, resource: TEST_MCP_RESOURCE })).status).toBe(200)
+    await endReplayWindow(a.tokens.refresh_token ?? '')
+
+    const other = await tokenRequest(app, { grant_type: 'refresh_token', refresh_token: a.tokens.refresh_token ?? '', client_id: a.clientId, resource: 'https://elsewhere.example/api' })
+
+    expect(other.status).toBe(400)
+    expect(await other.json()).toMatchObject({ error: 'invalid_target' })
+    expect(await workspacesReached(app, b.tokens.access_token)).toEqual([{ id: second.id, role: 'viewer' }])
+  })
+})
+

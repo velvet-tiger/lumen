@@ -71,7 +71,7 @@ type Reported = { readonly onChanged: (message: string) => void; readonly onFail
 
 function ConnectionTable({ connections, onChanged, onFailed }: { readonly connections: readonly OAuthConnection[] } & Reported) {
   const { busy, run } = useInFlight()
-  const labels = connectionLabels(connections)
+  const labels = connectionLabels(connections, 'name')
 
   return (
     <Table>
