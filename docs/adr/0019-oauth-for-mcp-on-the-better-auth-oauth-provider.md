@@ -19,7 +19,7 @@ related:
 
 ## Status
 
-Accepted on 2026-12-01 (LIT-44). The scopes, the role ceilings, the registration modes and "OAuth on `/mcp` only" are owner decisions (plan §12, decisions 92 to 96). Not yet tried with Claude.ai or ChatGPT; the owner tests Claude.ai through a tunnel. Amended the same day after the QA and security reviews (fix rounds 1 and 2): decisions 5, 7, 9, 14 and 15 to 19.
+Accepted on 2026-12-01 (LIT-44). The scopes, the role ceilings, the registration modes and "OAuth on `/mcp` only" are owner decisions (plan §12, decisions 92 to 96). Not yet tried with Claude.ai or ChatGPT; the owner tests Claude.ai through a tunnel. Amended the same day after the QA and security reviews (fix rounds 1 to 3): decisions 5, 7, 9, 14 and 15 to 20.
 
 ## Context
 
@@ -48,6 +48,7 @@ Lumen already signs people in with Better Auth 1.7.28 (ADR-0002). Its OAuth prov
 17. **The challenge asks for refresh.** A 401 on `/mcp` names `scope="lumen:read lumen:write offline_access"`, so a client that follows it gets a refresh token. A request with no scope gets the same set, as the client's registered scopes.
 18. **No DPoP.** `/mcp` checks no DPoP proofs, so the metadata does not advertise DPoP, and `/mcp` refuses a token bound to a key (`cnf`).
 19. **Public clients revoke with no authentication.** The metadata lists `none` among the revocation endpoint's methods; the plugin's endpoint accepts it (tested).
+20. **A client's owner grants nothing.** A person who registers a client while signed in becomes its `user_id` in the plugin. Lumen closes the plugin's client management paths, so that owner can neither change nor delete the client, nor see anyone's connections to it. Deleting that person's account sets `user_id` to null (migration 0024) and keeps the client, so other people's connections to it keep working.
 
 ## Consequences
 
