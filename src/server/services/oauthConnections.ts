@@ -393,7 +393,13 @@ async function describeConsent(dependencies: OAuthConnectionServiceDependencies,
 
   const scope = await loadWorkspaceScope(dependencies.db, caller.actor)
   const mine = await listMine(dependencies, caller)
-  const existingConnections = mine.kind === 'ok' ? mine.value.filter((connection) => connection.client.clientId === read.client.clientId && connection.status === 'live') : []
+
+  if (mine.kind === 'refused') {
+    return mine
+  }
+
+  // Live only: an ended connection reaches nothing, so it is not one the approval sits beside.
+  const existingConnections = mine.value.filter((connection) => connection.client.clientId === read.client.clientId && connection.status === 'live')
 
   return ok({
     client: toClientView(read.client, clientHostOf(read.client.clientId, read.request.redirectUri)),

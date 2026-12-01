@@ -1,0 +1,1 @@
+CREATE INDEX "oauth_refresh_token_replay_expires_idx" ON "oauth_refresh_token" USING btree ("rotation_replay_expires_at") WHERE rotation_replay_response is not null;

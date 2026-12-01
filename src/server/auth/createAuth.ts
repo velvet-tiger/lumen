@@ -40,6 +40,7 @@ import { createBetterAuthLogger } from './betterAuthLogger.ts'
 import type { InvitationLookup } from './invitations.ts'
 import { oauthClosedPaths, oauthProviderPlugins } from './oauthProviderPlugin.ts'
 import { isPlatformAdmin } from './platformAdmins.ts'
+import { refreshReuseLogPlugin } from './refreshReuseLog.ts'
 import { revokeAccountSessions } from './sessions.ts'
 import { createSignInGate } from './signInGate.ts'
 import { googleHostedDomain } from './signInPolicy.ts'
@@ -397,7 +398,7 @@ function authOptions(dependencies: AuthDependencies) {
       // transaction a failure between the two leaves a user who cannot sign in.
       transaction: true,
     }),
-    plugins: [workspaces, apiKeys, auditLogPlugin(), oauth.registrationGuard, oauth.provider, oauth.clientMetadataDocuments],
+    plugins: [workspaces, apiKeys, auditLogPlugin(), oauth.registrationGuard, refreshReuseLogPlugin({ db, logger, now }), oauth.provider, oauth.clientMetadataDocuments],
     // The plugin's HTTP paths answer 404. Lumen's routes are the only way in
     // to workspaces, and they call the plugin server-side (ADR-0003).
     // update-user is closed too: a person's name comes from Google, and

@@ -1,6 +1,6 @@
 import { useState } from 'react'
 import type { FormEvent } from 'react'
-import { Link, useLocation } from 'react-router'
+import { useLocation } from 'react-router'
 
 import { approveConsent, denyConsent, fetchConsentRequest } from '../api/oauthApi.ts'
 import type { ConsentRequest, OAuthAccessLevel } from '../api/oauthApi.ts'
@@ -11,6 +11,7 @@ import { ReadStatus } from '../components/ReadStatus.tsx'
 import { Button } from '../components/ui/button.tsx'
 import { formatDate, roleLabel } from '../workspace/labels.ts'
 import { browserNavigation } from './browserNavigation.ts'
+import { connectionLabels } from './connectionLabels.ts'
 import { CONNECTED_APPS_PAGE_PATH, oauthQueryFrom } from './connectPaths.ts'
 
 /**
@@ -202,6 +203,7 @@ function ConsentForm({ oauthQuery, request }: { readonly oauthQuery: string; rea
  */
 function ExistingConnections({ request }: { readonly request: ConsentRequest }) {
   const existing = request.existingConnections
+  const labels = connectionLabels(existing)
 
   if (existing.length === 0) {
     return null
@@ -218,17 +220,16 @@ function ExistingConnections({ request }: { readonly request: ConsentRequest }) 
       <ul className="flex flex-col gap-1 text-sm text-ink">
         {existing.map((connection) => (
           <li key={connection.id}>
-            {connection.access === 'write' ? 'Read and write' : 'Read'}: {connection.workspaces.map((workspace) => workspace.name).join(', ') || 'no workspaces you still belong to'}. Connected{' '}
-            {formatDate(connection.createdAt)}, last used {connection.lastUsedAt === null ? 'never' : formatDate(connection.lastUsedAt)}.
+            {labels.get(connection.id)}, last used {connection.lastUsedAt === null ? 'never' : formatDate(connection.lastUsedAt)}.
           </li>
         ))}
       </ul>
       <p className="text-sm">
-        <Link className="underline" to={CONNECTED_APPS_PAGE_PATH}>
-          Revoke an earlier connection on Connected apps
-        </Link>
+        {/* A new tab, so the consent flow on this page is not lost. */}
+        <a className="underline" href={CONNECTED_APPS_PAGE_PATH} target="_blank" rel="noopener noreferrer">
+          Revoke an earlier connection on Connected apps (opens in a new tab)
+        </a>
       </p>
     </section>
   )
 }
-

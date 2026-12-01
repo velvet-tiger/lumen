@@ -146,6 +146,8 @@ export const oauthRefreshToken = pgTable(
     index('oauth_refresh_token_session_id_idx').on(table.sessionId),
     index('oauth_refresh_token_user_id_idx').on(table.userId),
     index('oauth_refresh_token_authorization_code_id_idx').on(table.authorizationCodeId),
+    // Lumen's own, for the job that clears stored rotation answers (jobs/refreshReplayPurge.ts).
+    index('oauth_refresh_token_replay_expires_idx').on(table.rotationReplayExpiresAt).where(sql`rotation_replay_response is not null`),
   ],
 )
 

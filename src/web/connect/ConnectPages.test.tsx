@@ -128,14 +128,47 @@ describe('the consent page with earlier connections (LIT-44 owner decision 2026-
         ],
       }),
     )
-    const { user, router } = renderApp(fakeSessionSource({ session }), `/connect?${SIGNED_QUERY}`)
+    renderApp(fakeSessionSource({ session }), `/connect?${SIGNED_QUERY}`)
 
     const section = within(await screen.findByRole('region', { name: 'You have already connected this app' }))
     expect(section.getByText(/Approving adds a new connection\. It does not change this one/u)).toBeInTheDocument()
-    expect(section.getByText(/^Read: Alpha\. Connected /u)).toBeInTheDocument()
+    expect(section.getByText(/^Claude \(Read: Alpha\), connected .*, last used never\.$/u)).toBeInTheDocument()
 
-    await user.click(section.getByRole('link', { name: 'Revoke an earlier connection on Connected apps' }))
-    expect(router.state.location.pathname).toBe('/account/connected-apps')
+    // A new tab, so the consent flow is not lost.
+    const link = section.getByRole('link', { name: 'Revoke an earlier connection on Connected apps (opens in a new tab)' })
+    expect(link).toHaveAttribute('href', '/account/connected-apps')
+    expect(link).toHaveAttribute('target', '_blank')
+    expect(link).toHaveAttribute('rel', 'noopener noreferrer')
+  })
+
+  it('says "these 2" for two earlier connections, and tells identical ones apart', async () => {
+    const api = consentApi()
+    const earlier = {
+      client: { clientId: 'abc', name: 'Claude', host: 'claude.ai', logoUri: null },
+      access: 'read',
+      workspaces: [],
+      lastUsedAt: null,
+      status: 'live',
+    }
+    api.on('GET', '/v1/oauth/consent', () =>
+      Response.json({
+        client: { clientId: 'abc', name: 'Claude', host: 'claude.ai', logoUri: null },
+        requestedAccess: 'write',
+        workspaces: session.workspaces,
+        existingConnections: [
+          { ...earlier, id: 'one', createdAt: '2026-11-01T10:00:41.000Z' },
+          { ...earlier, id: 'two', createdAt: '2026-11-01T10:00:07.000Z' },
+        ],
+      }),
+    )
+    renderApp(fakeSessionSource({ session }), `/connect?${SIGNED_QUERY}`)
+
+    const section = within(await screen.findByRole('region', { name: 'You have already connected this app' }))
+    expect(section.getByText(/It does not change these 2,/u)).toBeInTheDocument()
+    const items = section.getAllByRole('listitem').map((item) => item.textContent ?? '')
+    expect(items).toHaveLength(2)
+    expect(items.every((text) => text.startsWith('Claude (Read: no workspaces), connected ') && text.endsWith(', last used never.'))).toBe(true)
+    expect(new Set(items).size).toBe(2)
   })
 
   it('shows nothing about earlier connections when there are none', async () => {
