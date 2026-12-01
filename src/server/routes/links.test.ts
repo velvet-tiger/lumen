@@ -6,11 +6,11 @@ import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from 'vitest
 import { z } from 'zod'
 
 import { RECORD_LINK_NOTE_MAX_CHARACTERS, recordLinkChange, REVISION_SOURCE_MAX_CHARACTERS, REVISION_SOURCES_MAX, REVISION_SUMMARY_MAX_CHARACTERS } from '../db/schema/index.ts'
-import { createTestApp, testAuthConfig } from '../testing/auth.ts'
+import { createTestApp, noRateLimits, testAuthConfig } from '../testing/auth.ts'
 import { connectTestDatabase } from '../testing/database.ts'
 import type { TestDatabase } from '../testing/database.ts'
 import { silentLogger } from '../testing/logger.ts'
-import { testRecordTypes } from '../testing/records.ts'
+import { steppingClock, testRecordTypes } from '../testing/records.ts'
 import { addMembership, as, createTestWorkspace, ensureDirectoryWorkspace, signInPerson } from '../testing/workspaces.ts'
 import type { SignedInPerson, TestWorkspace } from '../testing/workspaces.ts'
 import { LINK_REQUEST_MAX_BYTES } from './links.ts'
@@ -92,8 +92,8 @@ async function createRecord(app: Hono, person: SignedInPerson, slug: string, bod
   return createdRecordSchema.parse(await response.json()).record.id
 }
 
-async function world(label: string): Promise<World> {
-  const app = createTestApp(database.db, silentLogger, testAuthConfig, testRecordTypes)
+async function world(label: string, linkClock: () => Date = () => new Date()): Promise<World> {
+  const app = createTestApp(database.db, silentLogger, testAuthConfig, testRecordTypes, noRateLimits, linkClock)
   // One at a time: each sign-in stubs Google's token endpoint with its own claims.
   const editor = await signInPerson(database.db, app, `${label}-editor`)
   const viewer = await signInPerson(database.db, app, `${label}-viewer`)
@@ -144,6 +144,7 @@ describe('link routes without a session', () => {
       { path: linksPath(w.workspace.slug, w.noteA), method: 'POST' },
       { path: linksPath(w.workspace.slug, w.noteA, `/${randomUUID()}`), method: 'DELETE' },
       { path: '/v1/link-targets?type=test_note', method: 'GET' },
+      { path: recordsPath(w.workspace.slug, `/${w.noteA}/link-changes`), method: 'GET' },
     ]
 
     for (const route of routes) {
@@ -353,6 +354,97 @@ describe('link targets', () => {
       const response = await w.app.request(`/v1/link-targets${query}`, as(w.viewer))
       expect(response.status, query).toBe(400)
       expect(await response.json()).toEqual({ error: 'invalid_request' })
+    }
+  })
+})
+
+describe('link changes (LIT-75)', () => {
+  const changesSchema = z.object({
+    changes: z.array(
+      z
+        .object({
+          id: z.string().nullable(),
+          action: z.enum(['created', 'deleted']),
+          kind: z.string(),
+          label: z.string(),
+          direction: z.enum(['outgoing', 'incoming']),
+          createdAt: z.iso.datetime(),
+          far: z.record(z.string(), z.unknown()),
+          provenance: z
+            .object({
+              actor: z.object({ kind: z.string(), accountId: z.string().nullable(), name: z.string().nullable(), credential: z.null() }).strict(),
+              surface: z.string(),
+              summary: z.string().nullable(),
+              sources: z.array(z.string()),
+            })
+            .strict()
+            .nullable(),
+        })
+        .strict(),
+    ),
+    nextCursor: z.string().nullable(),
+  })
+
+  function changesPath(slug: string, recordId: string, query = ''): string {
+    return recordsPath(slug, `/${recordId}/link-changes${query}`)
+  }
+
+  it('lists who linked and unlinked what, newest first, with a restricted far end by its workspace only, and pages with a cursor', async () => {
+    // Each change a millisecond after the last, so their order is set.
+    const w = await world('link-changes-route', steppingClock())
+    const made = await w.app.request(
+      linksPath(w.workspace.slug, w.noteA),
+      as(w.cross, { method: 'POST', body: { targetId: w.noteB, kind: 'relates_to', summary: 'Same supplier', sources: ['LIT-75'] } }),
+    )
+    expect(made.status).toBe(201)
+    const linkId = createdLinkSchema.parse(await made.json()).link.id ?? ''
+    expect((await w.app.request(linksPath(w.workspace.slug, w.noteA, `/${linkId}`), as(w.cross, { method: 'DELETE' }))).status).toBe(204)
+
+    const response = await w.app.request(changesPath(w.workspace.slug, w.noteA), as(w.viewer))
+    expect(response.status).toBe(200)
+    expect(response.headers.get('cache-control')).toBe('no-store')
+    const text = await response.clone().text()
+    expect(text).not.toContain(w.noteB)
+    expect(text).not.toContain(SECRET_TITLE)
+
+    const page = changesSchema.parse(await response.json())
+    expect(page.nextCursor).toBeNull()
+    expect(page.changes.map((change) => [change.action, change.label, change.direction])).toEqual([
+      ['deleted', 'Relates to', 'outgoing'],
+      ['created', 'Relates to', 'outgoing'],
+    ])
+    expect(page.changes[1]?.far).toEqual({ deleted: false, restricted: true, workspace: { id: w.other.id, slug: w.other.slug, name: w.other.name }, personName: null })
+    expect(page.changes[1]?.provenance).toEqual({
+      actor: { kind: 'account', accountId: w.cross.accountId, name: expect.any(String), credential: null },
+      surface: 'ui',
+      summary: 'Same supplier',
+      sources: ['LIT-75'],
+    })
+
+    const first = changesSchema.parse(await (await w.app.request(changesPath(w.workspace.slug, w.noteA, '?limit=1'), as(w.viewer))).json())
+    expect(first.changes.map((change) => change.action)).toEqual(['deleted'])
+    const cursor = first.nextCursor ?? ''
+    const second = changesSchema.parse(await (await w.app.request(changesPath(w.workspace.slug, w.noteA, `?limit=1&cursor=${encodeURIComponent(cursor)}`), as(w.viewer))).json())
+    expect(second.changes.map((change) => change.action)).toEqual(['created'])
+    expect(second.nextCursor).toBeNull()
+  })
+
+  it('answers 404 for a record the caller cannot reach, and 400 for a bad cursor, limit or parameter', async () => {
+    const w = await world('link-changes-refused')
+
+    for (const path of [changesPath(w.other.slug, w.noteB), changesPath(w.workspace.slug, w.noteB), changesPath(w.workspace.slug, randomUUID())]) {
+      const response = await w.app.request(path, as(w.viewer))
+      expect(response.status, path).toBe(404)
+      expect(await response.json()).toEqual({ error: 'not_found' })
+    }
+
+    const badCursor = await w.app.request(changesPath(w.workspace.slug, w.noteA, '?cursor=not-a-cursor'), as(w.viewer))
+    expect(badCursor.status).toBe(400)
+    expect(await badCursor.json()).toMatchObject({ error: 'invalid_input' })
+
+    for (const query of ['?limit=0', '?limit=101', '?limit=x', '?colour=red', '?limit=1&limit=2', `?cursor=${'x'.repeat(200)}`]) {
+      const response = await w.app.request(changesPath(w.workspace.slug, w.noteA, query), as(w.viewer))
+      expect(response.status, query).toBe(400)
     }
   })
 })

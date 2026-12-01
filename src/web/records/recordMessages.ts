@@ -91,6 +91,18 @@ export function linkRefusalMessage(code: string): string {
 }
 
 /**
+ * What to tell a person when loading more of a record's link changes is
+ * refused. Only `invalid_input` differs from a link route's wording: here it
+ * means the page cursor, not a link the person chose.
+ */
+const LINK_CHANGES_MESSAGES: ReadonlyMap<string, string> = new Map([['invalid_input', 'Lumen could not load more link changes. Reload the page and try again.']])
+
+/** A readable message for a refusal from the link changes route. */
+export function linkChangesRefusalMessage(code: string): string {
+  return LINK_CHANGES_MESSAGES.get(code) ?? linkRefusalMessage(code)
+}
+
+/**
  * What to tell a person when a tag route refuses: each key is an `error`
  * code from `src/server/routes/tags.ts`. Every code has its own wording,
  * because a tag's `not_found` or `forbidden` is not a record's.

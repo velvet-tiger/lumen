@@ -495,6 +495,35 @@ describe('link_create and link_delete (LIT-39)', () => {
         ['deleted', 'mcp', w.editorKey.id, removal.change_summary, removal.sources],
       ].sort(),
     )
+
+    // record_link_history shows both changes on each record, newest first, with who, from where, why and from what (LIT-75).
+    const historySchema = z.object({
+      changes: z.array(
+        z.object({
+          action: z.string(),
+          kind: z.string(),
+          label: z.string(),
+          direction: z.string(),
+          at: z.iso.datetime(),
+          far: z.record(z.string(), z.unknown()),
+          actor: z.object({ kind: z.string(), name: z.string().nullable() }).nullable(),
+          surface: z.string().nullable(),
+          summary: z.string().nullable(),
+          sources: z.array(z.string()).nullable(),
+        }),
+      ),
+      next_cursor: z.string().nullable(),
+    })
+    const onSystem = historySchema.parse(await answer(w.app, w.viewerKey.secret, 'record_link_history', { workspace_id: w.home.id, record_id: system.id }))
+    expect(onSystem.next_cursor).toBeNull()
+    expect(onSystem.changes.map((change) => [change.action, change.label, change.direction, change.far['id'], change.actor?.kind, change.surface, change.summary, change.sources])).toEqual([
+      ['deleted', 'Hosted on', 'out', vendor.id, 'api_key', 'mcp', removal.change_summary, removal.sources],
+      ['created', 'Hosted on', 'out', vendor.id, 'api_key', 'mcp', provenance.change_summary, provenance.sources],
+    ])
+    const onVendor = historySchema.parse(await answer(w.app, w.viewerKey.secret, 'record_link_history', { workspace_id: w.home.id, record_id: vendor.id, limit: 1 }))
+    expect(onVendor.changes.map((change) => [change.action, change.direction, change.far['id']])).toEqual([['deleted', 'in', system.id]])
+    expect(onVendor.next_cursor).not.toBeNull()
+    expect(await refusal(w.app, w.viewerKey.secret, 'record_link_history', { workspace_id: w.home.id, record_id: randomUUID() })).toMatch(/^not_found: /u)
   })
 })
 

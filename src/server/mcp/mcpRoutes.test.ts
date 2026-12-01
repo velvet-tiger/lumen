@@ -463,6 +463,7 @@ describe('the tool runner (LIT-37)', () => {
       'records_list',
       'record_get',
       'record_history',
+      'record_link_history',
       'record_create',
       'record_update',
       'record_archive',

@@ -467,6 +467,46 @@ export async function fetchRevisions(
   )
 }
 
+/**
+ * The links made and removed from or to a record
+ * (`GET .../records/:id/link-changes`, ADR-0018). The far end reads as in
+ * the Links panel, or as deleted when it no longer exists. `provenance` is
+ * null for a change made from a record the person cannot see.
+ */
+const linkChangeFarSchema = z.union([z.object({ deleted: z.literal(true) }).strict(), linkEndSchema])
+
+const linkChangeSchema = z.object({
+  // Null, with `provenance`, for a change made from a record the person cannot see.
+  id: z.string().min(1).nullable(),
+  action: z.enum(['created', 'deleted']),
+  kind: z.string().min(1),
+  label: z.string().min(1),
+  direction: z.enum(['outgoing', 'incoming']),
+  createdAt: z.iso.datetime(),
+  far: linkChangeFarSchema,
+  provenance: z
+    .object({
+      actor: revisionSummarySchema.shape.actor,
+      surface: z.string().min(1),
+      summary: z.string().nullable(),
+      sources: z.array(z.string()).readonly(),
+    })
+    .nullable(),
+})
+
+const linkChangePageSchema = z.object({ changes: z.array(linkChangeSchema).readonly(), nextCursor: z.string().nullable() })
+
+export type LinkChangeFar = Readonly<z.infer<typeof linkChangeFarSchema>>
+export type LinkChange = Readonly<z.infer<typeof linkChangeSchema>>
+export type LinkChangePage = Readonly<z.infer<typeof linkChangePageSchema>>
+
+/** A page of the record's link changes, newest first. The server's default page is 50. */
+export async function fetchLinkChanges(workspaceSlug: string, recordId: string, query: { readonly cursor: string | null }, signal?: AbortSignal): Promise<ApiResult<LinkChangePage>> {
+  const search = query.cursor === null ? '' : `?${new URLSearchParams({ cursor: query.cursor }).toString()}`
+
+  return callApiFor({ method: 'GET', url: `${recordPath(workspaceSlug, recordId)}/link-changes${search}`, ...(signal === undefined ? {} : { signal }) }, linkChangePageSchema)
+}
+
 /** One revision in full. */
 export async function fetchRevision(workspaceSlug: string, recordId: string, revision: number, signal?: AbortSignal): Promise<ApiResult<Revision>> {
   const result = await callApiFor(

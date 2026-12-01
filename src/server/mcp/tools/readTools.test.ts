@@ -269,7 +269,7 @@ describe('the read tools describe themselves from the registry (LIT-38)', () => 
     const typeNames = RECORD_TYPES.types.map((type) => type.name)
 
     // The write tools (LIT-39) follow the read tools.
-    expect([...byName.keys()].slice(0, 6)).toEqual(['workspaces_list', 'types_list', 'type_describe', 'records_list', 'record_get', 'record_history'])
+    expect([...byName.keys()].slice(0, 7)).toEqual(['workspaces_list', 'types_list', 'type_describe', 'records_list', 'record_get', 'record_history', 'record_link_history'])
     expect(byName.has('search')).toBe(false)
 
     for (const tool of listed.tools) {

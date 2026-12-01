@@ -1,4 +1,4 @@
-import { and, eq, inArray, not, or, sql } from 'drizzle-orm'
+import { and, eq, inArray, isNotNull, isNull, not, or, sql } from 'drizzle-orm'
 import type { SQL } from 'drizzle-orm'
 import { z } from 'zod'
 
@@ -40,7 +40,8 @@ import type { ApiKeyRole } from './schema/index.ts'
  *
  * Each exception to that rule is here too, named for what it lets through:
  * Person names for choosing an owner, the ends of a visible record's links,
- * and invitations addressed to the caller.
+ * the link changes touching a visible record, and invitations addressed to
+ * the caller.
  *
  * Two kinds of read sit outside `withinScope` elsewhere.
  *
@@ -311,6 +312,25 @@ export function linksTouching(scope: WorkspaceScope, seen: VisibleRecord): SQL {
 }
 
 /**
+ * The link changes touching a visible record (LIT-75, ADR-0018), on
+ * `record_link_change`: the same exception as `linksTouching`, for links
+ * that were made or removed. A row for a link from another record is in that
+ * record's workspace, which may be outside the caller's scope. A query under
+ * this condition may read the row and its far end's id, type and workspace,
+ * as for a link. The far end's title, status and fields are read with
+ * `withinScope`, so a far end outside the scope shows as restricted. Whether
+ * the row's provenance is shown is the service's rule: it belongs to the
+ * link's source.
+ *
+ * Matches nothing unless `seen` is in the caller's scope.
+ */
+export function linkChangesTouching(scope: WorkspaceScope, seen: VisibleRecord): SQL {
+  return isInScope(scope, seen.workspaceId)
+    ? (or(eq(recordLinkChange.recordId, seen.id), eq(recordLinkChange.targetId, seen.id)) ?? sql`false`)
+    : sql`false`
+}
+
+/**
  * For a far end read under the exceptions above: leaves out a record in a
  * workspace the caller reaches that `withinScope` would not give them, such
  * as a draft page a viewer cannot see (ADR-0011). Shown as restricted, it
@@ -326,6 +346,33 @@ export function farEndNotHiddenInScope(scope: WorkspaceScope): SQL {
   }
 
   return or(withinScope(scope, record), not(inArray(record.workspaceId, reachable))) ?? sql`true`
+}
+
+/**
+ * For a link change's far end, joined with a left join so a far end that no
+ * longer exists comes back with a null id (LIT-75). Leaves out a far end
+ * hidden in the caller's own workspace, as `farEndNotHiddenInScope` does.
+ *
+ * A far end that no longer exists is shown only to a caller who is editor or
+ * owner in every workspace their scope reaches, by effective role, so a key
+ * acting as a viewer counts as a viewer. A viewer role anywhere leaves it
+ * out. A deleted record keeps no status or workspace here, so Lumen cannot
+ * tell whether the caller could have seen it, such as a hard-deleted draft
+ * page in a workspace where they are a viewer (ADR-0011). What holds: such a
+ * caller sees every record, drafts included, in each workspace they reach, so
+ * a deleted far end they could not have seen in full was in a workspace they
+ * do not reach, where it would have shown as restricted. In SQL, so a page's
+ * limit counts only the changes that are shown.
+ */
+export function linkChangeFarEndShown(scope: WorkspaceScope): SQL {
+  const hiddenOk = farEndNotHiddenInScope(scope)
+  const viewerSomewhere = scope.workspaces.some((candidate) => candidate.role === 'viewer')
+
+  if (viewerSomewhere) {
+    return and(isNotNull(record.id), hiddenOk) ?? sql`false`
+  }
+
+  return or(isNull(record.id), hiddenOk) ?? sql`true`
 }
 
 export function ownerOf(scope: WorkspaceScope, seen: VisibleRecord): SQL {

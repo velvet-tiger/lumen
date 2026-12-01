@@ -2,13 +2,14 @@ import { randomUUID } from 'node:crypto'
 
 import { afterAll, beforeAll, describe, expect, it } from 'vitest'
 
+import type { Caller } from '../actor.ts'
 import { grantPlatformAdmin } from '../auth/platformAdmins.ts'
 import { findRecord } from '../db/recordReads.ts'
 import { listLinkEnds, listOwnedEnds } from '../db/linkReads.ts'
 import { loadAccountWorkspaceScope } from '../db/workspaceScope.ts'
 import { editorOnlyStatusesOf } from '../records/recordTypes.ts'
 import { RECORD_TYPES } from '../records/registry.ts'
-import { uniqueEmail } from '../testing/auth.ts'
+import { testApiKeyService, uniqueEmail } from '../testing/auth.ts'
 import { connectTestDatabase } from '../testing/database.ts'
 import type { TestDatabase } from '../testing/database.ts'
 import { silentLogger } from '../testing/logger.ts'
@@ -166,6 +167,102 @@ describe('a draft page, read by a viewer of its workspace', () => {
 
     const editorView = okValue(await links().listForRecord(w.editor, w.workspace.slug, w.project.id))
     expect(editorView.incoming.filter((link) => !link.derived).map((link) => [link.far.restricted, link.note])).toEqual([[false, DRAFT_NOTE]])
+  })
+
+  it('is left out of link history, either way, in the viewer’s own workspace (LIT-75)', async () => {
+    const w = await world('draft-link-history')
+
+    const onProject = okValue(await links().listChanges(w.viewer, w.workspace.slug, w.project.id))
+    expect(onProject.changes).toEqual([])
+    expect(mentionsDraft(w, onProject)).toBe(false)
+
+    const onPublished = okValue(await links().listChanges(w.viewer, w.workspace.slug, w.published.id))
+    expect(onPublished.changes).toEqual([])
+    expect(mentionsDraft(w, onPublished)).toBe(false)
+
+    expect((await links().listChanges(w.viewer, w.workspace.slug, w.draft.id)).kind).toBe('refused')
+
+    const editorView = okValue(await links().listChanges(w.editor, w.workspace.slug, w.project.id))
+    expect(editorView.changes.map((change) => [change.action, change.direction, change.far.deleted ? null : change.far.restricted])).toEqual([['created', 'incoming', false]])
+  })
+
+  it('is left out of a viewer’s link history once it is hard-deleted, and shows as deleted to an editor everywhere (LIT-75)', async () => {
+    const w = await world('draft-link-history-deleted')
+    // An editor here and nowhere else: editor or owner in every workspace they reach.
+    const onlyEditor = await member(w.workspace, 'draft-link-history-deleted-only-editor', 'editor')
+    const lone = okValue(await records().create(w.editor, w.workspace.slug, page(w, 'Lone draft page', { status: 'draft' })))
+    okValue(await links().create(w.editor, w.workspace.slug, w.published.id, { targetId: lone.id, kind: 'related' }))
+    okValue(await records().archive(w.editor, w.workspace.slug, lone.id, { expectedRevision: lone.revision }))
+    okValue(await records().hardDelete(w.adminViewer, lone.id, { expectedRevision: lone.revision + 1 }))
+
+    // A deleted record keeps no status, so the viewer never learns a draft was there.
+    const forViewer = okValue(await links().listChanges(w.viewer, w.workspace.slug, w.published.id))
+    expect(forViewer.changes).toEqual([])
+    expect(JSON.stringify(forViewer)).not.toContain('Lone draft page')
+
+    const forEditor = okValue(await links().listChanges(onlyEditor, w.workspace.slug, w.published.id))
+    expect(forEditor.changes.filter((change) => change.far.deleted).map((change) => change.action).sort()).toEqual(['created', 'deleted'])
+
+    // This editor is also a viewer in Company, so a deleted far end is left out for them too.
+    const forEditorViewingCompany = okValue(await links().listChanges(w.editor, w.workspace.slug, w.published.id))
+    expect(forEditorViewingCompany.changes.filter((change) => change.far.deleted)).toEqual([])
+  })
+
+  it('leaves a hard-deleted draft in another workspace out for an editor here who is a viewer there, and for a viewer-level key (LIT-75)', async () => {
+    const label = 'draft-link-history-cross'
+    const w = await world(label)
+    const home = await createTestWorkspace(database.db, `${label}-home`)
+    await member(home, `${label}-home-owner`, 'owner')
+    // Bob edits both workspaces. Alice edits home and only views the draft's workspace.
+    const bob = await member(home, `${label}-bob`, 'editor')
+    await addMembership(database.db, w.workspace.id, bob.actor.account.id, 'editor')
+    const alice = await member(home, `${label}-alice`, 'editor')
+    await addMembership(database.db, w.workspace.id, alice.actor.account.id, 'viewer')
+    const system = okValue(await records().create(bob, home.slug, page(w, 'Home page')))
+    const draft = okValue(await records().create(w.editor, w.workspace.slug, page(w, 'Cross draft page', { status: 'draft' })))
+    const reason = { summary: 'Bob’s reason for the link', sources: ['https://example.com/bob-reason'] }
+    okValue(await links().create(bob, home.slug, system.id, { targetId: draft.id, kind: 'related', ...reason }))
+
+    // While the draft exists, it is hidden from Alice in its own workspace.
+    expect(okValue(await links().listChanges(alice, home.slug, system.id)).changes).toEqual([])
+
+    okValue(await records().archive(w.editor, w.workspace.slug, draft.id, { expectedRevision: draft.revision }))
+    okValue(await records().hardDelete(w.adminViewer, draft.id, { expectedRevision: draft.revision + 1 }))
+
+    const forAlice = okValue(await links().listChanges(alice, home.slug, system.id))
+    expect(forAlice.changes).toEqual([])
+    expect(JSON.stringify(forAlice)).not.toContain(reason.summary)
+
+    const forBob = okValue(await links().listChanges(bob, home.slug, system.id))
+    expect(forBob.changes.map((change) => [change.action, change.far.deleted]).sort()).toEqual([
+      ['created', true],
+      ['deleted', true],
+    ])
+    expect(forBob.changes.find((change) => change.action === 'created')?.provenance?.summary).toBe(reason.summary)
+
+    // Bob's own viewer-level key acts as a viewer in both workspaces, so it sees none of it.
+    const created = okValue(await testApiKeyService(database.db).createMine(bob, { name: 'Read-only agent', role: 'viewer' }))
+    const viewerKey: Caller = { actor: { kind: 'api_key', key: { keyId: created.key.id, accountId: bob.actor.account.id, role: 'viewer' } }, surface: 'mcp' }
+    expect(okValue(await links().listChanges(viewerKey, home.slug, system.id)).changes).toEqual([])
+  })
+
+  it('shows a viewer, once the page is published, the link changes made while it was a draft, with their provenance (decision 91)', async () => {
+    const w = await world('draft-link-history-era')
+    const reason = { summary: 'Draft-era reason', sources: ['https://example.com/draft-era'] }
+    okValue(await links().create(w.editor, w.workspace.slug, w.draft.id, { targetId: w.published.id, kind: 'related', ...reason }))
+    // All three links were made while the page was a draft: two out from it, one in from the published page.
+    expect(okValue(await links().listChanges(w.editor, w.workspace.slug, w.draft.id)).changes).toHaveLength(3)
+    okValue(await records().update(w.editor, w.workspace.slug, w.draft.id, { expectedRevision: w.draft.revision, changes: { status: 'published' } }))
+
+    const forViewer = okValue(await links().listChanges(w.viewer, w.workspace.slug, w.draft.id))
+    expect(forViewer.changes.map((change) => [change.action, change.direction, change.far.deleted ? null : change.far.restricted]).sort()).toEqual([
+      ['created', 'incoming', false],
+      ['created', 'outgoing', false],
+      ['created', 'outgoing', false],
+    ])
+    // The exposure decision 91 accepts: the draft-era reason and sources.
+    const withReason = forViewer.changes.find((change) => change.provenance?.summary === reason.summary)
+    expect(withReason?.provenance?.sources).toEqual(reason.sources)
   })
 
   it('is left out by the link reads themselves, so a list’s limit counts only the ends shown', async () => {

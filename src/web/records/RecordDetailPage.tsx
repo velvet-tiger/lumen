@@ -204,6 +204,12 @@ function RecordDetail({
   const writable = canWriteIn(workspace)
   // Keyed on the revision too, so an archive or restore reads the links again.
   const links = useApiRead((signal) => fetchRecordLinks(workspace.slug, record.id, signal), `${workspace.slug}:${record.id}:links:${record.revision}`)
+  // A link made or removed leaves the record's revision alone, so the history's link changes need their own signal.
+  const [linksVersion, setLinksVersion] = useState(0)
+  const onLinksChanged = (): void => {
+    links.reload()
+    setLinksVersion((previous) => previous + 1)
+  }
 
   return (
     <>
@@ -245,9 +251,17 @@ function RecordDetail({
         declared={type.described.type.links}
         writable={writable}
         links={links.state}
-        onChanged={links.reload}
+        onChanged={onLinksChanged}
       />
-      <HistoryPanel workspaceSlug={workspace.slug} record={record} controls={type.controls} candidates={candidates} writable={writable} onChanged={onChanged} />
+      <HistoryPanel
+        workspaceSlug={workspace.slug}
+        record={record}
+        controls={type.controls}
+        candidates={candidates}
+        writable={writable}
+        onChanged={onChanged}
+        linksVersion={linksVersion}
+      />
     </>
   )
 }

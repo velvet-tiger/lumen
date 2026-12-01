@@ -140,7 +140,7 @@ export const provenanceArguments = {
     ),
 }
 
-/** A record's id, as the write tools take it. */
+/** A record's or link's id, as a tool takes it: the write tools and `record_link_history`. */
 export const recordIdArgument = z.string().min(1).max(200)
 
 /** A record's owner, by id, with their name when it is known. */
@@ -193,7 +193,7 @@ export interface LinkGroupAnswer {
   readonly records: readonly LinkEndAnswer[]
 }
 
-function farEndAnswer(far: LinkEndView, linkId: string | null, note: string | null): LinkEndAnswer {
+export function farEndAnswer(far: LinkEndView, linkId: string | null, note: string | null): LinkEndAnswer {
   const noted = note === null ? {} : { note }
   // The link service gives an id only for a link the caller can act on: never for an owner link, or one from a record out of reach.
   const identified = linkId === null ? {} : { link_id: linkId }
