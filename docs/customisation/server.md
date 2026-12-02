@@ -54,7 +54,8 @@ The registry checks every definition when the server starts (ADR-0006). A new ty
 
 ## What is not yet configurable
 
-- The rail sections, and the `'company'` slug the web code uses to find People, are in `src/web/` until VEL-586.
+- The rail sections are defined in `src/instance/server/sections.ts`, and the server checks them when it starts. The web still reads its own copy, in `src/web/shell/sections.ts` and `src/web/records/recordSections.ts`, until VEL-586. Until then, change the rail in both places. `sections.test.ts` fails when they differ.
+- The `'company'` slug the web code uses to find People is in `src/web/records/recordSections.ts` until VEL-586.
 - The refusal code `person_outside_company`, and its message in `src/web/records/recordMessages.ts`, still name Company.
 - Several core tests still assert Literad's values. VEL-588 moves them to a fixture instance.
 

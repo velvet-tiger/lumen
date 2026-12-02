@@ -26,7 +26,7 @@ These choices still sit in core files. Changing them in core makes every upstrea
 | Choice | Current location | Moves under |
 |---|---|---|
 | Workspace that holds every Person, as the web code finds People | `src/web/records/recordSections.ts` | VEL-586 |
-| Rail sections and their order | `src/web/shell/sections.ts`, and `src/web/records/recordSections.ts` | VEL-586 |
+| Rail sections and their order, as the web reads them | `src/web/shell/sections.ts`, and `src/web/records/recordSections.ts`. The server's copy is in `src/instance/server/sections.ts`. | VEL-586 |
 
 VEL-584 defines the whole contract. Its brand slice is in [`brand.md`](brand.md), and its server slice in [`server.md`](server.md).
 
