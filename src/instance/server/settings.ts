@@ -1,8 +1,7 @@
 import { z } from 'zod'
 
 import { TAG_NAME_MAX_CHARACTERS } from '../../server/db/schema/tags.ts'
-import { visibleNameSchema } from '../../server/records/textRules.ts'
-import { firstRepeated, notSet, slugSchema, text } from './schemaRules.ts'
+import { firstRepeated, notSet, slugSchema, text, visibleName } from './schemaRules.ts'
 
 /**
  * The server's slice of the instance contract (ADR-0020): the workspaces
@@ -52,10 +51,10 @@ const entityValue = z.string({ error: notSet }).regex(/^[a-z0-9]+(?:_[a-z0-9]+)*
 const inputSchema = z
   .object({
     // A seeded name is shown in the UI, so it follows the visible-name rule.
-    seedWorkspaces: z.array(z.object({ slug, name: visibleNameSchema(NAME_MAX_CHARACTERS) }).strict(), { error: notSet }).min(1, 'is empty'),
+    seedWorkspaces: z.array(z.object({ slug, name: visibleName(NAME_MAX_CHARACTERS) }).strict(), { error: notSet }).min(1, 'is empty'),
     personDirectorySlug: slug,
     // The tag service's own rule, so a starter tag is stored exactly as a person would type it.
-    starterTags: z.array(visibleNameSchema(TAG_NAME_MAX_CHARACTERS), { error: notSet }),
+    starterTags: z.array(visibleName(TAG_NAME_MAX_CHARACTERS), { error: notSet }),
     contractingEntities: z.object(
       {
         values: z.tuple([entityValue], entityValue, { error: notSet }),

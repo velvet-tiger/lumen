@@ -1,6 +1,7 @@
 import { z } from 'zod'
 
 import { WORKSPACE_SLUG_PATTERN } from '../../server/db/schema/workspaces.ts'
+import { normaliseName, visibleNameSchema } from '../../server/records/textRules.ts'
 
 /*
  * Schema helpers that `settings.ts` and `sections.ts` share. Each file keeps its
@@ -18,6 +19,19 @@ export const notSet = (issue: { readonly code?: string; readonly input: unknown 
 
 /** Trimmed, non-empty text of at most `max` characters, for field help rather than names. */
 export const text = (max: number) => z.string({ error: notSet }).trim().min(1, 'is empty').max(max, `is longer than ${max} characters`)
+
+/**
+ * A visible name with Lumen's wording for a missing, wrongly typed or too long
+ * value. The length is measured after `normaliseName`, the value that
+ * `visibleNameSchema` measures. So the names accepted do not change, only the
+ * messages.
+ */
+export const visibleName = (max: number) =>
+  z
+    .string({ error: notSet })
+    .transform(normaliseName)
+    .pipe(z.string().max(max, `is longer than ${max} characters`))
+    .pipe(visibleNameSchema(max))
 
 /** A workspace-style slug: lower-case letters, digits and single hyphens, at most `max` characters. */
 export const slugSchema = (max: number) =>

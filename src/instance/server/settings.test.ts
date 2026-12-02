@@ -39,7 +39,9 @@ describe('parseServerInstanceSettings', () => {
     ['no seeded workspaces', { seedWorkspaces: [] }, 'seedWorkspaces is empty'],
     ['a slug with capitals', { seedWorkspaces: [{ slug: 'Head-Office', name: 'Head office' }] }, 'seedWorkspaces.0.slug must be lower-case'],
     ['an empty workspace name', { seedWorkspaces: [{ slug: 'head-office', name: '  ' }] }, 'seedWorkspaces.0.name Enter a name'],
-    ['a workspace name with a zero-width space', { seedWorkspaces: [{ slug: 'head-office', name: 'Head​office' }] }, 'seedWorkspaces.0.name Use visible characters only'],
+    ['a missing workspace name', { seedWorkspaces: [{ slug: 'head-office' }] }, 'seedWorkspaces.0.name is not set'],
+    ['a starter tag that is a number', { starterTags: [7] }, 'starterTags.0 has the wrong type'],
+    ['a workspace name with a zero-width space', { seedWorkspaces: [{ slug: 'head-office', name: 'Head\u200Boffice' }] }, 'seedWorkspaces.0.name Use visible characters only'],
     [
       'a slug seeded twice',
       { seedWorkspaces: [valid.seedWorkspaces[0], { slug: 'head-office', name: 'Again' }] },

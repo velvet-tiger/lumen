@@ -36,6 +36,13 @@ describe('parseInstanceSections', () => {
     expect(parse(sectionsWith({ ...guides, label: '  Guides ' }, suppliers, find, settings)).sections[0]?.label).toBe('Guides')
   })
 
+  // The length limit applies to the trimmed name, so spaces around it do not count.
+  it('measures a label after trimming it', () => {
+    const label = `${'x'.repeat(40)}   `
+
+    expect(parse(sectionsWith({ ...guides, label }, suppliers, find, settings)).sections[0]?.label).toBe('x'.repeat(40))
+  })
+
   it('accepts a rail with no search section', () => {
     expect(parse(sectionsWith(guides, suppliers, settings)).sections.map((section) => section.slug)).toEqual(['guides', 'suppliers', 'settings'])
   })
@@ -48,8 +55,10 @@ describe('parseInstanceSections', () => {
     ['a slug longer than 100 characters', sectionsWith({ ...guides, slug: 'a'.repeat(101) }, suppliers, find, settings), 'sections.0.slug is longer than 100 characters'],
     ['a slug named twice', sectionsWith(guides, { ...suppliers, slug: 'guides' }, find, settings), 'sections names "guides" twice'],
     ['an empty label', sectionsWith({ ...guides, label: '  ' }, suppliers, find, settings), 'sections.0.label Enter a name'],
-    ['a label longer than 40 characters', sectionsWith({ ...guides, label: 'x'.repeat(41) }, suppliers, find, settings), 'sections.0.label Too big'],
-    ['a label with a text-direction override', sectionsWith({ ...guides, label: 'Gui‮de' }, suppliers, find, settings), 'sections.0.label Use visible characters only'],
+    ['a label longer than 40 characters', sectionsWith({ ...guides, label: 'x'.repeat(41) }, suppliers, find, settings), 'sections.0.label is longer than 40 characters'],
+    ['a label with a text-direction override', sectionsWith({ ...guides, label: 'Gui\u202Ede' }, suppliers, find, settings), 'sections.0.label Use visible characters only'],
+    ['a label that is not set', sectionsWith({ slug: 'guides', icon: 'book-open', shows: guides.shows }, suppliers, find, settings), 'sections.0.label is not set'],
+    ['a label that is a number', sectionsWith({ ...guides, label: 40 }, suppliers, find, settings), 'sections.0.label has the wrong type'],
     ['an icon the web does not map', sectionsWith({ ...guides, icon: 'home' }, suppliers, find, settings), 'sections.0.icon must be one of book-open, boxes'],
     ['no icon', sectionsWith({ slug: 'guides', label: 'Guides', shows: guides.shows }, suppliers, find, settings), 'sections.0.icon is not set'],
     ['no shows', sectionsWith({ slug: 'guides', label: 'Guides', icon: 'book-open' }, suppliers, find, settings), 'sections.0.shows is not set'],

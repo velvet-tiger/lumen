@@ -1,8 +1,7 @@
 import { z } from 'zod'
 
-import { visibleNameSchema } from '../../server/records/textRules.ts'
 import { instanceRecordTypes } from './recordTypes.ts'
-import { firstRepeated, notSet, slugSchema } from './schemaRules.ts'
+import { firstRepeated, notSet, slugSchema, visibleName } from './schemaRules.ts'
 
 /**
  * The rail sections of this instance, in rail order (plan §7.1, ADR-0020). A
@@ -74,7 +73,7 @@ const sectionSchema = z
   .object(
     {
       slug: sectionSlug,
-      label: visibleNameSchema(LABEL_MAX_CHARACTERS),
+      label: visibleName(LABEL_MAX_CHARACTERS),
       icon: iconName,
       shows,
     },

@@ -44,7 +44,7 @@ The rail's check, `parseInstanceSections`, applies these rules to `instanceSecti
 - Exactly one section shows `settings`, where members and invitations are managed. At most one shows `search`.
 - `landingSection` is the slug of one of the sections.
 
-A bad value stops the server, `make seed` or `make member` with the file and every bad field named.
+A bad setting stops the server, `make seed` and `make member` with the file and every bad field named. A bad rail stops the server when it starts, with the file and every bad field named.
 
 ## Change a value
 
@@ -66,7 +66,7 @@ The registry checks every definition when the server starts (ADR-0006). A new ty
 
 ## Change the rail
 
-The rail is the one choice the web still reads from its own copy, so a change needs two steps until VEL-586.
+The rail is the one choice the web still reads from its own copy, so a change needs three steps until VEL-586.
 
 1. Open `src/instance/server/sections.ts` and change `instanceSections`. Keep the sections in rail order.
 2. Make the same change in the web copy. In `src/web/shell/sections.ts`, change `sections`, `defaultSectionSlug` and `settingsSectionSlug`. In `src/web/records/recordSections.ts`, change `RECORD_TYPE_BY_SECTION`. The People home in `HOME_WORKSPACE_BY_SECTION` must name the person directory slug from `settings.ts`.
