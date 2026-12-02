@@ -57,7 +57,7 @@ import { classificationSchema } from '../records/classification.ts'
 import type { Classification } from '../records/classification.ts'
 import { PERSON_PICKER_KEYWORD } from '../records/fieldWidgets.ts'
 import { managerChainReaches } from '../records/personRules.ts'
-import { PERSON_DIRECTORY_SLUG } from '../records/personType.ts'
+import { serverInstance } from '../../instance/server/settings.ts'
 import { PAGE_RECORD_TYPE } from '../records/pageType.ts'
 import { missingProvenanceIssues, provenanceShape } from '../records/provenance.ts'
 import type { Provenance } from '../records/provenance.ts'
@@ -112,7 +112,7 @@ import { writeRoute } from './writeRoute.ts'
  * sortable date fields (ADR-0010), each with its own cursor.
  *
  * A field a type marks as holding a Person's id, such as a Vendor's
- * reviewer, must name a current Person in Company when it is set or
+ * reviewer, must name a current Person in the person directory when it is set or
  * changed, as an owner must.
  *
  * Tags are part of the envelope (ADR-0009): they change through create and
@@ -184,11 +184,11 @@ export type RecordRefusal =
   | 'invalid_owner'
   /** Hard delete: another record, in any workspace, still names this one as its owner. */
   | 'owner_in_use'
-  /** A Person is written outside the directory workspace, Company. */
+  /** A Person is written outside the person directory workspace. */
   | 'person_outside_company'
   /** Another Person has this work email. */
   | 'email_taken'
-  /** The manager is not a current Person in Company. */
+  /** The manager is not a current Person in the person directory. */
   | 'manager_invalid'
   /** The manager chain would loop back to this Person, or a Person would manage themselves. */
   | 'manager_cycle'
@@ -455,9 +455,9 @@ export interface RecordService {
   /** In the type's default order, or most recently updated first with no type, unless `sort` says otherwise. Archived records only with `includeArchived`. */
   readonly list: (caller: RecordCaller, workspaceSlug: string, input: ListRecordsInput) => Promise<RecordOutcome<RecordPage>>
   /**
-   * Every current Person in Company, by name, for a caller who reaches any
+   * Every current Person in the person directory, by name, for a caller who reaches any
    * workspace. For choosing an owner. Names only: a full Person record needs
-   * Company membership (`getPerson`).
+   * membership of the person directory (`getPerson`).
    */
   readonly listOwnerCandidates: (caller: RecordCaller) => Promise<readonly OwnerCandidateView[]>
   /**
@@ -467,7 +467,7 @@ export interface RecordService {
    * with neither is left out. At most OWNER_NAMES_MAX ids.
    */
   readonly ownerNames: (caller: RecordCaller, ownerIds: readonly string[]) => Promise<ReadonlyMap<string, string>>
-  /** A Person's record with what they own and whether they have an account. Company members only; anyone else gets `not_found`. */
+  /** A Person's record with what they own and whether they have an account. Members of the person directory only; anyone else gets `not_found`. */
   readonly getPerson: (caller: RecordCaller, recordId: string) => Promise<RecordOutcome<PersonPage>>
   readonly update: (
     caller: RecordCaller,
@@ -765,7 +765,7 @@ async function tagsRefusal(
   return locked.some((tag) => tag.archivedAt !== null && !kept.has(tag.id)) ? 'tag_invalid' : null
 }
 
-/** Why the owner may not own a record, or null when it may. Only a current Person in Company can own (plan §3, §4). */
+/** Why the owner may not own a record, or null when it may. Only a current Person in the person directory can own (plan §3, §4). */
 async function ownerRefusal(db: Database, ownerId: string | null): Promise<RecordRefusal | null> {
   if (ownerId === null) {
     return null
@@ -775,7 +775,7 @@ async function ownerRefusal(db: Database, ownerId: string | null): Promise<Recor
 
   const isCurrentPerson = candidate?.type === PERSON_RECORD_TYPE && candidate.archivedAt === null
 
-  return isCurrentPerson && candidate.workspaceSlug === PERSON_DIRECTORY_SLUG ? null : 'invalid_owner'
+  return isCurrentPerson && candidate.workspaceSlug === serverInstance.personDirectory.slug ? null : 'invalid_owner'
 }
 
 const propertySchema = z.object({ type: z.string().optional() })
@@ -818,7 +818,7 @@ function personFieldReferences(registry: RecordTypeRegistry): readonly PersonFie
 
 /**
  * Issues with the Person fields of `fields`: each must name a current Person
- * in Company, as an owner must. A value the record already held is not
+ * in the person directory, as an owner must. A value the record already held is not
  * checked again, so editing other fields never fails on a Person who has
  * since left. Reads only.
  */
@@ -834,7 +834,7 @@ async function personFieldIssues(
     const value = stringValue(fields[key])
 
     if (value !== null && value !== stringValue(before?.[key]) && (await ownerRefusal(db, value)) !== null) {
-      issues.push({ path: `fields.${key}`, message: 'Choose a current Person in the Company workspace' })
+      issues.push({ path: `fields.${key}`, message: `Choose a current Person in the ${serverInstance.personDirectory.name} workspace` })
     }
   }
 
@@ -896,7 +896,7 @@ async function personWriteRefusal(tx: DatabaseExecutor, write: PersonWrite | 'lo
 }
 
 async function personRefusal(db: DatabaseExecutor, write: PersonWrite): Promise<RecordRefusal | null> {
-  if (write.workspaceSlug !== PERSON_DIRECTORY_SLUG) {
+  if (write.workspaceSlug !== serverInstance.personDirectory.slug) {
     return 'person_outside_company'
   }
 
@@ -916,7 +916,7 @@ async function personRefusal(db: DatabaseExecutor, write: PersonWrite): Promise<
   return null
 }
 
-/** Why `manager` may not manage `personId`, or null when it may: a current Person in Company, and no loop back. */
+/** Why `manager` may not manage `personId`, or null when it may: a current Person in the person directory, and no loop back. */
 async function managerRefusal(db: DatabaseExecutor, manager: string, personId: string): Promise<RecordRefusal | null> {
   if (manager === personId) {
     return 'manager_cycle'
@@ -1712,7 +1712,7 @@ async function getPerson(dependencies: RecordServiceDependencies, caller: Record
     return refused('not_found')
   }
 
-  const reached = await reach(dependencies, caller, PERSON_DIRECTORY_SLUG, 'read')
+  const reached = await reach(dependencies, caller, serverInstance.personDirectory.slug, 'read')
 
   if (reached.kind === 'refused') {
     return reached
@@ -2045,8 +2045,8 @@ async function moveRecord(
     action: { kind: archiving ? 'record.archived' : 'record.restored' },
     changes: { archivedAt: archiving ? now : null, updatedAt: now },
     provenance: parsed.value,
-    // Lock only: an archive must not slip between a write's manager check and its commit. No Company
-    // check, so a Person left outside Company can still be archived, and then deleted.
+    // Lock only: an archive must not slip between a write's manager check and its commit. No directory
+    // check, so a Person left outside the directory can still be archived, and then deleted.
     person: target.value.view.type === PERSON_RECORD_TYPE ? 'lock' : null,
     tagIds: null,
     signal: options.signal,

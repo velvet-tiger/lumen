@@ -1,12 +1,13 @@
 import { eq, sql } from 'drizzle-orm'
 import { afterAll, beforeAll, describe, expect, it } from 'vitest'
 
+import { serverInstance } from '../../instance/server/settings.ts'
 import { auditEntriesIn, failAuditEntries } from '../testing/audit.ts'
 import { connectTestDatabase } from '../testing/database.ts'
 import type { TestDatabase } from '../testing/database.ts'
 import { createTestWorkspace } from '../testing/workspaces.ts'
 import { tag } from './schema/index.ts'
-import { describeTagSeedOutcomes, seedTags, STARTER_TAGS } from './seedTags.ts'
+import { describeTagSeedOutcomes, seedTags } from './seedTags.ts'
 
 let database: TestDatabase
 
@@ -36,13 +37,13 @@ describe('seedTags', () => {
     const outcomes = await seedTags(database.db, [first.slug, second.slug])
 
     expect(outcomes).toEqual([
-      { slug: first.slug, created: [...STARTER_TAGS], missing: false },
-      { slug: second.slug, created: [...STARTER_TAGS], missing: false },
+      { slug: first.slug, created: [...serverInstance.starterTags], missing: false },
+      { slug: second.slug, created: [...serverInstance.starterTags], missing: false },
     ])
-    expect((await tagsIn(first.id)).map((row) => row.name)).toEqual([...STARTER_TAGS].sort())
+    expect((await tagsIn(first.id)).map((row) => row.name)).toEqual([...serverInstance.starterTags].sort())
 
     const entries = await auditEntriesIn(database.db, first.id)
-    expect(entries).toHaveLength(STARTER_TAGS.length)
+    expect(entries).toHaveLength(serverInstance.starterTags.length)
     for (const entry of entries) {
       // Ids only: the name stays out of the log (decision 40).
       expect(entry).toMatchObject({ action: 'tag.created', actorKind: 'operator', surface: 'cli', targetType: 'tag', details: {} })
@@ -51,7 +52,7 @@ describe('seedTags', () => {
     const again = await seedTags(database.db, [first.slug, second.slug])
 
     expect(again.every((outcome) => outcome.created.length === 0)).toBe(true)
-    expect(await auditEntriesIn(database.db, first.id)).toHaveLength(STARTER_TAGS.length)
+    expect(await auditEntriesIn(database.db, first.id)).toHaveLength(serverInstance.starterTags.length)
     expect(describeTagSeedOutcomes(again)).toContain(`Workspace ${first.slug} has every starter tag. Nothing changed.`)
   })
 

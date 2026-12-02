@@ -2,7 +2,7 @@ import { eq } from 'drizzle-orm'
 
 import type { DatabaseExecutor } from './connection.ts'
 import { workspace } from './schema/index.ts'
-import { PERSON_DIRECTORY_SLUG } from '../records/personType.ts'
+import { serverInstance } from '../../instance/server/settings.ts'
 
 /**
  * Holds the directory workspace's row lock until the transaction ends. Every
@@ -13,5 +13,5 @@ import { PERSON_DIRECTORY_SLUG } from '../records/personType.ts'
  * there do not wait.
  */
 export async function lockPersonDirectory(tx: DatabaseExecutor): Promise<void> {
-  await tx.select({ id: workspace.id }).from(workspace).where(eq(workspace.slug, PERSON_DIRECTORY_SLUG)).for('no key update')
+  await tx.select({ id: workspace.id }).from(workspace).where(eq(workspace.slug, serverInstance.personDirectory.slug)).for('no key update')
 }

@@ -3,7 +3,7 @@ import { connectDatabase } from './connection.ts'
 import { describeTagSeedOutcomes, seedTags } from './seedTags.ts'
 import { describeSeedOutcomes, seedWorkspaces } from './seedWorkspaces.ts'
 
-/** Entry point for `npm run seed` and `make seed`. Creates the three starting workspaces, then their starter tags, if missing. */
+/** Entry point for `npm run seed` and `make seed`. Creates the instance's workspaces, then their starter tags, if missing. */
 async function main(): Promise<void> {
   const config = parseDatabaseConfig(process.env)
   const connection = connectDatabase(config.databaseUrl)

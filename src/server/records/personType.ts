@@ -1,5 +1,6 @@
 import { z } from 'zod'
 
+import { serverInstance } from '../../instance/server/settings.ts'
 import { PERSON_PICKER } from './fieldWidgets.ts'
 import { PERSON_RECORD_TYPE } from './recordTypes.ts'
 import type { RecordTypeDefinition } from './recordTypes.ts'
@@ -9,19 +10,17 @@ import { storableDateSchema, visibleText } from './textRules.ts'
  * Person: one of our internal people (plan §5.3). The name is the record's
  * title, so it is not a field.
  *
- * Persons live in the Company workspace (plan §3). Every workspace can name
- * one as an owner, and a Person's full record is read by Company members
+ * Persons live in the instance's person directory workspace (plan §3,
+ * `src/instance/server/settings.ts`). Every workspace can name one as an
+ * owner, and a Person's full record is read by that workspace's members
  * only. The rules that need the database live in `services/records.ts`.
  *
- * What a Person can be asked about is their tags, from the Company list,
+ * What a Person can be asked about is their tags, from that workspace's list,
  * on the record’s envelope (decision 39). It is not a field.
  *
  * Never add HR data here: no pay, leave, performance, health, home address
  * or emergency contacts. The schema is strict, so such a field is refused.
  */
-
-/** The workspace that holds every Person record (plan §3, §5.3). Matched by slug, as `make seed` creates it. */
-export const PERSON_DIRECTORY_SLUG = 'company'
 
 export const EMPLOYMENT_TYPES = ['employee', 'contractor', 'advisor'] as const
 
@@ -72,7 +71,7 @@ const personFieldsSchema = z
       .min(1)
       .max(SHORT_TEXT_MAX_CHARACTERS)
       .optional()
-      .meta({ title: 'Manager', description: 'A current Person in the Company workspace.', ...PERSON_PICKER }),
+      .meta({ title: 'Manager', description: `A current Person in the ${serverInstance.personDirectory.name} workspace.`, ...PERSON_PICKER }),
     employment: z.enum(EMPLOYMENT_TYPES).optional().meta({ title: 'Employment' }),
     startDate: storableDateSchema.optional().meta({ title: 'Start date' }),
     endDate: storableDateSchema.optional().meta({ title: 'End date' }),
@@ -96,7 +95,7 @@ const personFieldsSchema = z
 
 export const PERSON_TYPE: RecordTypeDefinition = {
   name: PERSON_RECORD_TYPE,
-  description: 'One of our internal people. Persons live in the Company workspace, and every record owner is a Person. Holds no HR data.',
+  description: `One of our internal people. Persons live in the ${serverInstance.personDirectory.name} workspace, and every record owner is a Person. Holds no HR data.`,
   fields: personFieldsSchema,
   statuses: ['active', 'left'],
   // A proposal, still to confirm: once a year is enough to catch a change of email or someone who has left.

@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest'
 
+import { serverInstance } from '../../instance/server/settings.ts'
 import { fieldControls } from '../../web/records/fieldControls.ts'
 import { PAGE_TYPE } from './pageType.ts'
 import { bodyMissing, checkFields, envelopeRefusal } from './recordRules.ts'
@@ -52,6 +53,14 @@ describe('the Page type', () => {
     ])
     // A System's runbook link now has a type at its far end.
     expect(RECORD_TYPES.find('system')?.links.find((link) => link.kind === 'runbook')?.targetType).toBe(RECORD_TYPES.find('page')?.name)
+  })
+
+  it('takes the entities a policy applies to, and their help text, from the instance', () => {
+    expect(describeRecordType(RECORD_TYPES, 'page')?.fieldsSchema).toMatchObject({
+      properties: {
+        appliesTo: { enum: [...serverInstance.contractingEntities.values], description: serverInstance.contractingEntities.pageFieldDescription },
+      },
+    })
   })
 
   it('shows its fields in the generic form, kind first, and lists its kind', () => {

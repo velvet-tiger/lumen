@@ -7,7 +7,7 @@ import { expect } from 'vitest'
 import { createInvitation } from '../auth/invitations.ts'
 import type { Database } from '../db/connection.ts'
 import { record, workspace, workspaceMember } from '../db/schema/index.ts'
-import { PERSON_DIRECTORY_SLUG } from '../records/personType.ts'
+import { serverInstance } from '../../instance/server/settings.ts'
 import type { WorkspaceRole } from '../workspaceRole.ts'
 import { signInWithGoogle, testAuthConfig, uniqueEmail, workspaceClaims } from './auth.ts'
 
@@ -58,21 +58,21 @@ export async function createTestWorkspace(db: Database, label: string): Promise<
   return created
 }
 
-/** The directory workspace, Company, created when missing. It is the one `make seed` creates, matched by slug. */
+/** The instance's person directory workspace, created when missing. It is the one `make seed` creates, matched by slug. */
 export async function ensureDirectoryWorkspace(db: Database): Promise<TestWorkspace> {
-  await db.insert(workspace).values({ id: randomUUID(), slug: PERSON_DIRECTORY_SLUG, name: 'Company' }).onConflictDoNothing({ target: workspace.slug })
+  await db.insert(workspace).values({ id: randomUUID(), ...serverInstance.personDirectory }).onConflictDoNothing({ target: workspace.slug })
 
-  const [row] = await db.select({ id: workspace.id, slug: workspace.slug, name: workspace.name }).from(workspace).where(eq(workspace.slug, PERSON_DIRECTORY_SLUG)).limit(1)
+  const [row] = await db.select({ id: workspace.id, slug: workspace.slug, name: workspace.name }).from(workspace).where(eq(workspace.slug, serverInstance.personDirectory.slug)).limit(1)
 
   if (row === undefined) {
-    throw new Error(`The ${PERSON_DIRECTORY_SLUG} workspace is missing after it was created`)
+    throw new Error(`The ${serverInstance.personDirectory.slug} workspace is missing after it was created`)
   }
 
   return row
 }
 
 /**
- * Archives every current Person in Company, written straight to the table.
+ * Archives every current Person in the person directory, written straight to the table.
  * The test database outlives a run, and every test team adds a Person there,
  * so a test of the capped owner-candidate list starts from none. Archived
  * Persons still own their records. Only for tests that need the list short.

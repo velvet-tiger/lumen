@@ -1,5 +1,6 @@
 import { z } from 'zod'
 
+import { serverInstance } from '../../instance/server/settings.ts'
 import { MULTILINE, PERSON_PICKER } from './fieldWidgets.ts'
 import { fieldSort } from './recordSorts.ts'
 import type { RecordTypeDefinition } from './recordTypes.ts'
@@ -26,7 +27,8 @@ import { webAddressSchema } from './webAddress.ts'
  * record (VEL-557), not a field here.
  */
 
-export const CONTRACTING_ENTITIES = ['literad', 'nextrad', 'both'] as const
+/** The instance's legal entities (ADR-0020). The Page type's `appliesTo` uses the same list. */
+export const CONTRACTING_ENTITIES = serverInstance.contractingEntities.values
 export const VENDOR_CATEGORIES = ['saas', 'infrastructure', 'professional_services', 'clinical_software', 'other'] as const
 export const BILLING_FREQUENCIES = ['monthly', 'quarterly', 'annually', 'one_off', 'usage_based'] as const
 export const DUE_DILIGENCE_STATUSES = ['not_started', 'in_review', 'approved', 'approved_with_conditions', 'rejected'] as const
@@ -89,7 +91,7 @@ const vendorFieldsSchema = z
     usedFor: visibleText(z.string().trim().min(1).max(TEXT_MAX_CHARACTERS)).optional().meta({ title: 'What we use it for' }),
     contractingEntity: z
       .enum(CONTRACTING_ENTITIES)
-      .meta({ title: 'Contracting entity', description: 'Literad and Nextrad are separate legal entities. Both means each holds a contract.' }),
+      .meta({ title: 'Contracting entity', description: serverInstance.contractingEntities.vendorFieldDescription }),
     contractStartDate: storableDateSchema.optional().meta({ title: 'Contract: start date' }),
     contractEndDate: storableDateSchema.optional().meta({ title: 'Contract: end date' }),
     termMonths: z.number().int().min(1).max(MONTHS_MAX).optional().meta({ title: 'Contract: term in months' }),
@@ -125,7 +127,7 @@ const vendorFieldsSchema = z
       .min(1)
       .max(100)
       .optional()
-      .meta({ title: 'Due diligence: reviewer', description: 'A current Person in the Company workspace.', ...PERSON_PICKER }),
+      .meta({ title: 'Due diligence: reviewer', description: `A current Person in the ${serverInstance.personDirectory.name} workspace.`, ...PERSON_PICKER }),
     certifications: z
       .array(certificationSchema)
       .max(CERTIFICATIONS_MAX)

@@ -87,7 +87,7 @@ invite: migrate ## Invite an address to sign in: make invite EMAIL=person@exampl
 	fi
 	@npm run --silent invite -- "$$EMAIL"
 
-seed: migrate ## Create the Company, Nextrad and Literad workspaces and their starter tags if missing
+seed: migrate ## Create the instance's workspaces and their starter tags if missing
 	@npm run --silent seed
 
 # EMAIL, WORKSPACE, ROLE and CHANGE are read from the shell environment, like invite.
