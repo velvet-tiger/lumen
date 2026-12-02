@@ -18,7 +18,7 @@ import { createInvitationLookup } from './invitations.ts'
  */
 
 const USAGE =
-  'Usage: npm run member -- person@example.com company owner [--change-role]   (or: make member EMAIL=person@example.com WORKSPACE=company ROLE=owner [CHANGE=yes])'
+  'Usage: npm run member -- person@example.com my-workspace owner [--change-role]   (or: make member EMAIL=person@example.com WORKSPACE=my-workspace ROLE=owner [CHANGE=yes])'
 
 /**
  * Without --change-role an existing different role is left alone, so a typo

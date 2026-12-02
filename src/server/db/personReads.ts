@@ -4,7 +4,7 @@ import type { DatabaseExecutor } from './connection.ts'
 import { record, user, workspace } from './schema/index.ts'
 import { withinDirectoryNames, withinScope } from './workspaceScope.ts'
 import type { WorkspaceScope } from './workspaceScope.ts'
-import { PERSON_DIRECTORY_SLUG } from '../records/personType.ts'
+import { serverInstance } from '../../instance/server/settings.ts'
 import { PERSON_RECORD_TYPE } from '../records/recordTypes.ts'
 
 /**
@@ -25,7 +25,7 @@ export async function listDirectoryPersonLinks(db: DatabaseExecutor): Promise<re
     .select({ id: record.id, archivedAt: record.archivedAt, manager: sql<string | null>`${record.fields} ->> 'manager'` })
     .from(record)
     .innerJoin(workspace, eq(workspace.id, record.workspaceId))
-    .where(and(eq(workspace.slug, PERSON_DIRECTORY_SLUG), eq(record.type, PERSON_RECORD_TYPE)))
+    .where(and(eq(workspace.slug, serverInstance.personDirectory.slug), eq(record.type, PERSON_RECORD_TYPE)))
 
   return rows.map((row) => ({ id: row.id, archived: row.archivedAt !== null, manager: row.manager }))
 }
@@ -152,7 +152,7 @@ export async function listDirectoryPersonNames(db: DatabaseExecutor, scope: Work
     })
     .from(record)
     .innerJoin(workspace, eq(workspace.id, record.workspaceId))
-    .where(and(withinDirectoryNames(scope, PERSON_DIRECTORY_SLUG), eq(record.type, PERSON_RECORD_TYPE), isNull(record.archivedAt)))
+    .where(and(withinDirectoryNames(scope, serverInstance.personDirectory.slug), eq(record.type, PERSON_RECORD_TYPE), isNull(record.archivedAt)))
     .orderBy(asc(record.title), asc(record.id))
     .limit(limit)
 }
@@ -177,7 +177,7 @@ export async function listDirectoryPersonNamesById(db: DatabaseExecutor, scope: 
   return db
     .select({ id: record.id, title: record.title })
     .from(record)
-    .where(and(withinDirectoryNames(scope, PERSON_DIRECTORY_SLUG), eq(record.type, PERSON_RECORD_TYPE), isNull(record.archivedAt), inArray(record.id, [...ids])))
+    .where(and(withinDirectoryNames(scope, serverInstance.personDirectory.slug), eq(record.type, PERSON_RECORD_TYPE), isNull(record.archivedAt), inArray(record.id, [...ids])))
 }
 
 /** Whether a platform account signs in with this address. The address is in lower case, as Better Auth stores it. */

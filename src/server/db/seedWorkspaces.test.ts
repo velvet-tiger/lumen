@@ -4,13 +4,14 @@ import { fileURLToPath } from 'node:url'
 import { inArray } from 'drizzle-orm'
 import { afterAll, beforeAll, describe, expect, it } from 'vitest'
 
+import { serverInstance } from '../../instance/server/settings.ts'
 import { connectTestDatabase } from '../testing/database.ts'
 import type { TestDatabase } from '../testing/database.ts'
 import { workspace } from './schema/index.ts'
-import { SEED_WORKSPACES, seedWorkspaces } from './seedWorkspaces.ts'
+import { seedWorkspaces } from './seedWorkspaces.ts'
 
 const SCRIPT = fileURLToPath(new URL('./seed.ts', import.meta.url))
-const SLUGS = SEED_WORKSPACES.map((seed) => seed.slug)
+const SLUGS = serverInstance.seedWorkspaces.map((seed) => seed.slug)
 
 let database: TestDatabase
 

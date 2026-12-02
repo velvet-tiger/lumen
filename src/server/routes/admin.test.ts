@@ -3,11 +3,11 @@ import type { Hono } from 'hono'
 import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from 'vitest'
 import { z } from 'zod'
 
+import { serverInstance } from '../../instance/server/settings.ts'
 import { createInvitation, findInvitation as findSignInInvitation } from '../auth/invitations.ts'
 import { revokeAccess } from '../auth/revocation.ts'
 import { grantPlatformAdmin } from '../auth/platformAdmins.ts'
 import { invitation, platformAdmin, session, user, workspace, workspaceMember } from '../db/schema/index.ts'
-import { SEED_WORKSPACES } from '../db/seedWorkspaces.ts'
 import { auditEntriesAbout, auditEntriesMentioning, failAuditEntries } from '../testing/audit.ts'
 import type { StoredAuditEntry } from '../testing/audit.ts'
 import { createTestApp, signInWithGoogle, testAuthConfig, uniqueEmail, workspaceClaims } from '../testing/auth.ts'
@@ -642,14 +642,14 @@ describe('the L0 set-up, from the API alone', () => {
     // The test database outlives a run, and `make seed` tests write these
     // slugs too. Start from none of them. Company holds other tests'
     // Persons, which a delete would refuse, so old ones are renamed aside.
-    const slugs = SEED_WORKSPACES.map((seed) => seed.slug)
+    const slugs = serverInstance.seedWorkspaces.map((seed) => seed.slug)
     await database.db
       .update(workspace)
       .set({ slug: sql`${workspace.slug} || '-old-' || replace(${workspace.id}, '-', '')` })
       .where(inArray(workspace.slug, slugs))
 
     // 1. The admin creates Company, Nextrad and Literad, and owns each.
-    for (const seed of SEED_WORKSPACES) {
+    for (const seed of serverInstance.seedWorkspaces) {
       const created = await app.request('/v1/admin/workspaces', as(admin, { method: 'POST', body: { slug: seed.slug, name: seed.name } }))
       expect(created.status, seed.slug).toBe(201)
     }

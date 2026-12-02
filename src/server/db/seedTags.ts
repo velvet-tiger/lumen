@@ -2,23 +2,22 @@ import { randomUUID } from 'node:crypto'
 
 import { eq } from 'drizzle-orm'
 
+import { serverInstance } from '../../instance/server/settings.ts'
 import { recordAuditEntry } from '../audit/record.ts'
 import { drizzleAuditWriter } from './auditWrites.ts'
 import type { Database } from './connection.ts'
 import { tag, workspace } from './schema/index.ts'
-import { SEED_WORKSPACES } from './seedWorkspaces.ts'
 
 /**
- * The starter tags every seeded workspace gets (decision 34), for
- * `make seed`, after the workspaces exist.
+ * The starter tags every seeded workspace gets, for `make seed`, after the
+ * workspaces exist. They are declared in `src/instance/server/settings.ts`
+ * (ADR-0020).
  *
  * A starter tag is matched by name, ignoring case. One that exists, archived
  * or not, is left exactly as it is, and records nothing. Known limit: a
  * starter tag someone renamed no longer matches, so the next seed creates it
  * again under its original name. Archive the new one, or rename it back.
  */
-
-export const STARTER_TAGS = ['HR', 'IT', 'Software engineering', 'Finance', 'Legal', 'Clinical operations', 'Sales and marketing'] as const
 
 export interface TagSeedOutcome {
   readonly slug: string
@@ -36,8 +35,8 @@ export interface TagSeedOutcome {
  */
 export async function seedTags(
   db: Database,
-  slugs: readonly string[] = SEED_WORKSPACES.map((seed) => seed.slug),
-  names: readonly string[] = STARTER_TAGS,
+  slugs: readonly string[] = serverInstance.seedWorkspaces.map((seed) => seed.slug),
+  names: readonly string[] = serverInstance.starterTags,
 ): Promise<readonly TagSeedOutcome[]> {
   const outcomes: TagSeedOutcome[] = []
 

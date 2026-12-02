@@ -87,7 +87,7 @@ invite: migrate ## Invite an address to sign in: make invite EMAIL=person@exampl
 	fi
 	@npm run --silent invite -- "$$EMAIL"
 
-seed: migrate ## Create the Company, Nextrad and Literad workspaces and their starter tags if missing
+seed: migrate ## Create the instance's workspaces and their starter tags if missing
 	@npm run --silent seed
 
 # EMAIL, WORKSPACE, ROLE and CHANGE are read from the shell environment, like invite.
@@ -98,9 +98,9 @@ admin: migrate ## Make an account a platform admin: make admin EMAIL=person@exam
 	fi
 	@npm run --silent admin -- "$$EMAIL"
 
-member: migrate ## Give an account a workspace role: make member EMAIL=... WORKSPACE=company ROLE=owner [CHANGE=yes]
+member: migrate ## Give an account a workspace role: make member EMAIL=... WORKSPACE=my-workspace ROLE=owner [CHANGE=yes]
 	@if [ -z "$$EMAIL" ] || [ -z "$$WORKSPACE" ] || [ -z "$$ROLE" ]; then \
-		echo "Set EMAIL, WORKSPACE and ROLE, for example: make member EMAIL=person@example.com WORKSPACE=company ROLE=owner" >&2; \
+		echo "Set EMAIL, WORKSPACE and ROLE, for example: make member EMAIL=person@example.com WORKSPACE=my-workspace ROLE=owner" >&2; \
 		exit 1; \
 	fi
 	@if [ "$$CHANGE" = yes ]; then \

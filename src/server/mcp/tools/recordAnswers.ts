@@ -1,5 +1,6 @@
 import { z } from 'zod'
 
+import { serverInstance } from '../../../instance/server/settings.ts'
 import { REVISION_SOURCE_MAX_CHARACTERS, REVISION_SOURCES_MAX } from '../../records/provenance.ts'
 import type { RecordIssue } from '../../records/recordRules.ts'
 import type { RecordTypeRegistry } from '../../records/recordTypes.ts'
@@ -43,8 +44,8 @@ const REFUSAL_WORDS: Readonly<Partial<Record<ServiceRefusal, string>>> = {
   unknown_link_kind: 'The source record’s type declares no link of that kind to the target’s type. type_describe lists each type’s links.',
   link_exists: 'These two records are already linked with that kind.',
   self_link: 'A record cannot link to itself.',
-  invalid_owner: 'The owner must be the id of a current Person in Company. records_list with type person finds them, in a workspace where they can be read.',
-  owner_required: 'This type needs an owner_id: the id of a current Person in Company.',
+  invalid_owner: `The owner must be the id of a current Person in ${serverInstance.personDirectory.name}. records_list with type person finds them, in a workspace where they can be read.`,
+  owner_required: `This type needs an owner_id: the id of a current Person in ${serverInstance.personDirectory.name}.`,
   slug_taken: 'Another record of this type in this workspace has that slug. Pass another slug, or change the title.',
   invalid_status: 'That status is not one of the type’s. type_describe lists them.',
   invalid_cursor: 'Pass back a next_cursor from the same list, with the same type and sort.',

@@ -1,6 +1,7 @@
 import { eq } from 'drizzle-orm'
 import { z } from 'zod'
 
+import { serverInstance } from '../../instance/server/settings.ts'
 import type { Actor } from '../actor.ts'
 import type { AuditActor, AuditSurface } from '../audit/events.ts'
 import { recordAuditEntry } from '../audit/record.ts'
@@ -885,6 +886,9 @@ async function grantRole(dependencies: WorkspaceServiceDependencies, input: Gran
   return { kind: 'added', email, workspace: target.slug, role: input.role }
 }
 
+/** The instance's seeded workspaces by name, such as "Company, Nextrad and Literad". */
+const SEEDED_WORKSPACE_NAMES = new Intl.ListFormat('en-AU', { type: 'conjunction' }).format(serverInstance.seedWorkspaces.map((seed) => seed.name))
+
 /** One line for the person running `make member`. */
 export function describeGrantRoleOutcome(outcome: GrantRoleOutcome): string {
   switch (outcome.kind) {
@@ -901,6 +905,6 @@ export function describeGrantRoleOutcome(outcome: GrantRoleOutcome): string {
     case 'no_account':
       return `No account for ${outcome.email}. Invite the address with \`make invite\`, and have them sign in once, first.`
     case 'no_workspace':
-      return `No workspace "${outcome.workspace}". Run \`make seed\` to create Company, Nextrad and Literad.`
+      return `No workspace "${outcome.workspace}". Run \`make seed\` to create ${SEEDED_WORKSPACE_NAMES}.`
   }
 }

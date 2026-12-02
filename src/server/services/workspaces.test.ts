@@ -3,6 +3,7 @@ import { randomUUID } from 'node:crypto'
 import { eq } from 'drizzle-orm'
 import { afterAll, beforeAll, describe, expect, it } from 'vitest'
 
+import { serverInstance } from '../../instance/server/settings.ts'
 import type { WorkspaceChanges } from '../auth/createAuth.ts'
 import { user, workspaceMember } from '../db/schema/index.ts'
 import { createTestAuth, testAuthConfig, uniqueEmail } from '../testing/auth.ts'
@@ -125,5 +126,15 @@ describe('grantRole, for `make member`', () => {
 
     expect((await workspaces.grantRole({ email: uniqueEmail('nobody'), workspaceSlug: target.slug, role: 'viewer', changeRole: false })).kind).toBe('no_account')
     expect((await workspaces.grantRole({ email: person.email, workspaceSlug: 'no-such-workspace', role: 'viewer', changeRole: false })).kind).toBe('no_workspace')
+  })
+
+  it("names the instance's seeded workspaces when the workspace is unknown", () => {
+    const names = new Intl.ListFormat('en-AU', { type: 'conjunction' }).format(serverInstance.seedWorkspaces.map((seed) => seed.name))
+
+    expect(describeGrantRoleOutcome({ kind: 'no_workspace', workspace: 'no-such-workspace' })).toBe(
+      `No workspace "no-such-workspace". Run \`make seed\` to create ${names}.`,
+    )
+    // Literad's instance keeps the message it had before the names moved to the instance.
+    expect(names).toBe('Company, Nextrad and Literad')
   })
 })

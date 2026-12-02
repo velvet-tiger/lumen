@@ -1,5 +1,6 @@
 import { z } from 'zod'
 
+import { serverInstance } from '../../instance/server/settings.ts'
 import type { RecordTypeDefinition } from './recordTypes.ts'
 import { CONTRACTING_ENTITIES } from './vendorType.ts'
 
@@ -28,7 +29,7 @@ const pageFieldsSchema = z
     appliesTo: z
       .enum(CONTRACTING_ENTITIES)
       .optional()
-      .meta({ title: 'Applies to', description: 'For a policy: the legal entity it binds. Literad and Nextrad are separate entities.' }),
+      .meta({ title: 'Applies to', description: serverInstance.contractingEntities.pageFieldDescription }),
   })
   .strict()
   .superRefine((fields, context) => {

@@ -140,11 +140,11 @@ export interface RecordTeam {
   readonly owner: AccountRecordCaller
   readonly editor: AccountRecordCaller
   readonly viewer: AccountRecordCaller
-  /** In Company, the directory workspace, not in `workspace` (plan §3). */
+  /** In the person directory workspace, not in `workspace` (plan §3). */
   readonly person: RecordView
-  /** Company. */
+  /** The person directory workspace. */
   readonly directory: TestWorkspace
-  /** An owner of Company only, to write the team's Persons. */
+  /** An owner of the person directory only, to write the team's Persons. */
   readonly directoryOwner: AccountRecordCaller
 }
 
@@ -160,14 +160,14 @@ export async function createRecordTeam(db: Database, label: string): Promise<Rec
   const owner = await member(db, workspace.id, `${label}-owner`, 'owner')
   const editor = await member(db, workspace.id, `${label}-editor`, 'editor')
   const viewer = await member(db, workspace.id, `${label}-viewer`, 'viewer')
-  // Persons live in Company (plan §3), so the team's Person is written there by a Company owner.
+  // Persons live in the person directory (plan §3), so the team’s Person is written there by its owner.
   const directory = await ensureDirectoryWorkspace(db)
   const directoryOwner = await member(db, directory.id, `${label}-directory-owner`, 'owner')
   const person = okValue(
     await testRecordService(db).create(directoryOwner, directory.slug, {
       type: PERSON_RECORD_TYPE,
       title: 'Alex Example',
-      // Company holds every team's Person, so each one needs its own slug.
+      // The person directory holds every team’s Person, so each one needs its own slug.
       slug: `person-${randomUUID()}`,
       status: 'current',
       body: '',

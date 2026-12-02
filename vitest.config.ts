@@ -2,7 +2,7 @@ import { existsSync } from 'node:fs'
 import { fileURLToPath } from 'node:url'
 
 import react from '@vitejs/plugin-react'
-import { defineConfig } from 'vitest/config'
+import { configDefaults, defineConfig } from 'vitest/config'
 
 /**
  * Integration tests need TEST_DATABASE_URL. Locally it comes from `.env`, with
@@ -34,7 +34,7 @@ export default defineConfig({
         extends: true,
         test: {
           name: 'server',
-          include: ['src/server/**/*.test.ts'],
+          include: ['src/server/**/*.test.ts', 'src/instance/server/**/*.test.ts'],
           environment: 'node',
           // Tests make real round trips to Postgres in Docker. The first file in a
           // worker also creates and migrates a database, which takes a few seconds.
@@ -48,6 +48,7 @@ export default defineConfig({
         test: {
           name: 'web',
           include: ['src/web/**/*.test.ts', 'src/web/**/*.test.tsx', 'src/instance/**/*.test.ts', 'src/instance/**/*.test.tsx'],
+          exclude: [...configDefaults.exclude, 'src/instance/server/**'],
           environment: 'jsdom',
           setupFiles: ['src/web/testing/setup.ts'],
         },

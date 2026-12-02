@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest'
 
+import { serverInstance } from '../../instance/server/settings.ts'
 import { fieldControls } from '../../web/records/fieldControls.ts'
 import { PERSON_PICKER_KEYWORD } from './fieldWidgets.ts'
 import { checkFields, envelopeRefusal } from './recordRules.ts'
@@ -129,6 +130,18 @@ describe('the Vendor type', () => {
       })
       expect(issuesOf({ ...minimal, subProcessors: [{ name: 'Host', url: address }] }), address).toEqual(['fields.subProcessors.0.url'])
     }
+  })
+
+  it('takes its contracting entities and their help text from the instance', () => {
+    expect(describeRecordType(RECORD_TYPES, 'vendor')?.fieldsSchema).toMatchObject({
+      properties: {
+        contractingEntity: {
+          enum: [...serverInstance.contractingEntities.values],
+          description: serverInstance.contractingEntities.vendorFieldDescription,
+        },
+        reviewer: { description: `A current Person in the ${serverInstance.personDirectory.name} workspace.` },
+      },
+    })
   })
 
   it('opens its list soonest renewal first, and shows the contracting entity and the renewal date', () => {

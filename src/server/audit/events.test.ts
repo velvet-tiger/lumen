@@ -5,6 +5,8 @@ import type { Hono } from 'hono'
 import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from 'vitest'
 import { z } from 'zod'
 
+import { serverInstance } from '../../instance/server/settings.ts'
+import type { SeedWorkspace } from '../../instance/server/settings.ts'
 import { createInvitation, findInvitation } from '../auth/invitations.ts'
 import { inviteAddress } from '../auth/inviteAddress.ts'
 import { makePlatformAdmin } from '../auth/makeAdmin.ts'
@@ -12,7 +14,7 @@ import { grantPlatformAdmin } from '../auth/platformAdmins.ts'
 import { reinstateAccess, revokeAccess } from '../auth/revocation.ts'
 import { findWorkspaceBySlug } from '../db/workspaceReads.ts'
 import { invitation, platformAdmin, record, session, tag, user, workspace, workspaceInvitation, workspaceMember } from '../db/schema/index.ts'
-import { SEED_WORKSPACES, seedWorkspaces } from '../db/seedWorkspaces.ts'
+import { seedWorkspaces } from '../db/seedWorkspaces.ts'
 import { createWorkspaceService } from '../services/workspaces.ts'
 import {
   auditEntriesAbout,
@@ -115,6 +117,21 @@ async function roleOf(workspaceId: string, accountId: string): Promise<string | 
     .where(and(eq(workspaceMember.workspaceId, workspaceId), eq(workspaceMember.userId, accountId)))
 
   return row?.role
+}
+
+/**
+ * The last seeded workspace that is not the person directory. The directory
+ * holds the tests' Persons, so a delete there is refused. For Literad's
+ * instance this is Literad, which holds no records.
+ */
+function seededWorkspaceWithNoRecords(): SeedWorkspace {
+  const seed = serverInstance.seedWorkspaces.findLast((candidate) => candidate.slug !== serverInstance.personDirectory.slug)
+
+  if (seed === undefined) {
+    throw new Error('These tests need a seeded workspace besides the person directory')
+  }
+
+  return seed
 }
 
 describe('sign-in', () => {
@@ -246,8 +263,7 @@ describe('the command line', () => {
   it('records a workspace `make seed` creates, and a repeat not at all', async () => {
     // The test database outlives a run, so the seeded workspaces may already
     // exist. Remove one, so this run creates it.
-    // Company holds the tests' Persons, so a delete there is refused. Literad holds no records.
-    const missing = SEED_WORKSPACES[2]
+    const missing = seededWorkspaceWithNoRecords()
     await deleteSeededWorkspace(missing.slug)
 
     await seedWorkspaces(database.db)
@@ -261,7 +277,7 @@ describe('the command line', () => {
       details: { slug: missing.slug, name: missing.name },
     })
 
-    const ids = await Promise.all(SEED_WORKSPACES.map(async (seed) => (await findWorkspaceBySlug(database.db, seed.slug))?.id ?? ''))
+    const ids = await Promise.all(serverInstance.seedWorkspaces.map(async (seed) => (await findWorkspaceBySlug(database.db, seed.slug))?.id ?? ''))
     const before = await Promise.all(ids.map((id) => auditEntriesAbout(database.db, id)))
     await seedWorkspaces(database.db)
     const after = await Promise.all(ids.map((id) => auditEntriesAbout(database.db, id)))
@@ -722,8 +738,7 @@ describe('a change and its audit entry commit together', () => {
   })
 
   it('undoes `make seed` creating a workspace when its entry cannot be written', async () => {
-    // Company holds the tests' Persons, so a delete there is refused. Literad holds no records.
-    const missing = SEED_WORKSPACES[2]
+    const missing = seededWorkspaceWithNoRecords()
     await deleteSeededWorkspace(missing.slug)
     const restore = await failAuditEntries(database.db, { action: 'workspace.created' })
 
