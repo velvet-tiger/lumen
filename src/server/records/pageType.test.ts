@@ -40,8 +40,8 @@ describe('the Page type', () => {
     expect(issuesOf({ kind: 'policy' })).toEqual(['fields.appliesTo'])
     expect(issuesOf({ kind: 'policy', appliesTo: 'both' })).toBe('valid')
     expect(issuesOf({ kind: 'policy', appliesTo: 'parent' })).toEqual(['fields.appliesTo'])
-    expect(issuesOf({ kind: 'guide', appliesTo: 'literad' })).toEqual(['fields.appliesTo'])
-    expect(issuesOf({ appliesTo: 'nextrad' })).toEqual(['fields.appliesTo'])
+    expect(issuesOf({ kind: 'guide', appliesTo: serverInstance.contractingEntities.values[0] })).toEqual(['fields.appliesTo'])
+    expect(issuesOf({ appliesTo: serverInstance.contractingEntities.values.at(-1) })).toEqual(['fields.appliesTo'])
   })
 
   it('links to related pages, and is about projects, systems and vendors', () => {

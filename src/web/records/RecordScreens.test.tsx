@@ -14,7 +14,7 @@ import { formatCalendarDate } from './recordLabels.ts'
  * The record screens with a type that exists only in this test. The
  * Projects section is pointed at it, so the screens can only be using what
  * the types API says: no code anywhere knows `test_widget`. People open in
- * the `company` workspace, as the served rail says.
+ * the `hub` workspace, as the served rail says.
  */
 const widgetRail: ServedSections = {
   ...testRail,
@@ -22,7 +22,7 @@ const widgetRail: ServedSections = {
     section.slug === 'projects'
       ? { ...section, shows: { kind: 'records', recordType: 'test_widget', homeWorkspace: null } }
       : section.slug === 'people'
-        ? { ...section, shows: { kind: 'records', recordType: 'person', homeWorkspace: 'company' } }
+        ? { ...section, shows: { kind: 'records', recordType: 'person', homeWorkspace: 'hub' } }
         : section,
   ),
 }
@@ -117,7 +117,7 @@ function workspaceTag(id: string, name: string, overrides: Record<string, unknow
   return { id, workspaceId: 'ws-1', name, archived: false, records: 0, createdAt: '2026-11-01T00:00:00.000Z', updatedAt: '2026-11-01T00:00:00.000Z', ...overrides }
 }
 
-const alphaTags = [workspaceTag('tag-hr', 'HR', { records: 2 }), workspaceTag('tag-it', 'IT'), workspaceTag('tag-old', 'Old area', { archived: true, records: 1 })]
+const alphaTags = [workspaceTag('tag-hr', 'Gardening', { records: 2 }), workspaceTag('tag-it', 'Catering'), workspaceTag('tag-old', 'Old area', { archived: true, records: 1 })]
 
 function page(records: readonly unknown[], nextCursor: string | null = null) {
   return Response.json({ records, nextCursor })
@@ -282,11 +282,11 @@ describe('the record list', () => {
 describe('tags in the record list', () => {
   it('filters by one tag, archived ones included, and shows each record’s tags', async () => {
     const api = widgetApi()
-    api.on('GET', '/v1/workspaces/alpha/records', () => page([widget({ tags: [{ id: 'tag-hr', name: 'HR', archived: false }, { id: 'tag-old', name: 'Old area', archived: true }] })]))
+    api.on('GET', '/v1/workspaces/alpha/records', () => page([widget({ tags: [{ id: 'tag-hr', name: 'Gardening', archived: false }, { id: 'tag-old', name: 'Old area', archived: true }] })]))
     const { user } = renderApp(fakeSessionSource({ session }), '/w/alpha/projects')
 
     const row = (await screen.findByRole('link', { name: 'First widget' })).closest('tr') as HTMLElement
-    expect(within(row).getByText('HR, Old area')).toBeInTheDocument()
+    expect(within(row).getByText('Gardening, Old area')).toBeInTheDocument()
 
     const filters = within(screen.getByRole('form', { name: 'Filter and sort' }))
     const tagFilter = filters.getByRole('combobox', { name: 'Tag' })
@@ -501,12 +501,12 @@ describe('the record detail', () => {
   it('shows the record’s tags, marking an archived one', async () => {
     const api = widgetApi()
     api.on('GET', '/v1/workspaces/alpha/records/w-1', () =>
-      Response.json({ record: widget({ tags: [{ id: 'tag-hr', name: 'HR', archived: false }, { id: 'tag-old', name: 'Old area', archived: true }] }) }),
+      Response.json({ record: widget({ tags: [{ id: 'tag-hr', name: 'Gardening', archived: false }, { id: 'tag-old', name: 'Old area', archived: true }] }) }),
     )
     renderApp(fakeSessionSource({ session }), '/w/alpha/projects/w-1')
 
     const chips = within(await screen.findByRole('list', { name: 'Tags' }))
-    expect(chips.getAllByRole('listitem').map((item) => item.textContent)).toEqual(['HR', 'Old area (archived)'])
+    expect(chips.getAllByRole('listitem').map((item) => item.textContent)).toEqual(['Gardening', 'Old area (archived)'])
   })
 
   it('archives after confirming, then restores, each naming the revision it saw', async () => {
@@ -560,7 +560,7 @@ describe('creating and editing', () => {
     // Only current tags are offered on a new record.
     const tagPicker = within(screen.getByRole('group', { name: 'Tags (optional)' }))
     expect(tagPicker.queryByRole('checkbox', { name: /Old area/u })).toBeNull()
-    await user.click(tagPicker.getByRole('checkbox', { name: 'HR' }))
+    await user.click(tagPicker.getByRole('checkbox', { name: 'Gardening' }))
     await user.click(screen.getByRole('button', { name: 'Add to aliases' }))
     await user.type(screen.getByRole('textbox', { name: 'Aliases 1' }), 'Gadget')
     await user.click(screen.getByRole('button', { name: 'Add to links' }))
@@ -714,7 +714,7 @@ describe('creating and editing', () => {
 
     const picker = within(await screen.findByRole('group', { name: 'Tags (optional)' }))
     expect(picker.getByRole('checkbox', { name: 'Old area (archived)' })).toBeChecked()
-    expect(picker.getByRole('checkbox', { name: 'HR' })).not.toBeChecked()
+    expect(picker.getByRole('checkbox', { name: 'Gardening' })).not.toBeChecked()
 
     // A save that leaves the tags alone does not send them.
     await user.type(screen.getByRole('textbox', { name: 'Title' }), ' again')
@@ -726,7 +726,7 @@ describe('creating and editing', () => {
     const second = renderApp(fakeSessionSource({ session }), '/w/alpha/projects/w-1/edit')
     const again = within(await screen.findByRole('group', { name: 'Tags (optional)' }))
     await second.user.click(again.getByRole('checkbox', { name: 'Old area (archived)' }))
-    await second.user.click(again.getByRole('checkbox', { name: 'IT' }))
+    await second.user.click(again.getByRole('checkbox', { name: 'Catering' }))
     await second.user.click(screen.getByRole('button', { name: 'Save' }))
 
     await waitFor(() => expect(api.sent('PATCH', '/v1/workspaces/alpha/records/w-1')).toHaveLength(2))
@@ -739,7 +739,7 @@ describe('creating and editing', () => {
     const { user } = renderApp(fakeSessionSource({ session }), '/w/alpha/projects/new')
 
     await user.type(await screen.findByRole('textbox', { name: 'Title' }), 'Tagged')
-    await user.click(within(screen.getByRole('group', { name: 'Tags (optional)' })).getByRole('checkbox', { name: 'IT' }))
+    await user.click(within(screen.getByRole('group', { name: 'Tags (optional)' })).getByRole('checkbox', { name: 'Catering' }))
     await user.click(screen.getByRole('button', { name: 'Save' }))
 
     expect(await screen.findByRole('alert')).toHaveTextContent('One of the tags is not in this workspace’s list, or is archived.')
@@ -885,7 +885,7 @@ describe('the history', () => {
     const api = widgetApi()
     api.on('GET', '/v1/workspaces/alpha/records/w-1/revisions/1', () => Response.json({ revision: fullRevision(1) }))
     api.on('GET', '/v1/workspaces/alpha/records/w-1/revisions/3', () =>
-      Response.json({ revision: fullRevision(3, { title: 'Renamed widget', body: 'Line one\nLine 2', fields: { colour: 'sea_green', retired: 'x' }, tags: [{ id: 'tag-hr', name: 'HR' }] }) }),
+      Response.json({ revision: fullRevision(3, { title: 'Renamed widget', body: 'Line one\nLine 2', fields: { colour: 'sea_green', retired: 'x' }, tags: [{ id: 'tag-hr', name: 'Gardening' }] }) }),
     )
     const { user } = renderApp(fakeSessionSource({ session }), '/w/alpha/projects/w-1')
 
@@ -1081,7 +1081,7 @@ describe('link changes in the history (VEL-581)', () => {
 
   const alpha = { id: 'ws-1', slug: 'alpha', name: 'Alpha' }
   const beta = { id: 'ws-2', slug: 'beta', name: 'Beta' }
-  const company = { id: 'ws-c', slug: 'company', name: 'Company' }
+  const hub = { id: 'ws-c', slug: 'hub', name: 'Hub' }
   const byKey = { kind: 'api_key', accountId: 'account-1', name: 'Editor Person', credential: { name: 'Laptop agent', deleted: false } }
 
   function linkChange(id: string, overrides: Record<string, unknown>) {
@@ -1118,7 +1118,7 @@ describe('link changes in the history (VEL-581)', () => {
                 direction: 'incoming',
                 kind: 'works_on',
                 label: 'People on it',
-                far: { deleted: false, restricted: true, workspace: company, personName: 'Sam Hidden' },
+                far: { deleted: false, restricted: true, workspace: hub, personName: 'Sam Hidden' },
                 provenance: null,
               }),
             ],
@@ -1151,7 +1151,7 @@ describe('link changes in the history (VEL-581)', () => {
 
     // Made from a record the person cannot see: no who, where from, why or from what.
     const third = within(incoming as HTMLElement)
-    expect(third.getByText('Sam Hidden (Company)')).toBeInTheDocument()
+    expect(third.getByText('Sam Hidden (Hub)')).toBeInTheDocument()
     expect(third.getByText('Made from a record you cannot see, so who made it and why are hidden.')).toBeInTheDocument()
     expect(third.queryByText(/^via /u)).toBeNull()
     expect(third.queryByRole('list', { name: 'Sources' })).toBeNull()
@@ -1264,9 +1264,9 @@ describe('a viewer', () => {
 })
 
 describe('the people directory', () => {
-  const companySession: Session = {
+  const hubSession: Session = {
     ...session,
-    workspaces: [...session.workspaces, { id: 'ws-c', slug: 'company', name: 'Company', role: 'editor' }],
+    workspaces: [...session.workspaces, { id: 'ws-c', slug: 'hub', name: 'Hub', role: 'editor' }],
   }
 
   const personType = {
@@ -1298,8 +1298,8 @@ describe('the people directory', () => {
   }
 
   const people = [
-    { id: 'person-1', title: 'Alex Example', workspace: { id: 'ws-c', slug: 'company', name: 'Company' } },
-    { id: 'person-2', title: 'Bea Manager', workspace: { id: 'ws-c', slug: 'company', name: 'Company' } },
+    { id: 'person-1', title: 'Alex Example', workspace: { id: 'ws-c', slug: 'hub', name: 'Hub' } },
+    { id: 'person-2', title: 'Bea Manager', workspace: { id: 'ws-c', slug: 'hub', name: 'Hub' } },
   ]
 
   function alex(overrides: Record<string, unknown> = {}) {
@@ -1313,7 +1313,7 @@ describe('the people directory', () => {
       body: '',
       fields: { email: 'alex@example.com', manager: 'person-2' },
       classification: 'personal_information',
-      // What a Person can be asked about is their tags, from the Company list (decision 39).
+      // What a Person can be asked about is their tags, from the Hub list (decision 39).
       tags: [{ id: 'tag-pg', name: 'Postgres', archived: false }],
       ...overrides,
     })
@@ -1323,10 +1323,10 @@ describe('the people directory', () => {
     return stubApi({
       'GET /v1/record-types/person': () => Response.json(personType),
       'GET /v1/owner-candidates': () => Response.json({ candidates: people }),
-      'GET /v1/workspaces/company/records/person-1': () => Response.json({ record: alex() }),
-      'GET /v1/workspaces/company/records/person-1/links': () => Response.json(noLinks),
+      'GET /v1/workspaces/hub/records/person-1': () => Response.json({ record: alex() }),
+      'GET /v1/workspaces/hub/records/person-1/links': () => Response.json(noLinks),
       'GET /v1/record-types': () => Response.json({ types: [{ name: 'person' }] }),
-      'GET /v1/workspaces/company/tags': () =>
+      'GET /v1/workspaces/hub/tags': () =>
         Response.json({ tags: [workspaceTag('tag-oncall', 'On-call', { workspaceId: 'ws-c' }), workspaceTag('tag-pg', 'Postgres', { workspaceId: 'ws-c', records: 1 })] }),
       'GET /v1/people/person-1': () =>
         Response.json({
@@ -1338,10 +1338,10 @@ describe('the people directory', () => {
     })
   }
 
-  it('points the People section of another workspace to Company, or says who can see it', async () => {
+  it('points the People section of another workspace to Hub, or says who can see it', async () => {
     stubApi({})
-    renderApp(fakeSessionSource({ session: companySession }), '/w/alpha/people')
-    expect(await screen.findByRole('link', { name: 'Open People in Company' })).toHaveAttribute('href', '/w/company/people')
+    renderApp(fakeSessionSource({ session: hubSession }), '/w/alpha/people')
+    expect(await screen.findByRole('link', { name: 'Open People in Hub' })).toHaveAttribute('href', '/w/hub/people')
 
     vi.unstubAllGlobals()
     stubApi({})
@@ -1351,7 +1351,7 @@ describe('the people directory', () => {
 
   it('shows a Person with their tags, manager, account and what they own', async () => {
     peopleApi()
-    renderApp(fakeSessionSource({ session: companySession }), '/w/company/people/person-1')
+    renderApp(fakeSessionSource({ session: hubSession }), '/w/hub/people/person-1')
 
     expect(await screen.findByRole('heading', { level: 1, name: 'Alex Example' })).toBeInTheDocument()
     const fields = within(screen.getByRole('region', { name: 'Fields' }))
@@ -1375,7 +1375,7 @@ describe('the people directory', () => {
         hasAccount: false,
       }),
     )
-    renderApp(fakeSessionSource({ session: companySession }), '/w/company/people/person-1')
+    renderApp(fakeSessionSource({ session: hubSession }), '/w/hub/people/person-1')
 
     const owns = within(await screen.findByRole('region', { name: 'Owns' }))
     expect(await owns.findByText('Loose gadget')).toBeInTheDocument()
@@ -1383,10 +1383,10 @@ describe('the people directory', () => {
     expect(owns.queryByRole('link', { name: 'Loose gadget' })).toBeNull()
   })
 
-  it('creates a Person with the fixed classification, tags from the Company list and a manager', async () => {
+  it('creates a Person with the fixed classification, tags from the Hub list and a manager', async () => {
     const api = peopleApi()
-    api.on('POST', '/v1/workspaces/company/records', () => Response.json({ record: alex() }, { status: 201 }))
-    const { user } = renderApp(fakeSessionSource({ session: companySession }), '/w/company/people/new')
+    api.on('POST', '/v1/workspaces/hub/records', () => Response.json({ record: alex() }, { status: 201 }))
+    const { user } = renderApp(fakeSessionSource({ session: hubSession }), '/w/hub/people/new')
 
     await user.type(await screen.findByRole('textbox', { name: 'Title' }), 'Alex Example')
     expect(screen.queryByRole('combobox', { name: 'Classification' })).toBeNull()
@@ -1398,8 +1398,8 @@ describe('the people directory', () => {
     await user.selectOptions(screen.getByRole('combobox', { name: 'Manager (optional)' }), 'person-2')
     await user.click(screen.getByRole('button', { name: 'Save' }))
 
-    await waitFor(() => expect(api.sent('POST', '/v1/workspaces/company/records')).toHaveLength(1))
-    expect(api.sent('POST', '/v1/workspaces/company/records')[0]?.body).toMatchObject({
+    await waitFor(() => expect(api.sent('POST', '/v1/workspaces/hub/records')).toHaveLength(1))
+    expect(api.sent('POST', '/v1/workspaces/hub/records')[0]?.body).toMatchObject({
       type: 'person',
       title: 'Alex Example',
       classification: 'personal_information',
@@ -1411,7 +1411,7 @@ describe('the people directory', () => {
 
 describe('the links panel', () => {
   const alpha = { id: 'ws-1', slug: 'alpha', name: 'Alpha' }
-  const company = { id: 'ws-c', slug: 'company', name: 'Company' }
+  const hub = { id: 'ws-c', slug: 'hub', name: 'Hub' }
   const beta = { id: 'ws-2', slug: 'beta', name: 'Beta' }
 
   const links = {
@@ -1423,7 +1423,7 @@ describe('the links panel', () => {
         label: 'Owner',
         direction: 'outgoing',
         note: null,
-        far: { restricted: false, id: 'person-1', workspace: company, type: 'person', title: 'Alex Example', status: 'active', archived: false },
+        far: { restricted: false, id: 'person-1', workspace: hub, type: 'person', title: 'Alex Example', status: 'active', archived: false },
       },
       {
         id: 'link-1',
@@ -1464,7 +1464,7 @@ describe('the links panel', () => {
         label: 'People on it',
         direction: 'incoming',
         note: null,
-        far: { restricted: true, workspace: company, personName: 'Sam Hidden' },
+        far: { restricted: true, workspace: hub, personName: 'Sam Hidden' },
       },
     ],
     truncated: false,
@@ -1496,7 +1496,7 @@ describe('the links panel', () => {
     expect(document.body).not.toHaveTextContent('Hidden title')
     expect(document.body.innerHTML).not.toContain('hidden-id')
 
-    const person = panel.getByText('Sam Hidden (Company)')
+    const person = panel.getByText('Sam Hidden (Hub)')
     expect(person.closest('a')).toBeNull()
 
     // Only the links this record makes can be removed here: not the owner, not an incoming link.
@@ -1623,7 +1623,7 @@ describe('the links panel', () => {
     api.on('GET', '/v1/workspaces/alpha/records/w-1/links', () =>
       Response.json({
         ...noLinks,
-        outgoing: [{ ...links.outgoing[0], far: { restricted: false, id: 'person-9', workspace: company, type: 'person', title: 'Former Person', status: 'left', archived: true } }],
+        outgoing: [{ ...links.outgoing[0], far: { restricted: false, id: 'person-9', workspace: hub, type: 'person', title: 'Former Person', status: 'left', archived: true } }],
       }),
     )
     renderApp(fakeSessionSource({ session }), '/w/alpha/projects/w-1')
@@ -1639,25 +1639,25 @@ describe('the links panel', () => {
     const api = widgetApi()
     api.on('GET', '/v1/workspaces/alpha/records/w-1', () => Response.json({ record: widget({ ownerId: 'person-9' }) }))
     api.on('GET', '/v1/workspaces/alpha/records/w-1/links', () =>
-      Response.json({ ...noLinks, outgoing: [{ ...links.outgoing[0], far: { restricted: true, workspace: company, personName: 'Sam Hidden' } }] }),
+      Response.json({ ...noLinks, outgoing: [{ ...links.outgoing[0], far: { restricted: true, workspace: hub, personName: 'Sam Hidden' } }] }),
     )
     renderApp(fakeSessionSource({ session }), '/w/alpha/projects/w-1')
 
     const fields = within(await screen.findByRole('region', { name: 'Fields' }))
     const owner = (await fields.findByText('Owner')).closest('div') as HTMLElement
-    expect(await within(owner).findByText('Sam Hidden (Company)')).toBeInTheDocument()
+    expect(await within(owner).findByText('Sam Hidden (Hub)')).toBeInTheDocument()
   })
 
   it('shows an owner the person cannot see, and who is not a current Person, as a restricted record in its workspace', async () => {
     const api = widgetApi()
     api.on('GET', '/v1/workspaces/alpha/records/w-1', () => Response.json({ record: widget({ ownerId: 'person-9' }) }))
     api.on('GET', '/v1/workspaces/alpha/records/w-1/links', () =>
-      Response.json({ ...noLinks, outgoing: [{ ...links.outgoing[0], far: { restricted: true, workspace: company, personName: null } }] }),
+      Response.json({ ...noLinks, outgoing: [{ ...links.outgoing[0], far: { restricted: true, workspace: hub, personName: null } }] }),
     )
     renderApp(fakeSessionSource({ session }), '/w/alpha/projects/w-1')
 
     const fields = within(await screen.findByRole('region', { name: 'Fields' }))
     const owner = (await fields.findByText('Owner')).closest('div') as HTMLElement
-    expect(await within(owner).findByText('Restricted record in Company')).toBeInTheDocument()
+    expect(await within(owner).findByText('Restricted record in Hub')).toBeInTheDocument()
   })
 })

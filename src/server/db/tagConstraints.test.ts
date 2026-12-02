@@ -97,7 +97,7 @@ describe('the database rules on tags', () => {
   it('refuses a record_tag row joining a record to another workspace’s tag', async () => {
     const t = await createRecordTeam(database.db, 'tagdb-cross')
     const other = await createRecordTeam(database.db, 'tagdb-cross-b')
-    const theirs = await insertTag(other.workspace.id, 'HR')
+    const theirs = await insertTag(other.workspace.id, 'HQ')
     const note = okValue(await testRecordService(database.db).create(t.editor, t.workspace.slug, testNote(t)))
 
     // Either workspace id breaks one of the two composite keys.
@@ -113,10 +113,10 @@ describe('the database rules on tags', () => {
 
   it('refuses deleting a tag a record carries', async () => {
     const t = await createRecordTeam(database.db, 'tagdb-in-use')
-    const hr = await insertTag(t.workspace.id, 'HR')
-    okValue(await testRecordService(database.db).create(t.editor, t.workspace.slug, testNote(t, { tagIds: [hr] })))
+    const hq = await insertTag(t.workspace.id, 'HQ')
+    okValue(await testRecordService(database.db).create(t.editor, t.workspace.slug, testNote(t, { tagIds: [hq] })))
 
-    const refused = await errorOf(() => database.db.delete(tag).where(eq(tag.id, hr)))
+    const refused = await errorOf(() => database.db.delete(tag).where(eq(tag.id, hq)))
 
     expect(refused.constraint).toBe('record_tag_tag_fk')
     expect(['23503', '23001']).toContain(refused.code)
@@ -125,26 +125,26 @@ describe('the database rules on tags', () => {
 
   it('refuses a name with spaces at either end, a blank one, and a case-insensitive duplicate', async () => {
     const t = await createRecordTeam(database.db, 'tagdb-names')
-    await insertTag(t.workspace.id, 'HR')
+    await insertTag(t.workspace.id, 'HQ')
 
-    expect(await errorOf(() => insertTag(t.workspace.id, ' HR'))).toEqual({ code: '23514', constraint: 'tag_name_check' })
+    expect(await errorOf(() => insertTag(t.workspace.id, ' HQ'))).toEqual({ code: '23514', constraint: 'tag_name_check' })
     expect(await errorOf(() => insertTag(t.workspace.id, ''))).toEqual({ code: '23514', constraint: 'tag_name_check' })
     expect(await errorOf(() => insertTag(t.workspace.id, 'x'.repeat(81)))).toEqual({ code: '23514', constraint: 'tag_name_check' })
-    expect(await errorOf(() => insertTag(t.workspace.id, 'hr'))).toEqual({ code: '23505', constraint: 'tag_workspace_id_name_unique' })
+    expect(await errorOf(() => insertTag(t.workspace.id, 'hq'))).toEqual({ code: '23505', constraint: 'tag_workspace_id_name_unique' })
   })
 
   it('removes a record’s record_tag rows when the record is hard-deleted, and keeps the tag', async () => {
     const t = await createRecordTeam(database.db, 'tagdb-cascade')
-    const hr = await insertTag(t.workspace.id, 'HR')
+    const hq = await insertTag(t.workspace.id, 'HQ')
     const records = testRecordService(database.db)
     const admin = await recordCaller(database.db, 'tagdb-admin')
     await grantPlatformAdmin(database.db, admin.actor.account.id)
-    const note = okValue(await records.create(t.editor, t.workspace.slug, testNote(t, { tagIds: [hr] })))
+    const note = okValue(await records.create(t.editor, t.workspace.slug, testNote(t, { tagIds: [hq] })))
     const archived = okValue(await records.archive(t.editor, t.workspace.slug, note.id, { expectedRevision: note.revision }))
 
     expect(await records.hardDelete(admin, note.id, { expectedRevision: archived.revision })).toEqual({ kind: 'ok', value: null })
 
     expect(await database.db.select().from(recordTag).where(eq(recordTag.recordId, note.id))).toEqual([])
-    expect(await database.db.select({ id: tag.id }).from(tag).where(eq(tag.id, hr))).toEqual([{ id: hr }])
+    expect(await database.db.select({ id: tag.id }).from(tag).where(eq(tag.id, hq))).toEqual([{ id: hq }])
   })
 })

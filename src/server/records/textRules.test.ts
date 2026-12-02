@@ -64,7 +64,7 @@ describe('visible names', () => {
   const name = visibleNameSchema(10)
 
   it('refuses zero-width, text-direction and control characters, which Zod’s trim leaves in', () => {
-    for (const hidden of ['H\u200BR', '\u200BHR', 'HR\u202E', 'H\u2060R', 'H\tR', 'HR\u00AD', '\uFEFFHR\u200D', 'H\u034FR', 'H\u3164R', 'HR\uFE0F', 'H\u2028R', 'Sales\u2800and', 'HR\uE000']) {
+    for (const hidden of ['H\u200BR', '\u200BHR', 'HQ\u202E', 'H\u2060R', 'H\tR', 'HQ\u00AD', '\uFEFFHR\u200D', 'H\u034FR', 'H\u3164R', 'HQ\uFE0F', 'H\u2028R', 'Sales\u2800and', 'HQ\uE000']) {
       expect(hasInvisibleCharacter(hidden), JSON.stringify(hidden)).toBe(true)
       expect(name.safeParse(hidden).error?.issues.map((issue) => issue.message), JSON.stringify(hidden)).toContain(INVISIBLE_CHARACTER_MESSAGE)
     }
@@ -73,7 +73,7 @@ describe('visible names', () => {
   it('normalises to NFC and trims, so one look gives one name', () => {
     // "é" written as "e" and a combining accent becomes the single character.
     expect(name.parse('  Caf\u0065\u0301 ')).toBe('Caf\u00E9')
-    expect(hasInvisibleCharacter('Clinical operations')).toBe(false)
+    expect(hasInvisibleCharacter('Catering operations')).toBe(false)
   })
 
   it('makes every space a plain space and collapses runs, so spacing cannot make a second name', () => {

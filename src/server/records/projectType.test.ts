@@ -19,16 +19,16 @@ describe('the Project type', () => {
     expect(checkFields(PROJECT_TYPE, {})).toEqual({ kind: 'valid', fields: {} })
 
     const full = {
-      summary: '  Lumen holds what the company knows about itself.  ',
+      summary: '  Lumen holds what the organisation knows about itself.  ',
       documentationLinks: [
-        { label: 'Repository docs', url: 'https://github.com/literad/lumen/tree/main/docs' },
-        { label: 'Linear project', url: 'http://linear.app/literad/project/lumen' },
+        { label: 'Repository docs', url: 'https://example.com/lumen/tree/main/docs' },
+        { label: 'Linear project', url: 'http://example.com/project/lumen' },
       ],
     }
 
     expect(checkFields(PROJECT_TYPE, full)).toEqual({
       kind: 'valid',
-      fields: { ...full, summary: 'Lumen holds what the company knows about itself.' },
+      fields: { ...full, summary: 'Lumen holds what the organisation knows about itself.' },
     })
   })
 

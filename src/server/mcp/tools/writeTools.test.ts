@@ -15,7 +15,7 @@ import { createTestApp, createTestAuth, noOAuthConnections, noRateLimits, testAp
 import { connectTestDatabase } from '../../testing/database.ts'
 import type { TestDatabase } from '../../testing/database.ts'
 import { silentLogger } from '../../testing/logger.ts'
-import { okValue, recordCaller } from '../../testing/records.ts'
+import { okValue, recordCaller, TEST_CONTRACTING_ENTITY } from '../../testing/records.ts'
 import type { AccountRecordCaller } from '../../testing/records.ts'
 import { addMembership, as, createTestWorkspace, ensureDirectoryWorkspace, signInPerson } from '../../testing/workspaces.ts'
 import type { TestWorkspace } from '../../testing/workspaces.ts'
@@ -125,7 +125,7 @@ async function keyFor(person: AccountRecordCaller, name: string, role: 'editor' 
 /**
  * A person who is editor in `home`, with an editor key and a viewer key.
  * `elsewhere` is a workspace they cannot reach. `owner` is a Person in
- * Company, to own the records.
+ * the person directory, to own the records.
  */
 interface WriteWorld {
   readonly app: Hono
@@ -179,7 +179,7 @@ function vendorArgs(w: WriteWorld, title: string, overrides: Readonly<Record<str
     status: 'active',
     owner_id: w.owner.id,
     body: `# ${title}\n\nWhat we buy from them.`,
-    fields: { contractingEntity: 'nextrad', renewalDate: '2027-07-01' },
+    fields: { contractingEntity: TEST_CONTRACTING_ENTITY, renewalDate: '2027-07-01' },
     classification: 'internal',
     change_summary: `Add ${title} as a vendor`,
     sources: [...SOURCES],
@@ -243,7 +243,7 @@ describe('record_create (VEL-545)', () => {
       archived: false,
       replayed: false,
       owner: { id: w.owner.id, name: w.owner.title },
-      fields: { contractingEntity: 'nextrad', renewalDate: '2027-07-01' },
+      fields: { contractingEntity: TEST_CONTRACTING_ENTITY, renewalDate: '2027-07-01' },
     })
 
     const [revision] = await database.db.select().from(recordRevision).where(eq(recordRevision.recordId, created.id))
@@ -361,7 +361,7 @@ describe('record_update and record_archive (VEL-545)', () => {
         workspace_id: w.home.id,
         record_id: vendor.id,
         expected_revision: 1,
-        fields: { contractingEntity: 'nextrad', renewalDate: '2028-07-01' },
+        fields: { contractingEntity: TEST_CONTRACTING_ENTITY, renewalDate: '2028-07-01' },
         change_summary: 'Record the renewal',
         sources: ['https://example.com/contracts/acme-renewal'],
       }),

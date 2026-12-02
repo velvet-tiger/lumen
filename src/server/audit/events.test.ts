@@ -121,8 +121,8 @@ async function roleOf(workspaceId: string, accountId: string): Promise<string | 
 
 /**
  * The last seeded workspace that is not the person directory. The directory
- * holds the tests' Persons, so a delete there is refused. For Literad's
- * instance this is Literad, which holds no records.
+ * holds the tests' Persons, so a delete there is refused. In the fixture
+ * instance this is South, which holds no records.
  */
 function seededWorkspaceWithNoRecords(): SeedWorkspace {
   const seed = serverInstance.seedWorkspaces.findLast((candidate) => candidate.slug !== serverInstance.personDirectory.slug)

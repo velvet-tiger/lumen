@@ -52,7 +52,7 @@ import {
   workspacesReached,
 } from '../testing/oauth.ts'
 import type { ConnectedClient } from '../testing/oauth.ts'
-import { okValue, recordCaller } from '../testing/records.ts'
+import { okValue, recordCaller, TEST_CONTRACTING_ENTITY } from '../testing/records.ts'
 import { addMembership, as, createTestWorkspace, ensureDirectoryWorkspace, signInPerson } from '../testing/workspaces.ts'
 import type { SignedInPerson, TestWorkspace } from '../testing/workspaces.ts'
 import type { WorkspaceRole } from '../workspaceRole.ts'
@@ -1193,7 +1193,7 @@ describe('signing in from the consent page (VEL-550)', () => {
 })
 
 describe('fix round 2 (VEL-550)', () => {
-  /** A Person in Company to own records, written with the production types. */
+  /** A Person in the person directory to own records, written with the production types. */
   async function ownerPerson(label: string) {
     const directory = await ensureDirectoryWorkspace(database.db)
     const directoryOwner = await recordCaller(database.db, `${label}-directory-owner`)
@@ -1226,7 +1226,7 @@ describe('fix round 2 (VEL-550)', () => {
       status: 'active',
       owner_id: owner.id,
       body: '# Step-up\n\nWhat we buy from them.',
-      fields: { contractingEntity: 'nextrad', renewalDate: '2027-07-01' },
+      fields: { contractingEntity: TEST_CONTRACTING_ENTITY, renewalDate: '2027-07-01' },
       classification: 'internal',
       change_summary: 'Add a vendor after stepping up',
       sources: ['VEL-550'],

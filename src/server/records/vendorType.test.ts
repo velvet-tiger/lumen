@@ -9,7 +9,7 @@ import { RECORD_TYPES } from './registry.ts'
 import { holdsCardNumber, VENDOR_TYPE } from './vendorType.ts'
 
 /** The smallest vendor the type accepts. */
-const minimal = { contractingEntity: 'literad', renewalDate: '2027-07-01' } as const
+const minimal = { contractingEntity: serverInstance.contractingEntities.values[0], renewalDate: '2027-07-01' } as const
 
 function issuesOf(fields: unknown): readonly string[] | 'valid' | 'too_large' {
   const checked = checkFields(VENDOR_TYPE, fields)
@@ -33,7 +33,7 @@ describe('a payment method', () => {
       expect(holdsCardNumber(text), text).toBe(true)
     }
 
-    for (const text of ['Company card', 'Invoice, 30 days', 'Card ending 1234', 'Direct debit from account ending 987654', 'PO 2026-11-30', '123 456 789 012']) {
+    for (const text of ['Corporate card', 'Invoice, 30 days', 'Card ending 1234', 'Direct debit from account ending 987654', 'PO 2026-11-30', '123 456 789 012']) {
       expect(holdsCardNumber(text), text).toBe(false)
     }
 
@@ -89,7 +89,7 @@ describe('the Vendor type', () => {
       contractValue: 1200.5,
       currency: 'AUD',
       billingFrequency: 'monthly',
-      paymentMethod: 'Company card',
+      paymentMethod: 'Corporate card',
       dataLocations: ['Australia', 'Singapore'],
       dueDiligenceStatus: 'approved_with_conditions',
       riskRating: 'medium',

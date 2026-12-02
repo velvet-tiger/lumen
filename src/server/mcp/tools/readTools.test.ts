@@ -14,7 +14,7 @@ import { createTestApp, testApiKeyService, uniqueEmail } from '../../testing/aut
 import { connectTestDatabase } from '../../testing/database.ts'
 import type { TestDatabase } from '../../testing/database.ts'
 import { silentLogger } from '../../testing/logger.ts'
-import { okValue, recordCaller } from '../../testing/records.ts'
+import { okValue, recordCaller, TEST_CONTRACTING_ENTITY } from '../../testing/records.ts'
 import type { AccountRecordCaller } from '../../testing/records.ts'
 import { addMembership, createTestWorkspace, ensureDirectoryWorkspace } from '../../testing/workspaces.ts'
 import type { TestWorkspace } from '../../testing/workspaces.ts'
@@ -177,7 +177,7 @@ async function keyFor(person: AccountRecordCaller, role: 'editor' | 'viewer'): P
 /**
  * A person who is editor in `home` and viewer in `second`, with an editor key
  * and a viewer key. `elsewhere` is a workspace they cannot reach, with an
- * editor of its own. The owner of every record is a Person in Company, which
+ * editor of its own. The owner of every record is a Person in the person directory, which
  * the person is not in.
  */
 interface ReadWorld {
@@ -188,7 +188,7 @@ interface ReadWorld {
   readonly person: AccountRecordCaller
   readonly elsewhereEditor: AccountRecordCaller
   readonly owner: RecordView
-  /** Company, where `owner` lives, and an owner of it. */
+  /** The person directory, where `owner` lives, and an owner of it. */
   readonly directory: TestWorkspace
   readonly directoryOwner: AccountRecordCaller
   readonly editorKey: string
@@ -241,7 +241,7 @@ function vendor(w: ReadWorld, title: string): CreateRecordInput {
     status: 'active',
     ownerId: w.owner.id,
     body: `# ${title}\n\nWhat we buy from them.`,
-    fields: { contractingEntity: 'nextrad', renewalDate: '2027-07-01' },
+    fields: { contractingEntity: TEST_CONTRACTING_ENTITY, renewalDate: '2027-07-01' },
     classification: 'internal',
   }
 }
@@ -343,7 +343,7 @@ describe('records_list (VEL-544)', () => {
         tags: [],
         review_by: acme.reviewBy,
         archived: false,
-        columns: { contractingEntity: 'nextrad', renewalDate: '2027-07-01' },
+        columns: { contractingEntity: TEST_CONTRACTING_ENTITY, renewalDate: '2027-07-01' },
       },
     ])
     expect(found.next_cursor).toBeNull()
@@ -390,7 +390,7 @@ describe('records_list (VEL-544)', () => {
   it('filters by a tag’s name, ignoring case, archived tags too, and refuses a name with no tag (VEL-544)', async () => {
     const w = await world('mcpread-tag')
     const tagService = createTagService({ db: database.db, registry: RECORD_TYPES, logger: silentLogger, now: () => new Date() })
-    const tagged = await tagService.create(w.person, w.home.slug, { name: 'Software engineering' })
+    const tagged = await tagService.create(w.person, w.home.slug, { name: 'Surveying' })
     const old = await tagService.create(w.person, w.home.slug, { name: 'Old area' })
 
     if (tagged.kind !== 'ok' || old.kind !== 'ok') {
@@ -403,11 +403,11 @@ describe('records_list (VEL-544)', () => {
     const byTag = async (tag: string) =>
       listAnswerSchema.parse(await answer(w.app, w.viewerKey, 'records_list', { workspace_id: w.home.id, type: 'vendor', tag })).records
 
-    expect((await byTag('SOFTWARE engineering')).map((row) => row.id)).toEqual([hosting.id])
+    expect((await byTag('SURVEYING')).map((row) => row.id)).toEqual([hosting.id])
     expect((await byTag('old area')).map((row) => row.id)).toEqual([hosting.id])
-    expect((await byTag('old area'))[0]?.tags).toEqual(['Old area', 'Software engineering'])
-    expect(await refusal(w.app, w.viewerKey, 'records_list', { workspace_id: w.home.id, type: 'vendor', tag: 'Finance' })).toBe(
-      'tag_invalid: This workspace has no tag with that name. Tag names match ignoring case. tag: No tag named "Finance" in this workspace',
+    expect((await byTag('old area'))[0]?.tags).toEqual(['Old area', 'Surveying'])
+    expect(await refusal(w.app, w.viewerKey, 'records_list', { workspace_id: w.home.id, type: 'vendor', tag: 'Fleet' })).toBe(
+      'tag_invalid: This workspace has no tag with that name. Tag names match ignoring case. tag: No tag named "Fleet" in this workspace',
     )
   })
 })
@@ -416,10 +416,10 @@ describe('owner names in records_list and record_get (VEL-544)', () => {
   it('name an archived owner only for a credential that can read the Person, the same in both tools', async () => {
     const w = await world('mcpread-owner')
     const hosted = await createIn(w.person, w.home, vendor(w, 'Acme Hosting'))
-    // A second person who is also in Company, so they can read the owner's record.
-    const companyMember = await member(w.home, 'mcpread-owner-company', 'viewer')
-    await addMembership(database.db, w.directory.id, companyMember.actor.account.id, 'viewer')
-    const companyKey = await keyFor(companyMember, 'viewer')
+    // A second person who is also in the person directory, so they can read the owner's record.
+    const directoryMember = await member(w.home, 'mcpread-owner-directory', 'viewer')
+    await addMembership(database.db, w.directory.id, directoryMember.actor.account.id, 'viewer')
+    const directoryKey = await keyFor(directoryMember, 'viewer')
     const ownerIn = async (secret: string) => {
       const listed = listAnswerSchema.parse(await answer(w.app, secret, 'records_list', { workspace_id: w.home.id, type: 'vendor' })).records[0]?.owner
       const got = getAnswerSchema.parse(await answer(w.app, secret, 'record_get', { workspace_id: w.home.id, record_id: hosted.id })).owner
@@ -429,13 +429,13 @@ describe('owner names in records_list and record_get (VEL-544)', () => {
     }
 
     expect(await ownerIn(w.viewerKey)).toEqual({ id: w.owner.id, name: w.owner.title })
-    expect(await ownerIn(companyKey)).toEqual({ id: w.owner.id, name: w.owner.title })
+    expect(await ownerIn(directoryKey)).toEqual({ id: w.owner.id, name: w.owner.title })
 
     okValue(await records().archive(w.directoryOwner, w.directory.slug, w.owner.id, { expectedRevision: w.owner.revision }))
 
-    // Outside Company only a current Person's name may be seen (decision 31).
+    // Outside the person directory only a current Person's name may be seen (decision 31).
     expect(await ownerIn(w.viewerKey)).toEqual({ id: w.owner.id, name: null })
-    expect(await ownerIn(companyKey)).toEqual({ id: w.owner.id, name: w.owner.title })
+    expect(await ownerIn(directoryKey)).toEqual({ id: w.owner.id, name: w.owner.title })
   })
 })
 
@@ -495,12 +495,12 @@ describe('record_get (VEL-544)', () => {
       revision: 1,
       archived: false,
       body: hosted.body,
-      fields: { contractingEntity: 'nextrad', renewalDate: '2027-07-01' },
-      // The owner is in Company, which the key cannot reach: a current Person's name is still shown (decision 31).
+      fields: { contractingEntity: TEST_CONTRACTING_ENTITY, renewalDate: '2027-07-01' },
+      // The owner is in the person directory, which the key cannot reach: a current Person's name is still shown (decision 31).
       owner: { id: w.owner.id, name: w.owner.title },
     })
     expect(got.links).toEqual([
-      { label: 'Owner', kind: 'owned_by', direction: 'out', derived: true, records: [{ restricted: true, workspace_id: w.owner.workspaceId, workspace_name: 'Company', person_name: w.owner.title }] },
+      { label: 'Owner', kind: 'owned_by', direction: 'out', derived: true, records: [{ restricted: true, workspace_id: w.owner.workspaceId, workspace_name: w.directory.name, person_name: w.owner.title }] },
       {
         label: 'Hosts',
         kind: 'hosted_on',

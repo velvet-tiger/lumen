@@ -211,7 +211,7 @@ describe('statuses a type hides from its list', () => {
 })
 
 describe('a Person field on another type', () => {
-  it('must name a current Person in Company, on create and on a change', async () => {
+  it('must name a current Person in the person directory, on create and on a change', async () => {
     const t = await team('person-field')
     const records = testRecordService(database.db)
 

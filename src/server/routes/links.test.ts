@@ -5,6 +5,7 @@ import type { Hono } from 'hono'
 import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from 'vitest'
 import { z } from 'zod'
 
+import { serverInstance } from '../../instance/server/settings.ts'
 import { RECORD_LINK_NOTE_MAX_CHARACTERS, recordLinkChange, REVISION_SOURCE_MAX_CHARACTERS, REVISION_SOURCES_MAX, REVISION_SUMMARY_MAX_CHARACTERS } from '../db/schema/index.ts'
 import { createTestApp, noRateLimits, testAuthConfig } from '../testing/auth.ts'
 import { connectTestDatabase } from '../testing/database.ts'
@@ -313,10 +314,10 @@ describe('a far end the caller cannot see, through the API', () => {
 
     const parsed = linksSchema.parse(JSON.parse(text))
     const ends = [...parsed.outgoing, ...parsed.incoming]
-    // The owner, in Company, and both links: each restricted, with its workspace. The owner is a
+    // The owner, in the person directory, and both links: each restricted, with its workspace. The owner is a
     // current Person, so their name shows too (decision 22); the other records carry nothing more.
     expect(ends.map((link) => link.far)).toEqual([
-      { restricted: true, workspace: expect.objectContaining({ slug: 'company' }), personName: 'Owner link-leak' },
+      { restricted: true, workspace: expect.objectContaining({ slug: serverInstance.personDirectory.slug }), personName: 'Owner link-leak' },
       { restricted: true, workspace: { id: w.other.id, slug: w.other.slug, name: w.other.name }, personName: null },
       { restricted: true, workspace: { id: w.other.id, slug: w.other.slug, name: w.other.name }, personName: null },
     ])

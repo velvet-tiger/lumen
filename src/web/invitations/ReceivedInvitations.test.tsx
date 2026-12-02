@@ -13,13 +13,13 @@ const newcomer: Session = {
   platformAdmin: false,
 }
 
-const joined: Session = { ...newcomer, workspaces: [{ id: 'ws-1', slug: 'nextrad', name: 'Nextrad', role: 'editor' }] }
+const joined: Session = { ...newcomer, workspaces: [{ id: 'ws-1', slug: 'westfield', name: 'Westfield', role: 'editor' }] }
 
 const invitation = {
   id: 'inv-1',
   role: 'editor',
   expiresAt: '2099-01-01T00:00:00.000Z',
-  workspace: { id: 'ws-1', slug: 'nextrad', name: 'Nextrad' },
+  workspace: { id: 'ws-1', slug: 'westfield', name: 'Westfield' },
 }
 
 afterEach(() => {
@@ -36,14 +36,14 @@ describe('invitations for the person invited', () => {
     const { user, router } = renderApp(source, '/')
 
     expect(await screen.findByRole('heading', { name: 'You are not in any workspace yet' })).toBeInTheDocument()
-    expect(await screen.findByText('Nextrad')).toBeInTheDocument()
+    expect(await screen.findByText('Westfield')).toBeInTheDocument()
 
     // The session read after accepting has the new workspace in it.
     source.getSession.mockImplementation(() => Promise.resolve({ kind: 'signedIn', session: joined }))
-    await user.click(screen.getByRole('button', { name: 'Accept the invitation to Nextrad' }))
+    await user.click(screen.getByRole('button', { name: 'Accept the invitation to Westfield' }))
 
-    expect(await screen.findByRole('heading', { level: 1, name: 'Handbook in Nextrad' })).toBeInTheDocument()
-    expect(router.state.location.pathname).toBe('/w/nextrad/handbook')
+    expect(await screen.findByRole('heading', { level: 1, name: 'Handbook in Westfield' })).toBeInTheDocument()
+    expect(router.state.location.pathname).toBe('/w/westfield/handbook')
     expect(api.sent('POST', '/v1/invitations/inv-1/accept')).toHaveLength(1)
   })
 
@@ -58,9 +58,9 @@ describe('invitations for the person invited', () => {
     })
     const { user } = renderApp(fakeSessionSource({ session: newcomer }), '/')
 
-    await user.click(await screen.findByRole('button', { name: 'Decline the invitation to Nextrad' }))
+    await user.click(await screen.findByRole('button', { name: 'Decline the invitation to Westfield' }))
 
-    expect(await screen.findByRole('status')).toHaveTextContent('Declined the invitation to Nextrad.')
+    expect(await screen.findByRole('status')).toHaveTextContent('Declined the invitation to Westfield.')
     expect(await screen.findByText('You have no invitations waiting.')).toBeInTheDocument()
     expect(api.sent('POST', '/v1/invitations/inv-1/decline')).toHaveLength(1)
   })
@@ -77,7 +77,7 @@ describe('invitations for the person invited', () => {
     })
     const { user } = renderApp(fakeSessionSource({ session: newcomer }), '/')
 
-    await user.click(await screen.findByRole('button', { name: 'Accept the invitation to Nextrad' }))
+    await user.click(await screen.findByRole('button', { name: 'Accept the invitation to Westfield' }))
 
     expect(await screen.findByRole('alert')).toHaveTextContent('Lumen could not find that.')
     expect(await screen.findByText('You have no invitations waiting.')).toBeInTheDocument()
@@ -91,11 +91,11 @@ describe('invitations for the person invited', () => {
     const source = fakeSessionSource({ session: newcomer })
     const { user } = renderApp(source, '/')
 
-    const accept = await screen.findByRole('button', { name: 'Accept the invitation to Nextrad' })
+    const accept = await screen.findByRole('button', { name: 'Accept the invitation to Westfield' })
     source.getSession.mockImplementation(() => Promise.reject(new Error('the API is down')))
     await user.click(accept)
 
-    expect(await screen.findByRole('alert')).toHaveTextContent('You joined Nextrad, but Lumen could not reload your session: the API is down')
+    expect(await screen.findByRole('alert')).toHaveTextContent('You joined Westfield, but Lumen could not reload your session: the API is down')
     expect(screen.getByRole('heading', { name: 'You are not in any workspace yet' })).toBeInTheDocument()
   })
 
@@ -107,7 +107,7 @@ describe('invitations for the person invited', () => {
     const source = fakeSessionSource({ session: newcomer })
     const { user } = renderApp(source, '/')
 
-    const accept = await screen.findByRole('button', { name: 'Accept the invitation to Nextrad' })
+    const accept = await screen.findByRole('button', { name: 'Accept the invitation to Westfield' })
     const readsBefore = source.getSession.mock.calls.length
     let answerRefresh: (lookup: SessionLookup) => void = () => undefined
     source.getSession.mockImplementation(
@@ -129,22 +129,22 @@ describe('invitations for the person invited', () => {
     })
 
     expect(screen.getByRole('heading', { level: 1, name: 'You have signed out' })).toBeInTheDocument()
-    expect(screen.queryByRole('heading', { level: 1, name: 'Handbook in Nextrad' })).not.toBeInTheDocument()
+    expect(screen.queryByRole('heading', { level: 1, name: 'Handbook in Westfield' })).not.toBeInTheDocument()
   })
 
   it('are reachable from the account menu', async () => {
     stubApi({ 'GET /v1/invitations': () => Response.json({ invitations: [] }) })
-    const { user } = renderApp(fakeSessionSource({ session: joined }), '/w/nextrad/handbook')
+    const { user } = renderApp(fakeSessionSource({ session: joined }), '/w/westfield/handbook')
 
     await user.click(await screen.findByRole('button', { name: 'Account menu for New Person' }))
     await user.click(within(await screen.findByRole('menu')).getByRole('menuitem', { name: 'Your invitations' }))
 
     expect(await screen.findByRole('heading', { level: 1, name: 'Invitations' })).toBeInTheDocument()
     expect(await screen.findByText('You have no invitations waiting.')).toBeInTheDocument()
-    expect(screen.getByRole('navigation', { name: 'Nextrad sections' })).toBeInTheDocument()
+    expect(screen.getByRole('navigation', { name: 'Westfield sections' })).toBeInTheDocument()
     expect(screen.queryByRole('link', { name: `Back to ${brand.name}` })).not.toBeInTheDocument()
 
-    await user.click(within(screen.getByRole('navigation', { name: 'Nextrad sections' })).getByRole('link', { name: 'Handbook' }))
-    expect(await screen.findByRole('heading', { level: 1, name: 'Handbook in Nextrad' })).toBeInTheDocument()
+    await user.click(within(screen.getByRole('navigation', { name: 'Westfield sections' })).getByRole('link', { name: 'Handbook' }))
+    expect(await screen.findByRole('heading', { level: 1, name: 'Handbook in Westfield' })).toBeInTheDocument()
   })
 })

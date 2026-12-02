@@ -434,7 +434,7 @@ describe('archiving and deleting a linked record', () => {
     const w = await linkWorld('links-hard-delete')
     const admin = await recordCaller(database.db, 'links-hard-delete-admin')
     await grantPlatformAdmin(database.db, admin.actor.account.id)
-    // A Person in Company is a target only for someone who can see Company.
+    // A Person in the person directory is a target only for someone who can see the person directory.
     await addMembership(database.db, w.t.directory.id, w.otherOwner.actor.account.id, 'viewer')
     okValue(await links().create(w.crossEditor, w.t.workspace.slug, w.noteA.id, { targetId: w.noteB.id, kind: 'relates_to' }))
     okValue(await links().create(w.otherOwner, w.other.slug, w.noteB.id, { targetId: w.t.person.id, kind: 'about' }))
@@ -545,7 +545,7 @@ describe('archiving and deleting a linked record', () => {
 describe('owner links', () => {
   it('shows a record’s owner as a derived owned_by link, and a Person’s records as derived links back', async () => {
     const w = await linkWorld('links-owner')
-    // A Company viewer who is also in A sees the owner by name.
+    // A viewer of the person directory who is also in A sees the owner by name.
     await addMembership(database.db, w.t.directory.id, w.t.editor.actor.account.id, 'viewer')
 
     const fromNote = okValue(await links().listForRecord(w.t.editor, w.t.workspace.slug, w.noteA.id))
@@ -619,7 +619,7 @@ describe('a far end the caller cannot see', () => {
     }
 
     const ends = [...value.outgoing, ...value.incoming].map((link) => link.far)
-    // The owner (in Company), the outgoing link and the incoming link: all three are restricted.
+    // The owner (in the person directory), the outgoing link and the incoming link: all three are restricted.
     expect(ends).toHaveLength(3)
 
     for (const far of ends) {
@@ -635,7 +635,7 @@ describe('a far end the caller cannot see', () => {
     expect(stored(value.outgoing)).toMatchObject([{ id: expect.any(String), note: 'Visible note on A' }])
   })
 
-  it('does not name an archived Person to someone outside Company, as owner candidates leave them out', async () => {
+  it('does not name an archived Person to someone outside the person directory, as owner candidates leave them out', async () => {
     const w = await linkWorld('links-leak-archived-person')
     okValue(await records().archive(w.t.directoryOwner, w.t.directory.slug, w.t.person.id, { expectedRevision: w.t.person.revision }))
     const { json, value } = await serialisedLinks(w, w.noteA.id)
@@ -647,17 +647,17 @@ describe('a far end the caller cannot see', () => {
     ])
   })
 
-  it('names only Persons: another record in Company stays a plain restricted record', async () => {
-    const w = await linkWorld('links-leak-company-note')
-    // A Company owner who can see A links a Company note to A's note, so A's viewer sees it come in.
-    // Company is shared by every test, so the note needs its own slug.
+  it('names only Persons: another record in the person directory stays a plain restricted record', async () => {
+    const w = await linkWorld('links-leak-directory-note')
+    // An owner of the person directory who can see A links a note in the person directory to A's note, so A's viewer sees it come in.
+    // The person directory is shared by every test, so the note needs its own slug.
     await addMembership(database.db, w.t.workspace.id, w.t.directoryOwner.actor.account.id, 'viewer')
-    const companyNote = okValue(await records().create(w.t.directoryOwner, w.t.directory.slug, testNote(w.t, { title: 'Company-only note', slug: `company-note-${randomUUID()}` })))
-    okValue(await links().create(w.t.directoryOwner, w.t.directory.slug, companyNote.id, { targetId: w.noteA.id, kind: 'relates_to' }))
+    const directoryNote = okValue(await records().create(w.t.directoryOwner, w.t.directory.slug, testNote(w.t, { title: 'Directory-only note', slug: `directory-note-${randomUUID()}` })))
+    okValue(await links().create(w.t.directoryOwner, w.t.directory.slug, directoryNote.id, { targetId: w.noteA.id, kind: 'relates_to' }))
     const { json, value } = await serialisedLinks(w, w.noteA.id)
 
-    expect(json).not.toContain('Company-only note')
-    expect(json).not.toContain(companyNote.id)
+    expect(json).not.toContain('Directory-only note')
+    expect(json).not.toContain(directoryNote.id)
     expect(stored(value.incoming).map((link) => link.far)).toEqual([
       { restricted: true, workspace: { id: w.t.directory.id, slug: w.t.directory.slug, name: w.t.directory.name }, personName: null },
     ])

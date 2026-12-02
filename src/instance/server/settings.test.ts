@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest'
 
+import { describeGrantRoleOutcome } from '../../server/services/workspaces.ts'
 import { parseServerInstanceSettings, serverInstance } from './settings.ts'
 
 // A fixture instance, not Literad's, so an adopter's own settings pass too.
@@ -84,5 +85,11 @@ describe("Literad's instance", () => {
     expect(serverInstance.personDirectory).toEqual({ slug: 'company', name: 'Company' })
     expect(serverInstance.seedWorkspaces.map((seed) => seed.slug)).toEqual(['company', 'nextrad', 'literad'])
     expect(serverInstance.contractingEntities.values).toEqual(['literad', 'nextrad', 'both'])
+  })
+
+  it('keeps the message `make member` gave for an unknown workspace before the names moved to the instance', () => {
+    expect(describeGrantRoleOutcome({ kind: 'no_workspace', workspace: 'no-such-workspace' })).toBe(
+      'No workspace "no-such-workspace". Run `make seed` to create Company, Nextrad and Literad.',
+    )
   })
 })

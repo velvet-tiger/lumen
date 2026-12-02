@@ -9,6 +9,7 @@ import { session, user } from '../db/schema/index.ts'
 import { FROM_COMMAND_LINE, testAuthConfig, uniqueEmail } from '../testing/auth.ts'
 import { connectTestDatabase } from '../testing/database.ts'
 import type { TestDatabase } from '../testing/database.ts'
+import { FIXTURE_INSTANCE_NODE_ARGUMENTS } from '../testing/fixtureInstance/nodeArguments.ts'
 import { createInvitation, createInvitationLookup, deleteUnusedInvitation, findInvitation } from './invitations.ts'
 import { inviteAddress } from './inviteAddress.ts'
 import { reinstateAccess, revokeAccess } from './revocation.ts'
@@ -43,7 +44,7 @@ function run(script: string, args: readonly string[]): Promise<{ readonly code: 
   const path = fileURLToPath(new URL(script, import.meta.url))
 
   return new Promise((resolve, reject) => {
-    const child = spawn(process.execPath, [path, ...args], { env: { DATABASE_URL: database.url, LOG_LEVEL: 'error', AUTH_ALLOWED_DOMAINS: testAuthConfig.allowedDomains.join(',') } })
+    const child = spawn(process.execPath, [...FIXTURE_INSTANCE_NODE_ARGUMENTS, path, ...args], { env: { DATABASE_URL: database.url, LOG_LEVEL: 'error', AUTH_ALLOWED_DOMAINS: testAuthConfig.allowedDomains.join(',') } })
     let stdout = ''
     let stderr = ''
     child.stdout.on('data', (chunk: Buffer) => (stdout += chunk.toString()))

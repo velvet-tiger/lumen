@@ -6,8 +6,8 @@ import type { Session } from '../session/session.ts'
 import { stubApi } from '../testing/fakeApi.ts'
 import { fakeSessionSource, renderApp } from '../testing/renderApp.tsx'
 
-// Deliberately not the decided workspaces (Company, Nextrad, Literad), so a
-// test cannot pass by accident against real names.
+// Deliberately not any instance's workspaces, so a test cannot pass by
+// accident against real names.
 const session: Session = {
   account: { name: 'Test Person', email: 'test.person@example.invalid' },
   workspaces: [
@@ -126,7 +126,7 @@ describe('the app shell', () => {
 
   it.each([
     ['a workspace that does not exist', '/w/nowhere/handbook'],
-    ['a workspace outside the session', '/w/company/handbook'],
+    ['a workspace outside the session', '/w/elsewhere/handbook'],
     ['an unknown section', '/w/alpha/invoices'],
     ['a path outside the app', '/no/such/page'],
   ])('shows not found for %s', async (_case, path) => {

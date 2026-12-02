@@ -32,7 +32,7 @@ function tag(id: string, name: string, overrides: Record<string, unknown> = {}) 
   return { id, workspaceId: 'ws-1', name, archived: false, records: 0, createdAt: '2026-11-01T00:00:00.000Z', updatedAt: '2026-11-01T00:00:00.000Z', ...overrides }
 }
 
-const tags = [tag('tag-hr', 'HR', { records: 3 }), tag('tag-it', 'IT'), tag('tag-old', 'Old area', { archived: true, records: 1 })]
+const tags = [tag('tag-hr', 'Gardening', { records: 3 }), tag('tag-it', 'Catering'), tag('tag-old', 'Old area', { archived: true, records: 1 })]
 
 function ownerApi() {
   return stubApi({
@@ -258,7 +258,7 @@ describe('workspace settings, for a viewer', () => {
     renderApp(fakeSessionSource({ session }), '/w/beta/settings')
 
     const panel = within(await screen.findByRole('region', { name: 'Tags' }))
-    expect(await panel.findByText('HR')).toBeInTheDocument()
+    expect(await panel.findByText('Gardening')).toBeInTheDocument()
     expect(panel.getByText(/Only an editor or owner of this workspace can change this list\./u)).toBeInTheDocument()
     expect(panel.queryByRole('textbox')).toBeNull()
     expect(panel.queryByRole('button')).toBeNull()
@@ -280,10 +280,10 @@ describe('workspace tags, for an editor', () => {
     renderApp(fakeSessionSource({ session: editorSession }), '/w/alpha/settings')
 
     const panel = within(await screen.findByRole('region', { name: 'Tags' }))
-    const hrRow = (await panel.findByText('HR')).closest('tr') as HTMLElement
+    const hrRow = (await panel.findByText('Gardening')).closest('tr') as HTMLElement
     expect(within(hrRow).getByText('3')).toBeInTheDocument()
-    expect(within(hrRow).queryByRole('button', { name: 'Delete HR' })).toBeNull()
-    expect(within(panel.getByText('IT').closest('tr') as HTMLElement).getByRole('button', { name: 'Delete IT' })).toBeInTheDocument()
+    expect(within(hrRow).queryByRole('button', { name: 'Delete Gardening' })).toBeNull()
+    expect(within(panel.getByText('Catering').closest('tr') as HTMLElement).getByRole('button', { name: 'Delete Catering' })).toBeInTheDocument()
     const oldRow = panel.getByText('Old area').closest('tr') as HTMLElement
     expect(within(oldRow).getByText('Archived')).toBeInTheDocument()
     expect(within(oldRow).getByRole('button', { name: 'Restore Old area' })).toBeInTheDocument()
@@ -293,35 +293,35 @@ describe('workspace tags, for an editor', () => {
 
   it('adds, renames, archives and deletes a tag, reading the list again after each', async () => {
     const api = editorApi()
-    api.on('POST', '/v1/workspaces/alpha/tags', () => Response.json({ tag: tag('tag-new', 'Legal') }, { status: 201 }))
+    api.on('POST', '/v1/workspaces/alpha/tags', () => Response.json({ tag: tag('tag-new', 'Archives') }, { status: 201 }))
     api.on('PATCH', '/v1/workspaces/alpha/tags/tag-it', () => Response.json({ tag: tag('tag-it', 'Technology') }))
-    api.on('POST', '/v1/workspaces/alpha/tags/tag-hr/archive', () => Response.json({ tag: tag('tag-hr', 'HR', { archived: true, records: 3 }) }))
+    api.on('POST', '/v1/workspaces/alpha/tags/tag-hr/archive', () => Response.json({ tag: tag('tag-hr', 'Gardening', { archived: true, records: 3 }) }))
     api.on('DELETE', '/v1/workspaces/alpha/tags/tag-it', () => noContent())
     const { user } = renderApp(fakeSessionSource({ session: editorSession }), '/w/alpha/settings')
     const panel = within(await screen.findByRole('region', { name: 'Tags' }))
 
-    await user.type(await panel.findByRole('textbox', { name: 'New tag' }), 'Legal')
+    await user.type(await panel.findByRole('textbox', { name: 'New tag' }), 'Archives')
     await user.click(panel.getByRole('button', { name: 'Add tag' }))
-    expect(await screen.findByRole('status')).toHaveTextContent('Added the tag Legal.')
-    expect(api.sent('POST', '/v1/workspaces/alpha/tags').map((request) => request.body)).toEqual([{ name: 'Legal' }])
+    expect(await screen.findByRole('status')).toHaveTextContent('Added the tag Archives.')
+    expect(api.sent('POST', '/v1/workspaces/alpha/tags').map((request) => request.body)).toEqual([{ name: 'Archives' }])
     expect(panel.getByRole('textbox', { name: 'New tag' })).toHaveValue('')
 
-    await user.click(panel.getByRole('button', { name: 'Rename IT' }))
-    const name = panel.getByRole('textbox', { name: 'New name for IT' })
+    await user.click(panel.getByRole('button', { name: 'Rename Catering' }))
+    const name = panel.getByRole('textbox', { name: 'New name for Catering' })
     await user.clear(name)
     await user.type(name, 'Technology')
     await user.click(panel.getByRole('button', { name: 'Save' }))
-    expect(await screen.findByText('Renamed IT to Technology.')).toBeInTheDocument()
+    expect(await screen.findByText('Renamed Catering to Technology.')).toBeInTheDocument()
     expect(api.sent('PATCH', '/v1/workspaces/alpha/tags/tag-it').map((request) => request.body)).toEqual([{ name: 'Technology' }])
 
-    await user.click(panel.getByRole('button', { name: 'Archive HR' }))
-    expect(await screen.findByText('Archived the tag HR.')).toBeInTheDocument()
+    await user.click(panel.getByRole('button', { name: 'Archive Gardening' }))
+    expect(await screen.findByText('Archived the tag Gardening.')).toBeInTheDocument()
 
-    await user.click(panel.getByRole('button', { name: 'Delete IT' }))
-    const dialog = await screen.findByRole('dialog', { name: 'Delete the tag IT?' })
+    await user.click(panel.getByRole('button', { name: 'Delete Catering' }))
+    const dialog = await screen.findByRole('dialog', { name: 'Delete the tag Catering?' })
     expect(api.sent('DELETE', '/v1/workspaces/alpha/tags/tag-it')).toHaveLength(0)
     await user.click(within(dialog).getByRole('button', { name: 'Delete' }))
-    expect(await screen.findByText('Deleted the tag IT.')).toBeInTheDocument()
+    expect(await screen.findByText('Deleted the tag Catering.')).toBeInTheDocument()
 
     // Read once on opening, then once after each of the four changes.
     await waitFor(() => expect(api.sent('GET', '/v1/workspaces/alpha/tags').length).toBeGreaterThanOrEqual(5))
@@ -333,35 +333,35 @@ describe('workspace tags, for an editor', () => {
     api.on('DELETE', '/v1/workspaces/alpha/tags/tag-it', () => new Promise<Response>((resolve) => (answer = resolve)))
     const { user } = renderApp(fakeSessionSource({ session: editorSession }), '/w/alpha/settings')
 
-    await user.click(await screen.findByRole('button', { name: 'Delete IT' }))
-    await user.click(within(await screen.findByRole('dialog', { name: 'Delete the tag IT?' })).getByRole('button', { name: 'Delete' }))
+    await user.click(await screen.findByRole('button', { name: 'Delete Catering' }))
+    await user.click(within(await screen.findByRole('dialog', { name: 'Delete the tag Catering?' })).getByRole('button', { name: 'Delete' }))
 
     // The open dialog hides the page from the accessibility tree, so look past it.
-    const archiveHr = screen.getByRole('button', { name: 'Archive HR', hidden: true })
+    const archiveHr = screen.getByRole('button', { name: 'Archive Gardening', hidden: true })
     await waitFor(() => expect(archiveHr).toBeDisabled())
-    expect(screen.getByRole('button', { name: 'Rename HR', hidden: true })).toBeDisabled()
+    expect(screen.getByRole('button', { name: 'Rename Gardening', hidden: true })).toBeDisabled()
 
     answer(noContent())
-    expect(await screen.findByText('Deleted the tag IT.')).toBeInTheDocument()
-    await waitFor(() => expect(screen.getByRole('button', { name: 'Archive HR' })).not.toBeDisabled())
+    expect(await screen.findByText('Deleted the tag Catering.')).toBeInTheDocument()
+    await waitFor(() => expect(screen.getByRole('button', { name: 'Archive Gardening' })).not.toBeDisabled())
   })
 
   it('starts a rename from the name the list shows now, after it was read again', async () => {
     const api = editorApi()
     api.on('POST', '/v1/workspaces/alpha/tags/tag-hr/archive', () => {
-      // Someone else renamed IT meanwhile: the list read after this change shows it.
+      // Someone else renamed Catering meanwhile: the list read after this change shows it.
       api.on('GET', '/v1/workspaces/alpha/tags', () =>
-        Response.json({ tags: [tag('tag-it', 'Information technology'), tag('tag-hr', 'HR', { archived: true, records: 3 }), tag('tag-old', 'Old area', { archived: true, records: 1 })] }),
+        Response.json({ tags: [tag('tag-it', 'Catering services'), tag('tag-hr', 'Gardening', { archived: true, records: 3 }), tag('tag-old', 'Old area', { archived: true, records: 1 })] }),
       )
-      return Response.json({ tag: tag('tag-hr', 'HR', { archived: true, records: 3 }) })
+      return Response.json({ tag: tag('tag-hr', 'Gardening', { archived: true, records: 3 }) })
     })
     const { user } = renderApp(fakeSessionSource({ session: editorSession }), '/w/alpha/settings')
     const panel = within(await screen.findByRole('region', { name: 'Tags' }))
 
-    await user.click(await panel.findByRole('button', { name: 'Archive HR' }))
-    await user.click(await panel.findByRole('button', { name: 'Rename Information technology' }))
+    await user.click(await panel.findByRole('button', { name: 'Archive Gardening' }))
+    await user.click(await panel.findByRole('button', { name: 'Rename Catering services' }))
 
-    expect(panel.getByRole('textbox', { name: 'New name for Information technology' })).toHaveValue('Information technology')
+    expect(panel.getByRole('textbox', { name: 'New name for Catering services' })).toHaveValue('Catering services')
   })
 
   it('shows a refusal in the tag’s own words', async () => {
@@ -369,7 +369,7 @@ describe('workspace tags, for an editor', () => {
     api.on('POST', '/v1/workspaces/alpha/tags', () => refusal(409, 'tag_name_taken'))
     const { user } = renderApp(fakeSessionSource({ session: editorSession }), '/w/alpha/settings')
 
-    await user.type(await screen.findByRole('textbox', { name: 'New tag' }), 'hr')
+    await user.type(await screen.findByRole('textbox', { name: 'New tag' }), 'gardening')
     await user.click(screen.getByRole('button', { name: 'Add tag' }))
 
     expect(await screen.findByRole('alert')).toHaveTextContent('This workspace already has a tag with that name.')

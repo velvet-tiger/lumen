@@ -65,8 +65,8 @@ async function tagIn(t: RecordTeam, name: string): Promise<string> {
 describe('every write keeps one revision', () => {
   it('copies the record after each create, update, archive and restore, with the actor, surface, summary and sources', async () => {
     const t = await team('rev-writes')
-    const legal = await tagIn(t, 'Legal')
-    const created = okValue(await records().create(t.editor, t.workspace.slug, testNote(t, { tagIds: [legal], summary: '  First draft  ', sources: ['https://example.com/a'] })))
+    const library = await tagIn(t, 'Library')
+    const created = okValue(await records().create(t.editor, t.workspace.slug, testNote(t, { tagIds: [library], summary: '  First draft  ', sources: ['https://example.com/a'] })))
     okValue(await records().update(t.editor, t.workspace.slug, created.id, { expectedRevision: 1, changes: { body: 'v2', tagIds: [] } }))
     okValue(await records().archive(t.owner, t.workspace.slug, created.id, { expectedRevision: 2, summary: 'No longer used' }))
     okValue(await records().restore(t.owner, t.workspace.slug, created.id, { expectedRevision: 3, sources: ['VEL-527'] }))
@@ -84,7 +84,7 @@ describe('every write keeps one revision', () => {
       fields: { topic: 'backups' },
       classification: 'internal',
       archived: false,
-      tags: [{ id: legal, name: 'Legal' }],
+      tags: [{ id: library, name: 'Library' }],
       actorKind: 'account',
       actorAccountId: t.editor.actor.account.id,
       actorCredentialId: null,

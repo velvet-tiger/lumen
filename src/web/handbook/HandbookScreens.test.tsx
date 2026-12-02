@@ -85,7 +85,7 @@ function handbookApi(slug = 'alpha', tree: readonly unknown[] = pages): FakeApi 
     [`GET /v1/workspaces/${slug}/handbook`]: () => Response.json({ pages: tree, truncated: false }),
     [`GET /v1/workspaces/${slug}/tags`]: () =>
       Response.json({
-        tags: [{ id: 'tag-hr', workspaceId: 'ws-1', name: 'HR', archived: false, records: 1, createdAt: '2026-11-01T00:00:00.000Z', updatedAt: '2026-11-01T00:00:00.000Z' }],
+        tags: [{ id: 'tag-hr', workspaceId: 'ws-1', name: 'Gardening', archived: false, records: 1, createdAt: '2026-11-01T00:00:00.000Z', updatedAt: '2026-11-01T00:00:00.000Z' }],
       }),
     'GET /v1/record-types/page': () => Response.json(pageType),
     'GET /v1/record-types': () => Response.json({ types: [{ name: 'page' }] }),

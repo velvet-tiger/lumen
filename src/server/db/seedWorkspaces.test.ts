@@ -7,6 +7,7 @@ import { afterAll, beforeAll, describe, expect, it } from 'vitest'
 import { serverInstance } from '../../instance/server/settings.ts'
 import { connectTestDatabase } from '../testing/database.ts'
 import type { TestDatabase } from '../testing/database.ts'
+import { FIXTURE_INSTANCE_NODE_ARGUMENTS } from '../testing/fixtureInstance/nodeArguments.ts'
 import { workspace } from './schema/index.ts'
 import { seedWorkspaces } from './seedWorkspaces.ts'
 
@@ -33,7 +34,7 @@ async function seeded() {
 
 function runSeed(): Promise<{ readonly code: number | null; readonly stdout: string; readonly stderr: string }> {
   return new Promise((resolve, reject) => {
-    const child = spawn(process.execPath, [SCRIPT], { env: { DATABASE_URL: database.url, LOG_LEVEL: 'error' } })
+    const child = spawn(process.execPath, [...FIXTURE_INSTANCE_NODE_ARGUMENTS, SCRIPT], { env: { DATABASE_URL: database.url, LOG_LEVEL: 'error' } })
     let stdout = ''
     let stderr = ''
     child.stdout.on('data', (chunk: Buffer) => (stdout += chunk.toString()))
@@ -44,15 +45,13 @@ function runSeed(): Promise<{ readonly code: number | null; readonly stdout: str
 }
 
 describe('seedWorkspaces', () => {
-  it('creates Company, Nextrad and Literad, and is safe to run again', async () => {
+  it("creates the instance's seeded workspaces, and is safe to run again", async () => {
     await seedWorkspaces(database.db)
     const first = await seeded()
 
-    expect(first.map(({ slug, name }) => ({ slug, name }))).toEqual([
-      { slug: 'company', name: 'Company' },
-      { slug: 'literad', name: 'Literad' },
-      { slug: 'nextrad', name: 'Nextrad' },
-    ])
+    expect(first.map(({ slug, name }) => ({ slug, name }))).toEqual(
+      [...serverInstance.seedWorkspaces].sort((a, b) => a.slug.localeCompare(b.slug)).map(({ slug, name }) => ({ slug, name })),
+    )
 
     const again = await seedWorkspaces(database.db)
 
@@ -67,9 +66,9 @@ describe('seedWorkspaces', () => {
     const result = await runSeed()
 
     expect(result).toMatchObject({ code: 0, stderr: '' })
-    expect(result.stdout).toContain('Workspace company already exists. Nothing changed.')
+    expect(result.stdout).toContain(`Workspace ${serverInstance.personDirectory.slug} already exists. Nothing changed.`)
     // The starter tags come after the workspaces (decision 34), and a second run has them all.
-    expect(result.stdout).toContain('Workspace company has every starter tag. Nothing changed.')
+    expect(result.stdout).toContain(`Workspace ${serverInstance.personDirectory.slug} has every starter tag. Nothing changed.`)
     expect(await seeded()).toEqual(before)
   })
 })
