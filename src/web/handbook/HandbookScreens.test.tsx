@@ -85,7 +85,7 @@ function handbookApi(slug = 'alpha', tree: readonly unknown[] = pages): FakeApi 
     [`GET /v1/workspaces/${slug}/handbook`]: () => Response.json({ pages: tree, truncated: false }),
     [`GET /v1/workspaces/${slug}/tags`]: () =>
       Response.json({
-        tags: [{ id: 'tag-hr', workspaceId: 'ws-1', name: 'HR', archived: false, records: 1, createdAt: '2026-11-01T00:00:00.000Z', updatedAt: '2026-11-01T00:00:00.000Z' }],
+        tags: [{ id: 'tag-garden', workspaceId: 'ws-1', name: 'Gardening', archived: false, records: 1, createdAt: '2026-11-01T00:00:00.000Z', updatedAt: '2026-11-01T00:00:00.000Z' }],
       }),
     'GET /v1/record-types/page': () => Response.json(pageType),
     'GET /v1/record-types': () => Response.json({ types: [{ name: 'page' }] }),
@@ -209,12 +209,12 @@ describe('the handbook tree', () => {
   it('switches to a flat list of the pages with one tag', async () => {
     const api = handbookApi()
     api.on('GET', '/v1/workspaces/alpha/handbook', (request) =>
-      Response.json({ pages: new URLSearchParams(request.query).get('tag') === 'tag-hr' ? [handbookPage('a2', 'a')] : pages, truncated: false }),
+      Response.json({ pages: new URLSearchParams(request.query).get('tag') === 'tag-garden' ? [handbookPage('a2', 'a')] : pages, truncated: false }),
     )
     const { user } = renderApp(fakeSessionSource({ session }), '/w/alpha/handbook')
     await treeList()
 
-    await user.selectOptions(screen.getByRole('combobox', { name: 'Tag' }), 'tag-hr')
+    await user.selectOptions(screen.getByRole('combobox', { name: 'Tag' }), 'tag-garden')
 
     expect(await screen.findByRole('link', { name: 'Page a2' })).toBeInTheDocument()
     expect(screen.queryByRole('list', { name: 'Handbook pages' })).toBeNull()

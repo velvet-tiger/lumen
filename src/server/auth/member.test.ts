@@ -8,6 +8,7 @@ import { user } from '../db/schema/index.ts'
 import { testAuthConfig, uniqueEmail } from '../testing/auth.ts'
 import { connectTestDatabase } from '../testing/database.ts'
 import type { TestDatabase } from '../testing/database.ts'
+import { FIXTURE_INSTANCE_NODE_ARGUMENTS } from '../testing/fixtureInstance/nodeArguments.ts'
 import { createTestWorkspace } from '../testing/workspaces.ts'
 
 /** Runs the real `member.ts` entry point in its own process, as `npm run member` would. */
@@ -36,7 +37,7 @@ function runMember(args: readonly string[]): Promise<{ readonly code: number | n
   }
 
   return new Promise((resolve, reject) => {
-    const child = spawn(process.execPath, [SCRIPT, ...args], { env })
+    const child = spawn(process.execPath, [...FIXTURE_INSTANCE_NODE_ARGUMENTS, SCRIPT, ...args], { env })
     let stdout = ''
     let stderr = ''
     child.stdout.on('data', (chunk: Buffer) => (stdout += chunk.toString()))
@@ -62,7 +63,7 @@ describe('npm run member', () => {
   })
 
   it('refuses a role that is not owner, editor or viewer', async () => {
-    const result = await runMember([uniqueEmail('cli-role'), 'company', 'admin'])
+    const result = await runMember([uniqueEmail('cli-role'), 'any-workspace', 'admin'])
 
     expect(result.code).toBe(1)
     expect(result.stderr).toContain('ROLE is one of: owner, editor, viewer.')

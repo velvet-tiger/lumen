@@ -134,7 +134,5 @@ describe('grantRole, for `make member`', () => {
     expect(describeGrantRoleOutcome({ kind: 'no_workspace', workspace: 'no-such-workspace' })).toBe(
       `No workspace "no-such-workspace". Run \`make seed\` to create ${names}.`,
     )
-    // Literad's instance keeps the message it had before the names moved to the instance.
-    expect(names).toBe('Company, Nextrad and Literad')
   })
 })

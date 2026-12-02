@@ -8,7 +8,7 @@ import { uniqueEmail } from '../testing/auth.ts'
 import { connectTestDatabase } from '../testing/database.ts'
 import type { TestDatabase } from '../testing/database.ts'
 import { silentLogger } from '../testing/logger.ts'
-import { okValue, recordCaller } from '../testing/records.ts'
+import { okValue, recordCaller, TEST_CONTRACTING_ENTITY } from '../testing/records.ts'
 import { addMembership, createTestWorkspace, ensureDirectoryWorkspace } from '../testing/workspaces.ts'
 import type { TestWorkspace } from '../testing/workspaces.ts'
 import { createLinkService } from './links.ts'
@@ -18,7 +18,7 @@ import type { AccountRecordCaller } from '../testing/records.ts'
 
 /**
  * The Vendor type end to end, with the production registry against real
- * Postgres (VEL-534): a vendor outside Company with a Company Person as
+ * Postgres (VEL-534): a vendor outside the person directory with a Person in the person directory as
  * reviewer, the renewal order, a Project that depends on it, and a Person's
  * hard delete while a vendor names them.
  */
@@ -46,17 +46,17 @@ function records(): RecordService {
 }
 
 interface VendorWorld {
-  /** A Nextrad-like workspace, not Company. */
+  /** A team workspace, not the person directory. */
   readonly workspace: TestWorkspace
   readonly editor: AccountRecordCaller
   readonly directory: TestWorkspace
   readonly directoryOwner: AccountRecordCaller
-  /** A current Person in Company. */
+  /** A current Person in the person directory. */
   readonly person: RecordView
 }
 
 async function world(label: string): Promise<VendorWorld> {
-  const workspace = await createTestWorkspace(database.db, `${label}-nextrad`)
+  const workspace = await createTestWorkspace(database.db, `${label}-team`)
   // The editor writes; this workspace's owner exists only because a workspace with members needs one.
   await member(workspace, `${label}-owner`, 'owner')
   const editor = await member(workspace, `${label}-editor`, 'editor')
@@ -86,13 +86,13 @@ function vendor(w: VendorWorld, title: string, fields: Readonly<Record<string, s
     status: 'active',
     ownerId: w.person.id,
     body: '',
-    fields: { contractingEntity: 'nextrad', ...fields },
+    fields: { contractingEntity: TEST_CONTRACTING_ENTITY, ...fields },
     classification: 'personal_information',
   }
 }
 
 describe('vendors with the production types', () => {
-  it('records a vendor outside Company with a Company Person as reviewer, and refuses a made-up one', async () => {
+  it('records a vendor outside the person directory with a Person in the person directory as reviewer, and refuses a made-up one', async () => {
     const w = await world('vendor-reviewer')
     const service = records()
 
@@ -186,7 +186,7 @@ describe('vendors with the production types', () => {
     expect(await service.hardDelete(admin, w.person.id, { expectedRevision: archived.revision })).toMatchObject({ kind: 'refused', refusal: 'person_field_in_use' })
 
     // Once the vendor names another reviewer, the delete goes ahead.
-    okValue(await service.update(w.editor, w.workspace.slug, reviewed.id, { expectedRevision: reviewed.revision, changes: { fields: { contractingEntity: 'nextrad', renewalDate: '2027-07-01', reviewer: owner.id } } }))
+    okValue(await service.update(w.editor, w.workspace.slug, reviewed.id, { expectedRevision: reviewed.revision, changes: { fields: { contractingEntity: TEST_CONTRACTING_ENTITY, renewalDate: '2027-07-01', reviewer: owner.id } } }))
     expect(await service.hardDelete(admin, w.person.id, { expectedRevision: archived.revision })).toEqual({ kind: 'ok', value: null })
   })
 })

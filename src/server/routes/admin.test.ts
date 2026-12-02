@@ -640,7 +640,7 @@ describe('the L0 set-up, from the API alone', () => {
     await grantPlatformAdmin(database.db, admin.accountId)
 
     // The test database outlives a run, and `make seed` tests write these
-    // slugs too. Start from none of them. Company holds other tests'
+    // slugs too. Start from none of them. The person directory holds other tests'
     // Persons, which a delete would refuse, so old ones are renamed aside.
     const slugs = serverInstance.seedWorkspaces.map((seed) => seed.slug)
     await database.db
@@ -648,7 +648,9 @@ describe('the L0 set-up, from the API alone', () => {
       .set({ slug: sql`${workspace.slug} || '-old-' || replace(${workspace.id}, '-', '')` })
       .where(inArray(workspace.slug, slugs))
 
-    // 1. The admin creates Company, Nextrad and Literad, and owns each.
+    // 1. The admin creates every seeded workspace, and owns each.
+    const team = serverInstance.seedWorkspaces.find((seed) => seed.slug !== serverInstance.personDirectory.slug)?.slug ?? ''
+    expect(team).not.toBe('')
     for (const seed of serverInstance.seedWorkspaces) {
       const created = await app.request('/v1/admin/workspaces', as(admin, { method: 'POST', body: { slug: seed.slug, name: seed.name } }))
       expect(created.status, seed.slug).toBe(201)
@@ -662,15 +664,15 @@ describe('the L0 set-up, from the API alone', () => {
     const [firstAccount] = await database.db.select({ id: user.id }).from(user).where(eq(user.email, firstEmail))
     const first: SignedInPerson = { accountId: firstAccount?.id ?? '', email: firstEmail, cookie: firstSignIn.jar.header() }
 
-    // 3. The admin finds them in the accounts list and makes them owner of Nextrad.
+    // 3. The admin finds them in the accounts list and makes them owner of one seeded workspace, the team.
     const listed = accountsSchema.parse(await (await app.request('/v1/admin/accounts', as(admin))).json())
     expect(listed.accounts.find((row) => row.email === firstEmail)).toMatchObject({ id: first.accountId, access: 'signed_in' })
-    const owned = await app.request(`/v1/admin/workspaces/nextrad/members/${first.accountId}`, as(admin, { method: 'PUT', body: { role: 'owner' } }))
+    const owned = await app.request(`/v1/admin/workspaces/${team}/members/${first.accountId}`, as(admin, { method: 'PUT', body: { role: 'owner' } }))
     expect(owned.status).toBe(201)
 
-    // 4. That owner invites a second person to Nextrad, who signs in, sees the invitation and accepts it.
+    // 4. That owner invites a second person to the team, who signs in, sees the invitation and accepts it.
     const secondEmail = uniqueEmail('l0-second')
-    const invited = await app.request('/v1/workspaces/nextrad/invitations', as(first, { method: 'POST', body: { email: secondEmail, role: 'editor' } }))
+    const invited = await app.request(`/v1/workspaces/${team}/invitations`, as(first, { method: 'POST', body: { email: secondEmail, role: 'editor' } }))
     expect(invited.status).toBe(201)
     const secondSignIn = await signInWithGoogle(app, workspaceClaims(secondEmail, { name: 'Second person' }))
     expect(secondSignIn.location.searchParams.get('error')).toBeNull()
@@ -679,7 +681,7 @@ describe('the L0 set-up, from the API alone', () => {
     const received = z
       .object({ invitations: z.array(z.object({ id: z.string(), role: z.string(), workspace: z.object({ slug: z.string() }) })) })
       .parse(await (await app.request('/v1/invitations', as(second))).json())
-    expect(received.invitations).toEqual([expect.objectContaining({ role: 'editor', workspace: expect.objectContaining({ slug: 'nextrad' }) })])
+    expect(received.invitations).toEqual([expect.objectContaining({ role: 'editor', workspace: expect.objectContaining({ slug: team }) })])
     const [toAccept] = received.invitations
     expect((await app.request(`/v1/invitations/${toAccept?.id ?? ''}/accept`, as(second, { method: 'POST' }))).status).toBe(200)
 
@@ -690,9 +692,9 @@ describe('the L0 set-up, from the API alone', () => {
         .parse(await (await app.request('/v1/session', as(person))).json())
         .workspaces.map((entry) => [entry.slug, entry.role])
 
-    expect((await workspacesOf(admin)).sort()).toEqual([['company', 'owner'], ['literad', 'owner'], ['nextrad', 'owner']])
-    expect(await workspacesOf(first)).toEqual([['nextrad', 'owner']])
-    expect(await workspacesOf(second)).toEqual([['nextrad', 'editor']])
-    expect((await app.request('/v1/workspaces/company', as(second))).status).toBe(404)
+    expect((await workspacesOf(admin)).sort()).toEqual(slugs.map((slug) => [slug, 'owner']).sort())
+    expect(await workspacesOf(first)).toEqual([[team, 'owner']])
+    expect(await workspacesOf(second)).toEqual([[team, 'editor']])
+    expect((await app.request(`/v1/workspaces/${serverInstance.personDirectory.slug}`, as(second))).status).toBe(404)
   })
 })

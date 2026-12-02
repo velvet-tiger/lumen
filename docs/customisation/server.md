@@ -71,13 +71,12 @@ The registry checks every definition when the server starts (ADR-0006). A new ty
 
 The section that lists Persons opens in the person directory from `settings.ts`. Every other section shows each workspace's own records. The section that lists Pages opens on the handbook tree. The search box in the rail links to the section whose `shows.kind` is `search`, and is hidden when there is none.
 
-A new icon name needs a core change in three places: `SECTION_ICON_NAMES` in `src/instance/server/sections.ts`, `SECTION_ICON_NAMES` in `src/web/api/sectionsApi.ts`, and its Lucide icon in `src/web/shell/sectionIcons.ts`. The web refuses a rail that names an icon it cannot draw.
+A new icon name needs a core change in three places: `SECTION_ICON_NAMES` in `src/server/instance/sections.ts`, `SECTION_ICON_NAMES` in `src/web/api/sectionsApi.ts`, and its Lucide icon in `src/web/shell/sectionIcons.ts`. The web refuses a rail that names an icon it cannot draw.
 
 ## What is not yet configurable
 
 - The refusal code `person_outside_company`, and its message in `src/web/records/recordMessages.ts`, still name Company.
 - The `invalid_owner` and `manager_invalid` messages in `src/web/records/recordMessages.ts` still say "Company".
-- Several core tests still assert Literad's values. VEL-588 moves them to a fixture instance.
 
 ## Check the change
 
@@ -92,3 +91,5 @@ make test
 `make test` starts Postgres, so Docker must be running.
 
 `src/instance/server/settings.test.ts` shows how a test parses another instance's settings.
+
+The tests under `src/instance/server/` run in the `instance` Vitest project, against your files. Core tests run against the neutral fixture in `src/server/testing/fixtureInstance/`, so they pass whatever your instance holds.

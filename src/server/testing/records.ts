@@ -3,6 +3,7 @@ import { randomUUID } from 'node:crypto'
 import { DrizzleQueryError, sql } from 'drizzle-orm'
 import { z } from 'zod'
 
+import { serverInstance } from '../../instance/server/settings.ts'
 import type { AuditSurface } from '../audit/events.ts'
 import { createInvitation } from '../auth/invitations.ts'
 import type { Database, DatabaseExecutor, DatabaseTransaction } from '../db/connection.ts'
@@ -25,6 +26,9 @@ import type { TestWorkspace } from './workspaces.ts'
  * Record types and callers for tests. Tests run the record and link
  * services with these types, so no test depends on a production type.
  */
+
+/** A contracting entity the instance declares, for a Vendor's required field. */
+export const TEST_CONTRACTING_ENTITY: string = serverInstance.contractingEntities.values[0]
 
 /** A type with a classification and a required owner, fields with one required and one optional value, and links to Persons and to other notes. */
 export const TEST_NOTE_TYPE: RecordTypeDefinition = {

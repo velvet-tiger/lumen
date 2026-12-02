@@ -1,5 +1,10 @@
 import { describe, expect, it } from 'vitest'
 
+import { describeGrantRoleOutcome } from '../../server/services/workspaces.ts'
+import { serverInstance as fixtureServerInstance } from '../../server/testing/fixtureInstance/settings.ts'
+import { instanceSections as fixtureSections } from '../../server/testing/fixtureInstance/sections.ts'
+import { serverInstanceContract } from './instance.ts'
+import { instanceSections } from './sections.ts'
 import { parseServerInstanceSettings, serverInstance } from './settings.ts'
 
 // A fixture instance, not Literad's, so an adopter's own settings pass too.
@@ -84,5 +89,22 @@ describe("Literad's instance", () => {
     expect(serverInstance.personDirectory).toEqual({ slug: 'company', name: 'Company' })
     expect(serverInstance.seedWorkspaces.map((seed) => seed.slug)).toEqual(['company', 'nextrad', 'literad'])
     expect(serverInstance.contractingEntities.values).toEqual(['literad', 'nextrad', 'both'])
+  })
+
+  it('keeps the message `make member` gave for an unknown workspace before the names moved to the instance', () => {
+    expect(describeGrantRoleOutcome({ kind: 'no_workspace', workspace: 'no-such-workspace' })).toBe(
+      'No workspace "no-such-workspace". Run `make seed` to create Company, Nextrad and Literad.',
+    )
+  })
+})
+
+// The `instance` test project must not get core's test fixture (VEL-588), so
+// these files check this instance, not the fixture.
+describe('the instance test project', () => {
+  it("loads this instance's own files, not core's test fixture", () => {
+    expect(serverInstance).not.toBe(fixtureServerInstance)
+    expect(instanceSections).not.toBe(fixtureSections)
+    expect(serverInstanceContract.settings).toBe(serverInstance)
+    expect(serverInstanceContract.sections).toBe(instanceSections)
   })
 })

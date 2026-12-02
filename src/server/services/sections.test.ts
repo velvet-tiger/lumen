@@ -3,7 +3,7 @@ import { describe, expect, it } from 'vitest'
 import { parseInstanceSections } from '../../instance/server/sections.ts'
 import { describeSections } from './sections.ts'
 
-// A fixture rail, not Literad's, so the builder cannot pass by matching Literad's slugs.
+// A rail of its own, not the instance's, so the builder cannot pass by matching the instance's slugs.
 const fixture = parseInstanceSections(
   {
     sections: [

@@ -70,7 +70,7 @@ interface DraftWorld {
   readonly workspace: TestWorkspace
   readonly directory: TestWorkspace
   readonly editor: AccountRecordCaller
-  /** A viewer here, and a member of Company, so they can open the Person's page. */
+  /** A viewer here, and a member of the person directory, so they can open the Person's page. */
   readonly viewer: AccountRecordCaller
   /** A viewer here who is also a platform admin. */
   readonly adminViewer: AccountRecordCaller
@@ -203,9 +203,9 @@ describe('a draft page, read by a viewer of its workspace', () => {
     const forEditor = okValue(await links().listChanges(onlyEditor, w.workspace.slug, w.published.id))
     expect(forEditor.changes.filter((change) => change.far.deleted).map((change) => change.action).sort()).toEqual(['created', 'deleted'])
 
-    // This editor is also a viewer in Company, so a deleted far end is left out for them too.
-    const forEditorViewingCompany = okValue(await links().listChanges(w.editor, w.workspace.slug, w.published.id))
-    expect(forEditorViewingCompany.changes.filter((change) => change.far.deleted)).toEqual([])
+    // This editor is also a viewer in the person directory, so a deleted far end is left out for them too.
+    const forEditorViewingDirectory = okValue(await links().listChanges(w.editor, w.workspace.slug, w.published.id))
+    expect(forEditorViewingDirectory.changes.filter((change) => change.far.deleted)).toEqual([])
   })
 
   it('leaves a hard-deleted draft in another workspace out for an editor here who is a viewer there, and for a viewer-level key (VEL-581)', async () => {
@@ -350,16 +350,16 @@ describe('a draft page, read by a viewer of its workspace', () => {
   it('is left out of a tag’s count of records, while the check before a delete still counts it', async () => {
     const w = await world('draft-tag-count')
     const tags = createTagService({ db: database.db, registry: RECORD_TYPES, logger: silentLogger, now: () => new Date() })
-    const hr = okValue(await tags.create(w.editor, w.workspace.slug, { name: 'HR' }))
-    okValue(await records().update(w.editor, w.workspace.slug, w.draft.id, { expectedRevision: w.draft.revision, changes: { tagIds: [hr.id] } }))
-    okValue(await records().update(w.editor, w.workspace.slug, w.published.id, { expectedRevision: w.published.revision, changes: { tagIds: [hr.id] } }))
-    const count = async (caller: AccountRecordCaller) => okValue(await tags.list(caller, w.workspace.slug, {})).find((t) => t.id === hr.id)?.records
+    const hq = okValue(await tags.create(w.editor, w.workspace.slug, { name: 'HQ' }))
+    okValue(await records().update(w.editor, w.workspace.slug, w.draft.id, { expectedRevision: w.draft.revision, changes: { tagIds: [hq.id] } }))
+    okValue(await records().update(w.editor, w.workspace.slug, w.published.id, { expectedRevision: w.published.revision, changes: { tagIds: [hq.id] } }))
+    const count = async (caller: AccountRecordCaller) => okValue(await tags.list(caller, w.workspace.slug, {})).find((t) => t.id === hq.id)?.records
 
     expect(await count(w.viewer)).toBe(1)
     expect(await count(w.editor)).toBe(2)
     okValue(await records().update(w.editor, w.workspace.slug, w.published.id, { expectedRevision: w.published.revision + 1, changes: { tagIds: [] } }))
     // Only the draft carries it now, which a viewer cannot see. The delete still refuses.
     expect(await count(w.viewer)).toBe(0)
-    expect(await tags.remove(w.editor, w.workspace.slug, hr.id)).toEqual({ kind: 'refused', refusal: 'tag_in_use', issues: [] })
+    expect(await tags.remove(w.editor, w.workspace.slug, hq.id)).toEqual({ kind: 'refused', refusal: 'tag_in_use', issues: [] })
   })
 })

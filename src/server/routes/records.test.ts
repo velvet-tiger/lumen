@@ -5,6 +5,7 @@ import type { Hono } from 'hono'
 import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from 'vitest'
 import { z } from 'zod'
 
+import { serverInstance } from '../../instance/server/settings.ts'
 import { record } from '../db/schema/index.ts'
 import { RECORD_BODY_MAX_CHARACTERS } from '../records/recordRules.ts'
 import { createTestApp, testAuthConfig, uniqueEmail } from '../testing/auth.ts'
@@ -106,7 +107,7 @@ async function world(label: string): Promise<World> {
   await addMembership(database.db, workspace.id, viewer.accountId, 'viewer')
   await addMembership(database.db, other.id, outsider.accountId, 'owner')
 
-  // Persons live in Company (plan §3), so the Person is written there by a Company owner.
+  // Persons live in the person directory (plan §3), so the Person is written there by an owner of it.
   const directory = await ensureDirectoryWorkspace(database.db)
   const directoryOwner = await signInPerson(database.db, app, `${label}-directory-owner`)
   await addMembership(database.db, directory.id, directoryOwner.accountId, 'owner')
@@ -218,7 +219,7 @@ describe('creating and reading records', () => {
     }
 
     const page = await w.app.request(recordsPath(w.workspace.slug), as(w.viewer))
-    // The Person is in Company, not in this workspace.
+    // The Person is in the person directory, not in this workspace.
     expect(pageSchema.parse(await page.json()).records.map((row) => row.id)).toEqual([w.note.id])
   })
 
@@ -411,12 +412,12 @@ describe('roles and workspace isolation', () => {
     expect(await storedRevision(w.note.id)).toBe(1)
   })
 
-  it('offers as owners the Persons in Company, by name, to a member of any workspace', async () => {
+  it('offers as owners the Persons in the person directory, by name, to a member of any workspace', async () => {
     await archiveDirectoryPersons(database.db)
     const w = await world('rec-owners')
     const candidatesSchema = z.object({ candidates: z.array(z.object({ id: z.string(), title: z.string(), workspace: z.object({ slug: z.string() }) })) })
     const candidatesFor = async (person: SignedInPerson) => candidatesSchema.parse(await (await w.app.request('/v1/owner-candidates', as(person))).json()).candidates
-    const alex = { id: w.person.id, title: 'Alex rec-owners', workspace: { slug: 'company' } }
+    const alex = { id: w.person.id, title: 'Alex rec-owners', workspace: { slug: serverInstance.personDirectory.slug } }
 
     expect(await candidatesFor(w.viewer)).toContainEqual(alex)
     // The outsider is in another workspace only, and still sees the names.
@@ -637,14 +638,14 @@ describe('input Postgres would refuse', () => {
 
   it('filters by a tag’s name with tagName=, and answers 422 tag_invalid for a name with no tag (VEL-544)', async () => {
     const w = await world('rec-tag-name')
-    const tagged = await w.app.request(`/v1/workspaces/${w.workspace.slug}/tags`, as(w.editor, { method: 'POST', body: { name: 'Legal' } }))
+    const tagged = await w.app.request(`/v1/workspaces/${w.workspace.slug}/tags`, as(w.editor, { method: 'POST', body: { name: 'Library' } }))
     expect(tagged.status).toBe(201)
-    const legal = z.object({ tag: z.object({ id: z.string() }) }).parse(await tagged.json()).tag
+    const library = z.object({ tag: z.object({ id: z.string() }) }).parse(await tagged.json()).tag
     const note = await created(
-      await w.app.request(recordsPath(w.workspace.slug), as(w.editor, { method: 'POST', body: noteBody(w.person.id, { slug: 'tagged', tagIds: [legal.id] }) })),
+      await w.app.request(recordsPath(w.workspace.slug), as(w.editor, { method: 'POST', body: noteBody(w.person.id, { slug: 'tagged', tagIds: [library.id] }) })),
     )
 
-    const found = await w.app.request(`${recordsPath(w.workspace.slug)}?tagName=legal`, as(w.viewer))
+    const found = await w.app.request(`${recordsPath(w.workspace.slug)}?tagName=library`, as(w.viewer))
     expect(found.status).toBe(200)
     expect(pageSchema.parse(await found.json()).records.map((row) => row.id)).toEqual([note.id])
 
@@ -735,7 +736,7 @@ describe('the production types through the routes', () => {
     const editor = await signInPerson(database.db, app, 'rec-prod-editor')
     const workspace = await createTestWorkspace(database.db, 'rec-prod')
     await addMembership(database.db, workspace.id, editor.accountId, 'owner')
-    // Persons live in Company, so the editor also owns it here.
+    // Persons live in the person directory, so the editor also owns it here.
     const directory = await ensureDirectoryWorkspace(database.db)
     await addMembership(database.db, directory.id, editor.accountId, 'owner')
 
@@ -767,7 +768,7 @@ describe('the production types through the routes', () => {
             status: 'active',
             ownerId: person.id,
             body: 'The context layer.',
-            fields: { summary: 'What the company knows.', documentationLinks: [{ label: 'Docs', url: 'https://example.com/docs' }] },
+            fields: { summary: 'What the organisation knows.', documentationLinks: [{ label: 'Docs', url: 'https://example.com/docs' }] },
           },
         }),
       ),
@@ -785,7 +786,7 @@ describe('the production types through the routes', () => {
 })
 
 describe('a Person page', () => {
-  it('gives a Company member the Person, what they own and whether an account matches, and 404 to anyone else', async () => {
+  it('gives a member of the person directory the Person, what they own and whether an account matches, and 404 to anyone else', async () => {
     const app = createTestApp(database.db, silentLogger)
     const member = await signInPerson(database.db, app, 'rec-page-member')
     const outsider = await signInPerson(database.db, app, 'rec-page-outsider')
@@ -842,7 +843,7 @@ describe('a Person page', () => {
 })
 
 describe('Person refusals through the routes', () => {
-  it('answers outside Company with 422, a taken email with 409, and a bad manager with 422', async () => {
+  it('answers outside the person directory with 422, a taken email with 409, and a bad manager with 422', async () => {
     const app = createTestApp(database.db, silentLogger)
     const editor = await signInPerson(database.db, app, 'rec-person-refusals')
     const directory = await ensureDirectoryWorkspace(database.db)

@@ -455,7 +455,7 @@ describe('owner names (VEL-544)', () => {
 
     okValue(await records.archive(t.directoryOwner, t.directory.slug, t.person.id, { expectedRevision: t.person.revision }))
 
-    // Outside Company only a current Person's name may be seen (decision 31). A Company member reads the record.
+    // Outside the person directory only a current Person's name may be seen (decision 31). A member of the person directory reads the record.
     expect(await records.ownerNames(t.viewer, [t.person.id])).toEqual(new Map())
     expect(await records.ownerNames(t.directoryOwner, [t.person.id])).toEqual(new Map([[t.person.id, 'Alex Example']]))
   })
@@ -492,17 +492,17 @@ describe('record ids Postgres cannot store (VEL-544)', () => {
 })
 
 describe('owner candidates', () => {
-  it('lists current Persons in Company, by name, to a caller in any workspace, and none to a caller in none', async () => {
+  it('lists current Persons in the person directory, by name, to a caller in any workspace, and none to a caller in none', async () => {
     await archiveDirectoryPersons(database.db)
     const mine = await team('owners-mine')
     const records = service()
-    const inCompany = (title: string, status: string) =>
+    const inDirectory = (title: string, status: string) =>
       records.create(mine.directoryOwner, mine.directory.slug, { type: 'person', title, slug: `person-${randomUUID()}`, status, body: '', fields: { role: 'x' } })
-    const current = okValue(await inCompany('Bea Current', 'current'))
-    const left = okValue(await inCompany('Archie Left', 'former'))
+    const current = okValue(await inDirectory('Bea Current', 'current'))
+    const left = okValue(await inDirectory('Archie Left', 'former'))
     okValue(await records.archive(mine.directoryOwner, mine.directory.slug, left.id, { expectedRevision: 1 }))
 
-    // A viewer of a workspace that is not Company.
+    // A viewer of a workspace that is not the person directory.
     const candidates = await records.listOwnerCandidates(mine.viewer)
     const ids = candidates.map((candidate) => candidate.id)
 
@@ -649,19 +649,19 @@ async function platformAdmin(label: string): Promise<AccountRecordCaller> {
 
 describe('hard-deleting a Person who owns records', () => {
   it('refuses while a record in another workspace names them as owner, and changes nothing', async () => {
-    const company = await team('owner-in-use-company')
+    const directoryTeam = await team('owner-in-use-directory')
     const elsewhere = await team('owner-in-use-elsewhere')
     const records = service()
     const admin = await platformAdmin('owner-in-use-admin')
-    const owned = okValue(await records.create(elsewhere.editor, elsewhere.workspace.slug, testNote(elsewhere, { ownerId: company.person.id })))
-    okValue(await records.archive(company.directoryOwner, company.directory.slug, company.person.id, { expectedRevision: 1 }))
+    const owned = okValue(await records.create(elsewhere.editor, elsewhere.workspace.slug, testNote(elsewhere, { ownerId: directoryTeam.person.id })))
+    okValue(await records.archive(directoryTeam.directoryOwner, directoryTeam.directory.slug, directoryTeam.person.id, { expectedRevision: 1 }))
 
-    const outcome = await records.hardDelete(admin, company.person.id, { expectedRevision: 2 })
+    const outcome = await records.hardDelete(admin, directoryTeam.person.id, { expectedRevision: 2 })
 
     expect(outcome).toMatchObject({ kind: 'refused', refusal: 'owner_in_use' })
-    expect(await storedRow(company.person.id)).toMatchObject({ revision: 2 })
-    expect(await storedRow(owned.id)).toMatchObject({ ownerId: company.person.id, revision: 1 })
-    expect((await auditEntriesAbout(database.db, company.person.id)).map((entry) => entry.action)).toEqual(['record.created', 'record.archived'])
+    expect(await storedRow(directoryTeam.person.id)).toMatchObject({ revision: 2 })
+    expect(await storedRow(owned.id)).toMatchObject({ ownerId: directoryTeam.person.id, revision: 1 })
+    expect((await auditEntriesAbout(database.db, directoryTeam.person.id)).map((entry) => entry.action)).toEqual(['record.created', 'record.archived'])
   })
 
   it('deletes a Person who names themselves as owner', async () => {
@@ -721,10 +721,10 @@ describe('an owner removed between the check and the write', () => {
     expect(created).toMatchObject({ kind: 'refused', refusal: 'invalid_owner' })
     expect(okValue(await service().list(t.viewer, t.workspace.slug, { type: 'test_note' })).records).toEqual([])
 
-    const inCompany = (title: string) =>
+    const inDirectory = (title: string) =>
       service().create(t.directoryOwner, t.directory.slug, { type: 'person', title, slug: `person-${randomUUID()}`, status: 'current', body: '', fields: { role: 'Ops' } })
-    const second = okValue(await inCompany('Sam Example'))
-    const third = okValue(await inCompany('Kim Example'))
+    const second = okValue(await inDirectory('Sam Example'))
+    const third = okValue(await inDirectory('Kim Example'))
     const owned = okValue(await service().create(t.editor, t.workspace.slug, testNote(t, { ownerId: second.id })))
 
     const updated = await testRecordService(withStepBeforeTransaction(database.db, removeOwner(third.id))).update(

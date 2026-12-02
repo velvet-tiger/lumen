@@ -128,7 +128,7 @@ describe('placing a new page', () => {
   it('puts a page last at the top, or last under its parent', async () => {
     const w = await world('hb-place')
     const leave = await createPage(w, 'Leave')
-    const it = await createPage(w, 'IT')
+    const inventory = await createPage(w, 'Inventory')
     await createPage(w, 'Annual leave', { parentId: leave.id })
     await createPage(w, 'Sick leave', { parentId: leave.id })
 
@@ -136,9 +136,9 @@ describe('placing a new page', () => {
       ['Leave', null],
       ['Annual leave', 'Leave'],
       ['Sick leave', 'Leave'],
-      ['IT', null],
+      ['Inventory', null],
     ])
-    expect(it.type).toBe('page')
+    expect(inventory.type).toBe('page')
   })
 
   it('gives every page exactly one place in the tree', async () => {
@@ -218,14 +218,14 @@ describe('reading the tree', () => {
   it('gives the pages with one tag as a flat list by title', async () => {
     const w = await world('hb-tag')
     const tags = createTagService({ db: database.db, registry: RECORD_TYPES, logger: silentLogger, now: () => new Date() })
-    const tagId = okValue(await tags.create(w.editor, w.workspace.slug, { name: 'HR' })).id
+    const tagId = okValue(await tags.create(w.editor, w.workspace.slug, { name: 'HQ' })).id
     const leave = await createPage(w, 'Leave', { tagIds: [tagId] })
     await createPage(w, 'Annual leave', { parentId: leave.id, tagIds: [tagId] })
-    await createPage(w, 'IT')
+    await createPage(w, 'Inventory')
 
     const tagged = okValue(await handbook().readTree(w.editor, w.workspace.slug, { tag: tagId })).pages
     expect(tagged.map((p) => p.title)).toEqual(['Annual leave', 'Leave'])
-    expect(tagged[0]?.tags.map((t) => t.name)).toEqual(['HR'])
+    expect(tagged[0]?.tags.map((t) => t.name)).toEqual(['HQ'])
     expect(okValue(await handbook().readTree(w.editor, w.workspace.slug, { tag: randomUUID() })).pages).toEqual([])
   })
 

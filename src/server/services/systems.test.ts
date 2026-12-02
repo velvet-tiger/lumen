@@ -8,7 +8,7 @@ import { uniqueEmail } from '../testing/auth.ts'
 import { connectTestDatabase } from '../testing/database.ts'
 import type { TestDatabase } from '../testing/database.ts'
 import { silentLogger } from '../testing/logger.ts'
-import { okValue, recordCaller } from '../testing/records.ts'
+import { okValue, recordCaller, TEST_CONTRACTING_ENTITY } from '../testing/records.ts'
 import { addMembership, createTestWorkspace, ensureDirectoryWorkspace } from '../testing/workspaces.ts'
 import type { TestWorkspace } from '../testing/workspaces.ts'
 import type { WorkspaceRole } from '../workspaceRole.ts'
@@ -20,7 +20,7 @@ import type { AccountRecordCaller } from '../testing/records.ts'
 
 /**
  * The System type end to end, with the production registry against real
- * Postgres (VEL-536): a system outside Company with a Company Person as owner
+ * Postgres (VEL-536): a system outside the person directory with a Person in the person directory as owner
  * and access grantor, its links to a Project, Vendors and another System,
  * the list that hides retired systems, the restore-test sort, and a
  * Person's hard delete while a system names them.
@@ -52,17 +52,17 @@ function links(): LinkService {
 }
 
 interface SystemWorld {
-  /** A Literad-like workspace, not Company. */
+  /** A team workspace, not the person directory. */
   readonly workspace: TestWorkspace
   readonly editor: AccountRecordCaller
   readonly directory: TestWorkspace
   readonly directoryOwner: AccountRecordCaller
-  /** A current Person in Company. */
+  /** A current Person in the person directory. */
   readonly person: RecordView
 }
 
 async function world(label: string): Promise<SystemWorld> {
-  const workspace = await createTestWorkspace(database.db, `${label}-literad`)
+  const workspace = await createTestWorkspace(database.db, `${label}-team`)
   // A workspace with members keeps an owner, so the first member is one.
   await member(workspace, `${label}-owner`, 'owner')
   const editor = await member(workspace, `${label}-editor`, 'editor')
@@ -96,7 +96,7 @@ function vendor(w: SystemWorld, title: string): CreateRecordInput {
     status: 'active',
     ownerId: w.person.id,
     body: '',
-    fields: { contractingEntity: 'literad', renewalDate: '2027-07-01' },
+    fields: { contractingEntity: TEST_CONTRACTING_ENTITY, renewalDate: '2027-07-01' },
     classification: 'internal',
   }
 }
@@ -107,7 +107,7 @@ function shown(views: readonly LinkView[]): readonly (readonly [string, string |
 }
 
 describe('systems with the production types', () => {
-  it('records a system outside Company with a Company Person as owner and access grantor, and refuses a made-up grantor', async () => {
+  it('records a system outside the person directory with a Person in the person directory as owner and access grantor, and refuses a made-up grantor', async () => {
     const w = await world('system-grantor')
     const service = records()
 
@@ -167,7 +167,7 @@ describe('systems with the production types', () => {
     const linkService = links()
 
     // The Project lives in another workspace, where the editor can read.
-    const other = await createTestWorkspace(database.db, 'system-links-nextrad')
+    const other = await createTestWorkspace(database.db, 'system-links-other')
     const otherOwner = await member(other, 'system-links-other-owner', 'owner')
     await addMembership(database.db, other.id, w.editor.actor.account.id, 'viewer')
     const project = okValue(

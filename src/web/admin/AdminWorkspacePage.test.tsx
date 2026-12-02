@@ -13,7 +13,7 @@ const admin: Session = {
 }
 
 const detail = {
-  workspace: { id: 'ws-1', slug: 'nextrad', name: 'Nextrad' },
+  workspace: { id: 'ws-1', slug: 'westfield', name: 'Westfield' },
   members: [{ accountId: 'acc-owner', name: 'Owner Person', email: 'owner@example.invalid', role: 'owner', joinedAt: '2026-11-01T00:00:00.000Z' }],
   invitations: [{ id: 'inv-1', email: 'pending@example.invalid', role: 'viewer', expiresAt: '2099-01-01T00:00:00.000Z' }],
 }
@@ -29,7 +29,7 @@ const accounts = {
 
 function workspaceApi() {
   return stubApi({
-    'GET /v1/admin/workspaces/nextrad': () => Response.json(detail),
+    'GET /v1/admin/workspaces/westfield': () => Response.json(detail),
     'GET /v1/admin/accounts': () => Response.json(accounts),
   })
 }
@@ -41,31 +41,31 @@ afterEach(() => {
 describe('one workspace, for a platform admin', () => {
   it('shows its members and pending invitations', async () => {
     workspaceApi()
-    renderApp(fakeSessionSource({ session: admin }), '/admin/workspaces/nextrad')
+    renderApp(fakeSessionSource({ session: admin }), '/admin/workspaces/westfield')
 
-    expect(await screen.findByRole('heading', { level: 1, name: 'Nextrad' })).toBeInTheDocument()
+    expect(await screen.findByRole('heading', { level: 1, name: 'Westfield' })).toBeInTheDocument()
     expect(screen.getByRole('combobox', { name: 'Role for Owner Person' })).toHaveValue('owner')
     expect(screen.getByText('pending@example.invalid')).toBeInTheDocument()
   })
 
   it('renames it', async () => {
     const api = workspaceApi()
-    api.on('PATCH', '/v1/admin/workspaces/nextrad', () => Response.json({ workspace: { id: 'ws-1', slug: 'nextrad', name: 'Nextrad Pty' } }))
-    const { user } = renderApp(fakeSessionSource({ session: admin }), '/admin/workspaces/nextrad')
+    api.on('PATCH', '/v1/admin/workspaces/westfield', () => Response.json({ workspace: { id: 'ws-1', slug: 'westfield', name: 'Westfield Pty' } }))
+    const { user } = renderApp(fakeSessionSource({ session: admin }), '/admin/workspaces/westfield')
 
     const field = await screen.findByRole('textbox', { name: 'Workspace name' })
     await user.clear(field)
-    await user.type(field, 'Nextrad Pty')
+    await user.type(field, 'Westfield Pty')
     await user.click(screen.getByRole('button', { name: 'Rename' }))
 
-    expect(await screen.findByRole('status')).toHaveTextContent('Renamed to Nextrad Pty.')
-    expect(api.sent('PATCH', '/v1/admin/workspaces/nextrad').map((request) => request.body)).toEqual([{ name: 'Nextrad Pty' }])
+    expect(await screen.findByRole('status')).toHaveTextContent('Renamed to Westfield Pty.')
+    expect(api.sent('PATCH', '/v1/admin/workspaces/westfield').map((request) => request.body)).toEqual([{ name: 'Westfield Pty' }])
   })
 
   it('adds someone who has signed in as owner, offering only accounts that may sign in and are not members', async () => {
     const api = workspaceApi()
-    api.on('PUT', '/v1/admin/workspaces/nextrad/members/acc-sam', () => Response.json({ result: 'added', role: 'owner' }, { status: 201 }))
-    const { user } = renderApp(fakeSessionSource({ session: admin }), '/admin/workspaces/nextrad')
+    api.on('PUT', '/v1/admin/workspaces/westfield/members/acc-sam', () => Response.json({ result: 'added', role: 'owner' }, { status: 201 }))
+    const { user } = renderApp(fakeSessionSource({ session: admin }), '/admin/workspaces/westfield')
 
     const picker = await screen.findByRole('combobox', { name: 'Account' })
     expect(within(picker).getAllByRole('option').map((option) => option.textContent)).toEqual(['Choose someone', 'Sam Person (sam@example.invalid)'])
@@ -73,13 +73,13 @@ describe('one workspace, for a platform admin', () => {
     await user.click(screen.getByRole('button', { name: 'Add' }))
 
     expect(await screen.findByRole('status')).toHaveTextContent('Sam Person was added as owner.')
-    expect(api.sent('PUT', '/v1/admin/workspaces/nextrad/members/acc-sam').map((request) => request.body)).toEqual([{ role: 'owner' }])
+    expect(api.sent('PUT', '/v1/admin/workspaces/westfield/members/acc-sam').map((request) => request.body)).toEqual([{ role: 'owner' }])
   })
 
   it('shows a refused role change as a readable message', async () => {
     const api = workspaceApi()
-    api.on('PUT', '/v1/admin/workspaces/nextrad/members/acc-owner', () => refusal(409, 'last_owner'))
-    const { user } = renderApp(fakeSessionSource({ session: admin }), '/admin/workspaces/nextrad')
+    api.on('PUT', '/v1/admin/workspaces/westfield/members/acc-owner', () => refusal(409, 'last_owner'))
+    const { user } = renderApp(fakeSessionSource({ session: admin }), '/admin/workspaces/westfield')
 
     await user.selectOptions(await screen.findByRole('combobox', { name: 'Role for Owner Person' }), 'editor')
 
@@ -88,10 +88,10 @@ describe('one workspace, for a platform admin', () => {
 
   it('says why nobody can be added when the accounts cannot be read', async () => {
     stubApi({
-      'GET /v1/admin/workspaces/nextrad': () => Response.json(detail),
+      'GET /v1/admin/workspaces/westfield': () => Response.json(detail),
       'GET /v1/admin/accounts': () => Response.json({ error: 'boom' }, { status: 500 }),
     })
-    renderApp(fakeSessionSource({ session: admin }), '/admin/workspaces/nextrad')
+    renderApp(fakeSessionSource({ session: admin }), '/admin/workspaces/westfield')
 
     expect(await screen.findByText(/Could not load the accounts/u)).toBeInTheDocument()
     expect(screen.queryByText(/Everyone who has signed in is already a member/u)).not.toBeInTheDocument()
@@ -100,10 +100,10 @@ describe('one workspace, for a platform admin', () => {
 
   it('says so when the session cannot be read again after the admin changes their own role', async () => {
     const own = { ...detail, members: [...detail.members, { accountId: 'acc-admin', name: 'Admin Person', email: 'admin@example.invalid', role: 'viewer', joinedAt: '2026-11-01T00:00:00.000Z' }] }
-    const api = stubApi({ 'GET /v1/admin/workspaces/nextrad': () => Response.json(own), 'GET /v1/admin/accounts': () => Response.json(accounts) })
-    api.on('PUT', '/v1/admin/workspaces/nextrad/members/acc-admin', () => Response.json({ result: 'changed', role: 'owner' }))
+    const api = stubApi({ 'GET /v1/admin/workspaces/westfield': () => Response.json(own), 'GET /v1/admin/accounts': () => Response.json(accounts) })
+    api.on('PUT', '/v1/admin/workspaces/westfield/members/acc-admin', () => Response.json({ result: 'changed', role: 'owner' }))
     const source = fakeSessionSource({ session: admin })
-    const { user } = renderApp(source, '/admin/workspaces/nextrad')
+    const { user } = renderApp(source, '/admin/workspaces/westfield')
 
     const picker = await screen.findByRole('combobox', { name: 'Role for Admin Person' })
     source.getSession.mockImplementation(() => Promise.reject(new Error('the API is down')))
@@ -114,11 +114,11 @@ describe('one workspace, for a platform admin', () => {
 
   it('shows an expired invitation as expired', async () => {
     stubApi({
-      'GET /v1/admin/workspaces/nextrad': () =>
+      'GET /v1/admin/workspaces/westfield': () =>
         Response.json({ ...detail, invitations: [{ id: 'inv-2', email: 'late@example.invalid', role: 'viewer', expiresAt: '2020-01-01T00:00:00.000Z' }] }),
       'GET /v1/admin/accounts': () => Response.json(accounts),
     })
-    renderApp(fakeSessionSource({ session: admin }), '/admin/workspaces/nextrad')
+    renderApp(fakeSessionSource({ session: admin }), '/admin/workspaces/westfield')
 
     const row = (await screen.findByText('late@example.invalid')).closest('tr')
     expect(within(row as HTMLElement).getByText('Expired')).toBeInTheDocument()
@@ -126,10 +126,10 @@ describe('one workspace, for a platform admin', () => {
 
   it('disables every role picker while one role change is pending', async () => {
     const two = { ...detail, members: [...detail.members, { accountId: 'acc-sam', name: 'Sam Person', email: 'sam@example.invalid', role: 'viewer', joinedAt: '2026-11-02T00:00:00.000Z' }] }
-    const api = stubApi({ 'GET /v1/admin/workspaces/nextrad': () => Response.json(two), 'GET /v1/admin/accounts': () => Response.json(accounts) })
+    const api = stubApi({ 'GET /v1/admin/workspaces/westfield': () => Response.json(two), 'GET /v1/admin/accounts': () => Response.json(accounts) })
     let answer: (response: Response) => void = () => undefined
-    api.on('PUT', '/v1/admin/workspaces/nextrad/members/acc-sam', () => new Promise<Response>((resolve) => (answer = resolve)))
-    const { user } = renderApp(fakeSessionSource({ session: admin }), '/admin/workspaces/nextrad')
+    api.on('PUT', '/v1/admin/workspaces/westfield/members/acc-sam', () => new Promise<Response>((resolve) => (answer = resolve)))
+    const { user } = renderApp(fakeSessionSource({ session: admin }), '/admin/workspaces/westfield')
 
     await user.selectOptions(await screen.findByRole('combobox', { name: 'Role for Sam Person' }), 'editor')
 
@@ -140,8 +140,8 @@ describe('one workspace, for a platform admin', () => {
   })
 
   it('shows "Page not found" for a workspace the server does not show', async () => {
-    stubApi({ 'GET /v1/admin/workspaces/nextrad': () => refusal(404, 'not_found'), 'GET /v1/admin/accounts': () => refusal(404, 'not_found') })
-    renderApp(fakeSessionSource({ session: admin }), '/admin/workspaces/nextrad')
+    stubApi({ 'GET /v1/admin/workspaces/westfield': () => refusal(404, 'not_found'), 'GET /v1/admin/accounts': () => refusal(404, 'not_found') })
+    renderApp(fakeSessionSource({ session: admin }), '/admin/workspaces/westfield')
 
     expect(await screen.findByRole('heading', { level: 1, name: 'Page not found' })).toBeInTheDocument()
   })

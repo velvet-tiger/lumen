@@ -13,7 +13,7 @@ const admin: Session = {
   platformAdmin: true,
 }
 
-const workspaces = [{ id: 'ws-1', slug: 'company', name: 'Company', memberCount: 2, createdAt: '2026-11-01T00:00:00.000Z' }]
+const workspaces = [{ id: 'ws-1', slug: 'hub', name: 'Hub', memberCount: 2, createdAt: '2026-11-01T00:00:00.000Z' }]
 
 const accounts = {
   accounts: [
@@ -45,13 +45,13 @@ describe('the admin page', () => {
     expect(await screen.findByRole('heading', { level: 1, name: 'Admin' })).toBeInTheDocument()
     unmount()
 
-    const member: Session = { ...admin, platformAdmin: false, workspaces: [{ id: 'ws-1', slug: 'company', name: 'Company', role: 'viewer' }] }
-    const asMember = renderApp(fakeSessionSource({ session: member }), '/w/company/handbook')
+    const member: Session = { ...admin, platformAdmin: false, workspaces: [{ id: 'ws-1', slug: 'hub', name: 'Hub', role: 'viewer' }] }
+    const asMember = renderApp(fakeSessionSource({ session: member }), '/w/hub/handbook')
     await asMember.user.click(await screen.findByRole('button', { name: 'Account menu for Admin Person' }))
     expect(within(await screen.findByRole('menu')).queryByRole('menuitem', { name: 'Admin' })).not.toBeInTheDocument()
     asMember.unmount()
 
-    const asAdmin = renderApp(fakeSessionSource({ session: { ...member, platformAdmin: true } }), '/w/company/handbook')
+    const asAdmin = renderApp(fakeSessionSource({ session: { ...member, platformAdmin: true } }), '/w/hub/handbook')
     await asAdmin.user.click(await screen.findByRole('button', { name: 'Account menu for Admin Person' }))
     expect(within(await screen.findByRole('menu')).getByRole('menuitem', { name: 'Admin' })).toHaveAttribute('href', '/admin')
   })
@@ -70,7 +70,7 @@ describe('the admin page', () => {
     adminApi()
     renderApp(fakeSessionSource({ session: admin }), '/admin')
 
-    expect(await screen.findByRole('link', { name: 'Company' })).toHaveAttribute('href', '/admin/workspaces/company')
+    expect(await screen.findByRole('link', { name: 'Hub' })).toHaveAttribute('href', '/admin/workspaces/hub')
     expect(await screen.findByText('sam@example.invalid')).toBeInTheDocument()
     expect(screen.getByText('Platform admin')).toBeInTheDocument()
     expect(screen.getByText('waiting@example.invalid')).toBeInTheDocument()
@@ -81,30 +81,30 @@ describe('the admin page', () => {
 
   it('creates a workspace, suggesting the short name from the name, and reloads the session', async () => {
     const api = adminApi()
-    api.on('POST', '/v1/admin/workspaces', () => Response.json({ workspace: { id: 'ws-2', slug: 'nextrad', name: 'Nextrad' } }, { status: 201 }))
+    api.on('POST', '/v1/admin/workspaces', () => Response.json({ workspace: { id: 'ws-2', slug: 'westfield', name: 'Westfield' } }, { status: 201 }))
     const source = fakeSessionSource({ session: admin })
     const { user } = renderApp(source, '/admin')
 
-    await user.type(await screen.findByRole('textbox', { name: 'Name' }), 'Nextrad')
-    expect(screen.getByRole('textbox', { name: 'Short name, for the address' })).toHaveValue('nextrad')
+    await user.type(await screen.findByRole('textbox', { name: 'Name' }), 'Westfield')
+    expect(screen.getByRole('textbox', { name: 'Short name, for the address' })).toHaveValue('westfield')
     await user.click(screen.getByRole('button', { name: 'Create' }))
 
-    expect(await screen.findByRole('status')).toHaveTextContent('Created Nextrad.')
-    expect(api.sent('POST', '/v1/admin/workspaces').map((request) => request.body)).toEqual([{ slug: 'nextrad', name: 'Nextrad' }])
+    expect(await screen.findByRole('status')).toHaveTextContent('Created Westfield.')
+    expect(api.sent('POST', '/v1/admin/workspaces').map((request) => request.body)).toEqual([{ slug: 'westfield', name: 'Westfield' }])
     await waitFor(() => expect(source.getSession.mock.calls.length).toBeGreaterThan(2))
   })
 
   it('says so when the session cannot be read again after creating a workspace the admin owns', async () => {
     const api = adminApi()
-    api.on('POST', '/v1/admin/workspaces', () => Response.json({ workspace: { id: 'ws-2', slug: 'nextrad', name: 'Nextrad' } }, { status: 201 }))
+    api.on('POST', '/v1/admin/workspaces', () => Response.json({ workspace: { id: 'ws-2', slug: 'westfield', name: 'Westfield' } }, { status: 201 }))
     const source = fakeSessionSource({ session: admin })
     const { user } = renderApp(source, '/admin')
 
-    await user.type(await screen.findByRole('textbox', { name: 'Name' }), 'Nextrad')
+    await user.type(await screen.findByRole('textbox', { name: 'Name' }), 'Westfield')
     source.getSession.mockImplementation(() => Promise.reject(new Error('the API is down')))
     await user.click(screen.getByRole('button', { name: 'Create' }))
 
-    expect(await screen.findByRole('alert')).toHaveTextContent('Created Nextrad, but Lumen could not reload your session: the API is down')
+    expect(await screen.findByRole('alert')).toHaveTextContent('Created Westfield, but Lumen could not reload your session: the API is down')
   })
 
   it('says why the other accounts are missing from the owner picker when they cannot be read', async () => {
@@ -121,15 +121,15 @@ describe('the admin page', () => {
 
   it('makes another account the first owner when one is picked', async () => {
     const api = adminApi()
-    api.on('POST', '/v1/admin/workspaces', () => Response.json({ workspace: { id: 'ws-3', slug: 'literad', name: 'Literad' } }, { status: 201 }))
+    api.on('POST', '/v1/admin/workspaces', () => Response.json({ workspace: { id: 'ws-3', slug: 'eastvale', name: 'Eastvale' } }, { status: 201 }))
     const { user } = renderApp(fakeSessionSource({ session: admin }), '/admin')
 
-    await user.type(await screen.findByRole('textbox', { name: 'Name' }), 'Literad')
+    await user.type(await screen.findByRole('textbox', { name: 'Name' }), 'Eastvale')
     await user.selectOptions(await screen.findByRole('combobox', { name: 'First owner' }), 'acc-sam')
     await user.click(screen.getByRole('button', { name: 'Create' }))
 
     await screen.findByRole('status')
-    expect(api.sent('POST', '/v1/admin/workspaces').map((request) => request.body)).toEqual([{ slug: 'literad', name: 'Literad', ownerAccountId: 'acc-sam' }])
+    expect(api.sent('POST', '/v1/admin/workspaces').map((request) => request.body)).toEqual([{ slug: 'eastvale', name: 'Eastvale', ownerAccountId: 'acc-sam' }])
   })
 
   it('shows a refused create as a readable message', async () => {
@@ -137,7 +137,7 @@ describe('the admin page', () => {
     api.on('POST', '/v1/admin/workspaces', () => refusal(409, 'slug_taken'))
     const { user } = renderApp(fakeSessionSource({ session: admin }), '/admin')
 
-    await user.type(await screen.findByRole('textbox', { name: 'Name' }), 'Company')
+    await user.type(await screen.findByRole('textbox', { name: 'Name' }), 'Hub')
     await user.click(screen.getByRole('button', { name: 'Create' }))
 
     expect(await screen.findByRole('alert')).toHaveTextContent('Another workspace already uses that short name.')
@@ -170,7 +170,7 @@ describe('the admin page', () => {
 
 describe('slugFromName', () => {
   it.each([
-    ['Nextrad', 'nextrad'],
+    ['Westfield', 'westfield'],
     ['  Two  Words ', 'two-words'],
     ['Café & Co.', 'cafe-co'],
     ['---', ''],

@@ -1,10 +1,10 @@
 import { z } from 'zod'
 
-import { WORKSPACE_SLUG_PATTERN } from '../../server/db/schema/workspaces.ts'
-import { normaliseName, visibleNameSchema } from '../../server/records/textRules.ts'
+import { WORKSPACE_SLUG_PATTERN } from '../db/schema/workspaces.ts'
+import { normaliseName, visibleNameSchema } from '../records/textRules.ts'
 
 /*
- * Schema helpers that `settings.ts` and `sections.ts` share. Each file keeps its
+ * Schema helpers that the instance settings and sections parsers share. Each file keeps its
  * own limits and messages.
  */
 

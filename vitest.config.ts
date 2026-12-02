@@ -2,7 +2,10 @@ import { existsSync } from 'node:fs'
 import { fileURLToPath } from 'node:url'
 
 import react from '@vitejs/plugin-react'
+import type { Plugin } from 'vite'
 import { configDefaults, defineConfig } from 'vitest/config'
+
+import { fixtureInstancePath } from './src/server/testing/fixtureInstance/redirect.ts'
 
 /**
  * Integration tests need TEST_DATABASE_URL. Locally it comes from `.env`, with
@@ -24,20 +27,56 @@ if (existsSync(environmentFile)) {
 }
 
 /**
- * Two projects. `server` runs in Node against real Postgres. `web` renders the
- * UI in jsdom and touches no database or network.
+ * Sends core server code's imports of the instance contract to the fixture
+ * instance in `src/server/testing/fixtureInstance/`, so core tests never assert
+ * an adopter's facts (ADR-0020, VEL-588).
+ */
+function fixtureInstance(): Plugin {
+  return {
+    name: 'lumen-fixture-instance',
+    enforce: 'pre',
+    async resolveId(source, importer, options) {
+      const resolved = await this.resolve(source, importer, { ...options, skipSelf: true })
+
+      if (resolved === null || resolved.external === true) {
+        return resolved
+      }
+
+      const [target = resolved.id] = resolved.id.split('?')
+
+      return fixtureInstancePath(target) ?? resolved
+    },
+  }
+}
+
+/**
+ * Three projects. `server` runs core server tests in Node against real
+ * Postgres, with the fixture instance. `instance` runs the adopter's own
+ * instance tests against the real instance files. `web` renders the UI in
+ * jsdom and touches no database or network.
  */
 export default defineConfig({
   test: {
     projects: [
       {
         extends: true,
+        plugins: [fixtureInstance()],
         test: {
           name: 'server',
-          include: ['src/server/**/*.test.ts', 'src/instance/server/**/*.test.ts'],
+          include: ['src/server/**/*.test.ts'],
           environment: 'node',
           // Tests make real round trips to Postgres in Docker. The first file in a
           // worker also creates and migrates a database, which takes a few seconds.
+          testTimeout: 20_000,
+          hookTimeout: 60_000,
+        },
+      },
+      {
+        extends: true,
+        test: {
+          name: 'instance',
+          include: ['src/instance/server/**/*.test.ts'],
+          environment: 'node',
           testTimeout: 20_000,
           hookTimeout: 60_000,
         },

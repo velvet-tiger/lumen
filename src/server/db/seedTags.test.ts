@@ -58,17 +58,17 @@ describe('seedTags', () => {
 
   it('leaves an archived starter tag, and one written in another case, as they are', async () => {
     const target = await createTestWorkspace(database.db, 'seed-tags-kept')
-    await seedTags(database.db, [target.slug], ['HR'])
+    await seedTags(database.db, [target.slug], ['HQ'])
     await database.db.update(tag).set({ archivedAt: new Date() }).where(eq(tag.workspaceId, target.id))
-    await database.db.insert(tag).values({ id: `it-${target.id}`, workspaceId: target.id, name: 'it' })
+    await database.db.insert(tag).values({ id: `inventory-${target.id}`, workspaceId: target.id, name: 'inventory' })
 
-    const [outcome] = await seedTags(database.db, [target.slug], ['HR', 'IT', 'Legal'])
+    const [outcome] = await seedTags(database.db, [target.slug], ['HQ', 'Inventory', 'Library'])
 
-    expect(outcome?.created).toEqual(['Legal'])
+    expect(outcome?.created).toEqual(['Library'])
     expect(await tagsIn(target.id)).toEqual([
-      { name: 'HR', archived: true },
-      { name: 'Legal', archived: false },
-      { name: 'it', archived: false },
+      { name: 'HQ', archived: true },
+      { name: 'Library', archived: false },
+      { name: 'inventory', archived: false },
     ])
   })
 

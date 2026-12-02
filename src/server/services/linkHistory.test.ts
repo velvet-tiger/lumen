@@ -177,7 +177,7 @@ describe('a record’s link history', () => {
 
   it('names a current Person at a restricted far end', async () => {
     const w = await historyWorld('link-history-person')
-    // A Person in Company is a target only for someone who can see Company. The team's viewer cannot.
+    // A Person in the person directory is a target only for someone who can see the person directory. The team's viewer cannot.
     await addMembership(database.db, w.t.directory.id, w.t.editor.actor.account.id, 'viewer')
     okValue(await links().create(w.t.editor, w.t.workspace.slug, w.noteA.id, { targetId: w.t.person.id, kind: 'about' }))
 

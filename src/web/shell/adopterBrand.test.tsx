@@ -4,7 +4,7 @@ import { describe, expect, it, vi } from 'vitest'
 import type { Session } from '../session/session.ts'
 import { fakeSessionSource, renderApp } from '../testing/renderApp.tsx'
 
-// Replaces the Literad brand with another instance's, the way an adopter's
+// Replaces the instance's brand with another one, the way an adopter's
 // src/instance/brand.ts would. Core code must show these values with no edit.
 vi.mock('../../instance/brand.ts', async (importOriginal) => {
   const actual = await importOriginal<typeof import('../../instance/brand.ts')>()

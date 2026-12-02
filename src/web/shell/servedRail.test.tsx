@@ -12,8 +12,8 @@ import { fakeSectionsSource } from '../testing/sections.ts'
 
 /**
  * The shell follows the rail the server serves (VEL-586). The fixture rail
- * shares no slug with Literad's except where a test says so, so a screen
- * cannot pass by naming a Literad section itself.
+ * shares no slug with the adopter's rail except where a test says so, so a
+ * screen cannot pass by naming one of the adopter's sections itself.
  */
 
 const rail: ServedSections = {

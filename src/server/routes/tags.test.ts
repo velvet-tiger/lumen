@@ -116,44 +116,44 @@ describe('tag routes', () => {
 
   it('create, list, rename, archive, restore and delete a tag, with no caching', async () => {
     const w = await world('tag-life')
-    const hr = await createTag(w, 'HR')
+    const hq = await createTag(w, 'HQ')
 
-    expect(hr).toMatchObject({ name: 'HR', archived: false, records: 0, workspaceId: w.workspace.id })
+    expect(hq).toMatchObject({ name: 'HQ', archived: false, records: 0, workspaceId: w.workspace.id })
 
     const listed = await w.app.request(tagsPath(w.workspace.slug), as(w.viewer))
     expect(listed.status).toBe(200)
     expect(listed.headers.get('cache-control')).toBe('no-store')
-    expect(tagListSchema.parse(await listed.json()).tags.map((entry) => entry.name)).toEqual(['HR'])
+    expect(tagListSchema.parse(await listed.json()).tags.map((entry) => entry.name)).toEqual(['HQ'])
 
-    const renamed = await w.app.request(tagsPath(w.workspace.slug, `/${hr.id}`), as(w.editor, { method: 'PATCH', body: { name: 'People' } }))
+    const renamed = await w.app.request(tagsPath(w.workspace.slug, `/${hq.id}`), as(w.editor, { method: 'PATCH', body: { name: 'People' } }))
     expect(renamed.status).toBe(200)
     expect(oneTagSchema.parse(await renamed.json()).tag.name).toBe('People')
 
-    const archived = await w.app.request(tagsPath(w.workspace.slug, `/${hr.id}/archive`), as(w.editor, { method: 'POST' }))
+    const archived = await w.app.request(tagsPath(w.workspace.slug, `/${hq.id}/archive`), as(w.editor, { method: 'POST' }))
     expect(oneTagSchema.parse(await archived.json()).tag.archived).toBe(true)
     expect(tagListSchema.parse(await (await w.app.request(tagsPath(w.workspace.slug), as(w.viewer))).json()).tags).toEqual([])
     const withArchived = await w.app.request(tagsPath(w.workspace.slug, '?archived=true'), as(w.viewer))
-    expect(tagListSchema.parse(await withArchived.json()).tags.map((entry) => entry.id)).toEqual([hr.id])
+    expect(tagListSchema.parse(await withArchived.json()).tags.map((entry) => entry.id)).toEqual([hq.id])
 
-    const restored = await w.app.request(tagsPath(w.workspace.slug, `/${hr.id}/restore`), as(w.editor, { method: 'POST' }))
+    const restored = await w.app.request(tagsPath(w.workspace.slug, `/${hq.id}/restore`), as(w.editor, { method: 'POST' }))
     expect(oneTagSchema.parse(await restored.json()).tag.archived).toBe(false)
 
-    const deleted = await w.app.request(tagsPath(w.workspace.slug, `/${hr.id}`), as(w.editor, { method: 'DELETE' }))
+    const deleted = await w.app.request(tagsPath(w.workspace.slug, `/${hq.id}`), as(w.editor, { method: 'DELETE' }))
     expect(deleted.status).toBe(204)
   })
 
   it('answer 403 to a viewer, 404 to an outsider, 409 for a taken name, and 400 for a malformed body or query', async () => {
     const w = await world('tag-refusals')
-    const hr = await createTag(w, 'HR')
+    const hq = await createTag(w, 'HQ')
 
-    const viewerCreate = await w.app.request(tagsPath(w.workspace.slug), as(w.viewer, { method: 'POST', body: { name: 'IT' } }))
+    const viewerCreate = await w.app.request(tagsPath(w.workspace.slug), as(w.viewer, { method: 'POST', body: { name: 'Inventory' } }))
     expect(viewerCreate.status).toBe(403)
     expect(await viewerCreate.json()).toEqual({ error: 'forbidden' })
 
     expect((await w.app.request(tagsPath(w.workspace.slug), as(w.outsider))).status).toBe(404)
-    expect((await w.app.request(tagsPath(w.workspace.slug, `/${hr.id}`), as(w.outsider, { method: 'DELETE' }))).status).toBe(404)
+    expect((await w.app.request(tagsPath(w.workspace.slug, `/${hq.id}`), as(w.outsider, { method: 'DELETE' }))).status).toBe(404)
 
-    const taken = await w.app.request(tagsPath(w.workspace.slug), as(w.editor, { method: 'POST', body: { name: 'hr' } }))
+    const taken = await w.app.request(tagsPath(w.workspace.slug), as(w.editor, { method: 'POST', body: { name: 'hq' } }))
     expect(taken.status).toBe(409)
     expect(await taken.json()).toEqual({ error: 'tag_name_taken' })
 
@@ -161,14 +161,14 @@ describe('tag routes', () => {
     expect(blank.status).toBe(400)
     expect(await blank.json()).toMatchObject({ error: 'invalid_input', issues: [{ path: 'name' }] })
 
-    expect((await w.app.request(tagsPath(w.workspace.slug), as(w.editor, { method: 'POST', body: { title: 'IT' } }))).status).toBe(400)
+    expect((await w.app.request(tagsPath(w.workspace.slug), as(w.editor, { method: 'POST', body: { title: 'Inventory' } }))).status).toBe(400)
     expect((await w.app.request(tagsPath(w.workspace.slug, '?archived=maybe'), as(w.viewer))).status).toBe(400)
     expect((await w.app.request(tagsPath(w.workspace.slug, '?archived=true&archived=false'), as(w.viewer))).status).toBe(400)
   })
 
   it('refuse a change from another origin made with the session cookie', async () => {
     const w = await world('tag-origin')
-    const init = as(w.editor, { method: 'POST', body: { name: 'IT' } })
+    const init = as(w.editor, { method: 'POST', body: { name: 'Inventory' } })
     const response = await w.app.request(tagsPath(w.workspace.slug), { ...init, headers: { ...init.headers, origin: 'https://elsewhere.example' } })
 
     expect(response.status).toBe(403)
@@ -177,26 +177,26 @@ describe('tag routes', () => {
 
   it('answer 409 tag_in_use for a tag on a record, and the record routes set, show and filter by tags', async () => {
     const w = await world('tag-records')
-    const hr = await createTag(w, 'HR')
-    const it1 = await createTag(w, 'IT')
+    const hq = await createTag(w, 'HQ')
+    const inventory = await createTag(w, 'Inventory')
 
-    const created = await w.app.request(recordsPath(w.workspace.slug), as(w.editor, { method: 'POST', body: note(w, { tagIds: [hr.id] }) }))
+    const created = await w.app.request(recordsPath(w.workspace.slug), as(w.editor, { method: 'POST', body: note(w, { tagIds: [hq.id] }) }))
     expect(created.status, await created.clone().text()).toBe(201)
     const record = recordSchema.parse(await created.json()).record
-    expect(record.tags).toEqual([{ id: hr.id, name: 'HR', archived: false }])
+    expect(record.tags).toEqual([{ id: hq.id, name: 'HQ', archived: false }])
 
-    const inUse = await w.app.request(tagsPath(w.workspace.slug, `/${hr.id}`), as(w.editor, { method: 'DELETE' }))
+    const inUse = await w.app.request(tagsPath(w.workspace.slug, `/${hq.id}`), as(w.editor, { method: 'DELETE' }))
     expect(inUse.status).toBe(409)
     expect(await inUse.json()).toEqual({ error: 'tag_in_use' })
 
     const changed = await w.app.request(
       recordsPath(w.workspace.slug, `/${record.id}`),
-      as(w.editor, { method: 'PATCH', body: { tagIds: [it1.id] }, headers: { 'if-match': `"${record.revision}"` } }),
+      as(w.editor, { method: 'PATCH', body: { tagIds: [inventory.id] }, headers: { 'if-match': `"${record.revision}"` } }),
     )
     expect(changed.status, await changed.clone().text()).toBe(200)
-    expect(recordSchema.parse(await changed.json()).record.tags.map((entry) => entry.name)).toEqual(['IT'])
+    expect(recordSchema.parse(await changed.json()).record.tags.map((entry) => entry.name)).toEqual(['Inventory'])
 
-    const filtered = await w.app.request(recordsPath(w.workspace.slug, `?tag=${encodeURIComponent(it1.id)}`), as(w.viewer))
+    const filtered = await w.app.request(recordsPath(w.workspace.slug, `?tag=${encodeURIComponent(inventory.id)}`), as(w.viewer))
     expect(pageSchema.parse(await filtered.json()).records.map((entry) => entry.id)).toEqual([record.id])
     expect((await w.app.request(recordsPath(w.workspace.slug, `?tag=a&tag=b`), as(w.viewer))).status).toBe(400)
 
@@ -204,7 +204,7 @@ describe('tag routes', () => {
     expect(unknown.status).toBe(422)
     expect(await unknown.json()).toEqual({ error: 'tag_invalid' })
 
-    const notList = await w.app.request(recordsPath(w.workspace.slug), as(w.editor, { method: 'POST', body: note(w, { title: 'Other', tagIds: 'HR' }) }))
+    const notList = await w.app.request(recordsPath(w.workspace.slug), as(w.editor, { method: 'POST', body: note(w, { title: 'Other', tagIds: 'HQ' }) }))
     expect(notList.status).toBe(400)
     expect(await notList.json()).toEqual({ error: 'invalid_request' })
   })
