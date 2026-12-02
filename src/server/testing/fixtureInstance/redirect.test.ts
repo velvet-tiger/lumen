@@ -33,6 +33,12 @@ describe('fixtureInstancePath', () => {
     expect(fixtureInstancePath(join(INSTANCE_DIRECTORY, 'no-such-file.ts'))).toBeUndefined()
   })
 
+  it('leaves a virtual id, a relative id and a path that runs through a file alone, without throwing', () => {
+    expect(fixtureInstancePath('\0virtual:settings.ts')).toBeUndefined()
+    expect(fixtureInstancePath('settings.ts')).toBeUndefined()
+    expect(fixtureInstancePath(join(INSTANCE_DIRECTORY, 'settings.ts', 'settings.ts'))).toBeUndefined()
+  })
+
   it('finds an instance file reached through a symbolic link', () => {
     const scratch = mkdtempSync(join(tmpdir(), 'lumen-fixture-'))
 

@@ -1,5 +1,5 @@
 import { realpathSync } from 'node:fs'
-import { dirname, resolve } from 'node:path'
+import { dirname, isAbsolute, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
 
 /**
@@ -18,13 +18,18 @@ import { fileURLToPath } from 'node:url'
  * does not exist is compared as given.
  */
 export function comparablePath(path: string): string {
+  // A Vite virtual id (`\0...`) or any other id that is not an absolute file path is never an instance file.
+  if (path.includes('\0') || !isAbsolute(path)) {
+    return path
+  }
+
   let real: string
 
   try {
     real = realpathSync.native(path)
   } catch (error) {
-    // A path that does not exist cannot be one of the instance files, so it is compared as written.
-    if (error instanceof Error && 'code' in error && error.code === 'ENOENT') {
+    // A path that does not exist, or that runs through a file, cannot be one of the instance files, so it is compared as written.
+    if (error instanceof Error && 'code' in error && (error.code === 'ENOENT' || error.code === 'ENOTDIR')) {
       real = path
     } else {
       throw error
