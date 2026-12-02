@@ -433,6 +433,15 @@ describe('tokens on /mcp (VEL-550)', () => {
     expect(response.status).toBe(401)
   })
 
+  it('refuses an OAuth token on the rail sections, which only a session or an API key reaches', async () => {
+    const { person, first } = await personInTwo('oauth-not-sections', ['editor', 'viewer'])
+    const { tokens } = await connectClient(app, person, { workspaceIds: [first.id], access: 'read' })
+
+    const response = await app.request('/v1/sections', { headers: { authorization: `Bearer ${tokens.access_token}` } })
+
+    expect(response.status).toBe(401)
+  })
+
   it('answers 403 insufficient_scope when a read token calls a write tool', async () => {
     const { person, first } = await personInTwo('oauth-read-write-tool', ['editor', 'viewer'])
     const { tokens } = await connectClient(app, person, { workspaceIds: [first.id], access: 'read' })

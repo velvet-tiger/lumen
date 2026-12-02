@@ -45,16 +45,27 @@ export function SessionFailedPage({ message, onRetry }: { readonly message: stri
   )
 }
 
-/** Shown when the rail sections could not be read after sign-in. */
-export function SectionsFailedPage({ message, onRetry }: { readonly message: string; readonly onRetry: () => void }) {
+/** Shown when the rail sections could not be read after sign-in. "Sign out" is the way out when retrying cannot help. */
+export function SectionsFailedPage({
+  message,
+  onRetry,
+  onSignOut,
+}: {
+  readonly message: string
+  readonly onRetry: () => void
+  readonly onSignOut: () => void
+}) {
   return (
     <StatePanel title={`${brand.name} could not load its sections`}>
       <p role="alert" className="rounded-md bg-danger-soft p-3 text-sm text-danger">
         {message}
       </p>
-      <Button className="mt-4" onClick={onRetry}>
-        Try again
-      </Button>
+      <div className="mt-4 flex flex-wrap gap-2">
+        <Button onClick={onRetry}>Try again</Button>
+        <Button variant="secondary" onClick={onSignOut}>
+          Sign out
+        </Button>
+      </div>
     </StatePanel>
   )
 }

@@ -1,7 +1,9 @@
 import { afterAll, beforeAll, describe, expect, it } from 'vitest'
-import { z } from 'zod'
 
 import { serverInstanceContract } from '../../instance/server/instance.ts'
+import { SECTION_ICON_NAMES as SERVER_ICON_NAMES, parseInstanceSections } from '../../instance/server/sections.ts'
+import { SECTION_ICON_NAMES as WEB_ICON_NAMES, parseServedSections } from '../../web/api/sectionsApi.ts'
+import { NEW_RECORD_SEGMENT } from '../../web/records/recordSections.ts'
 import { PERSON_RECORD_TYPE } from '../records/recordTypes.ts'
 import { createTestApp, testApiKeyService, testAuthConfig } from '../testing/auth.ts'
 import { connectTestDatabase } from '../testing/database.ts'
@@ -10,7 +12,11 @@ import { silentLogger } from '../testing/logger.ts'
 import { createRecordTeam } from '../testing/records.ts'
 import { addMembership, signInPerson } from '../testing/workspaces.ts'
 
-/** `GET /v1/sections` over HTTP against real Postgres (VEL-586). */
+/**
+ * `GET /v1/sections` over HTTP against real Postgres (VEL-586). The answer is
+ * read with the web's own parser, so a rail the server serves but the web
+ * would refuse fails here.
+ */
 
 let database: TestDatabase
 
@@ -21,26 +27,6 @@ beforeAll(async () => {
 afterAll(async () => {
   await database.close()
 })
-
-const servedSchema = z
-  .object({
-    sections: z.array(
-      z
-        .object({
-          slug: z.string(),
-          label: z.string(),
-          icon: z.string(),
-          shows: z.discriminatedUnion('kind', [
-            z.object({ kind: z.literal('records'), recordType: z.string(), homeWorkspace: z.string().nullable() }).strict(),
-            z.object({ kind: z.literal('search') }).strict(),
-            z.object({ kind: z.literal('settings') }).strict(),
-          ]),
-        })
-        .strict(),
-    ),
-    landingSection: z.string(),
-  })
-  .strict()
 
 describe('GET /v1/sections', () => {
   it('serves the instance rail to a session, uncached, with the People section at home in the person directory', async () => {
@@ -53,7 +39,7 @@ describe('GET /v1/sections', () => {
 
     expect(response.status).toBe(200)
     expect(response.headers.get('cache-control')).toBe('no-store')
-    const served = servedSchema.parse(await response.json())
+    const served = parseServedSections(await response.json())
     expect(served.sections.map((section) => [section.slug, section.label, section.icon])).toEqual(
       serverInstanceContract.sections.sections.map((section) => [section.slug, section.label, section.icon]),
     )
@@ -81,7 +67,7 @@ describe('GET /v1/sections', () => {
 
     expect(response.status).toBe(200)
     expect(response.headers.get('cache-control')).toBe('no-store')
-    expect(servedSchema.parse(await response.json()).landingSection).toBe(serverInstanceContract.sections.landingSection)
+    expect(parseServedSections(await response.json()).landingSection).toBe(serverInstanceContract.sections.landingSection)
   })
 
   it('answers 401 without a credential', async () => {
@@ -91,5 +77,25 @@ describe('GET /v1/sections', () => {
 
     expect(response.status).toBe(401)
     expect(await response.json()).toEqual({ error: 'unauthenticated' })
+  })
+})
+
+// The contract between the server's rail and the web that reads it. Server
+// code cannot be imported by the web, so these lists are kept in step by hand.
+describe('the rail contract with the web', () => {
+  it('names the same icons on both sides', () => {
+    expect([...WEB_ICON_NAMES]).toEqual([...SERVER_ICON_NAMES])
+  })
+
+  it('refuses a section slug that the web reserves for the create screen', () => {
+    const rail = {
+      sections: [
+        { slug: NEW_RECORD_SEGMENT, label: 'Guides', icon: 'book-open', shows: { kind: 'records', recordType: 'page' } },
+        { slug: 'admin', label: 'Admin', icon: 'settings', shows: { kind: 'settings' } },
+      ],
+      landingSection: 'admin',
+    }
+
+    expect(() => parseInstanceSections(rail, { recordTypeNames: ['page'] })).toThrow(`sections.0.slug must not be "${NEW_RECORD_SEGMENT}"`)
   })
 })

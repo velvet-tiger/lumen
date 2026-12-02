@@ -1365,6 +1365,24 @@ describe('the people directory', () => {
     expect(owns.getByText('A Lumen account uses this work email.')).toBeInTheDocument()
   })
 
+  it('names an owned record whose type no served section lists, with no link to it', async () => {
+    const api = peopleApi()
+    api.on('GET', '/v1/people/person-1', () =>
+      Response.json({
+        person: alex(),
+        owned: [{ id: 'g-1', workspace: { id: 'ws-1', slug: 'alpha', name: 'Alpha' }, type: 'test_gadget', title: 'Loose gadget', status: 'open', reviewBy: null }],
+        ownedTruncated: false,
+        hasAccount: false,
+      }),
+    )
+    renderApp(fakeSessionSource({ session: companySession }), '/w/company/people/person-1')
+
+    const owns = within(await screen.findByRole('region', { name: 'Owns' }))
+    expect(await owns.findByText('Loose gadget')).toBeInTheDocument()
+    expect(owns.getByText('Test gadget in Alpha')).toBeInTheDocument()
+    expect(owns.queryByRole('link', { name: 'Loose gadget' })).toBeNull()
+  })
+
   it('creates a Person with the fixed classification, tags from the Company list and a manager', async () => {
     const api = peopleApi()
     api.on('POST', '/v1/workspaces/company/records', () => Response.json({ record: alex() }, { status: 201 }))
@@ -1581,6 +1599,22 @@ describe('the links panel', () => {
     expect(await panel.findByRole('link', { name: 'Second widget' })).toBeInTheDocument()
     expect(panel.queryByRole('button', { name: 'Remove' })).toBeNull()
     expect(screen.queryByRole('form', { name: 'Add a link' })).toBeNull()
+  })
+
+  it('names a far end whose type no served section lists, with no link to it', async () => {
+    const api = widgetApi()
+    api.on('GET', '/v1/workspaces/alpha/records/w-1/links', () =>
+      Response.json({
+        ...noLinks,
+        outgoing: [{ ...links.outgoing[1], far: { restricted: false, id: 'g-1', workspace: alpha, type: 'test_gadget', title: 'Loose gadget', status: 'open', archived: false } }],
+      }),
+    )
+    renderApp(fakeSessionSource({ session }), '/w/alpha/projects/w-1')
+
+    const panel = within(await screen.findByRole('region', { name: 'Links' }))
+    expect(await panel.findByText('Loose gadget')).toBeInTheDocument()
+    expect(panel.queryByRole('link', { name: 'Loose gadget' })).toBeNull()
+    expect(document.body.innerHTML).not.toContain('/g-1')
   })
 
   it('shows an owner the candidates leave out from the owner link: an archived Person by name, or a restricted record', async () => {

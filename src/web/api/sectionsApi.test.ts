@@ -1,7 +1,8 @@
 import { afterEach, describe, expect, it, vi } from 'vitest'
 
 import { stubApi } from '../testing/fakeApi.ts'
-import { createApiSectionsSource, SECTIONS_URL } from './sectionsApi.ts'
+import { refusalMessage } from './refusalMessages.ts'
+import { createApiSectionsSource, parseServedSections, SECTIONS_URL, SectionsParseError, SectionsRefusedError } from './sectionsApi.ts'
 
 const served = {
   sections: [
@@ -44,9 +45,26 @@ describe('the API sections source', () => {
     await expect(read()).rejects.toThrow(`GET ${SECTIONS_URL} returned an unexpected body.`)
   })
 
-  it('rejects a refusal', async () => {
+  it('rejects a refusal with its code and the message a person reads', async () => {
     serve({ error: 'unauthenticated' }, 401)
 
-    await expect(read()).rejects.toThrow(`GET ${SECTIONS_URL} was refused with 401 unauthenticated.`)
+    const refused = await read().then(
+      () => null,
+      (error: unknown) => error,
+    )
+
+    expect(refused).toBeInstanceOf(SectionsRefusedError)
+    expect(refused).toMatchObject({ status: 401, code: 'unauthenticated', message: refusalMessage('unauthenticated') })
+  })
+})
+
+describe('parseServedSections', () => {
+  it('returns a valid rail as it is', () => {
+    expect(parseServedSections(served)).toEqual(served)
+  })
+
+  it('names the problem in a rail it refuses', () => {
+    expect(() => parseServedSections({ ...served, landingSection: 'missing' })).toThrow(SectionsParseError)
+    expect(() => parseServedSections({ ...served, landingSection: 'missing' })).toThrow('The landing section must be one of the sections')
   })
 })

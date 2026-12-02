@@ -67,7 +67,7 @@ The registry checks every definition when the server starts (ADR-0006). A new ty
 ## Change the rail
 
 1. Open `src/instance/server/sections.ts` and change `instanceSections`. Keep the sections in rail order.
-2. Restart the server. The web reads the rail from `GET /v1/sections` after sign-in, so it needs no change of its own.
+2. Restart the server. The web reads the rail from `GET /v1/sections` after sign-in, so it needs no change of its own. A browser tab that was already open keeps the old rail until the page is reloaded.
 
 The section that lists Persons opens in the person directory from `settings.ts`. Every other section shows each workspace's own records. The section that lists Pages opens on the handbook tree. The search box in the rail links to the section whose `shows.kind` is `search`, and is hidden when there is none.
 
@@ -76,6 +76,7 @@ A new icon name needs a core change in three places: `SECTION_ICON_NAMES` in `sr
 ## What is not yet configurable
 
 - The refusal code `person_outside_company`, and its message in `src/web/records/recordMessages.ts`, still name Company.
+- The `invalid_owner` and `manager_invalid` messages in `src/web/records/recordMessages.ts` still say "Company".
 - Several core tests still assert Literad's values. VEL-588 moves them to a fixture instance.
 
 ## Check the change

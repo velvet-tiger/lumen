@@ -229,7 +229,7 @@ export async function fetchRecord(workspaceSlug: string, recordId: string, signa
   return result.kind === 'ok' ? { ...result, value: result.value.record } : result
 }
 
-/** A Person's page. Company members only: anyone else gets 404. */
+/** A Person's page. Members of the person directory workspace only: anyone else gets 404. */
 export async function fetchPersonPage(recordId: string, signal: AbortSignal): Promise<ApiResult<PersonPage>> {
   return callApiFor({ method: 'GET', url: `/v1/people/${encodeURIComponent(recordId)}`, signal }, personPageSchema)
 }

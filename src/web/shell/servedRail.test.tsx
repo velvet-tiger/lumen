@@ -2,8 +2,10 @@ import { screen, within } from '@testing-library/react'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
 import { brand } from '../../instance/brand.ts'
+import { refusalMessage } from '../api/refusalMessages.ts'
+import { SectionsRefusedError } from '../api/sectionsApi.ts'
 import type { SectionsSource, ServedSections } from '../api/sectionsApi.ts'
-import type { Session } from '../session/session.ts'
+import type { Session, SessionLookup, SessionSource } from '../session/session.ts'
 import { stubApi } from '../testing/fakeApi.ts'
 import { fakeSessionSource, renderApp } from '../testing/renderApp.tsx'
 import { fakeSectionsSource } from '../testing/sections.ts'
@@ -153,5 +155,39 @@ describe('loading the rail', () => {
 
     expect(await screen.findByRole('navigation', { name: 'Alpha sections' })).toBeInTheDocument()
     expect(screen.getByRole('heading', { level: 1, name: 'Find in Alpha' })).toBeInTheDocument()
+  })
+
+  it('shows a refusal in words a person reads, with a way to sign out', async () => {
+    const source: SectionsSource = { getSections: () => Promise.reject(new SectionsRefusedError(429, 'rate_limited')) }
+    const sessionSource = fakeSessionSource({ session })
+    const { user } = renderApp(sessionSource, '/w/alpha/find', undefined, source)
+
+    expect(await screen.findByRole('alert')).toHaveTextContent(refusalMessage('rate_limited'))
+    expect(screen.getByRole('alert')).not.toHaveTextContent('rate_limited')
+
+    await user.click(screen.getByRole('button', { name: 'Sign out' }))
+
+    expect(sessionSource.signOut).toHaveBeenCalled()
+    expect(await screen.findByRole('heading', { level: 1, name: 'You have signed out' })).toBeInTheDocument()
+  })
+
+  it('reads the session again when the server says it has ended, and shows sign-in', async () => {
+    let signedIn = true
+    const sessionSource: SessionSource = {
+      getSession: () => Promise.resolve<SessionLookup>(signedIn ? { kind: 'signedIn', session } : { kind: 'signedOut' }),
+      signIn: () => new Promise<void>(() => undefined),
+      signOut: () => Promise.resolve(),
+    }
+    const source: SectionsSource = {
+      getSections: () => {
+        // The session ends on the server between the session read and the rail read.
+        signedIn = false
+        return Promise.reject(new SectionsRefusedError(401, 'unauthenticated'))
+      },
+    }
+    renderApp(sessionSource, '/w/alpha/find', undefined, source)
+
+    expect(await screen.findByRole('heading', { level: 1, name: `Sign in to ${brand.name}` })).toBeInTheDocument()
+    expect(screen.queryByRole('navigation', { name: 'Alpha sections' })).not.toBeInTheDocument()
   })
 })
