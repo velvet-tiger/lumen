@@ -13,13 +13,12 @@ export type ServerInstanceContract = {
 }
 
 /**
- * The server's whole instance contract (ADR-0020). Core server code takes its
- * instance from here and never names a workspace, record type or section.
+ * The server's whole instance contract (ADR-0020), gathered here so the server
+ * checks every part at start-up. Loading this module checks the settings and
+ * the sections. The registry in `src/server/records/registry.ts` checks the
+ * record types when it builds from them, which the server also does on import.
  *
- * Loading this module checks the settings and the sections. The record types
- * are checked when the registry in `src/server/records/registry.ts` builds from
- * them, which the server also does on import. A bad instance file therefore
- * stops the server before it listens.
+ * Core server code still imports `settings.ts` and `recordTypes.ts` directly.
  */
 export const serverInstanceContract: ServerInstanceContract = {
   settings: serverInstance,

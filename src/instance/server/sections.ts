@@ -1,7 +1,8 @@
 import { z } from 'zod'
 
-import { WORKSPACE_SLUG_PATTERN } from '../../server/db/schema/workspaces.ts'
+import { visibleNameSchema } from '../../server/records/textRules.ts'
 import { instanceRecordTypes } from './recordTypes.ts'
+import { firstRepeated, notSet, slugSchema } from './schemaRules.ts'
 
 /**
  * The rail sections of this instance, in rail order (plan §7.1, ADR-0020). A
@@ -16,7 +17,10 @@ import { instanceRecordTypes } from './recordTypes.ts'
  * The order of `sections` is the rail order: the first section is at the top.
  */
 
-/** Icon names the web maps to Lucide icons (VEL-586). A section naming any other icon is refused. */
+/**
+ * Icon names. The web will map each one to a Lucide icon under VEL-586. A
+ * section naming any other icon is refused.
+ */
 export const SECTION_ICON_NAMES = ['book-open', 'boxes', 'folder-kanban', 'server', 'users', 'search', 'settings'] as const
 
 export type SectionIconName = (typeof SECTION_ICON_NAMES)[number]
@@ -39,30 +43,18 @@ export type InstanceSections = {
 
 const FILE = 'src/instance/server/sections.ts'
 const LABEL_MAX_CHARACTERS = 40
+/** A slug is a URL segment, so it keeps the route limit that workspace slugs use. */
 const SLUG_MAX_CHARACTERS = 100
 /**
- * Record URLs use `new` for the create screen, so a section with this slug
- * would clash with it. Kept here so the server does not import web code.
+ * `new` is reserved. A section URL must never read as the create screen, and a
+ * fixed route may need the word later. Routes put it after the section slug, so
+ * nothing clashes today. Kept here so the server does not import web code.
  */
 const RESERVED_SLUG = 'new'
 
-/** Words for a missing or wrongly typed value. Any other issue, such as an unknown key, keeps Zod's own message. */
-const notSet = (issue: { readonly code?: string; readonly input: unknown }): string | undefined => {
-  if (issue.code !== 'invalid_type') {
-    return undefined
-  }
+const slug = slugSchema(SLUG_MAX_CHARACTERS)
 
-  return issue.input === undefined ? 'is not set' : 'has the wrong type'
-}
-
-const text = (max: number) => z.string({ error: notSet }).trim().min(1, 'is empty').max(max, `is longer than ${max} characters`)
-
-const slug = z
-  .string({ error: notSet })
-  .regex(new RegExp(WORKSPACE_SLUG_PATTERN, 'u'), 'must be lower-case letters, digits and single hyphens')
-  .max(SLUG_MAX_CHARACTERS, `is longer than ${SLUG_MAX_CHARACTERS} characters`)
-
-const sectionSlug = slug.refine((value) => value !== RESERVED_SLUG, `must not be "${RESERVED_SLUG}", which record URLs use for the create screen`)
+const sectionSlug = slug.refine((value) => value !== RESERVED_SLUG, `must not be "${RESERVED_SLUG}", which is reserved`)
 
 const iconName = z.enum(SECTION_ICON_NAMES, {
   error: (issue) => (issue.input === undefined ? 'is not set' : `must be one of ${SECTION_ICON_NAMES.join(', ')}`),
@@ -82,7 +74,7 @@ const sectionSchema = z
   .object(
     {
       slug: sectionSlug,
-      label: text(LABEL_MAX_CHARACTERS),
+      label: visibleNameSchema(LABEL_MAX_CHARACTERS),
       icon: iconName,
       shows,
     },
@@ -96,9 +88,6 @@ const inputSchema = z
     landingSection: slug,
   })
   .strict()
-
-/** The first value that appears more than once, or undefined when every value is unique. */
-const firstRepeated = (values: readonly string[]): string | undefined => values.find((value, index) => values.indexOf(value) !== index)
 
 /**
  * Rules that need the whole rail or the record types the instance registers.

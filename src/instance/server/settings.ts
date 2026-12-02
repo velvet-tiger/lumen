@@ -1,8 +1,8 @@
 import { z } from 'zod'
 
 import { TAG_NAME_MAX_CHARACTERS } from '../../server/db/schema/tags.ts'
-import { WORKSPACE_SLUG_PATTERN } from '../../server/db/schema/workspaces.ts'
 import { visibleNameSchema } from '../../server/records/textRules.ts'
+import { firstRepeated, notSet, slugSchema, text } from './schemaRules.ts'
 
 /**
  * The server's slice of the instance contract (ADR-0020): the workspaces
@@ -44,28 +44,15 @@ const NAME_MAX_CHARACTERS = 100
 const SLUG_MAX_CHARACTERS = 100
 const DESCRIPTION_MAX_CHARACTERS = 300
 
-/** Words for a missing or wrongly typed value. Any other issue, such as an unknown key, keeps Zod's own message. */
-const notSet = (issue: { readonly code?: string; readonly input: unknown }): string | undefined => {
-  if (issue.code !== 'invalid_type') {
-    return undefined
-  }
-
-  return issue.input === undefined ? 'is not set' : 'has the wrong type'
-}
-
-const text = (max: number) => z.string({ error: notSet }).trim().min(1, 'is empty').max(max, `is longer than ${max} characters`)
-
-const slug = z
-  .string({ error: notSet })
-  .regex(new RegExp(WORKSPACE_SLUG_PATTERN, 'u'), 'must be lower-case letters, digits and single hyphens')
-  .max(SLUG_MAX_CHARACTERS, `is longer than ${SLUG_MAX_CHARACTERS} characters`)
+const slug = slugSchema(SLUG_MAX_CHARACTERS)
 
 /** Entity values are stored in record fields, so they follow the same rule as a slug. */
 const entityValue = z.string({ error: notSet }).regex(/^[a-z0-9]+(?:_[a-z0-9]+)*$/u, 'must be lower-case letters, digits and single underscores')
 
 const inputSchema = z
   .object({
-    seedWorkspaces: z.array(z.object({ slug, name: text(NAME_MAX_CHARACTERS) }).strict(), { error: notSet }).min(1, 'is empty'),
+    // A seeded name is shown in the UI, so it follows the visible-name rule.
+    seedWorkspaces: z.array(z.object({ slug, name: visibleNameSchema(NAME_MAX_CHARACTERS) }).strict(), { error: notSet }).min(1, 'is empty'),
     personDirectorySlug: slug,
     // The tag service's own rule, so a starter tag is stored exactly as a person would type it.
     starterTags: z.array(visibleNameSchema(TAG_NAME_MAX_CHARACTERS), { error: notSet }),
@@ -80,10 +67,8 @@ const inputSchema = z
   })
   .strict()
   .superRefine((input, context) => {
-    const duplicate = (values: readonly string[]): string | undefined => values.find((value, index) => values.indexOf(value) !== index)
-
     const slugs = input.seedWorkspaces.map((seed) => seed.slug)
-    const repeatedSlug = duplicate(slugs)
+    const repeatedSlug = firstRepeated(slugs)
 
     if (repeatedSlug !== undefined) {
       context.addIssue({ code: 'custom', path: ['seedWorkspaces'], message: `names "${repeatedSlug}" twice`, input: input.seedWorkspaces })
@@ -94,13 +79,13 @@ const inputSchema = z
     }
 
     // The database matches a tag's name ignoring case, so two that differ only in case are the same tag.
-    const repeatedTag = duplicate(input.starterTags.map((tag) => tag.toLocaleLowerCase('en-AU')))
+    const repeatedTag = firstRepeated(input.starterTags.map((tag) => tag.toLocaleLowerCase('en-AU')))
 
     if (repeatedTag !== undefined) {
       context.addIssue({ code: 'custom', path: ['starterTags'], message: `names "${repeatedTag}" twice`, input: input.starterTags })
     }
 
-    const repeatedEntity = duplicate(input.contractingEntities.values)
+    const repeatedEntity = firstRepeated(input.contractingEntities.values)
 
     if (repeatedEntity !== undefined) {
       context.addIssue({ code: 'custom', path: ['contractingEntities', 'values'], message: `names "${repeatedEntity}" twice`, input: input.contractingEntities.values })

@@ -8,7 +8,7 @@ type: Guide
 
 # Customise workspaces, people, tags, entities and record types
 
-The server reads these choices from `src/instance/server/`. Each change is made there only.
+The server reads these choices from `src/instance/server/`. Each change is made there, except the rail, which the web also reads. See [Change the rail](#change-the-rail).
 
 ## Where each value lives
 
@@ -20,6 +20,7 @@ The server reads these choices from `src/instance/server/`. Each change is made 
 | The legal entities on a Vendor contract and a policy Page | `src/instance/server/settings.ts` | `contractingEntities.values` |
 | The help text on those two fields | `src/instance/server/settings.ts` | `contractingEntities.vendorFieldDescription` and `pageFieldDescription` |
 | The record types the server registers, in order | `src/instance/server/recordTypes.ts` | `instanceRecordTypes` |
+| The rail: its sections in order, and the landing section | `src/instance/server/sections.ts` | `instanceSections` (`sections` and `landingSection`) |
 
 `settings.ts` also holds `parseServerInstanceSettings`, the check that runs when the server, `make seed` or `make member` loads it. Leave it as it is.
 
@@ -30,7 +31,18 @@ The server reads these choices from `src/instance/server/`. Each change is made 
 - A starter tag follows the tag rule in the app: at most 80 characters, no hidden characters, and spaces normalised. No two starter tags differ only in letter case or spacing.
 - A slug is at most 100 characters.
 - An entity value is lower-case letters, digits and single underscores. There is at least one, and none appears twice. The value is stored in records, so rename one only with a data change.
+- A seeded workspace name is a visible name: at most 100 characters, with at least one visible character, and no control, zero-width or text-direction characters. Runs of spaces become one, and the ends are trimmed.
 - No setting is missing, and no unknown setting is present, at any level.
+
+The rail's check, `parseInstanceSections`, applies these rules to `instanceSections`:
+
+- A section's slug is a workspace slug of at most 100 characters. It is not `new`, which is reserved. No slug appears twice.
+- A section's label is a visible name of at most 40 characters.
+- A section's icon is one of `book-open`, `boxes`, `folder-kanban`, `server`, `users`, `search` or `settings`.
+- A section's `shows` is `records` with a `recordType`, `search` or `settings`.
+- A `records` section names a record type the instance registers. No type appears in two sections.
+- Exactly one section shows `settings`, where members and invitations are managed. At most one shows `search`.
+- `landingSection` is the slug of one of the sections.
 
 A bad value stops the server, `make seed` or `make member` with the file and every bad field named.
 
@@ -52,10 +64,19 @@ Changing `personDirectorySlug` on a database that already holds Persons moves no
 
 The registry checks every definition when the server starts (ADR-0006). A new type needs no migration.
 
+## Change the rail
+
+The rail is the one choice the web still reads from its own copy, so a change needs two steps until VEL-586.
+
+1. Open `src/instance/server/sections.ts` and change `instanceSections`. Keep the sections in rail order.
+2. Make the same change in the web copy. In `src/web/shell/sections.ts`, change `sections`, `defaultSectionSlug` and `settingsSectionSlug`. In `src/web/records/recordSections.ts`, change `RECORD_TYPE_BY_SECTION`. The People home in `HOME_WORKSPACE_BY_SECTION` must name the person directory slug from `settings.ts`.
+3. Run `make test`. The parity test in `src/instance/server/sections.test.ts` fails when the two copies differ.
+
+VEL-586 makes the web read the rail from the server. Then step 2 goes away.
+
 ## What is not yet configurable
 
-- The rail sections are defined in `src/instance/server/sections.ts`, and the server checks them when it starts. The web still reads its own copy, in `src/web/shell/sections.ts` and `src/web/records/recordSections.ts`, until VEL-586. Until then, change the rail in both places. `sections.test.ts` fails when they differ.
-- The `'company'` slug the web code uses to find People is in `src/web/records/recordSections.ts` until VEL-586.
+- The web still reads its own copies of the rail and of the People home, in `src/web/shell/sections.ts` and `src/web/records/recordSections.ts`, until VEL-586. See [Change the rail](#change-the-rail).
 - The refusal code `person_outside_company`, and its message in `src/web/records/recordMessages.ts`, still name Company.
 - Several core tests still assert Literad's values. VEL-588 moves them to a fixture instance.
 

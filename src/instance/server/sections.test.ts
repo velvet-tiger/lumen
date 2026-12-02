@@ -1,9 +1,13 @@
 import { describe, expect, it } from 'vitest'
+import type { LucideIcon } from 'lucide-react'
+import { BookOpenIcon, BoxesIcon, FolderKanbanIcon, SearchIcon, ServerIcon, SettingsIcon, UsersIcon } from 'lucide-react'
 
-import { NEW_RECORD_SEGMENT, recordTypeForSection } from '../../web/records/recordSections.ts'
-import { defaultSectionSlug, sections as webSections } from '../../web/shell/sections.ts'
+import { PERSON_RECORD_TYPE } from '../../server/records/recordTypes.ts'
+import { NEW_RECORD_SEGMENT, homeWorkspaceForSection, recordTypeForSection } from '../../web/records/recordSections.ts'
+import { defaultSectionSlug, sections as webSections, settingsSectionSlug } from '../../web/shell/sections.ts'
 import { serverInstanceContract } from './instance.ts'
 import { serverInstance } from './settings.ts'
+import type { SectionIconName } from './sections.ts'
 import { instanceSections, parseInstanceSections } from './sections.ts'
 
 // A fixture rail, not Literad's, so an adopter's own sections pass too.
@@ -43,8 +47,9 @@ describe('parseInstanceSections', () => {
     ['a slug of new', sectionsWith({ ...guides, slug: 'new' }, suppliers, find, settings), 'sections.0.slug must not be "new"'],
     ['a slug longer than 100 characters', sectionsWith({ ...guides, slug: 'a'.repeat(101) }, suppliers, find, settings), 'sections.0.slug is longer than 100 characters'],
     ['a slug named twice', sectionsWith(guides, { ...suppliers, slug: 'guides' }, find, settings), 'sections names "guides" twice'],
-    ['an empty label', sectionsWith({ ...guides, label: '  ' }, suppliers, find, settings), 'sections.0.label is empty'],
-    ['a label longer than 40 characters', sectionsWith({ ...guides, label: 'x'.repeat(41) }, suppliers, find, settings), 'sections.0.label is longer than 40 characters'],
+    ['an empty label', sectionsWith({ ...guides, label: '  ' }, suppliers, find, settings), 'sections.0.label Enter a name'],
+    ['a label longer than 40 characters', sectionsWith({ ...guides, label: 'x'.repeat(41) }, suppliers, find, settings), 'sections.0.label Too big'],
+    ['a label with a text-direction override', sectionsWith({ ...guides, label: 'Gui‮de' }, suppliers, find, settings), 'sections.0.label Use visible characters only'],
     ['an icon the web does not map', sectionsWith({ ...guides, icon: 'home' }, suppliers, find, settings), 'sections.0.icon must be one of book-open, boxes'],
     ['no icon', sectionsWith({ slug: 'guides', label: 'Guides', shows: guides.shows }, suppliers, find, settings), 'sections.0.icon is not set'],
     ['no shows', sectionsWith({ slug: 'guides', label: 'Guides', icon: 'book-open' }, suppliers, find, settings), 'sections.0.shows is not set'],
@@ -73,9 +78,14 @@ describe('parseInstanceSections', () => {
     ['two search sections', sectionsWith(guides, suppliers, find, { ...find, slug: 'lookup' }, settings), 'sections must have at most one section whose shows.kind is "search"'],
     ['a landing section that is not a section', { ...valid, landingSection: 'nowhere' }, 'landingSection must be the slug of one of the sections'],
     ['no landing section', { sections: valid.sections }, 'landingSection is not set'],
-    ['an unknown key on a section', sectionsWith({ ...guides, colour: 'teal' }, suppliers, find, settings), 'Unrecognized key'],
-    ['an unknown key on the shows of a search section', sectionsWith(guides, suppliers, { ...find, shows: { kind: 'search', recordType: 'page' } }, settings), 'Unrecognized key'],
-    ['an unknown top-level key', { ...valid, brand: 'Acme' }, 'Unrecognized key'],
+    ['an unknown key on a section', sectionsWith({ ...guides, colour: 'teal' }, suppliers, find, settings), 'sections.0 Unrecognized key: "colour"'],
+    [
+      'an unknown key on the shows of a search section',
+      sectionsWith(guides, suppliers, { ...find, shows: { kind: 'search', recordType: 'page' } }, settings),
+      'sections.2.shows Unrecognized key: "recordType"',
+    ],
+    // A top-level issue has no path, so the message has an empty path before its space.
+    ['an unknown top-level key', { ...valid, brand: 'Acme' }, 'invalid:  Unrecognized key: "brand"'],
   ])('refuses %s, naming the file and the field', (_case, input, message) => {
     expect(() => parse(input)).toThrow('src/instance/server/sections.ts')
     expect(() => parse(input)).toThrow(message)
@@ -99,6 +109,37 @@ describe('the web copy of the rail', () => {
   it('lands on the same section as the web default', () => {
     expect(instanceSections.landingSection).toBe(defaultSectionSlug)
   })
+
+  it('names the same settings section as the web', () => {
+    expect(instanceSections.sections.find((section) => section.shows.kind === 'settings')?.slug).toBe(settingsSectionSlug)
+  })
+
+  it.each(
+    instanceSections.sections.map((section): [string, string | null] => [
+      section.slug,
+      section.shows.kind === 'records' && section.shows.recordType === PERSON_RECORD_TYPE ? serverInstance.personDirectory.slug : null,
+    ]),
+  )('resolves the home workspace of %s as the person directory does', (slug, home) => {
+    expect(homeWorkspaceForSection(slug)).toBe(home)
+  })
+
+  // The type forces every icon name to have a Lucide icon, so a new name fails here until the web maps it.
+  const lucideByIconName: Record<SectionIconName, LucideIcon> = {
+    'book-open': BookOpenIcon,
+    boxes: BoxesIcon,
+    'folder-kanban': FolderKanbanIcon,
+    server: ServerIcon,
+    users: UsersIcon,
+    search: SearchIcon,
+    settings: SettingsIcon,
+  }
+
+  it.each(instanceSections.sections.map((section): [string, SectionIconName] => [section.slug, section.icon]))(
+    'draws %s with the icon its instance section names',
+    (slug, icon) => {
+      expect(webSections.find((section) => section.slug === slug)?.icon).toBe(lucideByIconName[icon])
+    },
+  )
 
   it.each(
     instanceSections.sections.map((section): [string, string | null] => [section.slug, section.shows.kind === 'records' ? section.shows.recordType : null]),
