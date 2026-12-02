@@ -1,13 +1,7 @@
 import { describe, expect, it } from 'vitest'
-import type { LucideIcon } from 'lucide-react'
-import { BookOpenIcon, BoxesIcon, FolderKanbanIcon, SearchIcon, ServerIcon, SettingsIcon, UsersIcon } from 'lucide-react'
 
-import { PERSON_RECORD_TYPE } from '../../server/records/recordTypes.ts'
-import { NEW_RECORD_SEGMENT, homeWorkspaceForSection, recordTypeForSection } from '../../web/records/recordSections.ts'
-import { defaultSectionSlug, sections as webSections, settingsSectionSlug } from '../../web/shell/sections.ts'
 import { serverInstanceContract } from './instance.ts'
 import { serverInstance } from './settings.ts'
-import type { SectionIconName } from './sections.ts'
 import { instanceSections, parseInstanceSections } from './sections.ts'
 
 // A fixture rail, not Literad's, so an adopter's own sections pass too.
@@ -105,60 +99,6 @@ describe("Literad's rail", () => {
   it('lists the sections in rail order and lands on the handbook', () => {
     expect(instanceSections.sections.map((section) => section.slug)).toEqual(['handbook', 'vendors', 'projects', 'systems', 'people', 'search', 'settings'])
     expect(instanceSections.landingSection).toBe('handbook')
-  })
-})
-
-// Guards the web's copy of the rail until VEL-586 removes it. Until then a change
-// to the rail must be made on both sides, or this suite fails.
-describe('the web copy of the rail', () => {
-  it('lists the same sections, in the same order, with the same labels', () => {
-    expect(instanceSections.sections.map((section) => [section.slug, section.label])).toEqual(webSections.map((section) => [section.slug, section.label]))
-  })
-
-  it('lands on the same section as the web default', () => {
-    expect(instanceSections.landingSection).toBe(defaultSectionSlug)
-  })
-
-  it('names the same settings section as the web', () => {
-    expect(instanceSections.sections.find((section) => section.shows.kind === 'settings')?.slug).toBe(settingsSectionSlug)
-  })
-
-  it.each(
-    instanceSections.sections.map((section): [string, string | null] => [
-      section.slug,
-      section.shows.kind === 'records' && section.shows.recordType === PERSON_RECORD_TYPE ? serverInstance.personDirectory.slug : null,
-    ]),
-  )('resolves the home workspace of %s as the person directory does', (slug, home) => {
-    expect(homeWorkspaceForSection(slug)).toBe(home)
-  })
-
-  // The type forces every icon name to have a Lucide icon, so a new name fails here until the web maps it.
-  const lucideByIconName: Record<SectionIconName, LucideIcon> = {
-    'book-open': BookOpenIcon,
-    boxes: BoxesIcon,
-    'folder-kanban': FolderKanbanIcon,
-    server: ServerIcon,
-    users: UsersIcon,
-    search: SearchIcon,
-    settings: SettingsIcon,
-  }
-
-  it.each(instanceSections.sections.map((section): [string, SectionIconName] => [section.slug, section.icon]))(
-    'draws %s with the icon its instance section names',
-    (slug, icon) => {
-      expect(webSections.find((section) => section.slug === slug)?.icon).toBe(lucideByIconName[icon])
-    },
-  )
-
-  it.each(
-    instanceSections.sections.map((section): [string, string | null] => [section.slug, section.shows.kind === 'records' ? section.shows.recordType : null]),
-  )('lists the same record type as the web for %s', (slug, recordType) => {
-    expect(recordTypeForSection(slug)).toBe(recordType)
-  })
-
-  it('refuses the slug that the web reserves for the create screen', () => {
-    expect(NEW_RECORD_SEGMENT).toBe('new')
-    expect(() => parse(sectionsWith({ ...guides, slug: NEW_RECORD_SEGMENT }, suppliers, find, settings))).toThrow('sections.0.slug must not be "new"')
   })
 })
 

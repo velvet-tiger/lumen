@@ -1,40 +1,79 @@
-import { BookOpenIcon, BoxesIcon, FolderKanbanIcon, SearchIcon, ServerIcon, SettingsIcon, UsersIcon } from 'lucide-react'
 import type { LucideIcon } from 'lucide-react'
+import { createContext, useContext } from 'react'
+
+import type { SectionShows, ServedSections } from '../api/sectionsApi.ts'
+import { SECTION_ICONS } from './sectionIcons.ts'
 
 /**
- * The areas of a workspace, in rail order (plan §7.1). The slug is the URL
- * segment after the workspace: `/w/:workspaceSlug/:section`.
+ * The areas of a workspace, in rail order (plan §7.1). The server serves them
+ * from the instance's `src/instance/server/sections.ts` (VEL-586); the web
+ * keeps no list of its own. A section's slug is the URL segment after the
+ * workspace: `/w/:workspaceSlug/:section`.
  */
 export type Section = {
   readonly slug: string
   readonly label: string
   readonly icon: LucideIcon
+  /** What the section shows: a record type and its home workspace, search, or settings. */
+  readonly shows: SectionShows
 }
 
-export const sections: readonly Section[] = [
-  { slug: 'handbook', label: 'Handbook', icon: BookOpenIcon },
-  { slug: 'vendors', label: 'Vendors', icon: BoxesIcon },
-  { slug: 'projects', label: 'Projects', icon: FolderKanbanIcon },
-  { slug: 'systems', label: 'Systems', icon: ServerIcon },
-  { slug: 'people', label: 'People', icon: UsersIcon },
-  { slug: 'search', label: 'Search', icon: SearchIcon },
-  // Members and invitations. Every member sees it; only owners change anything.
-  { slug: 'settings', label: 'Settings', icon: SettingsIcon },
-]
+/** The loaded rail, with the sections the screens look up by role. */
+export type Rail = {
+  /** In rail order: the first is at the top. */
+  readonly sections: readonly Section[]
+  /** The section a person lands on when they open a workspace. */
+  readonly landing: Section
+  /** Members and invitations. Every member sees it; only owners change anything. */
+  readonly settings: Section
+  /** Null when the instance has no search section. */
+  readonly search: Section | null
+}
 
-/**
- * The section with a screen of its own. Sections that list records are
- * mapped to their type in `records/recordSections.ts`; the rest are
- * placeholders until their L1 work lands.
- */
-export const settingsSectionSlug = 'settings'
+/** Thrown when a rail lacks a section the screens need. The API answer's checks make this a bug. */
+export class RailError extends Error {
+  override readonly name = 'RailError'
+}
 
-/** The section a person lands on when they open a workspace. */
-export const defaultSectionSlug = 'handbook'
+/** Builds the rail from the served sections, giving each its icon. */
+export function railFrom(served: ServedSections): Rail {
+  const sections = served.sections.map((section) => ({ slug: section.slug, label: section.label, icon: SECTION_ICONS[section.icon], shows: section.shows }))
+  const landing = sections.find((section) => section.slug === served.landingSection)
+  const settings = sections.find((section) => section.shows.kind === 'settings')
+
+  if (landing === undefined) {
+    throw new RailError(`The landing section "${served.landingSection}" is not one of the sections.`)
+  }
+
+  if (settings === undefined) {
+    throw new RailError('The rail has no settings section.')
+  }
+
+  return { sections, landing, settings, search: sections.find((section) => section.shows.kind === 'search') ?? null }
+}
+
+/** The loaded rail. Set by `SectionsRoot` for every signed-in screen that needs it. */
+export const RailContext = createContext<Rail | null>(null)
+
+/** The loaded rail. Throws outside `SectionsRoot`, which is a bug. */
+export function useRail(): Rail {
+  const rail = useContext(RailContext)
+
+  if (rail === null) {
+    throw new Error('useRail called outside a loaded rail. Render the screen under SectionsRoot.')
+  }
+
+  return rail
+}
 
 /** The section with this slug, or undefined for an unknown one. */
-export function findSection(slug: string | undefined): Section | undefined {
-  return sections.find((section) => section.slug === slug)
+export function findSection(rail: Rail, slug: string | undefined): Section | undefined {
+  return rail.sections.find((section) => section.slug === slug)
+}
+
+/** The section that lists a record type, or undefined for a type no section lists. */
+export function sectionForRecordType(rail: Rail, typeName: string): Section | undefined {
+  return rail.sections.find((section) => section.shows.kind === 'records' && section.shows.recordType === typeName)
 }
 
 /** The URL of one section in one workspace. */

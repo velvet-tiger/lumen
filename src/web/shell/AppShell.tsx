@@ -11,7 +11,7 @@ import { useSignedInSession } from '../session/sessionContext.ts'
 import { ProductMark } from './ProductMark.tsx'
 import { Rail } from './Rail.tsx'
 import type { Section } from './sections.ts'
-import { sectionPath } from './sections.ts'
+import { sectionPath, useRail } from './sections.ts'
 
 export type AppShellProps = {
   readonly workspace: Workspace
@@ -62,6 +62,7 @@ function useCloseWhenRailFixed(close: () => void): void {
  */
 export function AppShell({ workspace, section, children }: AppShellProps) {
   const { session, signOut } = useSignedInSession()
+  const { search } = useRail()
   const [drawerOpen, setDrawerOpen] = useState(false)
   // Set when the drawer closes because the person navigated. Radix would
   // otherwise return focus to the menu button, over the new page's heading.
@@ -124,13 +125,15 @@ export function AppShell({ workspace, section, children }: AppShellProps) {
             <ProductMark />
             {workspace.name}
           </span>
-          <Link
-            to={sectionPath(workspace.slug, 'search')}
-            aria-label={`Search ${workspace.name}`}
-            className="flex size-11 items-center justify-center rounded-md text-ink-muted hover:bg-sidebar-hover hover:text-ink focus-visible:outline-2 focus-visible:outline-ring"
-          >
-            <SearchIcon className="size-4" aria-hidden="true" />
-          </Link>
+          {search === null ? null : (
+            <Link
+              to={sectionPath(workspace.slug, search.slug)}
+              aria-label={`Search ${workspace.name}`}
+              className="flex size-11 items-center justify-center rounded-md text-ink-muted hover:bg-sidebar-hover hover:text-ink focus-visible:outline-2 focus-visible:outline-ring"
+            >
+              <SearchIcon className="size-4" aria-hidden="true" />
+            </Link>
+          )}
         </header>
 
         <main

@@ -20,7 +20,7 @@ function StatePanel({ title, children }: { readonly title: string; readonly chil
   )
 }
 
-/** Shown while the session loads. */
+/** Shown while the session loads, and then while the rail sections load. */
 export function SessionLoadingPage() {
   return (
     <main className="flex min-h-full items-center justify-center p-4">
@@ -35,6 +35,20 @@ export function SessionLoadingPage() {
 export function SessionFailedPage({ message, onRetry }: { readonly message: string; readonly onRetry: () => void }) {
   return (
     <StatePanel title="Lumen could not load your session">
+      <p role="alert" className="rounded-md bg-danger-soft p-3 text-sm text-danger">
+        {message}
+      </p>
+      <Button className="mt-4" onClick={onRetry}>
+        Try again
+      </Button>
+    </StatePanel>
+  )
+}
+
+/** Shown when the rail sections could not be read after sign-in. */
+export function SectionsFailedPage({ message, onRetry }: { readonly message: string; readonly onRetry: () => void }) {
+  return (
+    <StatePanel title={`${brand.name} could not load its sections`}>
       <p role="alert" className="rounded-md bg-danger-soft p-3 text-sm text-danger">
         {message}
       </p>

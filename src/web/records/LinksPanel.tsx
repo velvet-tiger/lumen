@@ -14,12 +14,13 @@ import { Button } from '../components/ui/button.tsx'
 import { Input } from '../components/ui/input.tsx'
 import { Label } from '../components/ui/label.tsx'
 import { Select } from '../components/ui/select.tsx'
+import { sectionForRecordType, useRail } from '../shell/sections.ts'
 import { humanise } from './fieldControls.ts'
 import { createLink, fetchLinkTargets, fetchRecordTypeNames, removeLink } from './recordApi.ts'
 import type { LinkEnd, LumenRecord, RecordLink, RecordLinkDeclaration, RecordLinks } from './recordApi.ts'
 import { restrictedEndLabel } from './recordLabels.ts'
 import { linkRefusalMessage } from './recordMessages.ts'
-import { recordPath, sectionForRecordType } from './recordSections.ts'
+import { recordPath } from './recordSections.ts'
 
 /** The longest note the server takes (`src/server/db/schema/links.ts`). */
 const LINK_NOTE_MAX_CHARACTERS = 500
@@ -173,18 +174,20 @@ function LinkItem({ link, canRemove, onRemove }: { readonly link: RecordLink; re
 
 /** A far end: a link to its page when the person can see it and a screen shows its type, its name otherwise. */
 export function FarEnd({ far }: { readonly far: LinkEnd }) {
+  const rail = useRail()
+
   if (far.restricted) {
     return <span className="text-ink-muted">{restrictedEndLabel(far)}</span>
   }
 
-  const section = sectionForRecordType(far.type)
+  const section = sectionForRecordType(rail, far.type)
 
   return (
     <span className="flex flex-wrap items-center gap-2">
-      {section === null ? (
+      {section === undefined ? (
         <span className="font-medium text-ink">{far.title}</span>
       ) : (
-        <Link className="font-medium text-accent hover:underline" to={recordPath(far.workspace.slug, section, far.id)}>
+        <Link className="font-medium text-accent hover:underline" to={recordPath(far.workspace.slug, section.slug, far.id)}>
           {far.title}
         </Link>
       )}

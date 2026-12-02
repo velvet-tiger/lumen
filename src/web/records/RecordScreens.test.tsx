@@ -1,26 +1,36 @@
 import { act, screen, waitFor, within } from '@testing-library/react'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
-import type { Session } from '../session/session.ts'
+import type { ServedSections } from '../api/sectionsApi.ts'
+import type { Session, SessionSource } from '../session/session.ts'
 import { refusal, stubApi } from '../testing/fakeApi.ts'
 import type { FakeApi } from '../testing/fakeApi.ts'
-import { fakeSessionSource, renderApp } from '../testing/renderApp.tsx'
+import { fakeSessionSource, renderApp as renderAppWithRail } from '../testing/renderApp.tsx'
+import type { RenderedApp } from '../testing/renderApp.tsx'
+import { fakeSectionsSource, testRail } from '../testing/sections.ts'
 import { formatCalendarDate } from './recordLabels.ts'
 
 /**
  * The record screens with a type that exists only in this test. The
  * Projects section is pointed at it, so the screens can only be using what
- * the types API says: no code anywhere knows `test_widget`.
+ * the types API says: no code anywhere knows `test_widget`. People open in
+ * the `company` workspace, as the served rail says.
  */
-vi.mock('./recordSections.ts', async (importOriginal) => {
-  const actual = await importOriginal<typeof import('./recordSections.ts')>()
+const widgetRail: ServedSections = {
+  ...testRail,
+  sections: testRail.sections.map((section) =>
+    section.slug === 'projects'
+      ? { ...section, shows: { kind: 'records', recordType: 'test_widget', homeWorkspace: null } }
+      : section.slug === 'people'
+        ? { ...section, shows: { kind: 'records', recordType: 'person', homeWorkspace: 'company' } }
+        : section,
+  ),
+}
 
-  return {
-    ...actual,
-    recordTypeForSection: (slug: string) => (slug === 'projects' ? 'test_widget' : slug === 'people' ? 'person' : null),
-    sectionForRecordType: (type: string) => (type === 'test_widget' ? 'projects' : actual.sectionForRecordType(type)),
-  }
-})
+/** Renders the real routes with `widgetRail` as the served rail. */
+function renderApp(source: SessionSource, path: string, state?: unknown): RenderedApp {
+  return renderAppWithRail(source, path, state, fakeSectionsSource({ rail: widgetRail }))
+}
 
 const session: Session = {
   account: { name: 'Editor Person', email: 'editor@example.invalid' },
@@ -1321,7 +1331,7 @@ describe('the people directory', () => {
       'GET /v1/people/person-1': () =>
         Response.json({
           person: alex(),
-          owned: [{ id: 'w-1', workspace: { id: 'ws-1', slug: 'alpha', name: 'Alpha' }, type: 'project', title: 'First project', status: 'active', reviewBy: '2027-01-15' }],
+          owned: [{ id: 'w-1', workspace: { id: 'ws-1', slug: 'alpha', name: 'Alpha' }, type: 'test_widget', title: 'First project', status: 'active', reviewBy: '2027-01-15' }],
           ownedTruncated: false,
           hasAccount: true,
         }),
@@ -1351,7 +1361,7 @@ describe('the people directory', () => {
 
     const owns = within(await screen.findByRole('region', { name: 'Owns' }))
     expect(await owns.findByRole('link', { name: 'First project' })).toHaveAttribute('href', '/w/alpha/projects/w-1')
-    expect(owns.getByText('Project in Alpha')).toBeInTheDocument()
+    expect(owns.getByText('Test widget in Alpha')).toBeInTheDocument()
     expect(owns.getByText('A Lumen account uses this work email.')).toBeInTheDocument()
   })
 

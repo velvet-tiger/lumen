@@ -8,6 +8,7 @@ import type { Logger } from './logger.ts'
 import { MCP_REQUEST_TIMEOUT_MS, mcpRoutes } from './mcp/mcpRoutes.ts'
 import { shippedMcpTools } from './mcp/tools/shippedTools.ts'
 import type { RateLimiting } from './rateLimit/rateLimitRefusal.ts'
+import type { InstanceSections } from '../instance/server/sections.ts'
 import type { RecordTypeRegistry } from './records/recordTypes.ts'
 import { adminRoutes } from './routes/admin.ts'
 import { apiKeyRoutes } from './routes/apiKeys.ts'
@@ -18,6 +19,7 @@ import { linkRoutes } from './routes/links.ts'
 import { oauthRoutes } from './routes/oauth.ts'
 import { recordRoutes } from './routes/records.ts'
 import { guardAuthEndpoints } from './routes/requireSession.ts'
+import { sectionRoutes } from './routes/sections.ts'
 import { sessionRoutes } from './routes/session.ts'
 import { tagRoutes } from './routes/tags.ts'
 import { workspaceRoutes } from './routes/workspaces.ts'
@@ -65,6 +67,10 @@ export interface AppDependencies {
   readonly tags: TagService
   /** Each workspace's handbook tree. A Page's content changes through `records`. */
   readonly handbook: HandbookService
+  /** The instance's rail sections, which `/v1/sections` serves to the UI (VEL-586). */
+  readonly sections: InstanceSections
+  /** The workspace that holds every Person. The section that lists Persons opens there. */
+  readonly personDirectorySlug: string
   /**
    * Per-credential request limits on `/v1` and `/mcp` (VEL-549). Not on
    * /healthz, and not on Better Auth's own paths, which have sign-in limits of
@@ -116,6 +122,15 @@ export function createApp(dependencies: AppDependencies): Hono {
   app.route(
     '/',
     recordRoutes({ ...sessionChecks, records: dependencies.records, registry: dependencies.recordTypes, publicOrigin: dependencies.publicOrigin }),
+  )
+  app.route(
+    '/',
+    sectionRoutes({
+      ...sessionChecks,
+      sections: dependencies.sections,
+      personDirectorySlug: dependencies.personDirectorySlug,
+      publicOrigin: dependencies.publicOrigin,
+    }),
   )
   app.route('/', linkRoutes({ ...sessionChecks, links: dependencies.links, publicOrigin: dependencies.publicOrigin }))
   app.route('/', tagRoutes({ ...sessionChecks, tags: dependencies.tags, publicOrigin: dependencies.publicOrigin }))

@@ -2,10 +2,11 @@ import { Link } from 'react-router'
 
 import { useApiRead } from '../api/useApiRead.ts'
 import { ReadStatus } from '../components/ReadStatus.tsx'
+import { sectionForRecordType, useRail } from '../shell/sections.ts'
 import { fetchPersonPage } from './recordApi.ts'
 import type { PersonPage } from './recordApi.ts'
 import { formatCalendarDate, statusLabel } from './recordLabels.ts'
-import { recordPath, sectionForRecordType } from './recordSections.ts'
+import { recordPath } from './recordSections.ts'
 import { humanise } from './fieldControls.ts'
 
 /**
@@ -28,6 +29,8 @@ export function PersonOwnedPanel({ recordId }: { readonly recordId: string }) {
 }
 
 function OwnedList({ page }: { readonly page: PersonPage }) {
+  const rail = useRail()
+
   return (
     <>
       <p className="text-sm text-ink-muted">
@@ -38,15 +41,15 @@ function OwnedList({ page }: { readonly page: PersonPage }) {
       ) : (
         <ul className="flex flex-col divide-y divide-border rounded-lg border border-border bg-surface">
           {page.owned.map((owned) => {
-            const section = sectionForRecordType(owned.type)
+            const section = sectionForRecordType(rail, owned.type)
 
             return (
               <li key={owned.id} className="flex flex-wrap items-baseline justify-between gap-2 p-3 text-sm">
                 <span className="flex flex-col">
-                  {section === null ? (
+                  {section === undefined ? (
                     <span className="font-medium text-ink">{owned.title}</span>
                   ) : (
-                    <Link className="font-medium text-accent hover:underline" to={recordPath(owned.workspace.slug, section, owned.id)}>
+                    <Link className="font-medium text-accent hover:underline" to={recordPath(owned.workspace.slug, section.slug, owned.id)}>
                       {owned.title}
                     </Link>
                   )}

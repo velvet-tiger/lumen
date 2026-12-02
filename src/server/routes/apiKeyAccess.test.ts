@@ -14,10 +14,10 @@ import type { SignedInPerson } from '../testing/workspaces.ts'
 /**
  * Which routes a person's API key reaches (VEL-542, ADR-0015), over HTTP against
  * real Postgres. A key acts for its person in each workspace the person is in.
- * It reaches the record, link, tag and handbook routes, and the type list and
- * owner candidates those routes need. Every other route answers a key 401, so
- * the matrix test below walks every route the app registers, not a list written
- * by hand.
+ * It reaches the record, link, tag and handbook routes, and the type list,
+ * owner candidates and rail sections those routes need. Every other route
+ * answers a key 401, so the matrix test below walks every route the app
+ * registers, not a list written by hand.
  */
 
 let database: TestDatabase
@@ -38,6 +38,7 @@ const KEY_ROUTE_PREFIXES = [
   '/v1/record-types',
   '/v1/owner-candidates',
   '/v1/link-targets',
+  '/v1/sections',
 ] as const
 
 const MODIFYING_METHODS = ['POST', 'PUT', 'PATCH', 'DELETE'] as const

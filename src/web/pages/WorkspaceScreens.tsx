@@ -8,12 +8,13 @@ import { ReceivedInvitations } from '../invitations/ReceivedInvitations.tsx'
 import type { Workspace } from '../session/session.ts'
 import { useSignedInSession } from '../session/sessionContext.ts'
 import { AppShell } from '../shell/AppShell.tsx'
-import { defaultSectionSlug, findSection, sectionPath, settingsSectionSlug } from '../shell/sections.ts'
+import { findSection, sectionPath, useRail } from '../shell/sections.ts'
+import type { Section } from '../shell/sections.ts'
 import { RecordDetailPage } from '../records/RecordDetailPage.tsx'
 import { RecordEditPage } from '../records/RecordEditPage.tsx'
 import { RecordListPage } from '../records/RecordListPage.tsx'
 import { RecordsElsewherePage } from '../records/RecordsElsewherePage.tsx'
-import { HANDBOOK_SECTION_SLUG, homeWorkspaceForSection, recordTypeForSection } from '../records/recordSections.ts'
+import { PAGE_TYPE_NAME } from '../records/recordSections.ts'
 import { WorkspaceSettingsPage } from '../workspace/WorkspaceSettingsPage.tsx'
 import { NotFoundPage } from './NotFoundPage.tsx'
 import { SectionPlaceholderPage } from './SectionPlaceholderPage.tsx'
@@ -30,9 +31,20 @@ function useVisibleWorkspace(slug: string | undefined): Workspace | undefined {
   return session.workspaces.find((workspace) => workspace.slug === slug)
 }
 
+/** The record type a section lists, or null for a section that is not a list of records. */
+function recordTypeOf(section: Section): string | null {
+  return section.shows.kind === 'records' ? section.shows.recordType : null
+}
+
+/** The workspace that holds every record of a section, or null when each workspace has its own. */
+function homeWorkspaceOf(section: Section): string | null {
+  return section.shows.kind === 'records' ? section.shows.homeWorkspace : null
+}
+
 /** `/`: opens the first workspace the person can see. */
 export function FirstWorkspaceRedirect() {
   const { session, signOut } = useSignedInSession()
+  const rail = useRail()
   const first = session.workspaces[0]
 
   if (first === undefined) {
@@ -43,19 +55,20 @@ export function FirstWorkspaceRedirect() {
     )
   }
 
-  return <Navigate replace to={sectionPath(first.slug, defaultSectionSlug)} />
+  return <Navigate replace to={sectionPath(first.slug, rail.landing.slug)} />
 }
 
-/** `/w/:workspaceSlug`: opens the workspace's default section. */
+/** `/w/:workspaceSlug`: opens the workspace's landing section. */
 export function WorkspaceRedirect() {
   const { workspaceSlug } = useParams()
+  const rail = useRail()
   const workspace = useVisibleWorkspace(workspaceSlug)
 
   if (workspace === undefined) {
     return <NotFoundPage />
   }
 
-  return <Navigate replace to={sectionPath(workspace.slug, defaultSectionSlug)} />
+  return <Navigate replace to={sectionPath(workspace.slug, rail.landing.slug)} />
 }
 
 /** `/w/:workspaceSlug/:sectionSlug`: one section of one workspace, in the shell. */
@@ -63,22 +76,22 @@ export function WorkspaceSectionScreen() {
   const { workspaceSlug, sectionSlug } = useParams()
   const [search] = useSearchParams()
   const workspace = useVisibleWorkspace(workspaceSlug)
-  const section = findSection(sectionSlug)
+  const section = findSection(useRail(), sectionSlug)
 
   if (workspace === undefined || section === undefined) {
     return <NotFoundPage />
   }
 
-  const recordType = recordTypeForSection(section.slug)
-  const home = homeWorkspaceForSection(section.slug)
-  // The handbook opens on its tree. `?view=list` shows the plain list of its pages.
-  const showTree = section.slug === HANDBOOK_SECTION_SLUG && search.get('view') !== HANDBOOK_LIST_VIEW
+  const recordType = recordTypeOf(section)
+  const home = homeWorkspaceOf(section)
+  // The section that lists Pages opens on the handbook tree. `?view=list` shows the plain list of its pages.
+  const showTree = recordType === PAGE_TYPE_NAME && search.get('view') !== HANDBOOK_LIST_VIEW
 
   return (
     <AppShell workspace={workspace} section={section}>
       {home !== null && home !== workspace.slug ? (
         <RecordsElsewherePage workspace={workspace} section={section} homeSlug={home} />
-      ) : section.slug === settingsSectionSlug ? (
+      ) : section.shows.kind === 'settings' ? (
         // Keyed by workspace, so switching workspaces starts the page afresh.
         <WorkspaceSettingsPage key={workspace.slug} workspace={workspace} />
       ) : showTree ? (
@@ -100,14 +113,14 @@ export function WorkspaceSectionScreen() {
 export function WorkspaceRecordScreen({ mode }: { readonly mode: 'view' | 'edit' | 'create' }) {
   const { workspaceSlug, sectionSlug, recordId } = useParams()
   const workspace = useVisibleWorkspace(workspaceSlug)
-  const section = findSection(sectionSlug)
-  const recordType = section === undefined ? null : recordTypeForSection(section.slug)
+  const section = findSection(useRail(), sectionSlug)
+  const recordType = section === undefined ? null : recordTypeOf(section)
 
   if (workspace === undefined || section === undefined || recordType === null || (mode !== 'create' && recordId === undefined)) {
     return <NotFoundPage />
   }
 
-  const home = homeWorkspaceForSection(section.slug)
+  const home = homeWorkspaceOf(section)
 
   if (home !== null && home !== workspace.slug) {
     return (

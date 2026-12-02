@@ -7,7 +7,7 @@ import type { Section } from '../shell/sections.ts'
 
 /**
  * A section whose records all live in one other workspace, such as People,
- * which live in Company (plan §3). It points there, or says who can see them.
+ * which live in the person directory (plan §3). It points there, or says who can see them.
  */
 export function RecordsElsewherePage({ workspace, section, homeSlug }: { readonly workspace: Workspace; readonly section: Section; readonly homeSlug: string }) {
   const { session } = useSignedInSession()

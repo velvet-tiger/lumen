@@ -1,0 +1,19 @@
+import { BookOpenIcon, BoxesIcon, FolderKanbanIcon, SearchIcon, ServerIcon, SettingsIcon, UsersIcon } from 'lucide-react'
+import type { LucideIcon } from 'lucide-react'
+
+import type { SectionIconName } from '../api/sectionsApi.ts'
+
+/**
+ * The Lucide icon for each icon name a section may serve. Typed over every
+ * name, so a name added to `SECTION_ICON_NAMES` fails the type check until it
+ * has an icon here.
+ */
+export const SECTION_ICONS: Readonly<Record<SectionIconName, LucideIcon>> = {
+  'book-open': BookOpenIcon,
+  boxes: BoxesIcon,
+  'folder-kanban': FolderKanbanIcon,
+  server: ServerIcon,
+  users: UsersIcon,
+  search: SearchIcon,
+  settings: SettingsIcon,
+}

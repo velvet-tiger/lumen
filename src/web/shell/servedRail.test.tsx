@@ -1,0 +1,157 @@
+import { screen, within } from '@testing-library/react'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+
+import { brand } from '../../instance/brand.ts'
+import type { SectionsSource, ServedSections } from '../api/sectionsApi.ts'
+import type { Session } from '../session/session.ts'
+import { stubApi } from '../testing/fakeApi.ts'
+import { fakeSessionSource, renderApp } from '../testing/renderApp.tsx'
+import { fakeSectionsSource } from '../testing/sections.ts'
+
+/**
+ * The shell follows the rail the server serves (VEL-586). The fixture rail
+ * shares no slug with Literad's except where a test says so, so a screen
+ * cannot pass by naming a Literad section itself.
+ */
+
+const rail: ServedSections = {
+  sections: [
+    { slug: 'guides', label: 'Guides', icon: 'book-open', shows: { kind: 'records', recordType: 'page', homeWorkspace: null } },
+    { slug: 'suppliers', label: 'Suppliers', icon: 'boxes', shows: { kind: 'records', recordType: 'vendor', homeWorkspace: null } },
+    { slug: 'staff', label: 'Staff', icon: 'users', shows: { kind: 'records', recordType: 'person', homeWorkspace: 'head-office' } },
+    { slug: 'find', label: 'Find', icon: 'search', shows: { kind: 'search' } },
+    { slug: 'admin', label: 'Admin', icon: 'settings', shows: { kind: 'settings' } },
+  ],
+  landingSection: 'find',
+}
+
+const railWithoutSearch: ServedSections = {
+  ...rail,
+  sections: rail.sections.filter((section) => section.shows.kind !== 'search'),
+  landingSection: 'admin',
+}
+
+const session: Session = {
+  account: { name: 'Test Person', email: 'test.person@example.invalid' },
+  workspaces: [
+    { id: 'ws-1', slug: 'alpha', name: 'Alpha', role: 'owner' },
+    { id: 'ws-2', slug: 'head-office', name: 'Head Office', role: 'viewer' },
+  ],
+  canViewAuditLog: false,
+  platformAdmin: false,
+}
+
+function render(path: string, served: ServedSections = rail) {
+  return renderApp(fakeSessionSource({ session }), path, undefined, fakeSectionsSource({ rail: served }))
+}
+
+beforeEach(() => {
+  // Every screen's own reads are refused, so a test sees only what the rail decides.
+  stubApi({})
+})
+
+afterEach(() => {
+  vi.unstubAllGlobals()
+})
+
+describe('the served rail', () => {
+  it('lists the served sections in rail order, with their labels', async () => {
+    render('/w/alpha/find')
+
+    const nav = await screen.findByRole('navigation', { name: 'Alpha sections' })
+
+    expect(within(nav).getAllByRole('link').map((link) => [link.textContent, link.getAttribute('href')])).toEqual([
+      ['Guides', '/w/alpha/guides'],
+      ['Suppliers', '/w/alpha/suppliers'],
+      ['Staff', '/w/alpha/staff'],
+      ['Find', '/w/alpha/find'],
+      ['Admin', '/w/alpha/admin'],
+    ])
+  })
+
+  it('opens the served landing section from the root and from a workspace', async () => {
+    const fromRoot = render('/')
+
+    expect(await screen.findByRole('heading', { level: 1, name: 'Find in Alpha' })).toBeInTheDocument()
+    expect(fromRoot.router.state.location.pathname).toBe('/w/alpha/find')
+    fromRoot.unmount()
+
+    const fromWorkspace = render('/w/head-office')
+
+    expect(await screen.findByRole('heading', { level: 1, name: 'Find in Head Office' })).toBeInTheDocument()
+    expect(fromWorkspace.router.state.location.pathname).toBe('/w/head-office/find')
+  })
+
+  it('shows workspace settings in the section whose kind is settings', async () => {
+    render('/w/alpha/admin')
+
+    expect(await screen.findByRole('heading', { level: 1, name: 'Settings for Alpha' })).toBeInTheDocument()
+  })
+
+  it('links the search box to the served search section', async () => {
+    render('/w/alpha/admin')
+
+    await screen.findByRole('navigation', { name: 'Alpha sections' })
+
+    for (const link of screen.getAllByRole('link', { name: 'Search Alpha' })) {
+      expect(link).toHaveAttribute('href', '/w/alpha/find')
+    }
+    expect(screen.getAllByRole('link', { name: 'Search Alpha' }).length).toBeGreaterThan(0)
+  })
+
+  it('hides the search box when the instance has no search section', async () => {
+    render('/w/alpha/admin', railWithoutSearch)
+
+    await screen.findByRole('navigation', { name: 'Alpha sections' })
+
+    expect(screen.queryByRole('link', { name: 'Search Alpha' })).not.toBeInTheDocument()
+  })
+
+  it('opens the section that lists Pages on the handbook tree', async () => {
+    render('/w/alpha/guides')
+
+    expect(await screen.findByRole('heading', { level: 1, name: 'Guides in Alpha' })).toBeInTheDocument()
+    expect(screen.getByRole('link', { name: 'Show as a list' })).toHaveAttribute('href', '/w/alpha/guides?view=list')
+  })
+
+  it('points a section with a home workspace to that workspace', async () => {
+    render('/w/alpha/staff')
+
+    expect(await screen.findByRole('heading', { level: 1, name: 'Staff in Alpha' })).toBeInTheDocument()
+    expect(screen.getByText('Staff are kept in one place for every workspace, not in Alpha.')).toBeInTheDocument()
+    expect(screen.getByRole('link', { name: 'Open Staff in Head Office' })).toHaveAttribute('href', '/w/head-office/staff')
+  })
+
+  it('answers not found for a section the rail does not serve', async () => {
+    render('/w/alpha/handbook')
+
+    expect(await screen.findByRole('heading', { level: 1, name: 'Page not found' })).toBeInTheDocument()
+  })
+})
+
+describe('loading the rail', () => {
+  it('shows a loading page until the sections arrive', async () => {
+    const pending: SectionsSource = { getSections: () => new Promise<ServedSections>(() => undefined) }
+    renderApp(fakeSessionSource({ session }), '/w/alpha/find', undefined, pending)
+
+    expect(await screen.findByRole('status')).toHaveTextContent(`Loading ${brand.name}…`)
+    expect(screen.queryByRole('navigation', { name: 'Alpha sections' })).not.toBeInTheDocument()
+  })
+
+  it('shows a failure with a retry, and loads the rail on retry', async () => {
+    let failing = true
+    const source: SectionsSource = {
+      getSections: () => (failing ? Promise.reject(new Error('The sections could not be read.')) : Promise.resolve(rail)),
+    }
+    const { user } = renderApp(fakeSessionSource({ session }), '/w/alpha/find', undefined, source)
+
+    expect(await screen.findByRole('heading', { level: 1, name: `${brand.name} could not load its sections` })).toBeInTheDocument()
+    expect(screen.getByRole('alert')).toHaveTextContent('The sections could not be read.')
+
+    failing = false
+    await user.click(screen.getByRole('button', { name: 'Try again' }))
+
+    expect(await screen.findByRole('navigation', { name: 'Alpha sections' })).toBeInTheDocument()
+    expect(screen.getByRole('heading', { level: 1, name: 'Find in Alpha' })).toBeInTheDocument()
+  })
+})

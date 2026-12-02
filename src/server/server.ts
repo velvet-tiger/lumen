@@ -87,6 +87,8 @@ function main(): void {
     }),
     tags: createTagService({ db: connection.db, registry: RECORD_TYPES, logger, now }),
     handbook: createHandbookService({ db: connection.db, registry: RECORD_TYPES, logger, now }),
+    sections: serverInstanceContract.sections,
+    personDirectorySlug: serverInstanceContract.settings.personDirectory.slug,
     rateLimits: {
       // A monotonic clock: a wall-clock jump forward, later corrected, cannot hold credentials in a future window.
       limiter: createCredentialLimiter({ limits: CREDENTIAL_RATE_LIMITS, now: () => performance.timeOrigin + performance.now() }),

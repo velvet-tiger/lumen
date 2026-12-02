@@ -12,12 +12,12 @@ import {
 } from '../components/ui/dropdown-menu.tsx'
 import type { Workspace } from '../session/session.ts'
 import type { Section } from './sections.ts'
-import { defaultSectionSlug, sectionPath } from './sections.ts'
+import { sectionPath, useRail } from './sections.ts'
 
 export type WorkspaceSwitcherProps = {
   readonly workspaces: readonly Workspace[]
   readonly current: Workspace
-  /** Absent on account pages. Picking a workspace then opens its default section. */
+  /** Absent on account pages. Picking a workspace then opens its landing section. */
   readonly section?: Section
   /** Called after a choice, so a mobile drawer can close. */
   readonly onNavigate?: () => void
@@ -30,6 +30,7 @@ export type WorkspaceSwitcherProps = {
  */
 export function WorkspaceSwitcher({ workspaces, current, section, onNavigate }: WorkspaceSwitcherProps) {
   const navigate = useNavigate()
+  const rail = useRail()
   // Set when a workspace is chosen. Radix would otherwise return focus to the
   // trigger, over the new page's heading, which the shell focuses.
   const chose = useRef(false)
@@ -38,13 +39,13 @@ export function WorkspaceSwitcher({ workspaces, current, section, onNavigate }: 
     // On a section, re-choosing the current workspace changes no path, so the
     // shell will not focus a heading. Let Radix return focus to the trigger as
     // usual. On an account page there is no section, so the choice still opens
-    // the workspace's default section.
+    // the workspace's landing section.
     if (section !== undefined && slug === current.slug) {
       return
     }
 
     chose.current = true
-    void navigate(sectionPath(slug, section?.slug ?? defaultSectionSlug))
+    void navigate(sectionPath(slug, section?.slug ?? rail.landing.slug))
     onNavigate?.()
   }
 
