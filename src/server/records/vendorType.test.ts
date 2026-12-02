@@ -69,7 +69,7 @@ describe('the Vendor type', () => {
   it('needs a contracting entity and a renewal date, even while it is being evaluated', () => {
     expect(issuesOf(minimal)).toBe('valid')
     expect(issuesOf({ renewalDate: '2027-07-01' })).toEqual(['fields.contractingEntity'])
-    expect(issuesOf({ contractingEntity: 'both' })).toEqual(['fields.renewalDate'])
+    expect(issuesOf({ contractingEntity: serverInstance.contractingEntities.values[0] })).toEqual(['fields.renewalDate'])
     expect(issuesOf({ ...minimal, contractingEntity: 'parent' })).toEqual(['fields.contractingEntity'])
     // The shared date schema reports both its format and its year check, so the path can appear twice.
     expect(new Set(issuesOf({ ...minimal, renewalDate: '1 July 2027' }))).toEqual(new Set(['fields.renewalDate']))

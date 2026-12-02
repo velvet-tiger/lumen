@@ -32,30 +32,19 @@ if (existsSync(environmentFile)) {
  * an adopter's facts (ADR-0020, VEL-588).
  */
 function fixtureInstance(): Plugin {
-  // Vite resolves an import twice: once in the importer's transform, and again,
-  // with no importer, when the runner loads the URL. A fixture file's import of
-  // the real instance file carries this query, so the second pass keeps it.
-  const ORIGINAL = 'lumen-instance-original'
-
   return {
     name: 'lumen-fixture-instance',
     enforce: 'pre',
     async resolveId(source, importer, options) {
       const resolved = await this.resolve(source, importer, { ...options, skipSelf: true })
 
-      if (resolved === null || resolved.external === true || source.includes(ORIGINAL)) {
+      if (resolved === null || resolved.external === true) {
         return resolved
       }
 
       const [target = resolved.id] = resolved.id.split('?')
-      const fixture = fixtureInstancePath(target, importer?.split('?')[0])
 
-      if (fixture !== undefined) {
-        return fixture
-      }
-
-      // An instance file a fixture replaces, imported from the fixture itself.
-      return fixtureInstancePath(target, undefined) === undefined ? resolved : `${target}?${ORIGINAL}`
+      return fixtureInstancePath(target) ?? resolved
     },
   }
 }

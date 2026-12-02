@@ -64,7 +64,7 @@ describe('visible names', () => {
   const name = visibleNameSchema(10)
 
   it('refuses zero-width, text-direction and control characters, which Zod’s trim leaves in', () => {
-    for (const hidden of ['H\u200BR', '\u200BHR', 'HQ\u202E', 'H\u2060R', 'H\tR', 'HQ\u00AD', '\uFEFFHR\u200D', 'H\u034FR', 'H\u3164R', 'HQ\uFE0F', 'H\u2028R', 'Sales\u2800and', 'HQ\uE000']) {
+    for (const hidden of ['H\u200BQ', '\u200BHQ', 'HQ\u202E', 'H\u2060Q', 'H\tQ', 'HQ\u00AD', '\uFEFFHQ\u200D', 'H\u034FQ', 'H\u3164Q', 'HQ\uFE0F', 'H\u2028Q', 'Signs\u2800and', 'HQ\uE000']) {
       expect(hasInvisibleCharacter(hidden), JSON.stringify(hidden)).toBe(true)
       expect(name.safeParse(hidden).error?.issues.map((issue) => issue.message), JSON.stringify(hidden)).toContain(INVISIBLE_CHARACTER_MESSAGE)
     }
@@ -77,10 +77,10 @@ describe('visible names', () => {
   })
 
   it('makes every space a plain space and collapses runs, so spacing cannot make a second name', () => {
-    expect(name.parse('Sales\u00A0and')).toBe('Sales and')
-    expect(name.parse('Sales  and')).toBe('Sales and')
-    expect(name.parse('\u3000Sales \u2003\u00A0 and\u202F')).toBe('Sales and')
-    expect(normaliseName('Sales\u00A0and')).toBe(normaliseName('Sales and'))
+    expect(name.parse('Signs\u00A0and')).toBe('Signs and')
+    expect(name.parse('Signs  and')).toBe('Signs and')
+    expect(name.parse('\u3000Signs \u2003\u00A0 and\u202F')).toBe('Signs and')
+    expect(normaliseName('Signs\u00A0and')).toBe(normaliseName('Signs and'))
   })
 
   it('refuses a blank or overlong name', () => {

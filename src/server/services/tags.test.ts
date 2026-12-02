@@ -170,15 +170,15 @@ describe('managing a workspace’s tags', () => {
 
   it('stores spaces as single plain spaces, so a no-break space or a double space is the same name', async () => {
     const t = await createRecordTeam(database.db, 'tags-spaces')
-    const sales = await create(t, 'Signs\u00A0and  wayfinding')
+    const signs = await create(t, 'Signs\u00A0and  wayfinding')
 
-    expect(sales.name).toBe('Signs and wayfinding')
+    expect(signs.name).toBe('Signs and wayfinding')
     expect(refusalOf(await tags().create(t.editor, t.workspace.slug, { name: 'Signs and wayfinding' }))).toBe('tag_name_taken')
     expect(refusalOf(await tags().create(t.editor, t.workspace.slug, { name: 'signs  and\u2003wayfinding' }))).toBe('tag_name_taken')
 
     // A rename that only changes the spacing is no change after normalising: no audit entry.
-    expect(tagValue(await tags().rename(t.editor, t.workspace.slug, sales.id, { name: 'Signs\u00A0and wayfinding' }))).toMatchObject({ updatedAt: sales.updatedAt })
-    expect((await auditEntriesAbout(database.db, sales.id)).map((entry) => entry.action)).toEqual(['tag.created'])
+    expect(tagValue(await tags().rename(t.editor, t.workspace.slug, signs.id, { name: 'Signs\u00A0and wayfinding' }))).toMatchObject({ updatedAt: signs.updatedAt })
+    expect((await auditEntriesAbout(database.db, signs.id)).map((entry) => entry.action)).toEqual(['tag.created'])
   })
 
   it(`refuses a tag past ${TAGS_PER_WORKSPACE_MAX} in a workspace, counting archived ones`, async () => {
@@ -223,11 +223,11 @@ describe('managing a workspace’s tags', () => {
 
   it('refuses archiving an archived tag and restoring a current one', async () => {
     const t = await createRecordTeam(database.db, 'tags-states')
-    const it = await create(t, 'Inventory')
+    const inventory = await create(t, 'Inventory')
 
-    expect(refusalOf(await tags().restore(t.editor, t.workspace.slug, it.id))).toBe('not_archived')
-    tagValue(await tags().archive(t.editor, t.workspace.slug, it.id))
-    expect(refusalOf(await tags().archive(t.editor, t.workspace.slug, it.id))).toBe('already_archived')
+    expect(refusalOf(await tags().restore(t.editor, t.workspace.slug, inventory.id))).toBe('not_archived')
+    tagValue(await tags().archive(t.editor, t.workspace.slug, inventory.id))
+    expect(refusalOf(await tags().archive(t.editor, t.workspace.slug, inventory.id))).toBe('already_archived')
   })
 
   it('refuses deleting a tag a record carries, archived or not, and deletes it once no record does', async () => {

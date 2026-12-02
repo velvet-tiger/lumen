@@ -117,7 +117,7 @@ function workspaceTag(id: string, name: string, overrides: Record<string, unknow
   return { id, workspaceId: 'ws-1', name, archived: false, records: 0, createdAt: '2026-11-01T00:00:00.000Z', updatedAt: '2026-11-01T00:00:00.000Z', ...overrides }
 }
 
-const alphaTags = [workspaceTag('tag-hr', 'Gardening', { records: 2 }), workspaceTag('tag-it', 'Catering'), workspaceTag('tag-old', 'Old area', { archived: true, records: 1 })]
+const alphaTags = [workspaceTag('tag-garden', 'Gardening', { records: 2 }), workspaceTag('tag-cater', 'Catering'), workspaceTag('tag-old', 'Old area', { archived: true, records: 1 })]
 
 function page(records: readonly unknown[], nextCursor: string | null = null) {
   return Response.json({ records, nextCursor })
@@ -282,7 +282,7 @@ describe('the record list', () => {
 describe('tags in the record list', () => {
   it('filters by one tag, archived ones included, and shows each record’s tags', async () => {
     const api = widgetApi()
-    api.on('GET', '/v1/workspaces/alpha/records', () => page([widget({ tags: [{ id: 'tag-hr', name: 'Gardening', archived: false }, { id: 'tag-old', name: 'Old area', archived: true }] })]))
+    api.on('GET', '/v1/workspaces/alpha/records', () => page([widget({ tags: [{ id: 'tag-garden', name: 'Gardening', archived: false }, { id: 'tag-old', name: 'Old area', archived: true }] })]))
     const { user } = renderApp(fakeSessionSource({ session }), '/w/alpha/projects')
 
     const row = (await screen.findByRole('link', { name: 'First widget' })).closest('tr') as HTMLElement
@@ -501,7 +501,7 @@ describe('the record detail', () => {
   it('shows the record’s tags, marking an archived one', async () => {
     const api = widgetApi()
     api.on('GET', '/v1/workspaces/alpha/records/w-1', () =>
-      Response.json({ record: widget({ tags: [{ id: 'tag-hr', name: 'Gardening', archived: false }, { id: 'tag-old', name: 'Old area', archived: true }] }) }),
+      Response.json({ record: widget({ tags: [{ id: 'tag-garden', name: 'Gardening', archived: false }, { id: 'tag-old', name: 'Old area', archived: true }] }) }),
     )
     renderApp(fakeSessionSource({ session }), '/w/alpha/projects/w-1')
 
@@ -583,7 +583,7 @@ describe('creating and editing', () => {
         body: '## Plan',
         // Empty optional fields are left out; the review date too, so the type's interval sets it.
         fields: { colour: 'red', notes: 'Line one', urgent: true, aliases: ['Gadget'], links: [{ label: 'Repo', url: 'https://example.com/repo' }] },
-        tagIds: ['tag-hr'],
+        tagIds: ['tag-garden'],
       },
     ])
   })
@@ -730,7 +730,7 @@ describe('creating and editing', () => {
     await second.user.click(screen.getByRole('button', { name: 'Save' }))
 
     await waitFor(() => expect(api.sent('PATCH', '/v1/workspaces/alpha/records/w-1')).toHaveLength(2))
-    expect(api.sent('PATCH', '/v1/workspaces/alpha/records/w-1')[1]?.body).toMatchObject({ tagIds: ['tag-it'] })
+    expect(api.sent('PATCH', '/v1/workspaces/alpha/records/w-1')[1]?.body).toMatchObject({ tagIds: ['tag-cater'] })
   })
 
   it('shows a refused tag as a readable message', async () => {
@@ -885,7 +885,7 @@ describe('the history', () => {
     const api = widgetApi()
     api.on('GET', '/v1/workspaces/alpha/records/w-1/revisions/1', () => Response.json({ revision: fullRevision(1) }))
     api.on('GET', '/v1/workspaces/alpha/records/w-1/revisions/3', () =>
-      Response.json({ revision: fullRevision(3, { title: 'Renamed widget', body: 'Line one\nLine 2', fields: { colour: 'sea_green', retired: 'x' }, tags: [{ id: 'tag-hr', name: 'Gardening' }] }) }),
+      Response.json({ revision: fullRevision(3, { title: 'Renamed widget', body: 'Line one\nLine 2', fields: { colour: 'sea_green', retired: 'x' }, tags: [{ id: 'tag-garden', name: 'Gardening' }] }) }),
     )
     const { user } = renderApp(fakeSessionSource({ session }), '/w/alpha/projects/w-1')
 

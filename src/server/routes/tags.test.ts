@@ -178,7 +178,7 @@ describe('tag routes', () => {
   it('answer 409 tag_in_use for a tag on a record, and the record routes set, show and filter by tags', async () => {
     const w = await world('tag-records')
     const hq = await createTag(w, 'HQ')
-    const it1 = await createTag(w, 'Inventory')
+    const inventory = await createTag(w, 'Inventory')
 
     const created = await w.app.request(recordsPath(w.workspace.slug), as(w.editor, { method: 'POST', body: note(w, { tagIds: [hq.id] }) }))
     expect(created.status, await created.clone().text()).toBe(201)
@@ -191,12 +191,12 @@ describe('tag routes', () => {
 
     const changed = await w.app.request(
       recordsPath(w.workspace.slug, `/${record.id}`),
-      as(w.editor, { method: 'PATCH', body: { tagIds: [it1.id] }, headers: { 'if-match': `"${record.revision}"` } }),
+      as(w.editor, { method: 'PATCH', body: { tagIds: [inventory.id] }, headers: { 'if-match': `"${record.revision}"` } }),
     )
     expect(changed.status, await changed.clone().text()).toBe(200)
     expect(recordSchema.parse(await changed.json()).record.tags.map((entry) => entry.name)).toEqual(['Inventory'])
 
-    const filtered = await w.app.request(recordsPath(w.workspace.slug, `?tag=${encodeURIComponent(it1.id)}`), as(w.viewer))
+    const filtered = await w.app.request(recordsPath(w.workspace.slug, `?tag=${encodeURIComponent(inventory.id)}`), as(w.viewer))
     expect(pageSchema.parse(await filtered.json()).records.map((entry) => entry.id)).toEqual([record.id])
     expect((await w.app.request(recordsPath(w.workspace.slug, `?tag=a&tag=b`), as(w.viewer))).status).toBe(400)
 

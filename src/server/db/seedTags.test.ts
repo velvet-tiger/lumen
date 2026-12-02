@@ -60,7 +60,7 @@ describe('seedTags', () => {
     const target = await createTestWorkspace(database.db, 'seed-tags-kept')
     await seedTags(database.db, [target.slug], ['HQ'])
     await database.db.update(tag).set({ archivedAt: new Date() }).where(eq(tag.workspaceId, target.id))
-    await database.db.insert(tag).values({ id: `it-${target.id}`, workspaceId: target.id, name: 'inventory' })
+    await database.db.insert(tag).values({ id: `inventory-${target.id}`, workspaceId: target.id, name: 'inventory' })
 
     const [outcome] = await seedTags(database.db, [target.slug], ['HQ', 'Inventory', 'Library'])
 

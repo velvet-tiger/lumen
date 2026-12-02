@@ -128,7 +128,7 @@ describe('placing a new page', () => {
   it('puts a page last at the top, or last under its parent', async () => {
     const w = await world('hb-place')
     const leave = await createPage(w, 'Leave')
-    const it = await createPage(w, 'Inventory')
+    const inventory = await createPage(w, 'Inventory')
     await createPage(w, 'Annual leave', { parentId: leave.id })
     await createPage(w, 'Sick leave', { parentId: leave.id })
 
@@ -138,7 +138,7 @@ describe('placing a new page', () => {
       ['Sick leave', 'Leave'],
       ['Inventory', null],
     ])
-    expect(it.type).toBe('page')
+    expect(inventory.type).toBe('page')
   })
 
   it('gives every page exactly one place in the tree', async () => {

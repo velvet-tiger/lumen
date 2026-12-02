@@ -74,9 +74,9 @@ describe('tags on records', () => {
 
   it('changes tags through update, as a revision with a record.updated entry', async () => {
     const t = await createRecordTeam(database.db, 'rtags-update')
-    const it1 = await newTag(t, 'Inventory')
+    const inventory = await newTag(t, 'Inventory')
     const fleet = await newTag(t, 'Fleet')
-    const created = okValue(await records().create(t.editor, t.workspace.slug, testNote(t, { tagIds: [it1.id] })))
+    const created = okValue(await records().create(t.editor, t.workspace.slug, testNote(t, { tagIds: [inventory.id] })))
 
     const updated = okValue(await records().update(t.editor, t.workspace.slug, created.id, { expectedRevision: created.revision, changes: { tagIds: [fleet.id] } }))
 
@@ -190,15 +190,15 @@ describe('tags on records', () => {
     const t = await createRecordTeam(database.db, 'rtags-filter')
     const other = await createRecordTeam(database.db, 'rtags-filter-b')
     const hq = await newTag(t, 'HQ')
-    const it1 = await newTag(t, 'Inventory')
+    const inventory = await newTag(t, 'Inventory')
     const theirs = await newTag(other, 'HQ')
-    const tagged = okValue(await records().create(t.editor, t.workspace.slug, testNote(t, { title: 'Tagged', tagIds: [hq.id, it1.id] })))
-    okValue(await records().create(t.editor, t.workspace.slug, testNote(t, { title: 'Only Inventory', tagIds: [it1.id] })))
+    const tagged = okValue(await records().create(t.editor, t.workspace.slug, testNote(t, { title: 'Tagged', tagIds: [hq.id, inventory.id] })))
+    okValue(await records().create(t.editor, t.workspace.slug, testNote(t, { title: 'Only Inventory', tagIds: [inventory.id] })))
     okValue(await records().create(other.editor, other.workspace.slug, testNote(other, { title: 'Theirs', tagIds: [theirs.id] })))
 
     const page = okValue(await records().list(t.viewer, t.workspace.slug, { tag: hq.id }))
     expect(page.records.map((record) => record.id)).toEqual([tagged.id])
-    expect(okValue(await records().list(t.viewer, t.workspace.slug, { tag: it1.id })).records).toHaveLength(2)
+    expect(okValue(await records().list(t.viewer, t.workspace.slug, { tag: inventory.id })).records).toHaveLength(2)
 
     // Like an unknown owner: an empty page, so a list never says whether another workspace has the tag.
     expect(okValue(await records().list(t.viewer, t.workspace.slug, { tag: theirs.id })).records).toEqual([])

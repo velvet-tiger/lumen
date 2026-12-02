@@ -1,8 +1,8 @@
-import { parseServerInstanceSettings } from '../../../instance/server/settings.ts'
-import type { ServerInstanceSettings } from '../../../instance/server/settings.ts'
+import { parseServerInstanceSettings } from '../../instance/settings.ts'
+import type { ServerInstanceSettings } from '../../instance/settings.ts'
 
-export { parseServerInstanceSettings } from '../../../instance/server/settings.ts'
-export type { ContractingEntities, SeedWorkspace, ServerInstanceSettings } from '../../../instance/server/settings.ts'
+export { parseServerInstanceSettings } from '../../instance/settings.ts'
+export type { ContractingEntities, SeedWorkspace, ServerInstanceSettings } from '../../instance/settings.ts'
 
 /**
  * The fixture instance's server settings, which core tests read in place of

@@ -16,8 +16,7 @@ registerHooks({
       return resolved
     }
 
-    const importer = context.parentURL?.startsWith('file:') === true ? fileURLToPath(context.parentURL) : undefined
-    const fixture = fixtureInstancePath(fileURLToPath(resolved.url), importer)
+    const fixture = fixtureInstancePath(fileURLToPath(resolved.url))
 
     return fixture === undefined ? resolved : { ...resolved, url: pathToFileURL(fixture).href }
   },

@@ -14,7 +14,7 @@ export const SECTIONS_URL = '/v1/sections'
 
 /**
  * The icon names the web can draw. The server's list is in
- * `src/instance/server/sections.ts`. The web cannot import server code, so a
+ * `src/server/instance/sections.ts`. The web cannot import server code, so a
  * new name must be added here and in `shell/sectionIcons.ts` too. Until then
  * an answer naming it is refused.
  */

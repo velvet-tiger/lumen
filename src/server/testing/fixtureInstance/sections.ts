@@ -1,9 +1,9 @@
-import { parseInstanceSections } from '../../../instance/server/sections.ts'
-import type { InstanceSections } from '../../../instance/server/sections.ts'
+import { parseInstanceSections } from '../../instance/sections.ts'
+import type { InstanceSections } from '../../instance/sections.ts'
 import { instanceRecordTypes } from './recordTypes.ts'
 
-export { SECTION_ICON_NAMES, parseInstanceSections } from '../../../instance/server/sections.ts'
-export type { InstanceSection, InstanceSections, SectionIconName } from '../../../instance/server/sections.ts'
+export { SECTION_ICON_NAMES, parseInstanceSections } from '../../instance/sections.ts'
+export type { InstanceSection, InstanceSections, SectionIconName } from '../../instance/sections.ts'
 
 /**
  * The fixture instance's rail, which core tests read in place of

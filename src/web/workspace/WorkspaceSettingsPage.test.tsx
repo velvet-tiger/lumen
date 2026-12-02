@@ -32,7 +32,7 @@ function tag(id: string, name: string, overrides: Record<string, unknown> = {}) 
   return { id, workspaceId: 'ws-1', name, archived: false, records: 0, createdAt: '2026-11-01T00:00:00.000Z', updatedAt: '2026-11-01T00:00:00.000Z', ...overrides }
 }
 
-const tags = [tag('tag-hr', 'Gardening', { records: 3 }), tag('tag-it', 'Catering'), tag('tag-old', 'Old area', { archived: true, records: 1 })]
+const tags = [tag('tag-garden', 'Gardening', { records: 3 }), tag('tag-cater', 'Catering'), tag('tag-old', 'Old area', { archived: true, records: 1 })]
 
 function ownerApi() {
   return stubApi({
@@ -280,9 +280,9 @@ describe('workspace tags, for an editor', () => {
     renderApp(fakeSessionSource({ session: editorSession }), '/w/alpha/settings')
 
     const panel = within(await screen.findByRole('region', { name: 'Tags' }))
-    const hrRow = (await panel.findByText('Gardening')).closest('tr') as HTMLElement
-    expect(within(hrRow).getByText('3')).toBeInTheDocument()
-    expect(within(hrRow).queryByRole('button', { name: 'Delete Gardening' })).toBeNull()
+    const gardeningRow = (await panel.findByText('Gardening')).closest('tr') as HTMLElement
+    expect(within(gardeningRow).getByText('3')).toBeInTheDocument()
+    expect(within(gardeningRow).queryByRole('button', { name: 'Delete Gardening' })).toBeNull()
     expect(within(panel.getByText('Catering').closest('tr') as HTMLElement).getByRole('button', { name: 'Delete Catering' })).toBeInTheDocument()
     const oldRow = panel.getByText('Old area').closest('tr') as HTMLElement
     expect(within(oldRow).getByText('Archived')).toBeInTheDocument()
@@ -294,9 +294,9 @@ describe('workspace tags, for an editor', () => {
   it('adds, renames, archives and deletes a tag, reading the list again after each', async () => {
     const api = editorApi()
     api.on('POST', '/v1/workspaces/alpha/tags', () => Response.json({ tag: tag('tag-new', 'Archives') }, { status: 201 }))
-    api.on('PATCH', '/v1/workspaces/alpha/tags/tag-it', () => Response.json({ tag: tag('tag-it', 'Technology') }))
-    api.on('POST', '/v1/workspaces/alpha/tags/tag-hr/archive', () => Response.json({ tag: tag('tag-hr', 'Gardening', { archived: true, records: 3 }) }))
-    api.on('DELETE', '/v1/workspaces/alpha/tags/tag-it', () => noContent())
+    api.on('PATCH', '/v1/workspaces/alpha/tags/tag-cater', () => Response.json({ tag: tag('tag-cater', 'Technology') }))
+    api.on('POST', '/v1/workspaces/alpha/tags/tag-garden/archive', () => Response.json({ tag: tag('tag-garden', 'Gardening', { archived: true, records: 3 }) }))
+    api.on('DELETE', '/v1/workspaces/alpha/tags/tag-cater', () => noContent())
     const { user } = renderApp(fakeSessionSource({ session: editorSession }), '/w/alpha/settings')
     const panel = within(await screen.findByRole('region', { name: 'Tags' }))
 
@@ -312,14 +312,14 @@ describe('workspace tags, for an editor', () => {
     await user.type(name, 'Technology')
     await user.click(panel.getByRole('button', { name: 'Save' }))
     expect(await screen.findByText('Renamed Catering to Technology.')).toBeInTheDocument()
-    expect(api.sent('PATCH', '/v1/workspaces/alpha/tags/tag-it').map((request) => request.body)).toEqual([{ name: 'Technology' }])
+    expect(api.sent('PATCH', '/v1/workspaces/alpha/tags/tag-cater').map((request) => request.body)).toEqual([{ name: 'Technology' }])
 
     await user.click(panel.getByRole('button', { name: 'Archive Gardening' }))
     expect(await screen.findByText('Archived the tag Gardening.')).toBeInTheDocument()
 
     await user.click(panel.getByRole('button', { name: 'Delete Catering' }))
     const dialog = await screen.findByRole('dialog', { name: 'Delete the tag Catering?' })
-    expect(api.sent('DELETE', '/v1/workspaces/alpha/tags/tag-it')).toHaveLength(0)
+    expect(api.sent('DELETE', '/v1/workspaces/alpha/tags/tag-cater')).toHaveLength(0)
     await user.click(within(dialog).getByRole('button', { name: 'Delete' }))
     expect(await screen.findByText('Deleted the tag Catering.')).toBeInTheDocument()
 
@@ -330,15 +330,15 @@ describe('workspace tags, for an editor', () => {
   it('holds every row’s controls while a delete is in flight', async () => {
     const api = editorApi()
     let answer: (response: Response) => void = () => undefined
-    api.on('DELETE', '/v1/workspaces/alpha/tags/tag-it', () => new Promise<Response>((resolve) => (answer = resolve)))
+    api.on('DELETE', '/v1/workspaces/alpha/tags/tag-cater', () => new Promise<Response>((resolve) => (answer = resolve)))
     const { user } = renderApp(fakeSessionSource({ session: editorSession }), '/w/alpha/settings')
 
     await user.click(await screen.findByRole('button', { name: 'Delete Catering' }))
     await user.click(within(await screen.findByRole('dialog', { name: 'Delete the tag Catering?' })).getByRole('button', { name: 'Delete' }))
 
     // The open dialog hides the page from the accessibility tree, so look past it.
-    const archiveHr = screen.getByRole('button', { name: 'Archive Gardening', hidden: true })
-    await waitFor(() => expect(archiveHr).toBeDisabled())
+    const archiveGardening = screen.getByRole('button', { name: 'Archive Gardening', hidden: true })
+    await waitFor(() => expect(archiveGardening).toBeDisabled())
     expect(screen.getByRole('button', { name: 'Rename Gardening', hidden: true })).toBeDisabled()
 
     answer(noContent())
@@ -348,12 +348,12 @@ describe('workspace tags, for an editor', () => {
 
   it('starts a rename from the name the list shows now, after it was read again', async () => {
     const api = editorApi()
-    api.on('POST', '/v1/workspaces/alpha/tags/tag-hr/archive', () => {
+    api.on('POST', '/v1/workspaces/alpha/tags/tag-garden/archive', () => {
       // Someone else renamed Catering meanwhile: the list read after this change shows it.
       api.on('GET', '/v1/workspaces/alpha/tags', () =>
-        Response.json({ tags: [tag('tag-it', 'Catering services'), tag('tag-hr', 'Gardening', { archived: true, records: 3 }), tag('tag-old', 'Old area', { archived: true, records: 1 })] }),
+        Response.json({ tags: [tag('tag-cater', 'Catering services'), tag('tag-garden', 'Gardening', { archived: true, records: 3 }), tag('tag-old', 'Old area', { archived: true, records: 1 })] }),
       )
-      return Response.json({ tag: tag('tag-hr', 'Gardening', { archived: true, records: 3 }) })
+      return Response.json({ tag: tag('tag-garden', 'Gardening', { archived: true, records: 3 }) })
     })
     const { user } = renderApp(fakeSessionSource({ session: editorSession }), '/w/alpha/settings')
     const panel = within(await screen.findByRole('region', { name: 'Tags' }))
