@@ -7,8 +7,8 @@ import { BrandMark } from './BrandMark.tsx'
  * The part of an instance that a person sees first: its name, its mark and
  * its main colours. Core web code reads this and never names Literad.
  *
- * Only the first slice of the instance contract (VEL-584) lives here. The
- * other values still sit in their core files until VEL-585 and VEL-586.
+ * This is the web's slice of the instance contract (ADR-0020). The server's
+ * slice is in `src/instance/server/`, and `instance.ts` gathers it.
  */
 export type Brand = {
   /** Shown in the shell and used as the page title. */

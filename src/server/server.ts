@@ -3,6 +3,8 @@ import { fileURLToPath } from 'node:url'
 
 import { serve } from '@hono/node-server'
 
+// A bad instance throws on import, so the server never reaches listen.
+import { serverInstanceContract } from '../instance/server/instance.ts'
 import { createApp } from './app.ts'
 import { createAuth } from './auth/createAuth.ts'
 import { mcpResourceOf } from './auth/oauthProviderPlugin.ts'
@@ -33,6 +35,10 @@ const WEB_BUILD_DIRECTORY = fileURLToPath(new URL('../../dist/web', import.meta.
 function main(): void {
   const config = parseServerConfig(process.env)
   const logger = createLogger(config.logLevel, stdoutSink)
+  logger.info('instance loaded', {
+    sections: serverInstanceContract.sections.sections.length,
+    recordTypes: serverInstanceContract.recordTypes.length,
+  })
   const connection = connectDatabase(config.databaseUrl)
 
   const hasBuild = existsSync(WEB_BUILD_DIRECTORY)
