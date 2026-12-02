@@ -1,6 +1,8 @@
 import { z } from 'zod'
 
+import { TAG_NAME_MAX_CHARACTERS } from '../../server/db/schema/tags.ts'
 import { WORKSPACE_SLUG_PATTERN } from '../../server/db/schema/workspaces.ts'
+import { visibleNameSchema } from '../../server/records/textRules.ts'
 
 /**
  * The server's slice of the instance contract (ADR-0020): the workspaces
@@ -38,22 +40,35 @@ export type ContractingEntities = {
 
 const FILE = 'src/instance/server/settings.ts'
 const NAME_MAX_CHARACTERS = 100
+/** The routes refuse a longer slug, so a longer seeded one could never be reached. */
+const SLUG_MAX_CHARACTERS = 100
 const DESCRIPTION_MAX_CHARACTERS = 300
 
-const notSet = (issue: { readonly input: unknown }): string => (issue.input === undefined ? 'is not set' : 'has the wrong type')
+/** Words for a missing or wrongly typed value. Any other issue, such as an unknown key, keeps Zod's own message. */
+const notSet = (issue: { readonly code?: string; readonly input: unknown }): string | undefined => {
+  if (issue.code !== 'invalid_type') {
+    return undefined
+  }
+
+  return issue.input === undefined ? 'is not set' : 'has the wrong type'
+}
 
 const text = (max: number) => z.string({ error: notSet }).trim().min(1, 'is empty').max(max, `is longer than ${max} characters`)
 
-const slug = z.string({ error: notSet }).regex(new RegExp(WORKSPACE_SLUG_PATTERN, 'u'), 'must be lower-case letters, digits and single hyphens')
+const slug = z
+  .string({ error: notSet })
+  .regex(new RegExp(WORKSPACE_SLUG_PATTERN, 'u'), 'must be lower-case letters, digits and single hyphens')
+  .max(SLUG_MAX_CHARACTERS, `is longer than ${SLUG_MAX_CHARACTERS} characters`)
 
 /** Entity values are stored in record fields, so they follow the same rule as a slug. */
 const entityValue = z.string({ error: notSet }).regex(/^[a-z0-9]+(?:_[a-z0-9]+)*$/u, 'must be lower-case letters, digits and single underscores')
 
 const inputSchema = z
   .object({
-    seedWorkspaces: z.array(z.object({ slug, name: text(NAME_MAX_CHARACTERS) }), { error: notSet }).min(1, 'is empty'),
+    seedWorkspaces: z.array(z.object({ slug, name: text(NAME_MAX_CHARACTERS) }).strict(), { error: notSet }).min(1, 'is empty'),
     personDirectorySlug: slug,
-    starterTags: z.array(text(NAME_MAX_CHARACTERS), { error: notSet }),
+    // The tag service's own rule, so a starter tag is stored exactly as a person would type it.
+    starterTags: z.array(visibleNameSchema(TAG_NAME_MAX_CHARACTERS), { error: notSet }),
     contractingEntities: z.object(
       {
         values: z.tuple([entityValue], entityValue, { error: notSet }),
@@ -61,7 +76,7 @@ const inputSchema = z
         pageFieldDescription: text(DESCRIPTION_MAX_CHARACTERS),
       },
       { error: notSet },
-    ),
+    ).strict(),
   })
   .strict()
   .superRefine((input, context) => {
@@ -94,8 +109,8 @@ const inputSchema = z
 
 /**
  * Checks an instance's server settings and returns them typed. Fails with the
- * file and every bad field named, so a bad edit stops the server, the worker
- * and every command at start-up.
+ * file and every bad field named, so a bad edit stops the server, `make seed`
+ * and `make member` at start-up. Other commands and the worker never load it.
  */
 export function parseServerInstanceSettings(input: unknown): ServerInstanceSettings {
   const result = inputSchema.safeParse(input)

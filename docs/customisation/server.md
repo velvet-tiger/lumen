@@ -21,17 +21,18 @@ The server reads these choices from `src/instance/server/`. Each change is made 
 | The help text on those two fields | `src/instance/server/settings.ts` | `contractingEntities.vendorFieldDescription` and `pageFieldDescription` |
 | The record types the server registers, in order | `src/instance/server/recordTypes.ts` | `instanceRecordTypes` |
 
-`settings.ts` also holds `parseServerInstanceSettings`, the check that runs when the server, the worker or any `make` command loads it. Leave it as it is.
+`settings.ts` also holds `parseServerInstanceSettings`, the check that runs when the server, `make seed` or `make member` loads it. Leave it as it is.
 
 ## The rules the check applies
 
 - A workspace slug is lower-case letters, digits and single hyphens. No slug appears twice.
 - `personDirectorySlug` must be one of the seeded slugs. The workspace name in messages and field help, such as "A current Person in the Company workspace", comes from that seeded workspace.
-- No two starter tags differ only in letter case.
+- A starter tag follows the tag rule in the app: at most 80 characters, no hidden characters, and spaces normalised. No two starter tags differ only in letter case or spacing.
+- A slug is at most 100 characters.
 - An entity value is lower-case letters, digits and single underscores. There is at least one, and none appears twice. The value is stored in records, so rename one only with a data change.
-- No setting is missing, and no unknown setting is present.
+- No setting is missing, and no unknown setting is present, at any level.
 
-A bad value stops the process with the file and every bad field named.
+A bad value stops the server, `make seed` or `make member` with the file and every bad field named.
 
 ## Change a value
 

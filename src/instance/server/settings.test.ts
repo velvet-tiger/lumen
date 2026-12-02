@@ -27,6 +27,10 @@ describe('parseServerInstanceSettings', () => {
     })
   })
 
+  it('stores a starter tag as the tag service would, with its spaces normalised', () => {
+    expect(parseServerInstanceSettings({ ...valid, starterTags: ['  Sales\u00a0and  marketing '] }).starterTags).toEqual(['Sales and marketing'])
+  })
+
   it('accepts an instance with no starter tags', () => {
     expect(parseServerInstanceSettings({ ...valid, starterTags: [] }).starterTags).toEqual([])
   })
@@ -42,7 +46,11 @@ describe('parseServerInstanceSettings', () => {
     ],
     ['a person directory that is not seeded', { personDirectorySlug: 'people' }, 'personDirectorySlug must be the slug of a seeded workspace'],
     ['two tags that differ only in case', { starterTags: ['Legal', 'legal'] }, 'starterTags names "legal" twice'],
-    ['an empty tag', { starterTags: [' '] }, 'starterTags.0 is empty'],
+    ['an empty tag', { starterTags: [' '] }, 'starterTags.0 Enter a name'],
+    ['a tag longer than a tag may be', { starterTags: ['x'.repeat(81)] }, 'starterTags.0'],
+    ['a tag with a hidden character', { starterTags: ['Le\u200bgal'] }, 'starterTags.0'],
+    ['two tags that differ only in spacing', { starterTags: ['Sales and marketing', 'Sales  and\u00a0marketing'] }, 'starterTags names "sales and marketing" twice'],
+    ['a slug longer than a route accepts', { seedWorkspaces: [{ slug: 'a'.repeat(101), name: 'Long' }], personDirectorySlug: 'a'.repeat(101) }, 'seedWorkspaces.0.slug is longer than 100 characters'],
     ['no contracting entities', { contractingEntities: { ...valid.contractingEntities, values: [] } }, 'contractingEntities.values'],
     ['an entity with spaces', { contractingEntities: { ...valid.contractingEntities, values: ['Acme Pty'] } }, 'contractingEntities.values.0 must be lower-case'],
     [
@@ -52,6 +60,8 @@ describe('parseServerInstanceSettings', () => {
     ],
     ['a missing field description', { contractingEntities: { ...valid.contractingEntities, pageFieldDescription: undefined } }, 'contractingEntities.pageFieldDescription is not set'],
     ['an unknown setting', { brand: 'Acme' }, 'Unrecognized key'],
+    ['an unknown key on a seeded workspace', { seedWorkspaces: [{ ...valid.seedWorkspaces[0], nmae: 'x' }] }, 'Unrecognized key'],
+    ['an unknown key on the contracting entities', { contractingEntities: { ...valid.contractingEntities, extra: 1 } }, 'Unrecognized key'],
   ])('refuses %s, naming the file and the field', (_case, change, message) => {
     const parse = () => parseServerInstanceSettings({ ...valid, ...change })
 
