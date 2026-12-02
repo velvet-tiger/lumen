@@ -3,6 +3,7 @@ import { createRoot } from 'react-dom/client'
 import { createBrowserRouter } from 'react-router'
 
 import { brand } from '../instance/brand.ts'
+import { createApiSectionsSource } from './api/sectionsApi.ts'
 import { LumenApp } from './LumenApp.tsx'
 import { createRoutes } from './routes.tsx'
 import { createApiSessionSource } from './session/apiSessionSource.ts'
@@ -27,6 +28,6 @@ applyBrand(brand, document.documentElement, document)
 
 createRoot(rootElement).render(
   <StrictMode>
-    <LumenApp sessionSource={sessionSource} router={router} />
+    <LumenApp sessionSource={sessionSource} sectionsSource={createApiSectionsSource()} router={router} />
   </StrictMode>,
 )

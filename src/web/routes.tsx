@@ -18,6 +18,7 @@ import { StatusPage } from './pages/StatusPage.tsx'
 import { FirstWorkspaceRedirect, WorkspaceRecordScreen, WorkspaceRedirect, WorkspaceSectionScreen } from './pages/WorkspaceScreens.tsx'
 import { NEW_RECORD_SEGMENT } from './records/recordSections.ts'
 import { SessionRoot } from './session/SessionRoot.tsx'
+import { SectionsRoot } from './shell/SectionsRoot.tsx'
 
 /**
  * Every route in the UI. Shared by the browser entry point and the tests, so
@@ -30,22 +31,29 @@ export function createRoutes(): RouteObject[] {
       path: '/',
       element: <SessionRoot />,
       children: [
-        { index: true, element: <FirstWorkspaceRedirect /> },
-        { path: AUDIT_LOG_PATH.slice(1), element: <AuditLogPage /> },
-        { path: ADMIN_PAGE_PATH.slice(1), element: <AdminPage /> },
-        { path: `${ADMIN_PAGE_PATH.slice(1)}/workspaces/:workspaceSlug`, element: <AdminWorkspacePage /> },
-        { path: INVITATIONS_PAGE_PATH.slice(1), element: <InvitationsPage /> },
-        { path: API_KEYS_PAGE_PATH.slice(1), element: <ApiKeysPage /> },
-        { path: CONNECTED_APPS_PAGE_PATH.slice(1), element: <ConnectedAppsPage /> },
         // Where an MCP client sends a person to approve it (VEL-550). A signed-out person signs in here first.
+        // It has no rail, so it does not wait for the sections.
         { path: CONNECT_PAGE_PATH.slice(1), element: <ConnectPage /> },
         // The API keys page moved under /account. The old address still works, for bookmarks.
         { path: 'api-keys', element: <Navigate replace to={API_KEYS_PAGE_PATH} /> },
-        { path: 'w/:workspaceSlug', element: <WorkspaceRedirect /> },
-        { path: 'w/:workspaceSlug/:sectionSlug', element: <WorkspaceSectionScreen /> },
-        { path: `w/:workspaceSlug/:sectionSlug/${NEW_RECORD_SEGMENT}`, element: <WorkspaceRecordScreen mode="create" /> },
-        { path: 'w/:workspaceSlug/:sectionSlug/:recordId', element: <WorkspaceRecordScreen mode="view" /> },
-        { path: 'w/:workspaceSlug/:sectionSlug/:recordId/edit', element: <WorkspaceRecordScreen mode="edit" /> },
+        {
+          // Every screen with the rail, or that opens a section, waits for the sections (VEL-586).
+          element: <SectionsRoot />,
+          children: [
+            { index: true, element: <FirstWorkspaceRedirect /> },
+            { path: AUDIT_LOG_PATH.slice(1), element: <AuditLogPage /> },
+            { path: ADMIN_PAGE_PATH.slice(1), element: <AdminPage /> },
+            { path: `${ADMIN_PAGE_PATH.slice(1)}/workspaces/:workspaceSlug`, element: <AdminWorkspacePage /> },
+            { path: INVITATIONS_PAGE_PATH.slice(1), element: <InvitationsPage /> },
+            { path: API_KEYS_PAGE_PATH.slice(1), element: <ApiKeysPage /> },
+            { path: CONNECTED_APPS_PAGE_PATH.slice(1), element: <ConnectedAppsPage /> },
+            { path: 'w/:workspaceSlug', element: <WorkspaceRedirect /> },
+            { path: 'w/:workspaceSlug/:sectionSlug', element: <WorkspaceSectionScreen /> },
+            { path: `w/:workspaceSlug/:sectionSlug/${NEW_RECORD_SEGMENT}`, element: <WorkspaceRecordScreen mode="create" /> },
+            { path: 'w/:workspaceSlug/:sectionSlug/:recordId', element: <WorkspaceRecordScreen mode="view" /> },
+            { path: 'w/:workspaceSlug/:sectionSlug/:recordId/edit', element: <WorkspaceRecordScreen mode="edit" /> },
+          ],
+        },
       ],
     },
     { path: '*', element: <NotFoundPage /> },

@@ -6,7 +6,7 @@ import { cn } from '../lib/cn.ts'
 import type { Session, Workspace } from '../session/session.ts'
 import { AccountMenu } from './AccountMenu.tsx'
 import type { Section } from './sections.ts'
-import { sectionPath, sections } from './sections.ts'
+import { sectionPath, useRail } from './sections.ts'
 import { WorkspaceSwitcher } from './WorkspaceSwitcher.tsx'
 
 export type RailProps = {
@@ -25,6 +25,8 @@ export type RailProps = {
  * drawer on phones.
  */
 export function Rail({ session, workspace, section, onSignOut, onNavigate }: RailProps) {
+  const rail = useRail()
+
   return (
     <div className="flex min-h-0 flex-1 flex-col gap-2 px-3 pb-3">
       <WorkspaceSwitcher
@@ -33,19 +35,21 @@ export function Rail({ session, workspace, section, onSignOut, onNavigate }: Rai
         {...(section === undefined ? {} : { section })}
         {...(onNavigate === undefined ? {} : { onNavigate })}
       />
-      <Link
-        to={sectionPath(workspace.slug, 'search')}
-        onClick={onNavigate}
-        className="group flex min-h-11 items-center rounded-md text-sm text-ink-muted focus-visible:outline-2 focus-visible:outline-ring"
-      >
-        <span className="flex h-9 w-full items-center gap-2 rounded-md border border-border bg-surface px-3 group-hover:border-border-strong">
-          <SearchIcon className="size-4 shrink-0" strokeWidth={1.5} aria-hidden="true" />
-          Search {workspace.name}
-        </span>
-      </Link>
+      {rail.search === null ? null : (
+        <Link
+          to={sectionPath(workspace.slug, rail.search.slug)}
+          onClick={onNavigate}
+          className="group flex min-h-11 items-center rounded-md text-sm text-ink-muted focus-visible:outline-2 focus-visible:outline-ring"
+        >
+          <span className="flex h-9 w-full items-center gap-2 rounded-md border border-border bg-surface px-3 group-hover:border-border-strong">
+            <SearchIcon className="size-4 shrink-0" strokeWidth={1.5} aria-hidden="true" />
+            Search {workspace.name}
+          </span>
+        </Link>
+      )}
       <nav aria-label={`${workspace.name} sections`} className="min-h-0 flex-1 overflow-y-auto">
         <ul className="flex flex-col">
-          {sections.map((item) => (
+          {rail.sections.map((item) => (
             <li key={item.slug}>
               <NavLink
                 to={sectionPath(workspace.slug, item.slug)}

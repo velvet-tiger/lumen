@@ -17,8 +17,9 @@ import { firstRepeated, notSet, slugSchema, visibleName } from './schemaRules.ts
  */
 
 /**
- * Icon names. The web will map each one to a Lucide icon under VEL-586. A
- * section naming any other icon is refused.
+ * Icon names. The web maps each one to a Lucide icon in
+ * `src/web/shell/sectionIcons.ts`, and its own copy of this list is in
+ * `src/web/api/sectionsApi.ts`. A section naming any other icon is refused.
  */
 export const SECTION_ICON_NAMES = ['book-open', 'boxes', 'folder-kanban', 'server', 'users', 'search', 'settings'] as const
 
@@ -161,8 +162,8 @@ export function parseInstanceSections(input: unknown, context: { readonly record
 }
 
 /**
- * Literad's rail. The web keeps its own copy until VEL-586, and `sections.test.ts`
- * fails if the two differ.
+ * Literad's rail. `GET /v1/sections` serves it to the web (VEL-586), which
+ * keeps no copy of its own.
  */
 export const instanceSections: InstanceSections = parseInstanceSections(
   {

@@ -66,18 +66,17 @@ The registry checks every definition when the server starts (ADR-0006). A new ty
 
 ## Change the rail
 
-The rail is the one choice the web still reads from its own copy, so a change needs three steps until VEL-586.
-
 1. Open `src/instance/server/sections.ts` and change `instanceSections`. Keep the sections in rail order.
-2. Make the same change in the web copy. In `src/web/shell/sections.ts`, change `sections`, `defaultSectionSlug` and `settingsSectionSlug`. In `src/web/records/recordSections.ts`, change `RECORD_TYPE_BY_SECTION`. The People home in `HOME_WORKSPACE_BY_SECTION` must name the person directory slug from `settings.ts`.
-3. Run `make test`. The parity test in `src/instance/server/sections.test.ts` fails when the two copies differ.
+2. Restart the server. The web reads the rail from `GET /v1/sections` after sign-in, so it needs no change of its own. A browser tab that was already open keeps the old rail until the page is reloaded.
 
-VEL-586 makes the web read the rail from the server. Then step 2 goes away.
+The section that lists Persons opens in the person directory from `settings.ts`. Every other section shows each workspace's own records. The section that lists Pages opens on the handbook tree. The search box in the rail links to the section whose `shows.kind` is `search`, and is hidden when there is none.
+
+A new icon name needs a core change in three places: `SECTION_ICON_NAMES` in `src/instance/server/sections.ts`, `SECTION_ICON_NAMES` in `src/web/api/sectionsApi.ts`, and its Lucide icon in `src/web/shell/sectionIcons.ts`. The web refuses a rail that names an icon it cannot draw.
 
 ## What is not yet configurable
 
-- The web still reads its own copies of the rail and of the People home, in `src/web/shell/sections.ts` and `src/web/records/recordSections.ts`, until VEL-586. See [Change the rail](#change-the-rail).
 - The refusal code `person_outside_company`, and its message in `src/web/records/recordMessages.ts`, still name Company.
+- The `invalid_owner` and `manager_invalid` messages in `src/web/records/recordMessages.ts` still say "Company".
 - Several core tests still assert Literad's values. VEL-588 moves them to a fixture instance.
 
 ## Check the change

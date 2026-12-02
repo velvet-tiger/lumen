@@ -18,8 +18,11 @@ import { refusesCookieChange } from './requestRules.ts'
  * Two guards. `requireSession` accepts only a signed-in person's session
  * cookie, and it is the default for every route a person alone reaches.
  * `requireCaller` also accepts a workspace API key (VEL-542), in an
- * `Authorization: Bearer` header. Only the record, link, tag and handbook
- * routes use it, so a key reaches nothing else.
+ * `Authorization: Bearer` header. Only the routes a key needs use it: the
+ * record, link, tag and handbook routes, the record types, owner candidates,
+ * link targets and rail sections. `KEY_ROUTE_PREFIXES` in
+ * `apiKeyAccess.test.ts` is the authoritative list, checked against every
+ * route the app registers, so a key reaches nothing else.
  *
  * A session is only as good as the access behind it. Each cookie check reads
  * the session, then re-checks the invitation and domain. If access was

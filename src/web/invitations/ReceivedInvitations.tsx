@@ -11,7 +11,7 @@ import { Notice } from '../components/Notice.tsx'
 import type { NoticeValue } from '../components/Notice.tsx'
 import { Button } from '../components/ui/button.tsx'
 import { useSignedInSession } from '../session/sessionContext.ts'
-import { defaultSectionSlug, sectionPath } from '../shell/sections.ts'
+import { sectionPath, useRail } from '../shell/sections.ts'
 import { formatDate, roleLabel } from '../workspace/labels.ts'
 
 /**
@@ -22,6 +22,7 @@ import { formatDate, roleLabel } from '../workspace/labels.ts'
 export function ReceivedInvitations() {
   const { refresh } = useSignedInSession()
   const navigate = useNavigate()
+  const rail = useRail()
   const { state, reload } = useApiRead(fetchReceivedInvitations, 'received')
   const [notice, setNotice] = useState<NoticeValue | null>(null)
   const [busy, setBusy] = useState<string | null>(null)
@@ -46,7 +47,7 @@ export function ReceivedInvitations() {
       return
     }
 
-    navigate(sectionPath(outcome.value, defaultSectionSlug))
+    navigate(sectionPath(outcome.value, rail.landing.slug))
   }
 
   const decline = async (invitation: ReceivedInvitation): Promise<void> => {

@@ -1,0 +1,101 @@
+import { afterAll, beforeAll, describe, expect, it } from 'vitest'
+
+import { serverInstanceContract } from '../../instance/server/instance.ts'
+import { SECTION_ICON_NAMES as SERVER_ICON_NAMES, parseInstanceSections } from '../../instance/server/sections.ts'
+import { SECTION_ICON_NAMES as WEB_ICON_NAMES, parseServedSections } from '../../web/api/sectionsApi.ts'
+import { NEW_RECORD_SEGMENT } from '../../web/records/recordSections.ts'
+import { PERSON_RECORD_TYPE } from '../records/recordTypes.ts'
+import { createTestApp, testApiKeyService, testAuthConfig } from '../testing/auth.ts'
+import { connectTestDatabase } from '../testing/database.ts'
+import type { TestDatabase } from '../testing/database.ts'
+import { silentLogger } from '../testing/logger.ts'
+import { createRecordTeam } from '../testing/records.ts'
+import { addMembership, signInPerson } from '../testing/workspaces.ts'
+
+/**
+ * `GET /v1/sections` over HTTP against real Postgres (VEL-586). The answer is
+ * read with the web's own parser, so a rail the server serves but the web
+ * would refuse fails here.
+ */
+
+let database: TestDatabase
+
+beforeAll(async () => {
+  database = await connectTestDatabase()
+})
+
+afterAll(async () => {
+  await database.close()
+})
+
+describe('GET /v1/sections', () => {
+  it('serves the instance rail to a session, uncached, with the People section at home in the person directory', async () => {
+    const app = createTestApp(database.db, silentLogger)
+    const t = await createRecordTeam(database.db, 'sections-session')
+    const person = await signInPerson(database.db, app, 'sections-session-member')
+    await addMembership(database.db, t.workspace.id, person.accountId, 'viewer')
+
+    const response = await app.request('/v1/sections', { headers: { cookie: person.cookie, origin: testAuthConfig.url } })
+
+    expect(response.status).toBe(200)
+    expect(response.headers.get('cache-control')).toBe('no-store')
+    const served = parseServedSections(await response.json())
+    expect(served.sections.map((section) => [section.slug, section.label, section.icon])).toEqual(
+      serverInstanceContract.sections.sections.map((section) => [section.slug, section.label, section.icon]),
+    )
+    expect(served.landingSection).toBe(serverInstanceContract.sections.landingSection)
+
+    for (const section of served.sections) {
+      if (section.shows.kind === 'records') {
+        const expected = section.shows.recordType === PERSON_RECORD_TYPE ? serverInstanceContract.settings.personDirectory.slug : null
+        expect(section.shows.homeWorkspace, section.slug).toBe(expected)
+      }
+    }
+
+    expect(served.sections.some((section) => section.shows.kind === 'records' && section.shows.recordType === PERSON_RECORD_TYPE)).toBe(true)
+  })
+
+  it('serves the same rail to an API key', async () => {
+    const app = createTestApp(database.db, silentLogger)
+    const t = await createRecordTeam(database.db, 'sections-key')
+    const key = await testApiKeyService(database.db).createMine(t.viewer, { name: 'Rail reader', role: 'viewer' })
+    if (key.kind === 'refused') {
+      throw new Error(`Could not create the key: ${key.refusal}`)
+    }
+
+    const response = await app.request('/v1/sections', { headers: { authorization: `Bearer ${key.value.secret}` } })
+
+    expect(response.status).toBe(200)
+    expect(response.headers.get('cache-control')).toBe('no-store')
+    expect(parseServedSections(await response.json()).landingSection).toBe(serverInstanceContract.sections.landingSection)
+  })
+
+  it('answers 401 without a credential', async () => {
+    const app = createTestApp(database.db, silentLogger)
+
+    const response = await app.request('/v1/sections')
+
+    expect(response.status).toBe(401)
+    expect(await response.json()).toEqual({ error: 'unauthenticated' })
+  })
+})
+
+// The contract between the server's rail and the web that reads it. Server
+// code cannot be imported by the web, so these lists are kept in step by hand.
+describe('the rail contract with the web', () => {
+  it('names the same icons on both sides', () => {
+    expect([...WEB_ICON_NAMES]).toEqual([...SERVER_ICON_NAMES])
+  })
+
+  it('refuses a section slug that the web reserves for the create screen', () => {
+    const rail = {
+      sections: [
+        { slug: NEW_RECORD_SEGMENT, label: 'Guides', icon: 'book-open', shows: { kind: 'records', recordType: 'page' } },
+        { slug: 'admin', label: 'Admin', icon: 'settings', shows: { kind: 'settings' } },
+      ],
+      landingSection: 'admin',
+    }
+
+    expect(() => parseInstanceSections(rail, { recordTypeNames: ['page'] })).toThrow(`sections.0.slug must not be "${NEW_RECORD_SEGMENT}"`)
+  })
+})

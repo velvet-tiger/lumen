@@ -4,6 +4,8 @@ import type { Hono } from 'hono'
 import { vi } from 'vitest'
 import { z } from 'zod'
 
+import { serverInstanceContract } from '../../instance/server/instance.ts'
+import type { InstanceSections } from '../../instance/server/sections.ts'
 import { createApp } from '../app.ts'
 import { createAuth } from '../auth/createAuth.ts'
 import type { Authenticator } from '../auth/createAuth.ts'
@@ -255,6 +257,7 @@ export function createTestApp(
     oauthConnections: testOAuthConnectionService(db, config, auth),
     tags: createTagService({ db, registry: recordTypes, logger, now: () => new Date() }),
     handbook: createHandbookService({ db, registry: recordTypes, logger, now: () => new Date() }),
+    ...instanceRail,
     rateLimits,
     publicOrigin: config.url,
     webDirectory: null,
@@ -480,6 +483,15 @@ export const noRateLimits: RateLimiting = {
 export const noHandbook: HandbookService = {
   readTree: () => Promise.resolve(notFound),
   move: () => Promise.resolve(notFound),
+}
+
+/**
+ * The instance's own rail and person directory, for apps that serve
+ * `/v1/sections` as the server does. Spread into `createApp`'s dependencies.
+ */
+export const instanceRail: { readonly sections: InstanceSections; readonly personDirectorySlug: string } = {
+  sections: serverInstanceContract.sections,
+  personDirectorySlug: serverInstanceContract.settings.personDirectory.slug,
 }
 
 /** A registry with no types, for tests that never reach a record. */
