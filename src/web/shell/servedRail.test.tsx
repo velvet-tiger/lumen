@@ -171,10 +171,16 @@ describe('loading the rail', () => {
     expect(await screen.findByRole('heading', { level: 1, name: 'You have signed out' })).toBeInTheDocument()
   })
 
-  it('reads the session again when the server says it has ended, and shows sign-in', async () => {
+  it('keeps the loading page while it reads the session again after a 401, then shows sign-in', async () => {
     let signedIn = true
+    let answerRefresh: (lookup: SessionLookup) => void = () => undefined
     const sessionSource: SessionSource = {
-      getSession: () => Promise.resolve<SessionLookup>(signedIn ? { kind: 'signedIn', session } : { kind: 'signedOut' }),
+      getSession: () =>
+        signedIn
+          ? Promise.resolve<SessionLookup>({ kind: 'signedIn', session })
+          : new Promise<SessionLookup>((resolve) => {
+              answerRefresh = resolve
+            }),
       signIn: () => new Promise<void>(() => undefined),
       signOut: () => Promise.resolve(),
     }
@@ -187,7 +193,33 @@ describe('loading the rail', () => {
     }
     renderApp(sessionSource, '/w/alpha/find', undefined, source)
 
+    // While the session is read again: the loading page, not the failure page.
+    await vi.waitFor(() => expect(signedIn).toBe(false))
+    expect(await screen.findByRole('status')).toHaveTextContent(`Loading ${brand.name}…`)
+    expect(screen.queryByRole('alert')).not.toBeInTheDocument()
+    expect(screen.queryByRole('heading', { level: 1, name: `${brand.name} could not load its sections` })).not.toBeInTheDocument()
+
+    answerRefresh({ kind: 'signedOut' })
+
     expect(await screen.findByRole('heading', { level: 1, name: `Sign in to ${brand.name}` })).toBeInTheDocument()
     expect(screen.queryByRole('navigation', { name: 'Alpha sections' })).not.toBeInTheDocument()
+  })
+
+  it('shows the failure page once, without reloading the rail, when a 401 comes with a live session', async () => {
+    const getSections = vi.fn<SectionsSource['getSections']>(() => Promise.reject(new SectionsRefusedError(401, 'unauthenticated')))
+    const sessionSource = fakeSessionSource({ session })
+    renderApp(sessionSource, '/w/alpha/find', undefined, { getSections })
+
+    expect(await screen.findByRole('heading', { level: 1, name: `${brand.name} could not load its sections` })).toBeInTheDocument()
+    expect(screen.getByRole('alert')).toHaveTextContent(refusalMessage('unauthenticated'))
+    const calls = getSections.mock.calls.length
+    // StrictMode mounts twice, so the first render reads the rail at most twice.
+    expect(calls).toBeLessThanOrEqual(2)
+
+    await new Promise((resolve) => setTimeout(resolve, 100))
+
+    expect(getSections).toHaveBeenCalledTimes(calls)
+    expect(screen.getByRole('heading', { level: 1, name: `${brand.name} could not load its sections` })).toBeInTheDocument()
+    expect(sessionSource.getSession.mock.calls.length).toBeLessThanOrEqual(4)
   })
 })

@@ -24,9 +24,10 @@ function sessionEnded(error: unknown): boolean {
  * under it through context. While it loads or when it fails, it shows a page
  * that says so, never a screen with no sections.
  *
- * When the server says the session has ended, it reads the session again, so
- * `SessionRoot` shows sign-in. If the session is still live, the failure page
- * stays, with "Try again".
+ * When the server says the session has ended, it keeps the loading page and
+ * reads the session again, so `SessionRoot` shows sign-in. Only if the session
+ * is still live, or cannot be read, does it show the failure page.
+ * It never reloads the rail by itself, so a 401 cannot start a loop.
  */
 export function SectionsRoot() {
   const source = useSectionsSource()
@@ -52,16 +53,24 @@ export function SectionsRoot() {
             return
           }
 
-          setState({ kind: 'failed', message: messageOf(error) })
+          if (!sessionEnded(error)) {
+            setState({ kind: 'failed', message: messageOf(error) })
+            return
+          }
 
-          if (sessionEnded(error)) {
-            // A failed re-read leaves the failure page as it is, with its own message.
-            refresh().catch((refreshError: unknown) => {
+          // An ended session unmounts this screen when the refresh settles. Still here means the session is live.
+          refresh().then(
+            () => {
+              if (!controller.signal.aborted) {
+                setState({ kind: 'failed', message: messageOf(error) })
+              }
+            },
+            (refreshError: unknown) => {
               if (!controller.signal.aborted) {
                 setState({ kind: 'failed', message: messageOf(refreshError) })
               }
-            })
-          }
+            },
+          )
         },
       )
 

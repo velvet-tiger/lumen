@@ -130,6 +130,10 @@ export function SessionRoot() {
   // True while a signOut call is unanswered. A ref, not state, so a second
   // click in the same frame sees it before React re-renders.
   const signOutInFlight = useRef(false)
+  // Bumped by each refresh and when sign-out starts. A refresh applies its
+  // answer only if nothing newer began meanwhile, so a late "signed in" never
+  // undoes a sign-out.
+  const refreshGeneration = useRef(0)
 
   const signOutOf = useCallback(
     (session: Session) => {
@@ -138,6 +142,7 @@ export function SessionRoot() {
       }
 
       signOutInFlight.current = true
+      refreshGeneration.current += 1
       source.signOut().then(
         () => {
           signOutInFlight.current = false
@@ -161,7 +166,16 @@ export function SessionRoot() {
   )
 
   const refresh = useCallback(async () => {
-    setState(stateFor(await source.getSession(new AbortController().signal)))
+    refreshGeneration.current += 1
+    const generation = refreshGeneration.current
+    const lookup = await source.getSession(new AbortController().signal)
+
+    // A sign-out or a newer refresh began while this one was in flight. Its answer is stale.
+    if (generation !== refreshGeneration.current) {
+      return
+    }
+
+    setState(stateFor(lookup))
   }, [source])
 
   const signedIn = useMemo<SignedInSession | null>(

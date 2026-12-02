@@ -1,8 +1,8 @@
-import { screen, within } from '@testing-library/react'
+import { act, screen, within } from '@testing-library/react'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 
 import { brand } from '../../instance/brand.ts'
-import type { Session } from '../session/session.ts'
+import type { Session, SessionLookup } from '../session/session.ts'
 import { noContent, refusal, stubApi } from '../testing/fakeApi.ts'
 import { fakeSessionSource, renderApp } from '../testing/renderApp.tsx'
 
@@ -97,6 +97,39 @@ describe('invitations for the person invited', () => {
 
     expect(await screen.findByRole('alert')).toHaveTextContent('You joined Nextrad, but Lumen could not reload your session: the API is down')
     expect(screen.getByRole('heading', { name: 'You are not in any workspace yet' })).toBeInTheDocument()
+  })
+
+  it('stays signed out when the session read after accepting answers after sign-out', async () => {
+    stubApi({
+      'GET /v1/invitations': () => Response.json({ invitations: [invitation] }),
+      'POST /v1/invitations/inv-1/accept': () => Response.json({ workspace: { ...invitation.workspace, role: 'editor' } }),
+    })
+    const source = fakeSessionSource({ session: newcomer })
+    const { user } = renderApp(source, '/')
+
+    const accept = await screen.findByRole('button', { name: 'Accept the invitation to Nextrad' })
+    const readsBefore = source.getSession.mock.calls.length
+    let answerRefresh: (lookup: SessionLookup) => void = () => undefined
+    source.getSession.mockImplementation(
+      () =>
+        new Promise<SessionLookup>((resolve) => {
+          answerRefresh = resolve
+        }),
+    )
+    await user.click(accept)
+    await vi.waitFor(() => expect(source.getSession.mock.calls.length).toBeGreaterThan(readsBefore))
+
+    // The refresh is still unanswered when the person signs out.
+    await user.click(screen.getByRole('button', { name: 'Sign out' }))
+    expect(await screen.findByRole('heading', { level: 1, name: 'You have signed out' })).toBeInTheDocument()
+
+    await act(async () => {
+      answerRefresh({ kind: 'signedIn', session: joined })
+      await Promise.resolve()
+    })
+
+    expect(screen.getByRole('heading', { level: 1, name: 'You have signed out' })).toBeInTheDocument()
+    expect(screen.queryByRole('heading', { level: 1, name: 'Handbook in Nextrad' })).not.toBeInTheDocument()
   })
 
   it('are reachable from the account menu', async () => {
