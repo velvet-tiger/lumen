@@ -176,11 +176,12 @@ describe('the record type registry', () => {
     expect(build(z.object({ chair: z.string() }).strict().meta(PERSON_PICKER))).toThrow(InvalidRecordTypeError)
   })
 
-  it('refuses the contracting entity picker anywhere but on a top-level text field or the text items of a top-level list (ADR-0025)', () => {
+  it('refuses the contracting entity picker anywhere but on the text items of a top-level list (ADR-0025)', () => {
     const build = (fields: RecordTypeDefinition['fields']) => () => createRecordTypeRegistry([{ ...TEST_PERSON_TYPE, name: 'test_contract', fields }])
 
-    expect(build(z.object({ party: z.string().optional().meta(CONTRACTING_ENTITY_PICKER) }).strict())).not.toThrow()
     expect(build(z.object({ parties: z.array(z.string().meta(CONTRACTING_ENTITY_PICKER)).optional() }).strict())).not.toThrow()
+    // A single text field is refused: the generic form shows only the list form.
+    expect(build(z.object({ party: z.string().optional().meta(CONTRACTING_ENTITY_PICKER) }).strict())).toThrow(InvalidRecordTypeError)
     expect(build(z.object({ party: z.number().optional().meta(CONTRACTING_ENTITY_PICKER) }).strict())).toThrow(InvalidRecordTypeError)
     expect(build(z.object({ parties: z.array(z.string()).optional().meta(CONTRACTING_ENTITY_PICKER) }).strict())).toThrow(InvalidRecordTypeError)
     expect(build(z.object({ rows: z.array(z.object({ who: z.string().meta(CONTRACTING_ENTITY_PICKER) })).optional() }).strict())).toThrow(InvalidRecordTypeError)
@@ -188,8 +189,8 @@ describe('the record type registry', () => {
   })
 
   it('names the contracting entity fields of the production types', () => {
-    expect(contractingEntityFields(RECORD_TYPES.find('vendor') ?? TEST_NOTE_TYPE)).toEqual([{ key: 'contractingEntities', list: true }])
-    expect(contractingEntityFields(RECORD_TYPES.find('page') ?? TEST_NOTE_TYPE)).toEqual([{ key: 'appliesTo', list: true }])
+    expect(contractingEntityFields(RECORD_TYPES.find('vendor') ?? TEST_NOTE_TYPE)).toEqual([{ key: 'contractingEntities' }])
+    expect(contractingEntityFields(RECORD_TYPES.find('page') ?? TEST_NOTE_TYPE)).toEqual([{ key: 'appliesTo' }])
     expect(contractingEntityFields(TEST_NOTE_TYPE)).toEqual([])
   })
 

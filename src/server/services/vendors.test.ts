@@ -261,3 +261,42 @@ describe('contracting entities on a vendor (ADR-0025)', () => {
     expect(kept.fields).toMatchObject({ contractingEntities: [north] })
   })
 })
+
+describe('contracting entities on a policy Page (ADR-0025)', () => {
+  function policy(w: VendorWorld, appliesTo: readonly string[]): CreateRecordInput {
+    return {
+      type: 'page',
+      title: `Policy ${randomUUID()}`,
+      status: 'published',
+      ownerId: w.person.id,
+      body: '# Policy',
+      fields: { kind: 'policy', appliesTo: [...appliesTo] },
+      classification: 'internal',
+    }
+  }
+
+  it('refuses an archived or unknown key on create and on update, naming the entry, and keeps one the page already holds', async () => {
+    const w = await world('page-entities')
+    const service = records()
+    const current = await entity('current')
+    const archivedOne = await entity('archived', true)
+
+    for (const keys of [[current, archivedOne], [current, 'no_such_entity']]) {
+      expect(await service.create(w.editor, w.workspace.slug, policy(w, keys))).toMatchObject({
+        kind: 'refused',
+        refusal: 'invalid_fields',
+        issues: [{ path: 'fields.appliesTo.1', message: 'Choose a current contracting entity' }],
+      })
+    }
+
+    const page = okValue(await service.create(w.editor, w.workspace.slug, policy(w, [current])))
+    for (const keys of [[current, archivedOne], ['no_such_entity']]) {
+      const refused = await service.update(w.editor, w.workspace.slug, page.id, { expectedRevision: page.revision, changes: { fields: { kind: 'policy', appliesTo: keys } } })
+      expect(refused).toMatchObject({ kind: 'refused', refusal: 'invalid_fields', issues: [{ path: `fields.appliesTo.${keys.length - 1}` }] })
+    }
+
+    await archive(current)
+    const renamed = okValue(await service.update(w.editor, w.workspace.slug, page.id, { expectedRevision: page.revision, changes: { title: 'Policy, renamed' } }))
+    expect(renamed.fields).toMatchObject({ appliesTo: [current] })
+  })
+})

@@ -1,6 +1,11 @@
 import { ConfigError, parseDatabaseConfig } from '../config.ts'
 import { connectDatabase } from './connection.ts'
-import { convertLegacyContractingEntities, describeContractingEntityConversion, UnmappedContractingEntityError } from './convertContractingEntities.ts'
+import {
+  convertLegacyContractingEntities,
+  describeContractingEntityConversion,
+  MissingContractingEntityError,
+  UnmappedContractingEntityError,
+} from './convertContractingEntities.ts'
 import { describeContractingEntitySeedOutcome, seedContractingEntities } from './seedContractingEntities.ts'
 import { describeTagSeedOutcomes, seedTags } from './seedTags.ts'
 import { describeSeedOutcomes, seedWorkspaces } from './seedWorkspaces.ts'
@@ -28,7 +33,7 @@ async function main(): Promise<void> {
 try {
   await main()
 } catch (error: unknown) {
-  if (error instanceof ConfigError || error instanceof UnmappedContractingEntityError) {
+  if (error instanceof ConfigError || error instanceof UnmappedContractingEntityError || error instanceof MissingContractingEntityError) {
     process.stderr.write(`${error.message}\n`)
     process.exit(1)
   }

@@ -1,12 +1,13 @@
-import { and, eq, sql } from 'drizzle-orm'
+import { and, asc, eq, sql } from 'drizzle-orm'
 import { z } from 'zod'
 
 import { serverInstance } from '../../instance/server/settings.ts'
 import { recordAuditEntry } from '../audit/record.ts'
 import { PAGE_RECORD_TYPE } from '../records/pageType.ts'
-import { VENDOR_CONTRACTING_ENTITIES_FIELD } from '../records/vendorType.ts'
+import { VENDOR_CONTRACTING_ENTITIES_FIELD, VENDOR_TYPE } from '../records/vendorType.ts'
 import { drizzleAuditWriter } from './auditWrites.ts'
 import type { Database, DatabaseExecutor } from './connection.ts'
+import { findContractingEntitiesByKey } from './contractingEntityReads.ts'
 import { recordColumns } from './recordReads.ts'
 import type { RecordRow } from './recordReads.ts'
 import { insertRevision } from './revisionWrites.ts'
@@ -27,12 +28,15 @@ import { record, recordTag, tag } from './schema/index.ts'
  * never changed; the database refuses it. A record already converted is
  * skipped, so running it again changes nothing.
  *
- * Every old value is checked against the map before any record is
- * rewritten. One missing from the map stops the run with the record id and
- * the value named, and nothing is converted.
+ * Every old value is checked against the map, and every key it maps to
+ * against the table, before any record is rewritten. A value missing from
+ * the map, or a key with no entry, archived or not, stops the run with the
+ * record id and the value or key named, and nothing is converted. A key with
+ * no entry would stay valid on the record as "already held", and a later
+ * entry made with that key would take it over.
  */
 
-const VENDOR_RECORD_TYPE = 'vendor'
+const VENDOR_RECORD_TYPE = VENDOR_TYPE.name
 const LEGACY_VENDOR_FIELD = 'contractingEntity'
 const PAGE_FIELD = 'appliesTo'
 
@@ -43,6 +47,11 @@ export type LegacyContractingEntities = Readonly<Record<string, readonly string[
 /** Thrown when a record holds an old value the legacy map does not name. Nothing has been converted. */
 export class UnmappedContractingEntityError extends Error {
   override readonly name = 'UnmappedContractingEntityError'
+}
+
+/** Thrown when the legacy map turns a record's old value into a key the table has no entry for. Nothing has been converted. */
+export class MissingContractingEntityError extends Error {
+  override readonly name = 'MissingContractingEntityError'
 }
 
 export interface ContractingEntityConversionOutcome {
@@ -110,7 +119,13 @@ function convertedFields(fields: StoredFields, type: string, keys: readonly stri
 
 /** The tags the record carries, as its revision keeps them. */
 async function tagsOf(tx: DatabaseExecutor, recordId: string): Promise<readonly RevisionTag[]> {
-  return tx.select({ id: tag.id, name: tag.name }).from(recordTag).innerJoin(tag, eq(tag.id, recordTag.tagId)).where(eq(recordTag.recordId, recordId)).orderBy(tag.id)
+  // The record service's order, so comparing revisions shows no tag change.
+  return tx
+    .select({ id: tag.id, name: tag.name })
+    .from(recordTag)
+    .innerJoin(tag, eq(tag.id, recordTag.tagId))
+    .where(eq(recordTag.recordId, recordId))
+    .orderBy(asc(sql`lower(${tag.name})`), asc(tag.id))
 }
 
 /**
@@ -163,13 +178,35 @@ async function convertOne(db: Database, found: LegacyRecord, keys: readonly stri
   })
 }
 
-/** Converts every Vendor and Page still in the old form. Safe to repeat. Throws `UnmappedContractingEntityError` before writing anything when a value has no mapping. */
+/** Throws `MissingContractingEntityError` for the first planned key with no entry, archived or not. Reads only. */
+async function checkKeysExist(db: DatabaseExecutor, planned: readonly { readonly candidate: LegacyRecord; readonly keys: readonly string[] }[]): Promise<void> {
+  const wanted = [...new Set(planned.flatMap(({ keys }) => keys))]
+
+  if (wanted.length === 0) {
+    return
+  }
+
+  const existing = new Set((await findContractingEntitiesByKey(db, wanted)).map((row) => row.key))
+
+  for (const { candidate, keys } of planned) {
+    const missing = keys.find((key) => !existing.has(key))
+
+    if (missing !== undefined) {
+      throw new MissingContractingEntityError(
+        `Record ${candidate.id} (${candidate.type}) holds the contracting entity "${candidate.value}", which legacyContractingEntities maps to the key "${missing}", but no contracting entity has that key. Create it on /admin, or free its name so make seed can create the starter, then run make seed again. Nothing was converted.`,
+      )
+    }
+  }
+}
+
+/** Converts every Vendor and Page still in the old form. Safe to repeat. Throws `UnmappedContractingEntityError` or `MissingContractingEntityError` before writing anything. */
 export async function convertLegacyContractingEntities(
   db: Database,
   legacy: LegacyContractingEntities = serverInstance.legacyContractingEntities,
 ): Promise<ContractingEntityConversionOutcome> {
   const found = await findLegacyRecords(db)
   const planned = found.map((candidate) => ({ candidate, keys: keysFor(legacy, candidate) }))
+  await checkKeysExist(db, planned)
   const converted: string[] = []
 
   for (const { candidate, keys } of planned) {

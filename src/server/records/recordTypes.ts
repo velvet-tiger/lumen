@@ -237,36 +237,33 @@ function keywordPaths(node: unknown, path: string, keyword: string): readonly st
   return Object.entries(node).flatMap(([key, child]) => (key === keyword ? [path] : keywordPaths(child, path === '' ? key : `${path}.${key}`, keyword)))
 }
 
-/** A top-level field that holds contracting entity keys (ADR-0025): one key, or a list of them. */
+/** A top-level list field that holds contracting entity keys (ADR-0025). */
 export interface ContractingEntityField {
   readonly key: string
-  readonly list: boolean
 }
 
 /**
- * The top-level fields a fields schema marks as holding contracting entity
- * keys: a text field with the hint, or a list field whose text items carry
- * it. A hint anywhere else is left out; the registry refuses it. Pure.
+ * The top-level list fields whose text items a fields schema marks as
+ * holding contracting entity keys. A hint anywhere else, a single text
+ * field included, is left out; the registry refuses it. Pure.
  */
 export function contractingEntityFieldsOf(schema: z.core.JSONSchema.BaseSchema): readonly ContractingEntityField[] {
   const fields = topLevelFields(schema)
 
   return keywordPaths(schema, '', CONTRACTING_ENTITY_PICKER_KEYWORD).flatMap((path): ContractingEntityField[] => {
-    const match = /^properties\.([^.]+)(\.items)?$/u.exec(path)
-    const key = match?.[1]
+    const key = /^properties\.([^.]+)\.items$/u.exec(path)?.[1]
 
-    if (match === null || key === undefined) {
+    if (key === undefined) {
       return []
     }
 
     const field = fields.get(key)
-    const list = match[2] !== undefined
 
-    if (list ? field?.type !== 'array' || !textItemsSchema.safeParse(field.items).success : field?.type !== 'string') {
+    if (field?.type !== 'array' || !textItemsSchema.safeParse(field.items).success) {
       return []
     }
 
-    return [{ key, list }]
+    return [{ key }]
   })
 }
 
@@ -287,15 +284,16 @@ export function contractingEntityFields(definition: RecordTypeDefinition): reado
 const contractingEntityFieldsByType = new WeakMap<RecordTypeDefinition, readonly ContractingEntityField[]>()
 
 /**
- * Refuses the contracting entity hint anywhere but on a top-level text field
- * or the text items of a top-level list field. The service checks only those,
- * so a hint deeper down would name an entry nothing checks.
+ * Refuses the contracting entity hint anywhere but on the text items of a
+ * top-level list field. The service checks only those, and the generic form
+ * shows only those, so a hint anywhere else would name an entry nothing
+ * checks or shows.
  */
 function checkContractingEntityPickers(schema: z.core.JSONSchema.BaseSchema, problem: (message: string) => InvalidRecordTypeError): void {
   const paths = keywordPaths(schema, '', CONTRACTING_ENTITY_PICKER_KEYWORD)
 
   if (paths.length !== contractingEntityFieldsOf(schema).length) {
-    throw problem(`a contracting entity picker must be on a top-level text field or the text items of a top-level list field: found at ${paths.join(', ')}`)
+    throw problem(`a contracting entity picker must be on the text items of a top-level list field: found at ${paths.join(', ')}`)
   }
 }
 

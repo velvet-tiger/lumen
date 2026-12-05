@@ -849,12 +849,8 @@ async function personFieldIssues(
 }
 
 /** The keys a contracting entity field holds, with the path of each under `fields`. Anything that is not text is left out. Pure. */
-function contractingEntityValues(fields: RecordFields | null, key: string, list: boolean): readonly { readonly path: string; readonly value: string }[] {
+function contractingEntityValues(fields: RecordFields | null, key: string): readonly { readonly path: string; readonly value: string }[] {
   const value = fields?.[key]
-
-  if (!list) {
-    return typeof value === 'string' ? [{ path: `fields.${key}`, value }] : []
-  }
 
   return Array.isArray(value) ? value.flatMap((item, index) => (typeof item === 'string' ? [{ path: `fields.${key}.${index}`, value: item }] : [])) : []
 }
@@ -871,10 +867,10 @@ async function contractingEntityFieldIssues(
   fields: RecordFields,
   before: RecordFields | null,
 ): Promise<readonly RecordIssue[]> {
-  const added = contractingEntityFields(definition).flatMap(({ key, list }) => {
-    const held = new Set(contractingEntityValues(before, key, list).map((entry) => entry.value))
+  const added = contractingEntityFields(definition).flatMap(({ key }) => {
+    const held = new Set(contractingEntityValues(before, key).map((entry) => entry.value))
 
-    return contractingEntityValues(fields, key, list).filter((entry) => !held.has(entry.value))
+    return contractingEntityValues(fields, key).filter((entry) => !held.has(entry.value))
   })
 
   if (added.length === 0) {

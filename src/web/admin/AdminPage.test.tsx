@@ -63,7 +63,7 @@ describe('the admin page', () => {
   })
 
   it('shows "Page not found" when the server says the person is not an admin', async () => {
-    stubApi({
+    const api = stubApi({
       'GET /v1/admin/workspaces': () => refusal(404, 'not_found'),
       'GET /v1/admin/accounts': () => refusal(404, 'not_found'),
       'GET /v1/contracting-entities': () => Response.json({ contractingEntities }),
@@ -71,6 +71,8 @@ describe('the admin page', () => {
     renderApp(fakeSessionSource({ session: { ...admin, platformAdmin: false } }), '/admin')
 
     expect(await screen.findByRole('heading', { level: 1, name: 'Page not found' })).toBeInTheDocument()
+    // The panel waits for an admin read, so a non-admin never reads the list here.
+    expect(api.sent('GET', '/v1/contracting-entities')).toHaveLength(0)
   })
 
   it('lists workspaces, accounts and addresses not yet signed in', async () => {

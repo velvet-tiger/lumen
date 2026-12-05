@@ -109,7 +109,8 @@ export function FieldValue({
   }
 
   if (control.kind === 'contractingEntities') {
-    const keys = Array.isArray(value) ? value.filter((item: unknown): item is string => typeof item === 'string') : []
+    // A revision from before ADR-0025 holds one value as text, such as `both`.
+    const keys = typeof value === 'string' ? [value] : Array.isArray(value) ? value.filter((item: unknown): item is string => typeof item === 'string') : []
 
     return keys.length === 0 ? EMPTY : <span>{keys.map((key) => contractingEntityName(control.entities, key)).join(', ')}</span>
   }

@@ -19,8 +19,8 @@ export const PERSON_PICKER_KEYWORD = 'x-lumen-person'
 export const PERSON_PICKER = { [PERSON_PICKER_KEYWORD]: true } as const
 
 /**
- * Set on a string field, or on the string items of a list field, whose value
- * is a contracting entity's key (ADR-0025). A generic form shows a choice of
+ * Set on the string items of a top-level list field, each of which is a
+ * contracting entity's key (ADR-0025). A generic form shows a choice of
  * the current entries, and the record service checks each value names one.
  * Add with `.meta(CONTRACTING_ENTITY_PICKER)`.
  */

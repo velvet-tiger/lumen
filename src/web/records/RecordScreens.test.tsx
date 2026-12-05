@@ -2081,13 +2081,24 @@ describe('a field that holds contracting entities (ADR-0025)', () => {
     expect(await screen.findByText('North, South, gone')).toBeInTheDocument()
   })
 
+  it('shows a value saved before the list was data, held as one text value, by its name or as written', async () => {
+    const api = entityApi()
+    api.on('GET', '/v1/workspaces/alpha/records', () => page([widget({ id: 'w-1', fields: { colour: 'red', parties: 'south' } }), widget({ id: 'w-2', title: 'Second widget', fields: { colour: 'red', parties: 'both' } })]))
+    renderApp(fakeSessionSource({ session }), '/w/alpha/projects')
+
+    const first = (await screen.findByRole('link', { name: 'First widget' })).closest('tr') as HTMLElement
+    const second = screen.getByRole('link', { name: 'Second widget' }).closest('tr') as HTMLElement
+    expect(within(first).getByText('South')).toBeInTheDocument()
+    expect(within(second).getByText('both')).toBeInTheDocument()
+  })
+
   it('offers current entries and the archived ones the record holds, keeps an unticked one on offer, and sends the keys', async () => {
     const api = entityApi()
     api.on('PATCH', '/v1/workspaces/alpha/records/w-1', () => Response.json({ record: widget({ revision: 4 }) }))
     const { user } = renderApp(fakeSessionSource({ session }), '/w/alpha/projects/w-1/edit')
 
     const picker = within(await screen.findByRole('group', { name: 'Parties (optional)' }))
-    expect(picker.getAllByRole('checkbox').map((box) => box.parentElement?.textContent)).toEqual(['North', 'South (archived)', 'West', 'gone (archived)'])
+    expect(picker.getAllByRole('checkbox').map((box) => box.parentElement?.textContent)).toEqual(['North', 'South (archived)', 'West', 'gone (not in the list)'])
     expect(picker.getByRole('checkbox', { name: 'North' })).toBeChecked()
     expect(picker.queryByRole('checkbox', { name: /East/u })).toBeNull()
 
@@ -2110,6 +2121,6 @@ describe('a field that holds contracting entities (ADR-0025)', () => {
     await screen.findByRole('group', { name: 'Parties (optional)' })
     await user.click(screen.getByRole('button', { name: 'Save' }))
 
-    expect(await within(screen.getByRole('group', { name: 'Parties (optional)' })).findByText('Choose a current contracting entity')).toBeInTheDocument()
+    expect(await within(screen.getByRole('group', { name: 'Parties (optional)' })).findByText('gone: Choose a current contracting entity')).toBeInTheDocument()
   })
 })

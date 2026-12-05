@@ -3,6 +3,7 @@ import { Hono } from 'hono'
 import { createMiddleware } from 'hono/factory'
 import { z } from 'zod'
 
+import { CONTRACTING_ENTITY_KEY_MAX_CHARACTERS, CONTRACTING_ENTITY_NAME_MAX_CHARACTERS } from '../db/schema/index.ts'
 import type { InvitationRow, MemberRow } from '../db/workspaceReads.ts'
 import type { ContractingEntityOutcome, ContractingEntityService, ContractingEntityView } from '../services/contractingEntities.ts'
 import { REVISION_NUMBER_MAX } from '../services/revisionHistory.ts'
@@ -59,9 +60,11 @@ const renameBodySchema = z.object({ name: z.string().min(1).max(200) }).strict()
 const roleBodySchema = z.object({ role: workspaceRoleSchema }).strict()
 const emailBodySchema = z.object({ email: z.string().min(1).max(320) }).strict()
 const redactBodySchema = z.object({ reason: revisionRedactionReasonSchema }).strict()
-// The shape only. The service checks the key and name rules.
-const createEntityBodySchema = z.object({ key: z.string(), name: z.string() }).strict()
-const renameEntityBodySchema = z.object({ name: z.string() }).strict()
+// The shape and a length cap, so the service never scans an oversized value. The service checks the key and name rules.
+const createEntityBodySchema = z
+  .object({ key: z.string().max(CONTRACTING_ENTITY_KEY_MAX_CHARACTERS), name: z.string().max(CONTRACTING_ENTITY_NAME_MAX_CHARACTERS) })
+  .strict()
+const renameEntityBodySchema = z.object({ name: z.string().max(CONTRACTING_ENTITY_NAME_MAX_CHARACTERS) }).strict()
 
 /** A revision number in a path, as the record routes read it. */
 const REVISION_PARAMETER_PATTERN = /^[1-9][0-9]{0,9}$/u

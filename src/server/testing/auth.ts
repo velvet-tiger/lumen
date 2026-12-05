@@ -470,7 +470,6 @@ export const noLinks: LinkService = {
   listChanges: () => Promise.resolve(notFound),
 }
 
-/** A tag service for tests that never reach a tag: every call is not_found. */
 /** A contracting entity service for tests that never reach one: every call answers not found. */
 export const noContractingEntities: ContractingEntityService = {
   list: () => Promise.resolve({ kind: 'refused', refusal: 'not_found' }),
@@ -480,6 +479,7 @@ export const noContractingEntities: ContractingEntityService = {
   restore: () => Promise.resolve({ kind: 'refused', refusal: 'not_found' }),
 }
 
+/** A tag service for tests that never reach a tag: every call is not_found. */
 export const noTags: TagService = {
   list: () => Promise.resolve(notFound),
   create: () => Promise.resolve(notFound),

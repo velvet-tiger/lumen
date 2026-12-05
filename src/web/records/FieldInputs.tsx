@@ -283,12 +283,15 @@ function ContractingEntitiesInput({
   const [held] = useState<ReadonlySet<string>>(() => new Set(keys))
   const listed = new Set(control.entities.map((entity) => entity.key))
   const options = [
-    ...control.entities.filter((entity) => !entity.archived || held.has(entity.key)).map((entity) => ({ key: entity.key, name: entity.name, archived: entity.archived })),
-    ...[...held].filter((key) => !listed.has(key)).map((key) => ({ key, name: key, archived: true })),
+    ...control.entities
+      .filter((entity) => !entity.archived || held.has(entity.key))
+      .map((entity) => ({ key: entity.key, name: entity.name, archived: entity.archived, unknown: false })),
+    ...[...held].filter((key) => !listed.has(key)).map((key) => ({ key, name: key, archived: false, unknown: true })),
   ]
   const chosen = new Set(keys)
   const toggle = (key: string, on: boolean): void => onChange(on ? [...keys.filter((current) => current !== key), key] : keys.filter((current) => current !== key))
-  const indexProblems = keys.flatMap((_, index) => problems[`${control.key}.${index}`] ?? [])
+  // The server names an entry by its place in the list sent, so say which one.
+  const indexProblems = keys.flatMap((key, index) => (problems[`${control.key}.${index}`] ?? []).map((message) => `${contractingEntityName(control.entities, key)}: ${message}`))
   const messages = [...(problems[control.key] ?? []), ...indexProblems]
 
   return (
@@ -303,7 +306,7 @@ function ContractingEntitiesInput({
       {options.map((option) => (
         <label key={option.key} className="flex items-center gap-2 text-sm text-ink">
           <input type="checkbox" className="size-4 accent-accent" checked={chosen.has(option.key)} onChange={(event) => toggle(option.key, event.target.checked)} />
-          {option.archived ? `${contractingEntityName(control.entities, option.key)} (archived)` : option.name}
+          {option.unknown ? `${option.key} (not in the list)` : option.archived ? `${option.name} (archived)` : option.name}
         </label>
       ))}
     </fieldset>

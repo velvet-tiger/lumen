@@ -114,7 +114,10 @@ export function AdminPage() {
           )}
         </section>
 
-        <ContractingEntitiesPanel onChanged={report.onChanged} onFailed={report.onFailed} />
+        {/* Only once an admin read has answered, so someone the server will turn away never sees or reads it. */}
+        {workspaces.state.kind === 'loaded' || accounts.state.kind === 'loaded' ? (
+          <ContractingEntitiesPanel onChanged={report.onChanged} onFailed={report.onFailed} />
+        ) : null}
       </div>
     </AccountScreen>
   )

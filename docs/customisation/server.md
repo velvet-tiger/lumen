@@ -51,7 +51,7 @@ A bad setting stops the server, `make seed` and `make member` with the file and 
 
 1. Open `src/instance/server/settings.ts`.
 2. Change the values passed to `parseServerInstanceSettings` at the bottom of the file.
-3. Run `make seed` to create any new workspace, starter tag or starter contracting entity. It changes nothing that already exists.
+3. Run `make seed` to create any new workspace, starter tag or starter contracting entity. It changes no workspace, tag or contracting entity that already exists. It does rewrite any Vendor or policy Page that still holds one contracting entity value from before ADR-0025: each becomes a list of keys through `legacyContractingEntities`, with a new revision by the operator. It stops, converting nothing, if a record holds a value the map does not name, or the map names a key with no entry.
 
 `make seed` never renames or removes a workspace, a tag or a contracting entity. Rename one in the app, on `/admin` or in the workspace's Settings. A platform admin adds, renames, archives and restores contracting entities on `/admin` (ADR-0025), so a new company needs no change here.
 

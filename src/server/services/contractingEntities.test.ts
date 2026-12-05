@@ -185,6 +185,9 @@ describe('the contracting entity routes', () => {
     expect((await app.request('/v1/contracting-entities')).status).toBe(401)
     // A body with anything else in it is refused.
     expect((await app.request(path, as(admin, { method: 'PATCH', body: { name: 'Fine', key: 'changed' } }))).status).toBe(400)
+    // An oversized key or name is refused at the route, before the service reads it.
+    expect((await app.request('/v1/admin/contracting-entities', as(admin, { method: 'POST', body: { key: 'k'.repeat(101), name: 'Long' } }))).status).toBe(400)
+    expect((await app.request(path, as(admin, { method: 'PATCH', body: { name: 'n'.repeat(101) } }))).status).toBe(400)
   })
 
   it('lets an API key read the list, and never change it', async () => {
