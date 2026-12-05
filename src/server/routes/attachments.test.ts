@@ -17,7 +17,7 @@ import { silentLogger } from '../testing/logger.ts'
 import { recordCaller, testRecordTypes } from '../testing/records.ts'
 import { addMembership, as, createTestWorkspace, ensureDirectoryWorkspace, signInPerson } from '../testing/workspaces.ts'
 import type { SignedInPerson, TestWorkspace } from '../testing/workspaces.ts'
-import { contentDisposition, isAttachmentPath, MAX_CONCURRENT_UPLOADS, MULTIPART_OVERHEAD_BYTES } from './attachments.ts'
+import { contentDisposition, isAttachmentPath, MAX_CONCURRENT_UPLOADS, MAX_UPLOADS_PER_CALLER, MULTIPART_OVERHEAD_BYTES } from './attachments.ts'
 import { ATTACHMENTS_LIST_MAX } from '../services/attachments.ts'
 import { RECORD_REQUEST_MAX_BYTES } from './records.ts'
 
@@ -61,6 +61,9 @@ interface World {
   readonly editor: SignedInPerson
   readonly viewer: SignedInPerson
   readonly stranger: SignedInPerson
+  readonly directoryOwner: SignedInPerson
+  readonly directorySlug: string
+  readonly personId: string
   readonly noteId: string
 }
 
@@ -72,6 +75,7 @@ interface WorldOptions {
   /** Wraps the world's memory store, such as to hold uploads open. */
   readonly storeOver?: (store: MemoryObjectStore) => ObjectStore
   readonly rateLimits?: RateLimiting
+  readonly uploadReadTimeoutMs?: number
 }
 
 async function world(label: string, maxBytes: number = MAX_BYTES, options: WorldOptions = {}): Promise<World> {
@@ -79,6 +83,7 @@ async function world(label: string, maxBytes: number = MAX_BYTES, options: World
   const app = createTestApp(database.db, silentLogger, testAuthConfig, testRecordTypes, options.rateLimits ?? noRateLimits, () => new Date(), {
     store: options.storeOver === undefined ? store : options.storeOver(store),
     maxBytes,
+    ...(options.uploadReadTimeoutMs === undefined ? {} : { uploadReadTimeoutMs: options.uploadReadTimeoutMs }),
   })
   const editor = await signInPerson(database.db, app, `${label}-editor`)
   const viewer = await signInPerson(database.db, app, `${label}-viewer`)
@@ -103,7 +108,18 @@ async function world(label: string, maxBytes: number = MAX_BYTES, options: World
   )
 
   expect(note.status, await note.clone().text()).toBe(201)
-  return { app, store, workspace, editor, viewer, stranger, noteId: createdRecordSchema.parse(await note.json()).record.id }
+  return {
+    app,
+    store,
+    workspace,
+    editor,
+    viewer,
+    stranger,
+    directoryOwner,
+    directorySlug: directory.slug,
+    personId,
+    noteId: createdRecordSchema.parse(await note.json()).record.id,
+  }
 }
 
 /** A multipart upload as a browser on Lumen sends it, with the session cookie. */
@@ -388,35 +404,168 @@ describe('more upload rules (VEL-530 review)', () => {
   })
 
   it('answers 429 uploads_busy while every upload slot is taken, and takes uploads again after', async () => {
-    const held: (() => void)[] = []
-    const w = await world('att-route-busy', MAX_BYTES, {
-      storeOver: (store) => ({
-        ...store,
-        put: async (key, input) => {
-          await new Promise<void>((resolve) => held.push(resolve))
-          await store.put(key, input)
-        },
-      }),
-    })
+    const gate = heldUploads()
+    const w = await world('att-route-busy', MAX_BYTES, { storeOver: gate.storeOver })
+    const writers = [w.editor, w.editor, ...(await extraEditors(w, 'att-route-busy', 2)).flatMap((person) => [person])]
     const path = attachmentsPath(w.workspace.slug, w.noteId)
-    const pending = Array.from({ length: MAX_CONCURRENT_UPLOADS }, () => w.app.request(path, upload(w.editor, pdfFile())))
+    const pending = writers.map((person) => w.app.request(path, upload(person, pdfFile())))
 
-    await vi.waitFor(() => expect(held).toHaveLength(MAX_CONCURRENT_UPLOADS))
-    const busy = await w.app.request(path, upload(w.editor, pdfFile()))
+    expect(writers).toHaveLength(MAX_CONCURRENT_UPLOADS)
+    await vi.waitFor(() => expect(gate.held).toHaveLength(MAX_CONCURRENT_UPLOADS))
+    const [fifth] = await extraEditors(w, 'att-route-busy-fifth', 1)
+    const busy = await w.app.request(path, upload(fifth!, pdfFile()))
 
     expect(busy.status).toBe(429)
     expect(busy.headers.get('retry-after')).toBe('5')
     expect(await busy.json()).toEqual({ error: 'uploads_busy' })
 
-    for (const release of held.splice(0)) {
-      release()
-    }
-
+    gate.releaseAll()
     expect((await Promise.all(pending)).map((response) => response.status)).toEqual(Array.from({ length: MAX_CONCURRENT_UPLOADS }, () => 201))
-    const after = w.app.request(path, upload(w.editor, pdfFile()))
+    const after = w.app.request(path, upload(fifth!, pdfFile()))
 
-    await vi.waitFor(() => expect(held).toHaveLength(1))
-    held.splice(0).forEach((release) => release())
+    await vi.waitFor(() => expect(gate.held).toHaveLength(1))
+    gate.releaseAll()
     expect((await after).status).toBe(201)
   })
+
+  it('lets one caller run at most MAX_UPLOADS_PER_CALLER uploads, and others carry on', async () => {
+    const gate = heldUploads()
+    const w = await world('att-route-per-caller', MAX_BYTES, { storeOver: gate.storeOver })
+    const [other] = await extraEditors(w, 'att-route-per-caller', 1)
+    const path = attachmentsPath(w.workspace.slug, w.noteId)
+    const mine = Array.from({ length: MAX_UPLOADS_PER_CALLER }, () => w.app.request(path, upload(w.editor, pdfFile())))
+
+    await vi.waitFor(() => expect(gate.held).toHaveLength(MAX_UPLOADS_PER_CALLER))
+    const refused = await w.app.request(path, upload(w.editor, pdfFile()))
+
+    expect(refused.status).toBe(429)
+    expect(refused.headers.get('retry-after')).toBe('5')
+    expect(await refused.json()).toEqual({ error: 'too_many_uploads' })
+
+    const theirs = w.app.request(path, upload(other!, pdfFile()))
+
+    await vi.waitFor(() => expect(gate.held).toHaveLength(MAX_UPLOADS_PER_CALLER + 1))
+    gate.releaseAll()
+    expect((await Promise.all([...mine, theirs])).map((response) => response.status)).toEqual(Array.from({ length: MAX_UPLOADS_PER_CALLER + 1 }, () => 201))
+  })
+
+  it('refuses a viewer, a non-member and a Person record before taking a slot, even when every slot is taken', async () => {
+    const gate = heldUploads()
+    const w = await world('att-route-precheck', MAX_BYTES, { storeOver: gate.storeOver })
+    const writers = [w.editor, w.editor, ...(await extraEditors(w, 'att-route-precheck', 1)).flatMap((person) => [person, person])]
+    const path = attachmentsPath(w.workspace.slug, w.noteId)
+    const pending = writers.map((person) => w.app.request(path, upload(person, pdfFile())))
+
+    await vi.waitFor(() => expect(gate.held).toHaveLength(MAX_CONCURRENT_UPLOADS))
+
+    const viewer = await w.app.request(path, upload(w.viewer, pdfFile()))
+    const stranger = await w.app.request(path, upload(w.stranger, pdfFile()))
+    const person = await w.app.request(attachmentsPath(w.directorySlug, w.personId), upload(w.directoryOwner, pdfFile()))
+
+    expect([viewer.status, stranger.status, person.status]).toEqual([403, 404, 409])
+    expect(await viewer.json()).toEqual({ error: 'forbidden' })
+    expect(await stranger.json()).toEqual({ error: 'not_found' })
+    expect(await person.json()).toEqual({ error: 'attachments_not_accepted' })
+
+    gate.releaseAll()
+    expect((await Promise.all(pending)).map((response) => response.status)).toEqual(Array.from({ length: MAX_CONCURRENT_UPLOADS }, () => 201))
+  })
+
+  it('answers 408 upload_timeout to a body that does not arrive in time, and frees its slot', async () => {
+    const w = await world('att-route-timeout', MAX_BYTES, { uploadReadTimeoutMs: 50 })
+    const path = attachmentsPath(w.workspace.slug, w.noteId)
+    const stalled = await Promise.all(Array.from({ length: MAX_UPLOADS_PER_CALLER }, () => w.app.request(path, stalledUpload(w.editor))))
+
+    for (const response of stalled) {
+      expect(response.status).toBe(408)
+      expect(await response.json()).toEqual({ error: 'upload_timeout' })
+    }
+
+    expect(w.store.objects.size).toBe(0)
+    // Both of the editor's slots were given back, so this one is not refused too_many_uploads.
+    await uploadOk(w, pdfFile())
+  })
+
+  it('answers 413 to a body with no Content-Length once it passes the limit, and frees its slot', async () => {
+    const w = await world('att-route-chunked')
+    const path = attachmentsPath(w.workspace.slug, w.noteId)
+    const boundary = 'chunked-boundary'
+    const head = `--${boundary}\r\nContent-Disposition: form-data; name="file"; filename="Big.pdf"\r\nContent-Type: application/pdf\r\n\r\n`
+    const filler = new Uint8Array(MULTIPART_OVERHEAD_BYTES)
+    let sent = 0
+    // Never ends by itself: only the route's limit stops it.
+    const body = new ReadableStream<Uint8Array>({
+      start: (controller) => controller.enqueue(new TextEncoder().encode(head)),
+      pull: (controller) => {
+        sent += filler.byteLength
+        controller.enqueue(filler)
+      },
+    })
+    const response = await w.app.request(path, {
+      method: 'POST',
+      body,
+      duplex: 'half',
+      headers: { cookie: w.editor.cookie, origin: testAuthConfig.url, 'content-type': `multipart/form-data; boundary=${boundary}` },
+    })
+
+    expect(response.status).toBe(413)
+    expect(await response.json()).toMatchObject({ error: 'too_large' })
+    expect(sent).toBeLessThan(MAX_BYTES + 4 * MULTIPART_OVERHEAD_BYTES)
+    expect(w.store.objects.size).toBe(0)
+    await uploadOk(w, pdfFile())
+    await uploadOk(w, pdfFile())
+  })
 })
+
+/** A store whose puts wait until the test lets them go, to hold uploads open. */
+function heldUploads(): { readonly held: (() => void)[]; readonly storeOver: (store: MemoryObjectStore) => ObjectStore; readonly releaseAll: () => void } {
+  const held: (() => void)[] = []
+
+  return {
+    held,
+    storeOver: (store) => ({
+      ...store,
+      put: async (key, input) => {
+        await new Promise<void>((resolve) => held.push(resolve))
+        await store.put(key, input)
+      },
+    }),
+    releaseAll: () => {
+      for (const release of held.splice(0)) {
+        release()
+      }
+    },
+  }
+}
+
+/** More signed-in editors of the world's workspace. */
+async function extraEditors(w: World, label: string, count: number): Promise<SignedInPerson[]> {
+  const people: SignedInPerson[] = []
+
+  for (let index = 0; index < count; index += 1) {
+    const person = await signInPerson(database.db, w.app, `${label}-extra-${index}`)
+
+    await addMembership(database.db, w.workspace.id, person.accountId, 'editor')
+    people.push(person)
+  }
+
+  return people
+}
+
+/** A multipart upload whose body starts and then stops arriving, never ending. */
+function stalledUpload(person: SignedInPerson): RequestInit {
+  const boundary = 'stalled-boundary'
+  const start = `--${boundary}\r\nContent-Disposition: form-data; name="file"; filename="Slow.pdf"\r\nContent-Type: application/pdf\r\n\r\n%PDF-1.7 the first part`
+  const body = new ReadableStream<Uint8Array>({
+    start: (controller) => {
+      controller.enqueue(new TextEncoder().encode(start))
+    },
+  })
+
+  return {
+    method: 'POST',
+    body,
+    duplex: 'half',
+    headers: { cookie: person.cookie, origin: testAuthConfig.url, 'content-type': `multipart/form-data; boundary=${boundary}` },
+  }
+}

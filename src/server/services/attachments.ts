@@ -128,6 +128,12 @@ export interface AttachmentServiceDependencies {
 export interface AttachmentService {
   /** The attachments on a record the caller can see, oldest first. */
   readonly list: (caller: RecordCaller, workspaceSlug: string, recordId: string) => Promise<AttachmentOutcome<RecordAttachments>>
+  /**
+   * Whether the caller may add a file to the record now: it is reachable, they
+   * may write there, its type takes files and it is not archived. Reads only.
+   * The upload route asks before it reads a body; `upload` checks again.
+   */
+  readonly checkUpload: (caller: RecordCaller, workspaceSlug: string, recordId: string) => Promise<AttachmentOutcome<null>>
   /** Stores a file on a record. Editors and owners only. */
   readonly upload: (caller: RecordCaller, workspaceSlug: string, recordId: string, input: UploadAttachmentInput) => Promise<AttachmentOutcome<AttachmentView>>
   /** One attachment's bytes, for anyone who can see its record. */
@@ -258,6 +264,11 @@ async function reachRecord(
 export function createAttachmentService(dependencies: AttachmentServiceDependencies): AttachmentService {
   return {
     list: (caller, workspaceSlug, recordId) => listForRecord(dependencies, caller, workspaceSlug, recordId),
+    checkUpload: async (caller, workspaceSlug, recordId) => {
+      const reached = await uploadTarget(dependencies, caller, { workspaceSlug, recordId })
+
+      return reached.kind === 'refused' ? reached : ok(null)
+    },
     upload: (caller, workspaceSlug, recordId, input) => upload(dependencies, caller, { workspaceSlug, recordId }, input),
     download: (caller, workspaceSlug, recordId, attachmentId) => download(dependencies, caller, { workspaceSlug, recordId }, attachmentId),
     remove: (caller, workspaceSlug, recordId, attachmentId) => remove(dependencies, caller, { workspaceSlug, recordId }, attachmentId),

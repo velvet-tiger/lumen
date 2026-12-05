@@ -73,6 +73,8 @@ export interface AppDependencies {
   readonly attachments: AttachmentService
   /** The largest attachment, in bytes (ATTACHMENT_MAX_BYTES). The upload route caps its body from it. */
   readonly attachmentMaxBytes: number
+  /** Milliseconds an upload's body may take to arrive. Left out: the route's 60-second default. Tests pass a short one. */
+  readonly attachmentUploadReadTimeoutMs?: number
   /** Each workspace's tags. A record's tags change through `records`. */
   readonly tags: TagService
   /** Each workspace's handbook tree. A Page's content changes through `records`. */
@@ -133,7 +135,13 @@ export function createApp(dependencies: AppDependencies): Hono {
   // middleware then wraps theirs, so its Cache-Control is the one sent.
   app.route(
     '/',
-    attachmentRoutes({ ...sessionChecks, attachments: dependencies.attachments, maxBytes: dependencies.attachmentMaxBytes, publicOrigin: dependencies.publicOrigin }),
+    attachmentRoutes({
+      ...sessionChecks,
+      attachments: dependencies.attachments,
+      maxBytes: dependencies.attachmentMaxBytes,
+      publicOrigin: dependencies.publicOrigin,
+      ...(dependencies.attachmentUploadReadTimeoutMs === undefined ? {} : { uploadReadTimeoutMs: dependencies.attachmentUploadReadTimeoutMs }),
+    }),
   )
   app.route(
     '/',

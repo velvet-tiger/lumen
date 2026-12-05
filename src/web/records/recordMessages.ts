@@ -117,6 +117,8 @@ const ATTACHMENT_MESSAGE_TABLE: Readonly<Record<string, string>> = {
   archived: 'This record is archived. Restore it before adding or removing files.',
   attachments_not_accepted: 'This kind of record takes no files.',
   uploads_busy: 'Lumen is busy with other uploads. Wait a few seconds and try again.',
+  too_many_uploads: 'Two of your uploads are still running. Wait for one to finish, then try again.',
+  upload_timeout: 'The file took too long to arrive. Check your connection and try again.',
 }
 
 const ATTACHMENT_MESSAGES: ReadonlyMap<string, string> = new Map(Object.entries(ATTACHMENT_MESSAGE_TABLE))

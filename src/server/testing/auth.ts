@@ -277,6 +277,7 @@ export function createTestApp(
       now: () => new Date(),
     }),
     attachmentMaxBytes,
+    ...(attachmentOptions.uploadReadTimeoutMs === undefined ? {} : { attachmentUploadReadTimeoutMs: attachmentOptions.uploadReadTimeoutMs }),
     ...instanceRail,
     rateLimits,
     publicOrigin: config.url,
@@ -509,6 +510,7 @@ export const noRateLimits: RateLimiting = {
 /** An attachment service for tests that never reach a record: every call is not_found. */
 export const noAttachments: AttachmentService = {
   list: () => Promise.resolve(notFound),
+  checkUpload: () => Promise.resolve(notFound),
   upload: () => Promise.resolve(notFound),
   download: () => Promise.resolve(notFound),
   remove: () => Promise.resolve(notFound),
@@ -522,6 +524,8 @@ export interface TestAppAttachments {
   /** Defaults to an empty memory store. Pass one to read or break what is stored. */
   readonly store?: ObjectStore
   readonly maxBytes?: number
+  /** How long an upload's body may take to arrive. Left out: the route's default. */
+  readonly uploadReadTimeoutMs?: number
 }
 
 /** A handbook service for tests that never reach a page: every call is not_found. */
