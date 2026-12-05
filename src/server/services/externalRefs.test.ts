@@ -526,21 +526,25 @@ describe('searching for an item to reference (VEL-558)', () => {
     })
   })
 
-  it('gives each credential its own share of the workspace’s searches: a person’s session and each of their keys', async () => {
+  it('gives each person one share of the workspace’s searches, however many credentials they hold', async () => {
     const { team, note } = await connectedWorld('xsearch-share')
-    const budget = createSearchBudget({ perWindow: 100, perCallerPerWindow: 1, now: () => 0 })
+    const budget = createSearchBudget({ perWindow: 100, perCallerPerWindow: 2, now: () => 0 })
     const fake = fakeKelpie({ searchItems: SEARCH_ITEMS })
     const service = testExternalRefService(database.db, testRecordTypes, testRecordService(database.db), createKelpieClient({ fetch: fake.fetch, timeoutMs: 1_000 }), () => new Date(), budget)
-    const created = okValue(await testApiKeyService(database.db).createMine(team.editor, { name: 'Picker key', role: 'editor' }))
-    const keyCaller = { actor: { kind: 'api_key', key: { keyId: created.key.id, accountId: team.editor.actor.account.id, role: 'editor' } }, surface: 'api' } as const
+    const keys = testApiKeyService(database.db)
+    const first = okValue(await keys.createMine(team.editor, { name: 'Picker key', role: 'editor' }))
+    const second = okValue(await keys.createMine(team.editor, { name: 'Second picker key', role: 'editor' }))
+    const keyCaller = (keyId: string) => ({ actor: { kind: 'api_key', key: { keyId, accountId: team.editor.actor.account.id, role: 'editor' } }, surface: 'api' }) as const
 
     expect((await service.search(team.editor, team.workspace.slug, note.id, search)).kind).toBe('ok')
-    expect(await service.search(team.editor, team.workspace.slug, note.id, search)).toMatchObject({
+    expect((await service.search(keyCaller(first.key.id), team.workspace.slug, note.id, search)).kind).toBe('ok')
+    // The editor's second key draws on the same share, which the session and first key have used.
+    expect(await service.search(keyCaller(second.key.id), team.workspace.slug, note.id, search)).toMatchObject({
       kind: 'refused',
       refusal: 'external_unavailable',
       unavailable: { reason: 'rate_limited' },
     })
-    expect((await service.search(keyCaller, team.workspace.slug, note.id, search)).kind).toBe('ok')
+    expect(await service.search(team.editor, team.workspace.slug, note.id, search)).toMatchObject({ kind: 'refused', unavailable: { reason: 'rate_limited' } })
     expect((await service.search(team.owner, team.workspace.slug, note.id, search)).kind).toBe('ok')
     expect(fake.calls).toHaveLength(3)
   })

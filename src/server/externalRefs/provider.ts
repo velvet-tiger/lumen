@@ -94,7 +94,7 @@ export interface ExternalSearchRequest {
   readonly query: string
   /** The most items to return. */
   readonly limit: number
-  /** Names the credential that searches, so a provider can give each caller a share of a limit. Never shown to anyone. */
+  /** Names the person who searches, whatever credential they use, so a provider can give each person a share of a limit. Never shown to anyone. */
   readonly callerKey: string
 }
 

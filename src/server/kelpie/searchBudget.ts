@@ -11,12 +11,12 @@
  * The window never moves backwards, so a clock that steps back cannot reset
  * a count. A refused search adds nothing to either count.
  *
- * Each caller also has a share of its workspace's budget, so one person or
- * one API key cannot use it all and block the picker for everyone else in
- * the workspace. A caller is the credential that makes the request: a
- * person's sessions share one share, and each API key or OAuth connection
- * has its own. A search over the caller's share spends nothing from the
- * workspace's budget.
+ * Each caller also has a share of its workspace's budget, so one person
+ * cannot use it all and block the picker for everyone else in the
+ * workspace. A caller is the person who makes the request: their sessions,
+ * API keys and OAuth connections all draw on one share, because a person may
+ * hold any number of keys. A search over the caller's share spends nothing
+ * from the workspace's budget.
  */
 
 /** Kelpie searches per Lumen workspace per window. */
@@ -31,7 +31,7 @@ export interface SearchBudget {
   /**
    * Counts one search for the workspace and the caller and answers true, or
    * answers false, counting nothing, when either has used its allowance in
-   * this window. `callerKey` names the credential that searches.
+   * this window. `callerKey` names the person who searches.
    */
   readonly take: (workspaceId: string, callerKey: string) => boolean
 }

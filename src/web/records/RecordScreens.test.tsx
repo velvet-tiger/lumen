@@ -2440,6 +2440,21 @@ describe('external references (VEL-557)', () => {
       expect(form.getByRole('combobox', { name: 'Find in Kelpie: Deal' })).toBeInTheDocument()
     })
 
+    it('keeps a half-typed address when switching to search and back', async () => {
+      searchApi([])
+      const { user } = renderApp(fakeSessionSource({ session }), '/w/alpha/projects/w-1')
+
+      const form = within(await screen.findByRole('form', { name: 'Add an external reference' }))
+      await user.click(form.getByRole('button', { name: 'Paste an id or address instead' }))
+      await user.type(form.getByRole('textbox', { name: 'Id or address in Kelpie' }), 'com_12')
+
+      await user.click(form.getByRole('button', { name: 'Find it by name in Kelpie instead' }))
+      expect(form.queryByRole('textbox', { name: 'Id or address in Kelpie' })).toBeNull()
+      await user.click(form.getByRole('button', { name: 'Paste an id or address instead' }))
+
+      expect(form.getByRole('textbox', { name: 'Id or address in Kelpie' })).toHaveValue('com_12')
+    })
+
     it('names the kind without an article, so an Opportunity reads properly', async () => {
       searchApi([])
       const { user } = renderApp(fakeSessionSource({ session }), '/w/alpha/projects/w-1')

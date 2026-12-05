@@ -848,8 +848,8 @@ async function searchRefs(
     return refused('search_not_supported')
   }
 
-  // The credential that searches: a person's sessions share one, and each key or OAuth connection is its own.
-  const callerKey = JSON.stringify([caller.actor.kind, actorId(caller.actor)])
+  // The person who searches. Every credential they hold, session, API key or OAuth connection, draws on one share, so more keys never buy more searches.
+  const callerKey = accountIdOf(caller.actor)
   const searched = await found.search({ workspaceId: workspace.id, objectType, query, limit: EXTERNAL_SEARCH_RESULTS_MAX, callerKey })
 
   if (searched.kind !== 'found') {

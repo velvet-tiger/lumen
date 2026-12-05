@@ -274,6 +274,8 @@ function AddRefForm({
 }) {
   const [choice, setChoice] = useState(0)
   const [pasting, setPasting] = useState(false)
+  // Held here, not in PasteForm, so a half-typed address survives a switch to search and back.
+  const [address, setAddress] = useState('')
   const [busy, setBusy] = useState(false)
   const declaration = declared[choice] ?? declared[0]
 
@@ -311,7 +313,7 @@ function AddRefForm({
               onPick={(item) => add(item.externalId)}
             />
           ) : (
-            <PasteForm providerName={declaration.providerDisplayName} busy={busy} onAdd={add} />
+            <PasteForm providerName={declaration.providerDisplayName} address={address} onAddressChange={setAddress} busy={busy} onAdd={add} />
           )}
         </div>
       </div>
@@ -343,14 +345,24 @@ function KindSelect({ declared, choice, onChoose }: { readonly declared: Declare
 }
 
 /** Adds an item by its pasted id or address. A refused add keeps what was typed, so a person can fix it. */
-function PasteForm({ providerName, busy, onAdd }: { readonly providerName: string; readonly busy: boolean; readonly onAdd: (address: string) => Promise<boolean> }) {
-  const [address, setAddress] = useState('')
-
+function PasteForm({
+  providerName,
+  address,
+  onAddressChange,
+  busy,
+  onAdd,
+}: {
+  readonly providerName: string
+  readonly address: string
+  readonly onAddressChange: (address: string) => void
+  readonly busy: boolean
+  readonly onAdd: (address: string) => Promise<boolean>
+}) {
   const submit = async (event: FormEvent<HTMLFormElement>): Promise<void> => {
     event.preventDefault()
 
     if (await onAdd(address.trim())) {
-      setAddress('')
+      onAddressChange('')
     }
   }
 
@@ -358,7 +370,7 @@ function PasteForm({ providerName, busy, onAdd }: { readonly providerName: strin
     <form aria-label={`Paste an id or address from ${providerName}`} className="flex flex-col gap-3" onSubmit={(event) => void submit(event)}>
       <Label>
         Id or address in {providerName}
-        <Input value={address} maxLength={ADDRESS_MAX_CHARACTERS} onChange={(event) => setAddress(event.target.value)} />
+        <Input value={address} maxLength={ADDRESS_MAX_CHARACTERS} onChange={(event) => onAddressChange(event.target.value)} />
       </Label>
       <div>
         <Button type="submit" disabled={busy || address.trim() === ''} aria-busy={busy}>
