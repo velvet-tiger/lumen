@@ -62,12 +62,12 @@ import { serverInstance } from '../../instance/server/settings.ts'
 import { PAGE_RECORD_TYPE } from '../records/pageType.ts'
 import { missingProvenanceIssues, provenanceShape } from '../records/provenance.ts'
 import type { Provenance } from '../records/provenance.ts'
-import { bodyMissing, checkFields, envelopeRefusal, RECORD_BODY_MAX_CHARACTERS, toRecordIssues } from '../records/recordRules.ts'
+import { bodyMissing, checkFields, defaultReviewDate, envelopeRefusal, RECORD_BODY_MAX_CHARACTERS, recordCheckIssues, toRecordIssues } from '../records/recordRules.ts'
 import type { EnvelopeRefusal, RecordIssue } from '../records/recordRules.ts'
 import { fieldSort, fieldSortKey, isRecordSort } from '../records/recordSorts.ts'
 import { contractingEntityFields, editorOnlyStatusesOf, PERSON_RECORD_TYPE } from '../records/recordTypes.ts'
 import type { RecordFields, RecordTypeDefinition, RecordTypeRegistry } from '../records/recordTypes.ts'
-import { addMonths } from '../records/reviewDate.ts'
+import { calendarDate } from '../records/reviewDate.ts'
 import { recordSlugSchema, slugFromTitle } from '../records/slug.ts'
 import { findTextProblem, isStorableId, multilineText, storableDateSchema, visibleNameSchema, visibleText } from '../records/textRules.ts'
 import { isRealTime } from './audit.ts'
@@ -1104,6 +1104,13 @@ async function prepareCreate(
     return refused('invalid_fields', fields.issues)
   }
 
+  const now = dependencies.now()
+  const recordIssues = recordCheckIssues(definition, { status: envelope.status, fields: fields.fields }, calendarDate(now))
+
+  if (recordIssues.length > 0) {
+    return refused('invalid_fields', recordIssues)
+  }
+
   const ownerProblem = await ownerRefusal(dependencies.db, envelope.ownerId)
 
   if (ownerProblem !== null) {
@@ -1116,8 +1123,6 @@ async function prepareCreate(
     return refused('invalid_fields', referenceIssues)
   }
 
-  const now = dependencies.now()
-
   const row: NewRecordRow = {
     id: randomUUID(),
     workspaceId,
@@ -1127,7 +1132,7 @@ async function prepareCreate(
     ...envelope,
     body: input.body,
     fields: fields.fields,
-    reviewBy: input.reviewBy === undefined ? addMonths(now, definition.reviewIntervalMonths) : input.reviewBy,
+    reviewBy: input.reviewBy === undefined ? defaultReviewDate(definition, fields.fields, now) : input.reviewBy,
     revision: 1,
     createdAt: now,
     updatedAt: now,
@@ -1981,6 +1986,14 @@ async function prepareChanges(
     return refused('invalid_fields', fields.issues)
   }
 
+  // Every change, not only one to the fields: a change of status alone can break a rule on the two together.
+  const nextFields = fields === null ? view.fields : fields.fields
+  const recordIssues = recordCheckIssues(definition, { status: nextEnvelope(view, changes).status, fields: nextFields }, calendarDate(dependencies.now()))
+
+  if (recordIssues.length > 0) {
+    return refused('invalid_fields', recordIssues)
+  }
+
   if (changes.ownerId !== undefined && changes.ownerId !== view.ownerId) {
     const ownerProblem = await ownerRefusal(dependencies.db, changes.ownerId)
 
@@ -1997,8 +2010,6 @@ async function prepareChanges(
 
   // Tags live in their own table, so they are not a column change.
   const { fields: _replaced, tagIds, ...envelopeChanges } = changes
-
-  const nextFields = fields === null ? view.fields : fields.fields
 
   return ok({
     changes: { ...envelopeChanges, ...(fields === null ? {} : { fields: fields.fields }), updatedAt: dependencies.now() },

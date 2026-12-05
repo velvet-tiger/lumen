@@ -1,7 +1,8 @@
 import { z } from 'zod'
 
 import type { Classification } from './classification.ts'
-import type { RecordFields, RecordTypeDefinition } from './recordTypes.ts'
+import type { RecordFields, RecordTypeDefinition, RecordUnderCheck } from './recordTypes.ts'
+import { addMonths } from './reviewDate.ts'
 
 /**
  * The rules a record's type sets on its envelope and its fields. Pure: the
@@ -113,4 +114,45 @@ export function fieldsSizeIssue(fields: unknown): RecordIssue | null {
   }
 
   return { path: 'fields', message: `The fields take more than ${RECORD_FIELDS_MAX_BYTES} bytes as JSON` }
+}
+
+/**
+ * The issues the type's `checkRecord` rule finds in the record as it will be
+ * after a change: its status and fields together. None when the type has no
+ * such rule. `today` is `YYYY-MM-DD` in UTC. Pure.
+ */
+export function recordCheckIssues(definition: RecordTypeDefinition, record: RecordUnderCheck, today: string): readonly RecordIssue[] {
+  return definition.checkRecord === undefined ? [] : definition.checkRecord(record, today)
+}
+
+/**
+ * The review interval in months for a record with these fields: the value
+ * of the type's `reviewIntervalField` when the record sets it, and the
+ * type's `reviewIntervalMonths` otherwise (decision 127). Shared by create
+ * and, later, marking a record reviewed (VEL-547). Throws for a value the
+ * type's schema would never let through, such as a fraction. Pure.
+ */
+export function reviewIntervalMonthsOf(definition: RecordTypeDefinition, fields: RecordFields): number {
+  const key = definition.reviewIntervalField
+
+  if (key === undefined) {
+    return definition.reviewIntervalMonths
+  }
+
+  const value = fields[key]
+
+  if (value === undefined || value === null) {
+    return definition.reviewIntervalMonths
+  }
+
+  if (typeof value !== 'number' || !Number.isInteger(value) || value < 1) {
+    throw new Error(`Record type "${definition.name}": the review interval field "${key}" holds ${JSON.stringify(value)}, not a whole number of months`)
+  }
+
+  return value
+}
+
+/** The review date a new record gets when the caller names none: `now` plus its review interval. Pure. */
+export function defaultReviewDate(definition: RecordTypeDefinition, fields: RecordFields, now: Date): string {
+  return addMonths(now, reviewIntervalMonthsOf(definition, fields))
 }

@@ -3,6 +3,7 @@ import { z } from 'zod'
 
 import { TEST_NOTE_TYPE, TEST_PERSON_TYPE, testRecordTypes } from '../testing/records.ts'
 import { CONTRACTING_ENTITY_PICKER, PERSON_PICKER } from './fieldWidgets.ts'
+import { defaultReviewDate, recordCheckIssues, reviewIntervalMonthsOf } from './recordRules.ts'
 import { addMonths, calendarDate } from './reviewDate.ts'
 import { RECORD_TYPES } from './registry.ts'
 import { contractingEntityFields, createRecordTypeRegistry, describeRecordType, editorOnlyStatusesOf, InvalidRecordTypeError, listRecordTypes, TYPE_DESCRIPTION_MAX_CHARACTERS } from './recordTypes.ts'
@@ -194,6 +195,27 @@ describe('the record type registry', () => {
     expect(contractingEntityFields(TEST_NOTE_TYPE)).toEqual([])
   })
 
+  it('accepts a review interval field that is a top-level whole number, and refuses any other (decision 127)', () => {
+    const fields = z.object({ role: z.string(), every: z.number().int().min(1).optional(), ratio: z.number().optional(), nested: z.object({ every: z.number().int() }).optional() }).strict()
+    const build = (reviewIntervalField: string) => () => createRecordTypeRegistry([{ ...TEST_PERSON_TYPE, fields, reviewIntervalField }])
+
+    expect(build('every')).not.toThrow()
+    expect(build('role')).toThrow(InvalidRecordTypeError)
+    expect(build('ratio')).toThrow(InvalidRecordTypeError)
+    expect(build('nested')).toThrow(InvalidRecordTypeError)
+    expect(build('nested.every')).toThrow(InvalidRecordTypeError)
+    expect(build('missing')).toThrow(InvalidRecordTypeError)
+  })
+
+  it('shows the review interval field in the summary, or null when the type has none', () => {
+    const fields = z.object({ role: z.string(), every: z.number().int().min(1).optional() }).strict()
+    const registry = createRecordTypeRegistry([{ ...TEST_PERSON_TYPE, fields, reviewIntervalField: 'every' }])
+
+    expect(listRecordTypes(registry)[0]?.reviewIntervalField).toBe('every')
+    expect(describeRecordType(registry, 'person')?.reviewIntervalField).toBe('every')
+    expect(listRecordTypes(testRecordTypes)[0]?.reviewIntervalField).toBeNull()
+  })
+
   it('refuses a fields schema JSON Schema cannot describe', () => {
     // A custom check cannot be described as JSON Schema, so an agent could not discover the fields.
     const undescribable = z.object({ role: z.custom<string>((role) => typeof role === 'string') })
@@ -208,6 +230,54 @@ describe('review dates', () => {
     expect(addMonths(new Date('2026-08-15T00:00:00Z'), 6)).toBe('2027-02-15')
     expect(addMonths(new Date('2026-05-31T00:00:00Z'), 12)).toBe('2027-05-31')
     expect(calendarDate(new Date('2026-11-29T13:00:00Z'))).toBe('2026-11-29')
+  })
+})
+
+describe('a record’s own review interval (decision 127)', () => {
+  const definition: RecordTypeDefinition = {
+    ...TEST_PERSON_TYPE,
+    fields: z.object({ role: z.string(), every: z.number().int().min(1).optional() }).strict(),
+    reviewIntervalMonths: 12,
+    reviewIntervalField: 'every',
+  }
+  const now = new Date('2026-01-31T10:00:00Z')
+
+  it('uses the field when the record sets it, and the type’s interval when it does not', () => {
+    expect(reviewIntervalMonthsOf(definition, { role: 'x', every: 3 })).toBe(3)
+    expect(reviewIntervalMonthsOf(definition, { role: 'x' })).toBe(12)
+    expect(defaultReviewDate(definition, { role: 'x', every: 1 }, now)).toBe('2026-02-28')
+    expect(defaultReviewDate(definition, { role: 'x' }, now)).toBe('2027-01-31')
+  })
+
+  it('uses the type’s interval for a type with no such field, whatever the fields hold', () => {
+    expect(reviewIntervalMonthsOf(TEST_PERSON_TYPE, { role: 'x', every: 3 })).toBe(12)
+  })
+
+  it('throws for a stored value the schema would never let through', () => {
+    expect(() => reviewIntervalMonthsOf(definition, { role: 'x', every: 1.5 })).toThrow()
+    expect(() => reviewIntervalMonthsOf(definition, { role: 'x', every: 'three' })).toThrow()
+    expect(() => reviewIntervalMonthsOf(definition, { role: 'x', every: 0 })).toThrow()
+  })
+})
+
+describe('a rule on status and fields together (decision 129)', () => {
+  it('passes the status, the fields and today to the type’s rule, and finds nothing for a type with none', () => {
+    const seen: unknown[] = []
+    const definition: RecordTypeDefinition = {
+      ...TEST_PERSON_TYPE,
+      checkRecord: (record, today) => {
+        seen.push({ record, today })
+        return record.status === 'former' ? [{ path: 'fields.role', message: 'Say why' }] : []
+      },
+    }
+
+    expect(recordCheckIssues(definition, { status: 'former', fields: { role: 'x' } }, '2026-12-06')).toEqual([{ path: 'fields.role', message: 'Say why' }])
+    expect(recordCheckIssues(definition, { status: 'current', fields: { role: 'x' } }, '2026-12-06')).toEqual([])
+    expect(seen).toEqual([
+      { record: { status: 'former', fields: { role: 'x' } }, today: '2026-12-06' },
+      { record: { status: 'current', fields: { role: 'x' } }, today: '2026-12-06' },
+    ])
+    expect(recordCheckIssues(TEST_PERSON_TYPE, { status: 'former', fields: {} }, '2026-12-06')).toEqual([])
   })
 })
 
