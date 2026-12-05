@@ -265,7 +265,8 @@ describe('search ranking, paging and query text (VEL-538)', () => {
     const kept = await createIn(database.db, w.homeOwner, w.home, pageInput(w, `${word} Kept`))
     await createIn(database.db, w.homeOwner, w.home, pageInput(w, `${word} ${other} Dropped`))
 
-    for (const q of [`-${word}`, `-${word} -${other}`, `-${other} or -${word}`]) {
+    // A word joined with `or -word` can also be satisfied by absence, so it matches nothing too.
+    for (const q of [`-${word}`, `-${word} -${other}`, `-${other} or -${word}`, `${word} or -${other}`]) {
       expect(okValue(await search().search(w.person, { q })).results, q).toEqual([])
     }
 

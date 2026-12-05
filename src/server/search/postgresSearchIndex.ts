@@ -19,8 +19,9 @@ import { SNIPPET_START, SNIPPET_STOP, snippetSegments } from './snippet.ts'
  * Suggestions build a `to_tsquery` from letters and digits only
  * (`prefixQuery.ts`). The text is always a parameter. A query with no
  * word to look for matches nothing: one with no lexemes left, such as only
- * stopwords, and one of negated words only, such as `-draft`, which would
- * otherwise match, and rank, every record in reach.
+ * stopwords, and one whose terms can all be satisfied by absence, which would
+ * otherwise match, and rank, every record in reach. That is negated words
+ * alone (`-draft`), or a word joined with `or -word` (`acme or -vendor`).
  *
  * Ranking is `ts_rank_cd` with Postgres's default weights, so a title match
  * ranks above the same match in the body. Ties go to the newest change, then
@@ -86,9 +87,9 @@ function filterConditions(scope: WorkspaceScope, filters: SearchFilters): SQL[] 
 
 /**
  * The records whose vector matches `tsquery`, in rank order. `numnode` > 0
- * keeps an empty query from matching. `querytree` is `T` when no part of the
- * query can use the index, as with negated words only, so that matches
- * nothing too.
+ * keeps an empty query from matching. `querytree` is `T` when the query's
+ * terms can all be satisfied by absence, as with `-draft` or
+ * `acme or -vendor`, so that matches nothing too.
  */
 function matching(db: DatabaseExecutor, scope: WorkspaceScope, filters: SearchFilters, tsquery: SQL, limit: number, offset: number) {
   return db

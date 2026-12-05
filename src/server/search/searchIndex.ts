@@ -70,8 +70,9 @@ export interface SearchHitWithSnippet extends SearchHit {
 export interface SearchIndex {
   /**
    * At most `limit` matches, the best first, then the newest, then by id, each
-   * with a snippet. A query with no word to look for, such as only stopwords
-   * or only negated words, matches nothing.
+   * with a snippet. A query with no word to look for matches nothing: only
+   * stopwords, or terms that can all be satisfied by absence, such as negated
+   * words alone or a word joined with `or -word`.
    */
   readonly search: (scope: WorkspaceScope, query: SearchQuery) => Promise<SearchHitPage>
   /** Titles that hold every word typed, the last one as a prefix: for typeahead. */
