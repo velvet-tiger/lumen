@@ -94,7 +94,7 @@ Every route below answered 200 live with the `read:all` key (Verified), except w
 | Project's Opportunities | `GET /v1/opportunities/:id`, `GET /v1/opportunities` | `q`, `kind`, `company_id`, `stage_id` | `id`, `name`, `kind`, `company_id`, `stage_id`, `owner_id`, `summary`, `updated_at` |
 | Project's Partnerships | `GET /v1/partnerships/:id`, `GET /v1/partnerships` | `q`, `kind`, `company_id`, `stage_id`, `person_id` | `id`, `name`, `kind`, `company_id`, `stage_id`, `owner_id`, `summary`, `updated_at` |
 | Stage names | `GET /v1/pipeline_stages` | `kind` | Not tested live |
-| Picker | `GET /v1/search?q=&type=company&type=deal&...` | `q` (1 to 200 characters), `type` (repeats), `limit` (default 10) | See below |
+| Picker (VEL-558) | `GET /v1/search?q=&type=company&limit=10` | `q` (1 to 200 characters), `type` (repeats; Lumen sends one per call), `limit` (1 to 200) | `id`, `title`, `subtitle`, `snippet` of the group asked for. Lumen sends 2 to 200 trimmed characters, asks for 10, and makes at most 120 searches a minute per Lumen workspace (ADR-0026 "Search") |
 | Persons to Kelpie users | `GET /v1/workspaces/:ws_id/members` | none | `id`, `user_id`, `name`, `email`, `role`, `joined_at` |
 
 The vendor's contacts take two calls. `GET /v1/people?company_id=` returns the people. `GET /v1/positions?company_id=` returns their titles at that company. People search with `q` matches name, first and last name, email, summary and addresses (Source: `people/repository.ts`).

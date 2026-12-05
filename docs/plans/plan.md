@@ -607,6 +607,13 @@ L1 and L2 can overlap: an early read-only MCP server helps seed content.
 | 136 | **A refresh is a cache update, not a revision.** It writes no revision. Whether it writes an audit entry is an assumption to confirm (ADR-0026). An item the provider says is gone is marked gone and kept. When the provider cannot answer, nothing changes and the reference survives (VEL-557, ADR-0026) |
 | 137 | **Vendors take Kelpie companies; Projects take Kelpie deals, opportunities and partnerships.** No type takes a Kelpie person. Each type's references are declared in the instance and checked against the providers at start-up (VEL-557, §5.3, §8) |
 | 138 | **VEL-557 builds the REST routes for references.** The MCP tools, `record_get` including references, and the `lumen_guide` text belong to VEL-564 (VEL-557) |
+| 139 | **A provider may search its outside system.** The provider interface gains an optional `search`, and a provider's declaration says whether it searches. A provider that searches must also read ids, because a picked result is added by its id. Kelpie searches with `GET /v1/search`, one `type` per call (VEL-558, ADR-0026) |
+| 140 | **A search needs editor or owner on an active record**, and a provider and object type the record's type declares. The query is trimmed and holds 2 to 200 characters. A search gives at most 10 results. Each result says whether the record already points at it (VEL-558, ADR-0026) |
+| 141 | **Search results are never stored.** Only picking a result stores anything, through the add flow: snapshot fetch, revision and audit entry (VEL-558, ADR-0026) |
+| 142 | **The create link opens the Kelpie collection list**, `<origin>/<collection>`, because Kelpie has no address that creates an item. Lumen never creates Kelpie records (VEL-558, ADR-0026) |
+| 143 | **Each Lumen workspace may make 120 Kelpie searches a minute, and each caller at most 40 of them**, counted in process memory in a fixed one-minute window. A caller is the person who searches: their sessions, API keys and OAuth connections all draw on one share, so more keys never buy more searches. Over either, a search answers unavailable `rate_limited` without calling Kelpie, and a search refused by the caller's share spends nothing of the workspace's. Kelpie's own 429 also answers `rate_limited` (VEL-558, owner decisions 2026-12-06 after review rounds 1 and 2, ADR-0026) |
+| 144 | **The paste field stays, behind a toggle.** A provider that cannot search keeps the paste form (VEL-558) |
+| 145 | **VEL-558 builds no MCP tool.** The Kelpie MCP tools belong to VEL-564. The REST search route takes API keys like the other reference routes (VEL-558) |
 
 ### To decide
 

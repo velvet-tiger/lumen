@@ -297,13 +297,13 @@ describe('slugs from titles', () => {
 })
 
 describe('external reference declarations', () => {
-  const KELPIE = { name: 'kelpie', displayName: 'Kelpie', objectTypes: [{ name: 'company', displayName: 'Company' }] }
+  const KELPIE = { name: 'kelpie', displayName: 'Kelpie', objectTypes: [{ name: 'company', displayName: 'Company' }], searchable: true }
   const company = { provider: 'kelpie', objectType: 'company', label: 'Kelpie company' }
   const build = (externalRefs: NonNullable<RecordTypeDefinition['externalRefs']> | null, providers = [KELPIE]) => () =>
     createRecordTypeRegistry([externalRefs === null ? TEST_PERSON_TYPE : { ...TEST_PERSON_TYPE, externalRefs }], providers)
 
   it('accepts a declaration naming a registered provider and object type, and describes it', () => {
-    expect(listRecordTypes(build([company])())[0]?.externalRefs).toEqual([{ ...company, providerDisplayName: 'Kelpie', objectTypeDisplayName: 'Company' }])
+    expect(listRecordTypes(build([company])())[0]?.externalRefs).toEqual([{ ...company, providerDisplayName: 'Kelpie', objectTypeDisplayName: 'Company', searchable: true }])
     expect(listRecordTypes(build(null)())[0]?.externalRefs).toEqual([])
   })
 

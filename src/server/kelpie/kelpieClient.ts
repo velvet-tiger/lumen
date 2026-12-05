@@ -13,7 +13,8 @@ import { z } from 'zod'
  * caller can save it as the connection's last error. Nothing here logs the key.
  *
  * It also reads one record by id, for an external reference's snapshot
- * (VEL-557), under the same rules.
+ * (VEL-557), and searches one collection, for the picker (VEL-558), under
+ * the same rules.
  */
 
 /**
@@ -81,6 +82,34 @@ export type KelpieRecordRead =
   | { readonly kind: 'not_found' }
   | { readonly kind: 'failing'; readonly failure: KelpieFailure }
 
+/**
+ * The name Kelpie's search uses for each collection, in `GET /v1/search?type=`
+ * and in each answer group's `type` (Source: Kelpie's `SEARCH_COLLECTIONS` in
+ * `packages/schemas/src/values.ts`, not seen live).
+ */
+const KELPIE_SEARCH_TYPES: Readonly<Record<KelpieCollection, string>> = {
+  companies: 'company',
+  deals: 'deal',
+  opportunities: 'opportunity',
+  partnerships: 'partnership',
+}
+
+/** The most results Kelpie gives one search group (its `readPageSize`). */
+export const KELPIE_SEARCH_LIMIT_MAX = 200
+
+/** One search result, as Kelpie sends it. Nothing is checked or cleaned here: the id may be empty, and a missing title is empty. */
+export interface KelpieSearchItem {
+  readonly id: string
+  readonly title: string
+  /** For a company, its domain. Null when Kelpie sends none. */
+  readonly subtitle: string | null
+  /** A piece of the item's summary. Null when Kelpie sends none. */
+  readonly snippet: string | null
+}
+
+/** What a search found. Every failure is a code. */
+export type KelpieSearch = { readonly kind: 'found'; readonly items: readonly KelpieSearchItem[] } | { readonly kind: 'failing'; readonly failure: KelpieFailure }
+
 export interface KelpieClient {
   /** Checks `apiKey` against the Kelpie origin. Returns a value for every answer, including a network fault. */
   check(origin: string, apiKey: string): Promise<KelpieCheck>
@@ -90,6 +119,13 @@ export interface KelpieClient {
    * asked for, or it is an unexpected answer. Returns a value for every answer.
    */
   getRecord(origin: string, apiKey: string, collection: KelpieCollection, id: string): Promise<KelpieRecordRead>
+  /**
+   * Searches one collection, `GET /v1/search?q=&type=&limit=`, with the same
+   * rules as a check. `query` is sent as given, so the caller trims it.
+   * At most `limit` items, from 1 to KELPIE_SEARCH_LIMIT_MAX. Returns a
+   * value for every answer.
+   */
+  search(origin: string, apiKey: string, collection: KelpieCollection, query: string, limit: number): Promise<KelpieSearch>
 }
 
 export interface KelpieClientOptions {
@@ -115,6 +151,19 @@ const workspaceTextSchema = z.object({ id: z.string().min(1), name: z.string().m
 
 // Kelpie's record answers carry many more fields. Only these are read, so an added field is not a failure.
 const recordAnswerSchema = z.object({ id: z.string().min(1), name: z.string().min(1), summary: z.string().nullable().optional() })
+
+// The same for a search answer: each group's type and items, and four fields of each item.
+// Items are read leniently: an empty id or a missing title is one item the provider drops, not a failed search.
+const searchAnswerSchema = z.object({
+  groups: z.array(
+    z.object({
+      type: z.string(),
+      items: z.array(
+        z.object({ id: z.string(), title: z.string().nullable().optional(), subtitle: z.string().nullable().optional(), snippet: z.string().nullable().optional() }),
+      ),
+    }),
+  ),
+})
 
 type Sent = { readonly kind: 'answered'; readonly response: Response } | { readonly kind: 'failed'; readonly failure: KelpieFailure }
 
@@ -154,6 +203,52 @@ export function createKelpieClient(options: KelpieClientOptions): KelpieClient {
     },
 
     getRecord: (origin, apiKey, collection, id) => getRecord(options, { origin, apiKey, collection, id }),
+    search: (origin, apiKey, collection, query, limit) => search(options, { origin, apiKey, collection, query, limit }),
+  }
+}
+
+async function search(
+  options: KelpieClientOptions,
+  request: { readonly origin: string; readonly apiKey: string; readonly collection: KelpieCollection; readonly query: string; readonly limit: number },
+): Promise<KelpieSearch> {
+  // The caller sets the limit in code, so a bad one is a bug, not an answer.
+  if (!Number.isInteger(request.limit) || request.limit < 1 || request.limit > KELPIE_SEARCH_LIMIT_MAX) {
+    throw new Error(`A Kelpie search limit must be a whole number from 1 to ${KELPIE_SEARCH_LIMIT_MAX}, not ${request.limit}`)
+  }
+
+  const type = KELPIE_SEARCH_TYPES[request.collection]
+  const query = new URLSearchParams({ q: request.query, type, limit: String(request.limit) })
+  const sent = await send(options, `${request.origin}/v1/search?${query.toString()}`, bearerGet(request.apiKey))
+
+  if (sent.kind === 'failed') {
+    return { kind: 'failing', failure: sent.failure }
+  }
+
+  const statusFailure = failureForStatus(sent.response.status)
+
+  if (statusFailure !== null) {
+    await sent.response.body?.cancel()
+    return { kind: 'failing', failure: statusFailure }
+  }
+
+  const body = await readCappedJson(sent.response, ANSWER_MAX_BYTES)
+
+  if (body.kind === 'failed') {
+    return { kind: 'failing', failure: body.failure }
+  }
+
+  const answer = searchAnswerSchema.safeParse(body.value)
+
+  if (!answer.success) {
+    return { kind: 'failing', failure: 'unexpected_answer' }
+  }
+
+  // Only the group asked for. Kelpie leaves out none it was asked for, but a missing one means nothing matched.
+  const items = answer.data.groups.find((group) => group.type === type)?.items ?? []
+
+  return {
+    kind: 'found',
+    items: items.slice(0, request.limit).map((item) => ({ id: item.id, title: item.title ?? '', subtitle: item.subtitle ?? null, snippet: item.snippet ?? null })),
   }
 }
 
@@ -311,8 +406,8 @@ function isTimeout(error: unknown): boolean {
 }
 
 /**
- * The most bytes Lumen reads of one Kelpie answer: a record, or the MCP
- * `workspace_get` answer. Both are far smaller. A longer answer is not one
+ * The most bytes Lumen reads of one Kelpie answer: a record, a search, or
+ * the MCP `workspace_get` answer. Each is far smaller. A longer answer is not one
  * Lumen can use.
  */
 export const ANSWER_MAX_BYTES = 1_048_576

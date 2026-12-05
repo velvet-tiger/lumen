@@ -9,11 +9,13 @@ import { createKelpieProvider } from '../externalRefs/kelpieProvider.ts'
 import { createExternalRefProviderRegistry } from '../externalRefs/provider.ts'
 import type { ExternalRefProvider } from '../externalRefs/provider.ts'
 import { createKelpieClient } from '../kelpie/kelpieClient.ts'
+import { createSearchBudget } from '../kelpie/searchBudget.ts'
 import { EXTERNAL_REFS_PER_RECORD_MAX } from '../records/recordTypes.ts'
 import { auditEntriesIn } from '../testing/audit.ts'
+import { testApiKeyService } from '../testing/auth.ts'
 import { connectTestDatabase } from '../testing/database.ts'
 import type { TestDatabase } from '../testing/database.ts'
-import { FAKE_KELPIE_WORKSPACE, fakeKelpie, testExternalRefService, testKelpieService, TEST_SECRET_ENCRYPTION_KEY } from '../testing/kelpie.ts'
+import { FAKE_KELPIE_WORKSPACE, fakeKelpie, generousSearchBudget, testExternalRefService, testKelpieService, TEST_SECRET_ENCRYPTION_KEY } from '../testing/kelpie.ts'
 import type { FakeKelpieOptions } from '../testing/kelpie.ts'
 import { silentLogger } from '../testing/logger.ts'
 import { createRecordTeam, okValue, recordCaller, testNote, testRecordService, testRecordTypes } from '../testing/records.ts'
@@ -223,8 +225,9 @@ describe('adding an external reference', () => {
       cipher: createSecretCipher(TEST_SECRET_ENCRYPTION_KEY),
       client: createKelpieClient({ fetch: fake.fetch, timeoutMs: 1_000 }),
       logger: silentLogger,
+      searchBudget: generousSearchBudget(),
     })
-    const withoutParser: ExternalRefProvider = { name: kelpie.name, displayName: kelpie.displayName, objectTypes: kelpie.objectTypes, fetch: kelpie.fetch }
+    const withoutParser: ExternalRefProvider = { name: kelpie.name, displayName: kelpie.displayName, objectTypes: kelpie.objectTypes, searchable: false, fetch: kelpie.fetch }
     const service = createExternalRefService({
       db: database.db,
       registry: testRecordTypes,
@@ -416,5 +419,156 @@ describe('other record writes with external references', () => {
     for (const revision of revisions.slice(2)) {
       expect(revision.externalRefs).toEqual(HELD)
     }
+  })
+})
+
+describe('searching for an item to reference (VEL-558)', () => {
+  const SEARCH_ITEMS = {
+    company: [
+      { id: COMPANY, title: 'Acme Hosting', subtitle: 'acme.example', snippet: 'Our hosting provider' },
+      { id: 'com_01J8ZQ3R9V6Z', title: 'Acme Holdings', subtitle: null, snippet: null },
+    ],
+  }
+  const search = { provider: 'kelpie', objectType: 'company', query: '  acme  ' }
+
+  function searchService(options: FakeKelpieOptions = { records: KELPIE_RECORDS, searchItems: SEARCH_ITEMS }) {
+    const fake = fakeKelpie(options)
+    const service = testExternalRefService(database.db, testRecordTypes, testRecordService(database.db), createKelpieClient({ fetch: fake.fetch, timeoutMs: 1_000 }))
+
+    return { fake, service }
+  }
+
+  it('finds items by name, trims the query, and marks the one the record already points at', async () => {
+    const { team, note } = await connectedWorld('xsearch-found')
+    const added = okValue(await serviceWith().add(team.editor, team.workspace.slug, note.id, { expectedRevision: note.revision, provider: 'kelpie', objectType: 'company', address: COMPANY }))
+    const { fake, service } = searchService()
+
+    const found = okValue(await service.search(team.editor, team.workspace.slug, note.id, search))
+
+    expect(found).toEqual({
+      items: [
+        { externalId: COMPANY, displayName: 'Acme Hosting', description: 'acme.example', detail: 'Our hosting provider', alreadyLinked: true },
+        { externalId: 'com_01J8ZQ3R9V6Z', displayName: 'Acme Holdings', description: null, detail: null, alreadyLinked: false },
+      ],
+      createUrl: `${ADDRESS}/companies`,
+    })
+    expect(new URL(fake.calls[0]?.url ?? '').searchParams.get('q')).toBe('acme')
+    expect(new URL(fake.calls[0]?.url ?? '').searchParams.get('limit')).toBe('10')
+    expect(added.revision).toBe(note.revision + 1)
+  })
+
+  it('stores nothing: no reference, revision or audit entry', async () => {
+    const { team, note } = await connectedWorld('xsearch-reads')
+
+    okValue(await searchService().service.search(team.owner, team.workspace.slug, note.id, search))
+
+    expect(await database.db.select().from(externalRef).where(eq(externalRef.recordId, note.id))).toHaveLength(0)
+    expect(await revisionsOf(note.id)).toHaveLength(1)
+    expect(await refAudit(team.workspace.id)).toHaveLength(0)
+  })
+
+  it('refuses a viewer, and answers not_found to someone outside the workspace, without calling Kelpie', async () => {
+    const { team, note } = await connectedWorld('xsearch-reach')
+    const outsider = await recordCaller(database.db, 'xsearch-outsider')
+    const { fake, service } = searchService()
+
+    expect(await service.search(team.viewer, team.workspace.slug, note.id, search)).toMatchObject({ kind: 'refused', refusal: 'forbidden' })
+    expect(await service.search(outsider, team.workspace.slug, note.id, search)).toMatchObject({ kind: 'refused', refusal: 'not_found' })
+    expect(await service.search(team.editor, team.workspace.slug, randomUUID(), search)).toMatchObject({ kind: 'refused', refusal: 'not_found' })
+    expect(fake.calls).toHaveLength(0)
+  })
+
+  it('refuses an archived record', async () => {
+    const { team, note } = await connectedWorld('xsearch-archived')
+    okValue(await testRecordService(database.db).archive(team.editor, team.workspace.slug, note.id, { expectedRevision: note.revision }))
+    const { fake, service } = searchService()
+
+    expect(await service.search(team.editor, team.workspace.slug, note.id, search)).toMatchObject({ kind: 'refused', refusal: 'archived' })
+    expect(fake.calls).toHaveLength(0)
+  })
+
+  it.each([
+    ['an object type the record’s type does not take', { objectType: 'partnership' }, 'object_type_not_allowed'],
+    ['a provider that does not exist', { provider: 'salesforce' }, 'object_type_not_allowed'],
+    ['a query of one character', { query: ' a ' }, 'invalid_input'],
+    ['a blank query', { query: '   ' }, 'invalid_input'],
+    ['a query over 200 characters', { query: 'a'.repeat(201) }, 'invalid_input'],
+    ['a query holding a NUL', { query: 'ac\u0000me' }, 'invalid_input'],
+    ['an object type that is not a name', { objectType: 'Company!' }, 'invalid_input'],
+  ])('refuses %s, without calling Kelpie', async (_label, change, refusal) => {
+    const { team, note } = await connectedWorld('xsearch-refuse')
+    const { fake, service } = searchService()
+
+    expect(await service.search(team.editor, team.workspace.slug, note.id, { ...search, ...change })).toMatchObject({ kind: 'refused', refusal })
+    expect(fake.calls).toHaveLength(0)
+  })
+
+  it('takes a query of exactly 200 characters', async () => {
+    const { team, note } = await connectedWorld('xsearch-longest')
+
+    expect((await searchService().service.search(team.editor, team.workspace.slug, note.id, { ...search, query: 'a'.repeat(200) })).kind).toBe('ok')
+  })
+
+  it('answers not_connected for a workspace with no Kelpie connection', async () => {
+    const team = await createRecordTeam(database.db, 'xsearch-unconnected')
+    const note = okValue(await testRecordService(database.db).create(team.editor, team.workspace.slug, testNote(team, { title: `Note ${randomUUID()}` })))
+
+    expect(await searchService().service.search(team.editor, team.workspace.slug, note.id, search)).toMatchObject({ kind: 'refused', refusal: 'not_connected' })
+  })
+
+  it('answers external_unavailable with Kelpie’s reason when Kelpie cannot answer', async () => {
+    const { team, note } = await connectedWorld('xsearch-down')
+
+    expect(await searchService({ searchStatus: 503 }).service.search(team.editor, team.workspace.slug, note.id, search)).toMatchObject({
+      kind: 'refused',
+      refusal: 'external_unavailable',
+      unavailable: { reason: 'kelpie_error' },
+    })
+  })
+
+  it('gives each person one share of the workspace’s searches, however many credentials they hold', async () => {
+    const { team, note } = await connectedWorld('xsearch-share')
+    const budget = createSearchBudget({ perWindow: 100, perCallerPerWindow: 2, now: () => 0 })
+    const fake = fakeKelpie({ searchItems: SEARCH_ITEMS })
+    const service = testExternalRefService(database.db, testRecordTypes, testRecordService(database.db), createKelpieClient({ fetch: fake.fetch, timeoutMs: 1_000 }), () => new Date(), budget)
+    const keys = testApiKeyService(database.db)
+    const first = okValue(await keys.createMine(team.editor, { name: 'Picker key', role: 'editor' }))
+    const second = okValue(await keys.createMine(team.editor, { name: 'Second picker key', role: 'editor' }))
+    const keyCaller = (keyId: string) => ({ actor: { kind: 'api_key', key: { keyId, accountId: team.editor.actor.account.id, role: 'editor' } }, surface: 'api' }) as const
+
+    expect((await service.search(team.editor, team.workspace.slug, note.id, search)).kind).toBe('ok')
+    expect((await service.search(keyCaller(first.key.id), team.workspace.slug, note.id, search)).kind).toBe('ok')
+    // The editor's second key draws on the same share, which the session and first key have used.
+    expect(await service.search(keyCaller(second.key.id), team.workspace.slug, note.id, search)).toMatchObject({
+      kind: 'refused',
+      refusal: 'external_unavailable',
+      unavailable: { reason: 'rate_limited' },
+    })
+    expect(await service.search(team.editor, team.workspace.slug, note.id, search)).toMatchObject({ kind: 'refused', unavailable: { reason: 'rate_limited' } })
+    expect((await service.search(team.owner, team.workspace.slug, note.id, search)).kind).toBe('ok')
+    expect(fake.calls).toHaveLength(3)
+  })
+
+  it('refuses a provider that cannot search', async () => {
+    const { team, note } = await connectedWorld('xsearch-unsupported')
+    const kelpie = createKelpieProvider({
+      db: database.db,
+      cipher: createSecretCipher(TEST_SECRET_ENCRYPTION_KEY),
+      client: createKelpieClient({ fetch: fakeKelpie({}).fetch, timeoutMs: 1_000 }),
+      logger: silentLogger,
+      searchBudget: generousSearchBudget(),
+    })
+    const { search: _search, ...rest } = kelpie
+    const withoutSearch: ExternalRefProvider = { ...rest, searchable: false }
+    const service = createExternalRefService({
+      db: database.db,
+      registry: testRecordTypes,
+      providers: createExternalRefProviderRegistry([withoutSearch]),
+      records: testRecordService(database.db),
+      logger: silentLogger,
+      now: () => new Date(),
+    })
+
+    expect(await service.search(team.editor, team.workspace.slug, note.id, search)).toMatchObject({ kind: 'refused', refusal: 'search_not_supported' })
   })
 })

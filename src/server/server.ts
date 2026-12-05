@@ -34,6 +34,7 @@ import { postgresSearchIndex } from './search/postgresSearchIndex.ts'
 import { createTagService } from './services/tags.ts'
 import { createKelpieConnectionService } from './services/kelpieConnections.ts'
 import { createKelpieClient, KELPIE_CHECK_TIMEOUT_MS } from './kelpie/kelpieClient.ts'
+import { createSearchBudget, KELPIE_SEARCHES_PER_CALLER_PER_MINUTE, KELPIE_SEARCHES_PER_MINUTE } from './kelpie/searchBudget.ts'
 import { createSecretCipher } from './crypto/secretCipher.ts'
 import { createWorkspaceService } from './services/workspaces.ts'
 import { onShutdown } from './shutdown.ts'
@@ -68,7 +69,9 @@ function main(): void {
   const records = createRecordService({ db: connection.db, registry: RECORD_TYPES, logger, now })
   const cipher = createSecretCipher(config.secretEncryptionKey)
   const kelpieClient = createKelpieClient({ fetch, timeoutMs: KELPIE_CHECK_TIMEOUT_MS })
-  const providers = createExternalRefProviderRegistry([createKelpieProvider({ db: connection.db, cipher, client: kelpieClient, logger })])
+  // A monotonic clock, as for the request limits below.
+  const searchBudget = createSearchBudget({ perWindow: KELPIE_SEARCHES_PER_MINUTE, perCallerPerWindow: KELPIE_SEARCHES_PER_CALLER_PER_MINUTE, now: () => performance.timeOrigin + performance.now() })
+  const providers = createExternalRefProviderRegistry([createKelpieProvider({ db: connection.db, cipher, client: kelpieClient, logger, searchBudget })])
   const app = createApp({
     logger,
     probe: createDatabaseProbe(connection.db),

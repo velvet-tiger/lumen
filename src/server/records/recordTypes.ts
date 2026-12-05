@@ -67,6 +67,8 @@ export interface RecordExternalRefDefinition {
 export interface RecordExternalRefSummary extends RecordExternalRefDefinition {
   readonly providerDisplayName: string
   readonly objectTypeDisplayName: string
+  /** True when the provider can search for items, so a person can pick one by name (VEL-558). */
+  readonly searchable: boolean
 }
 
 /** The most external references one record may carry. */
@@ -588,7 +590,7 @@ export function externalRefSummaries(registry: RecordTypeRegistry, definition: R
       throw new InvalidRecordTypeError(`Record type "${definition.name}": the external reference ${reference.provider} ${reference.objectType} is not registered`)
     }
 
-    return { ...reference, providerDisplayName: provider.displayName, objectTypeDisplayName: objectType.displayName }
+    return { ...reference, providerDisplayName: provider.displayName, objectTypeDisplayName: objectType.displayName, searchable: provider.searchable }
   })
 }
 

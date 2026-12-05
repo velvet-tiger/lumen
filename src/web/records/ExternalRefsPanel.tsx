@@ -14,6 +14,7 @@ import { Label } from '../components/ui/label.tsx'
 import { Select } from '../components/ui/select.tsx'
 import { addExternalRef, fetchExternalRefs, isOpenableUrl, refreshExternalRef, removeExternalRef } from './recordApi.ts'
 import type { ExternalRef, ExternalRefResult, LumenRecord, RecordType } from './recordApi.ts'
+import { ExternalRefPicker } from './ExternalRefPicker.tsx'
 import { formatTime } from './recordLabels.ts'
 import { externalRefRefusalMessage, recordRefusalMessage } from './recordMessages.ts'
 
@@ -32,6 +33,10 @@ const ADDRESS_MAX_CHARACTERS = 2_000
  * change the record, so the page reads the record again after each. A
  * refresh changes only the snapshot. Viewers, and anyone on an archived
  * record, see no add or remove controls.
+ *
+ * When the provider can search, an item is added by finding it by name
+ * (VEL-558), with pasting an id or address one click away. Otherwise the
+ * id or address is pasted.
  */
 export function ExternalRefsPanel({
   workspaceSlug,
@@ -113,6 +118,9 @@ export function ExternalRefsPanel({
       )}
       {canChange ? (
         <AddRefForm
+          workspaceSlug={workspaceSlug}
+          recordId={record.id}
+          revision={record.revision}
           declared={declared}
           onAdd={(draft) => run(() => addExternalRef(workspaceSlug, record.id, record.revision, draft), only('Added the reference.'), true)}
         />
@@ -251,8 +259,22 @@ function RefItem({
   )
 }
 
-function AddRefForm({ declared, onAdd }: { readonly declared: Declared; readonly onAdd: (draft: { provider: string; objectType: string; address: string }) => Promise<boolean> }) {
+function AddRefForm({
+  workspaceSlug,
+  recordId,
+  revision,
+  declared,
+  onAdd,
+}: {
+  readonly workspaceSlug: string
+  readonly recordId: string
+  readonly revision: number
+  readonly declared: Declared
+  readonly onAdd: (draft: { provider: string; objectType: string; address: string }) => Promise<boolean>
+}) {
   const [choice, setChoice] = useState(0)
+  const [pasting, setPasting] = useState(false)
+  // Held here, not in PasteForm, so a half-typed address survives a switch to search and back.
   const [address, setAddress] = useState('')
   const [busy, setBusy] = useState(false)
   const declaration = declared[choice] ?? declared[0]
@@ -261,39 +283,95 @@ function AddRefForm({ declared, onAdd }: { readonly declared: Declared; readonly
     return null
   }
 
-  const submit = async (event: FormEvent<HTMLFormElement>): Promise<void> => {
-    event.preventDefault()
+  const searching = declaration.searchable && !pasting
+
+  /** Adds one item. A refused add returns false, so the field keeps what was typed. */
+  const add = async (externalAddress: string): Promise<boolean> => {
     setBusy(true)
 
     try {
-      // A refused add keeps what was typed, so a person can fix it.
-      if (await onAdd({ provider: declaration.provider, objectType: declaration.objectType, address: address.trim() })) {
-        setAddress('')
-      }
+      return await onAdd({ provider: declaration.provider, objectType: declaration.objectType, address: externalAddress })
     } finally {
       setBusy(false)
     }
   }
 
   return (
-    <form aria-label="Add an external reference" className="flex flex-col gap-3 rounded-lg border border-border bg-surface p-5" onSubmit={(event) => void submit(event)}>
+    <div aria-label="Add an external reference" role="form" className="flex flex-col gap-3 rounded-lg border border-border bg-surface p-5">
       <h3 className="text-sm font-medium text-ink">Add an external reference</h3>
-      <div className="flex flex-col gap-3 sm:flex-row sm:items-end">
-        <Label className="sm:w-56">
-          Kind
-          <Select value={String(choice)} onChange={(event) => setChoice(Number(event.target.value))}>
-            {declared.map((entry, index) => (
-              <option key={`${entry.provider}:${entry.objectType}`} value={String(index)}>
-                {entry.label}
-              </option>
-            ))}
-          </Select>
-        </Label>
-        <Label className="flex-1">
-          Id or address in {declaration.providerDisplayName}
-          <Input value={address} maxLength={ADDRESS_MAX_CHARACTERS} onChange={(event) => setAddress(event.target.value)} />
-        </Label>
+      <div className="flex flex-col gap-3 sm:flex-row sm:items-start">
+        <KindSelect declared={declared} choice={choice} onChoose={setChoice} />
+        <div className="flex-1">
+          {searching ? (
+            <ExternalRefPicker
+              key={`${declaration.provider}:${declaration.objectType}`}
+              workspaceSlug={workspaceSlug}
+              recordId={recordId}
+              revision={revision}
+              declaration={declaration}
+              busy={busy}
+              onPick={(item) => add(item.externalId)}
+            />
+          ) : (
+            <PasteForm providerName={declaration.providerDisplayName} address={address} onAddressChange={setAddress} busy={busy} onAdd={add} />
+          )}
+        </div>
       </div>
+      {declaration.searchable ? (
+        <div className="flex flex-wrap items-center gap-3">
+          <Button type="button" variant="ghost" size="sm" onClick={() => setPasting(!pasting)}>
+            {pasting ? `Find it by name in ${declaration.providerDisplayName} instead` : 'Paste an id or address instead'}
+          </Button>
+          {searching && busy ? <span className="text-sm text-ink-muted">Adding…</span> : null}
+        </div>
+      ) : null}
+    </div>
+  )
+}
+
+function KindSelect({ declared, choice, onChoose }: { readonly declared: Declared; readonly choice: number; readonly onChoose: (choice: number) => void }) {
+  return (
+    <Label className="sm:w-56">
+      Kind
+      <Select value={String(choice)} onChange={(event) => onChoose(Number(event.target.value))}>
+        {declared.map((entry, index) => (
+          <option key={`${entry.provider}:${entry.objectType}`} value={String(index)}>
+            {entry.label}
+          </option>
+        ))}
+      </Select>
+    </Label>
+  )
+}
+
+/** Adds an item by its pasted id or address. A refused add keeps what was typed, so a person can fix it. */
+function PasteForm({
+  providerName,
+  address,
+  onAddressChange,
+  busy,
+  onAdd,
+}: {
+  readonly providerName: string
+  readonly address: string
+  readonly onAddressChange: (address: string) => void
+  readonly busy: boolean
+  readonly onAdd: (address: string) => Promise<boolean>
+}) {
+  const submit = async (event: FormEvent<HTMLFormElement>): Promise<void> => {
+    event.preventDefault()
+
+    if (await onAdd(address.trim())) {
+      onAddressChange('')
+    }
+  }
+
+  return (
+    <form aria-label={`Paste an id or address from ${providerName}`} className="flex flex-col gap-3" onSubmit={(event) => void submit(event)}>
+      <Label>
+        Id or address in {providerName}
+        <Input value={address} maxLength={ADDRESS_MAX_CHARACTERS} onChange={(event) => onAddressChange(event.target.value)} />
+      </Label>
       <div>
         <Button type="submit" disabled={busy || address.trim() === ''} aria-busy={busy}>
           {busy ? 'Adding…' : 'Add reference'}

@@ -2168,8 +2168,9 @@ describe('a field that holds contracting entities (ADR-0025)', () => {
 
 describe('external references (VEL-557)', () => {
   const declared = [
-    { provider: 'kelpie', providerDisplayName: 'Kelpie', objectType: 'company', objectTypeDisplayName: 'Company', label: 'Kelpie company' },
-    { provider: 'kelpie', providerDisplayName: 'Kelpie', objectType: 'deal', objectTypeDisplayName: 'Deal', label: 'Kelpie deal' },
+    { provider: 'kelpie', providerDisplayName: 'Kelpie', objectType: 'company', objectTypeDisplayName: 'Company', label: 'Kelpie company', searchable: true },
+    { provider: 'kelpie', providerDisplayName: 'Kelpie', objectType: 'deal', objectTypeDisplayName: 'Deal', label: 'Kelpie deal', searchable: true },
+    { provider: 'kelpie', providerDisplayName: 'Kelpie', objectType: 'opportunity', objectTypeDisplayName: 'Opportunity', label: 'Kelpie opportunity', searchable: true },
   ]
   const referencingType = { ...widgetType, type: { ...widgetType.type, externalRefs: declared } }
 
@@ -2237,6 +2238,7 @@ describe('external references (VEL-557)', () => {
     const { user } = renderApp(fakeSessionSource({ session }), '/w/alpha/projects/w-1')
 
     const form = within(await screen.findByRole('form', { name: 'Add an external reference' }))
+    await user.click(form.getByRole('button', { name: 'Paste an id or address instead' }))
     expect(form.getByRole('button', { name: 'Add reference' })).toBeDisabled()
     await user.selectOptions(form.getByRole('combobox', { name: 'Kind' }), 'Kelpie deal')
     await user.type(form.getByRole('textbox', { name: 'Id or address in Kelpie' }), ' del_1 ')
@@ -2258,6 +2260,7 @@ describe('external references (VEL-557)', () => {
     const { user } = renderApp(fakeSessionSource({ session }), '/w/alpha/projects/w-1')
 
     const form = within(await screen.findByRole('form', { name: 'Add an external reference' }))
+    await user.click(form.getByRole('button', { name: 'Paste an id or address instead' }))
     await user.type(form.getByRole('textbox', { name: 'Id or address in Kelpie' }), 'com_1')
     await user.click(form.getByRole('button', { name: 'Add reference' }))
 
@@ -2310,6 +2313,261 @@ describe('external references (VEL-557)', () => {
     expect(await panel.findByText('Acme Hosting')).toBeInTheDocument()
     expect(panel.queryByRole('button')).toBeNull()
     expect(screen.queryByRole('form', { name: 'Add an external reference' })).toBeNull()
+  })
+
+  describe('finding an item by name (VEL-558)', () => {
+    const searchPath = `${refsPath}/search`
+
+    function searchItem(externalId: string, overrides: Record<string, unknown> = {}) {
+      return { externalId, displayName: 'Acme Hosting', description: 'acme.example', detail: 'Our hosting provider', alreadyLinked: false, ...overrides }
+    }
+
+    function searchApi(items: readonly unknown[], createUrl: string | null = 'https://au.kelpiecrm.com/companies'): FakeApi {
+      const api = refsApi([])
+      api.on('GET', searchPath, () => Response.json({ items, createUrl }))
+      api.on('POST', refsPath, () => Response.json({ ref: externalRef('ref-9'), revision: 4 }, { status: 201 }))
+      return api
+    }
+
+    it('searches after two characters, shows each result, and adds the one clicked with the record’s revision', async () => {
+      const api = searchApi([searchItem('com_1'), searchItem('com_2', { displayName: 'Acme Holdings', description: null, detail: null })])
+      const { user } = renderApp(fakeSessionSource({ session }), '/w/alpha/projects/w-1')
+
+      const field = await screen.findByRole('combobox', { name: 'Find in Kelpie: Company' })
+      await user.type(field, 'a')
+      await new Promise((resolve) => setTimeout(resolve, 400))
+      expect(api.sent('GET', searchPath)).toHaveLength(0)
+
+      await user.type(field, 'cme')
+      const list = (await screen.findByRole('option', { name: /Acme Hosting/u })).closest('ul') as HTMLElement
+      expect(list).toHaveAttribute('role', 'listbox')
+      const options = within(list).getAllByRole('option')
+      expect(options).toHaveLength(2)
+      expect(within(options[0] as HTMLElement).getByText('acme.example')).toBeInTheDocument()
+      expect(within(options[0] as HTMLElement).getByText('Our hosting provider')).toBeInTheDocument()
+      const sentQuery = new URLSearchParams(api.sent('GET', searchPath).at(-1)?.query)
+      expect(Object.fromEntries(sentQuery)).toEqual({ provider: 'kelpie', objectType: 'company', q: 'acme' })
+
+      await user.click(screen.getByRole('option', { name: /Acme Holdings/u }))
+
+      expect(await screen.findByText('Added the reference.')).toBeInTheDocument()
+      const [sent] = api.sent('POST', refsPath)
+      expect(sent?.body).toEqual({ provider: 'kelpie', objectType: 'company', address: 'com_2' })
+      expect(sent?.headers['if-match']).toBe('"3"')
+      expect(screen.getByRole('combobox', { name: 'Find in Kelpie: Company' })).toHaveValue('')
+    })
+
+    it('moves through the results with the arrow keys, picks with Enter, and never picks an item already linked', async () => {
+      const api = searchApi([searchItem('com_1', { alreadyLinked: true }), searchItem('com_2', { displayName: 'Acme Holdings' })])
+      const { user } = renderApp(fakeSessionSource({ session }), '/w/alpha/projects/w-1')
+
+      const field = await screen.findByRole('combobox', { name: 'Find in Kelpie: Company' })
+      await user.type(field, 'acme')
+      const linked = await screen.findByRole('option', { name: /Acme Hosting/u })
+      expect(linked).toHaveAttribute('aria-disabled', 'true')
+      expect(within(linked).getByText('Already linked')).toBeInTheDocument()
+
+      await user.keyboard('{ArrowDown}')
+      expect(field).toHaveAttribute('aria-activedescendant', linked.id)
+      await user.keyboard('{Enter}')
+      await user.click(linked)
+      expect(api.sent('POST', refsPath)).toHaveLength(0)
+
+      await user.keyboard('{ArrowDown}{Enter}')
+      expect(await screen.findByText('Added the reference.')).toBeInTheDocument()
+      expect(api.sent('POST', refsPath)[0]?.body).toEqual({ provider: 'kelpie', objectType: 'company', address: 'com_2' })
+    })
+
+    it('offers a link to create a missing item in the outside system when nothing matches', async () => {
+      searchApi([])
+      const { user } = renderApp(fakeSessionSource({ session }), '/w/alpha/projects/w-1')
+
+      await user.type(await screen.findByRole('combobox', { name: 'Find in Kelpie: Company' }), 'zzz')
+
+      // The live region says it too, for screen readers.
+      expect(await screen.findByText('Nothing in Kelpie matches.', { selector: 'p:not(.sr-only)' })).toBeInTheDocument()
+      const create = screen.getByRole('link', { name: 'Create it in Kelpie' })
+      expect(create).toHaveAttribute('href', 'https://au.kelpiecrm.com/companies')
+      expect(create).toHaveAttribute('target', '_blank')
+      expect(create).toHaveAttribute('rel', 'noopener noreferrer')
+    })
+
+    it('also offers the create link under results, but never one that is not http or https', async () => {
+      searchApi([searchItem('com_1')], 'javascript:alert(1)')
+      const { user } = renderApp(fakeSessionSource({ session }), '/w/alpha/projects/w-1')
+
+      await user.type(await screen.findByRole('combobox', { name: 'Find in Kelpie: Company' }), 'acme')
+
+      expect(await screen.findByRole('option', { name: /Acme Hosting/u })).toBeInTheDocument()
+      expect(screen.queryByRole('link', { name: 'Create it in Kelpie' })).toBeNull()
+      expect(document.body.innerHTML).not.toContain('javascript:')
+    })
+
+    it('shows the create link under results', async () => {
+      searchApi([searchItem('com_1')])
+      const { user } = renderApp(fakeSessionSource({ session }), '/w/alpha/projects/w-1')
+
+      await user.type(await screen.findByRole('combobox', { name: 'Find in Kelpie: Company' }), 'acme')
+
+      expect(await screen.findByRole('option', { name: /Acme Hosting/u })).toBeInTheDocument()
+      expect(screen.getByRole('link', { name: 'Create it in Kelpie' })).toHaveAttribute('href', 'https://au.kelpiecrm.com/companies')
+    })
+
+    it('shows the outside system’s own message when the search fails', async () => {
+      const api = refsApi([])
+      api.on('GET', searchPath, () => Response.json({ error: 'external_unavailable', reason: 'rate_limited', message: 'Kelpie searches from this workspace are limited for now.' }, { status: 424 }))
+      const { user } = renderApp(fakeSessionSource({ session }), '/w/alpha/projects/w-1')
+
+      await user.type(await screen.findByRole('combobox', { name: 'Find in Kelpie: Company' }), 'acme')
+
+      expect(await screen.findByText('Could not search. Kelpie searches from this workspace are limited for now.', { selector: 'p:not(.sr-only)' })).toBeInTheDocument()
+    })
+
+    it('searches the kind chosen, and switches to pasting an id and back', async () => {
+      const api = searchApi([])
+      const { user } = renderApp(fakeSessionSource({ session }), '/w/alpha/projects/w-1')
+
+      const form = within(await screen.findByRole('form', { name: 'Add an external reference' }))
+      await user.selectOptions(form.getByRole('combobox', { name: 'Kind' }), 'Kelpie deal')
+      await user.type(form.getByRole('combobox', { name: 'Find in Kelpie: Deal' }), 'renewal')
+      await waitFor(() => expect(new URLSearchParams(api.sent('GET', searchPath).at(-1)?.query).get('objectType')).toBe('deal'))
+
+      await user.click(form.getByRole('button', { name: 'Paste an id or address instead' }))
+      expect(form.queryByRole('combobox', { name: 'Find in Kelpie: Deal' })).toBeNull()
+      expect(form.getByRole('textbox', { name: 'Id or address in Kelpie' })).toBeInTheDocument()
+
+      await user.click(form.getByRole('button', { name: 'Find it by name in Kelpie instead' }))
+      expect(form.getByRole('combobox', { name: 'Find in Kelpie: Deal' })).toBeInTheDocument()
+    })
+
+    it('keeps a half-typed address when switching to search and back', async () => {
+      searchApi([])
+      const { user } = renderApp(fakeSessionSource({ session }), '/w/alpha/projects/w-1')
+
+      const form = within(await screen.findByRole('form', { name: 'Add an external reference' }))
+      await user.click(form.getByRole('button', { name: 'Paste an id or address instead' }))
+      await user.type(form.getByRole('textbox', { name: 'Id or address in Kelpie' }), 'com_12')
+
+      await user.click(form.getByRole('button', { name: 'Find it by name in Kelpie instead' }))
+      expect(form.queryByRole('textbox', { name: 'Id or address in Kelpie' })).toBeNull()
+      await user.click(form.getByRole('button', { name: 'Paste an id or address instead' }))
+
+      expect(form.getByRole('textbox', { name: 'Id or address in Kelpie' })).toHaveValue('com_12')
+    })
+
+    it('names the kind without an article, so an Opportunity reads properly', async () => {
+      searchApi([])
+      const { user } = renderApp(fakeSessionSource({ session }), '/w/alpha/projects/w-1')
+
+      const form = within(await screen.findByRole('form', { name: 'Add an external reference' }))
+      await user.selectOptions(form.getByRole('combobox', { name: 'Kind' }), 'Kelpie opportunity')
+
+      expect(form.getByRole('combobox', { name: 'Find in Kelpie: Opportunity' })).toBeInTheDocument()
+      expect(document.body.textContent).not.toContain('a opportunity')
+    })
+
+    it('never shows the answer from before a pick again: retyping the same query waits for a new search', async () => {
+      const api = refsApi([])
+      let added = false
+      api.on('GET', searchPath, () => Response.json({ items: [searchItem('com_1', { alreadyLinked: added })], createUrl: null }))
+      api.on('POST', refsPath, () => {
+        added = true
+        return Response.json({ ref: externalRef('ref-9'), revision: 4 }, { status: 201 })
+      })
+      const { user } = renderApp(fakeSessionSource({ session }), '/w/alpha/projects/w-1')
+
+      const field = await screen.findByRole('combobox', { name: 'Find in Kelpie: Company' })
+      await user.type(field, 'acme')
+      await user.click(await screen.findByRole('option', { name: /Acme Hosting/u }))
+      expect(await screen.findByText('Added the reference.')).toBeInTheDocument()
+      // The field keeps focus through the add, so a keyboard user keeps their place.
+      expect(field).toHaveFocus()
+      const searches = api.sent('GET', searchPath).length
+
+      await user.type(field, 'acme')
+      expect(screen.queryByRole('option', { name: /Acme Hosting/u })).toBeNull()
+      const again = await screen.findByRole('option', { name: /Acme Hosting/u })
+      expect(again).toHaveAttribute('aria-disabled', 'true')
+      expect(api.sent('GET', searchPath).length).toBeGreaterThan(searches)
+    })
+
+    it('keeps the field focused and read-only while a pick is added', async () => {
+      const api = refsApi([])
+      let finish: (response: Response) => void = () => undefined
+      api.on('GET', searchPath, () => Response.json({ items: [searchItem('com_1')], createUrl: null }))
+      api.on('POST', refsPath, () => new Promise<Response>((resolve) => (finish = resolve)))
+      const { user } = renderApp(fakeSessionSource({ session }), '/w/alpha/projects/w-1')
+
+      const field = await screen.findByRole('combobox', { name: 'Find in Kelpie: Company' })
+      await user.type(field, 'acme')
+      await user.click(await screen.findByRole('option', { name: /Acme Hosting/u }))
+
+      await waitFor(() => expect(field).toHaveAttribute('readonly'))
+      expect(field).not.toBeDisabled()
+      expect(field).toHaveAttribute('aria-disabled', 'true')
+      expect(field).toHaveFocus()
+      await user.type(field, 'x')
+      expect(field).toHaveValue('acme')
+
+      finish(Response.json({ ref: externalRef('ref-9'), revision: 4 }, { status: 201 }))
+      expect(await screen.findByText('Added the reference.')).toBeInTheDocument()
+      expect(field).not.toHaveAttribute('readonly')
+    })
+
+    it('closes the list with Escape, then clears the text with a second Escape', async () => {
+      searchApi([searchItem('com_1')])
+      const { user } = renderApp(fakeSessionSource({ session }), '/w/alpha/projects/w-1')
+
+      const field = await screen.findByRole('combobox', { name: 'Find in Kelpie: Company' })
+      await user.type(field, 'acme')
+      expect(await screen.findByRole('option', { name: /Acme Hosting/u })).toBeInTheDocument()
+
+      await user.keyboard('{Escape}')
+      expect(screen.queryByRole('option', { name: /Acme Hosting/u })).toBeNull()
+      expect(field).toHaveAttribute('aria-expanded', 'false')
+      expect(field).toHaveValue('acme')
+
+      await user.keyboard('{Escape}')
+      expect(field).toHaveValue('')
+    })
+
+    it('never lets a slow answer to an older query replace the answer to a newer one', async () => {
+      const api = refsApi([])
+      api.on('GET', searchPath, async (request) => {
+        const query = new URLSearchParams(request.query).get('q')
+
+        if (query === 'acme') {
+          await new Promise((resolve) => setTimeout(resolve, 600))
+          return Response.json({ items: [searchItem('com_old', { displayName: 'Older answer' })], createUrl: null })
+        }
+
+        return Response.json({ items: [searchItem('com_new', { displayName: 'Newer answer' })], createUrl: null })
+      })
+      const { user } = renderApp(fakeSessionSource({ session }), '/w/alpha/projects/w-1')
+
+      const field = await screen.findByRole('combobox', { name: 'Find in Kelpie: Company' })
+      await user.type(field, 'acme')
+      await waitFor(() => expect(api.sent('GET', searchPath)).toHaveLength(1))
+      await user.type(field, 'x')
+
+      expect(await screen.findByRole('option', { name: /Newer answer/u })).toBeInTheDocument()
+      await new Promise((resolve) => setTimeout(resolve, 700))
+      expect(screen.queryByRole('option', { name: /Older answer/u })).toBeNull()
+      expect(screen.getByRole('option', { name: /Newer answer/u })).toBeInTheDocument()
+    })
+
+    it('keeps the paste form, with no toggle, for a provider that cannot search', async () => {
+      const unsearchable = declared.map((entry) => ({ ...entry, searchable: false }))
+      const api = widgetApi()
+      api.on('GET', '/v1/record-types/test_widget', () => Response.json({ ...widgetType, type: { ...widgetType.type, externalRefs: unsearchable } }))
+      api.on('GET', refsPath, () => Response.json({ refs: [], declared: unsearchable }))
+      renderApp(fakeSessionSource({ session }), '/w/alpha/projects/w-1')
+
+      const form = within(await screen.findByRole('form', { name: 'Add an external reference' }))
+      expect(form.getByRole('textbox', { name: 'Id or address in Kelpie' })).toBeInTheDocument()
+      expect(form.queryByRole('button', { name: 'Paste an id or address instead' })).toBeNull()
+      expect(form.queryByRole('combobox', { name: /Find a/u })).toBeNull()
+    })
   })
 
   it('lists each row’s references by name in the record list, marking one that is gone', async () => {

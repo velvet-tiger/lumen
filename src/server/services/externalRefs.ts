@@ -19,7 +19,7 @@ import { listTagsOnRecords } from '../db/tagReads.ts'
 import { lockActorForShare } from '../db/workspaceWrites.ts'
 import { findReachableWorkspace, loadWorkspaceScope } from '../db/workspaceScope.ts'
 import type { ScopedWorkspace, WorkspaceScope } from '../db/workspaceScope.ts'
-import type { ExternalRefProvider, ExternalRefProviderRegistry, ExternalSnapshot } from '../externalRefs/provider.ts'
+import type { ExternalRefProvider, ExternalRefProviderRegistry, ExternalSearchItem, ExternalSnapshot } from '../externalRefs/provider.ts'
 import type { Logger } from '../logger.ts'
 import { missingProvenanceIssues, provenanceShape } from '../records/provenance.ts'
 import type { Provenance } from '../records/provenance.ts'
@@ -59,6 +59,12 @@ import { writeRoute } from './writeRoute.ts'
  * no audit entry. A found item gets the new snapshot. An item the provider
  * says is gone is marked gone and kept. When the outside system cannot
  * answer, nothing changes and the caller is told why.
+ *
+ * A search (VEL-558) asks the provider for items of one object type by
+ * name, so an editor can pick one instead of pasting its id. It needs editor
+ * or owner on an active record whose type takes that kind of item. Results
+ * are never stored, and each says whether the record already points at it.
+ * Picking one adds it through `add`, like a paste.
  */
 
 export type ExternalRefRefusal =
@@ -86,6 +92,8 @@ export type ExternalRefRefusal =
   | 'archived'
   /** A write from a surface that needs a summary and sources (MCP) left one out (decision 63). */
   | 'provenance_required'
+  /** The provider cannot search, so its items are added by id or address only. */
+  | 'search_not_supported'
 
 /** Why a provider could not answer: its own code, and what to tell a person. */
 export interface ExternalUnavailable {
@@ -155,6 +163,32 @@ export interface RemoveExternalRefInput extends Provenance {
   readonly expectedRevision: number
 }
 
+/** What a search asks for: items of one object type from one provider, by part of their name. */
+export interface SearchExternalRefsInput {
+  readonly provider: string
+  readonly objectType: string
+  /** Trimmed before use. From EXTERNAL_SEARCH_QUERY_MIN_CHARACTERS to EXTERNAL_SEARCH_QUERY_MAX_CHARACTERS characters. */
+  readonly query: string
+}
+
+/** One item a search found, and whether the record already points at it. */
+export interface ExternalSearchHit extends ExternalSearchItem {
+  readonly alreadyLinked: boolean
+}
+
+/** What a search found, and where a person can create a missing item in the outside system, if anywhere. */
+export interface ExternalSearchResults {
+  readonly items: readonly ExternalSearchHit[]
+  readonly createUrl: string | null
+}
+
+/** The fewest characters a search looks for. One character matches too much to help. */
+export const EXTERNAL_SEARCH_QUERY_MIN_CHARACTERS = 2
+/** The most characters a search looks for: Kelpie's own limit. */
+export const EXTERNAL_SEARCH_QUERY_MAX_CHARACTERS = 200
+/** The most results one search gives. A picker shows a short list; a better query finds the rest. */
+export const EXTERNAL_SEARCH_RESULTS_MAX = 10
+
 export interface ExternalRefService {
   readonly list: (caller: Caller, workspaceSlug: string, recordId: string) => Promise<ExternalRefOutcome<RecordExternalRefs>>
   readonly add: (caller: Caller, workspaceSlug: string, recordId: string, input: AddExternalRefInput) => Promise<ExternalRefWriteOutcome<ExternalRefChange>>
@@ -166,6 +200,7 @@ export interface ExternalRefService {
     input: RemoveExternalRefInput,
   ) => Promise<ExternalRefWriteOutcome<ExternalRefChange>>
   readonly refresh: (caller: Caller, workspaceSlug: string, recordId: string, refId: string) => Promise<ExternalRefOutcome<ExternalRefRefreshed>>
+  readonly search: (caller: Caller, workspaceSlug: string, recordId: string, input: SearchExternalRefsInput) => Promise<ExternalRefOutcome<ExternalSearchResults>>
 }
 
 export interface ExternalRefServiceDependencies {
@@ -193,6 +228,14 @@ const addInputSchema = z
   .strict()
 
 const removeInputSchema = z.object({ expectedRevision: z.number().int().min(1).max(REVISION_MAX), ...provenanceShape }).strict()
+
+const searchInputSchema = z
+  .object({
+    provider: nameSchema,
+    objectType: nameSchema,
+    query: z.string().trim().min(EXTERNAL_SEARCH_QUERY_MIN_CHARACTERS).max(EXTERNAL_SEARCH_QUERY_MAX_CHARACTERS),
+  })
+  .strict()
 
 function refused(refusal: ExternalRefRefusal, issues: readonly RecordIssue[] = []): Refused {
   return { kind: 'refused', refusal, issues, unavailable: null }
@@ -306,6 +349,7 @@ export function createExternalRefService(dependencies: ExternalRefServiceDepende
     add: (caller, workspaceSlug, recordId, input) => addRef(dependencies, caller, { workspaceSlug, recordId }, input),
     remove: (caller, workspaceSlug, recordId, refId, input) => removeRef(dependencies, caller, { workspaceSlug, recordId, refId }, input),
     refresh: (caller, workspaceSlug, recordId, refId) => refreshRef(dependencies, caller, { workspaceSlug, recordId, refId }),
+    search: (caller, workspaceSlug, recordId, input) => searchRefs(dependencies, caller, { workspaceSlug, recordId }, input),
   }
 }
 
@@ -760,4 +804,67 @@ async function refreshRef(
 /** The refusal for a fetch that could not reach the provider. */
 function refusalOfFetch(fetched: { readonly kind: 'unavailable'; readonly reason: string; readonly message: string } | { readonly kind: 'not_connected' }): Refused {
   return fetched.kind === 'not_connected' ? refused('not_connected') : { ...refused('external_unavailable'), unavailable: { reason: fetched.reason, message: fetched.message } }
+}
+
+/**
+ * Searches the provider for items the record may point at. Reads only: the
+ * results are not stored, and no transaction is open while the provider
+ * answers.
+ */
+async function searchRefs(
+  dependencies: ExternalRefServiceDependencies,
+  caller: Caller,
+  target: { readonly workspaceSlug: string; readonly recordId: string },
+  input: SearchExternalRefsInput,
+): Promise<ExternalRefOutcome<ExternalSearchResults>> {
+  const parsed = parseInput(searchInputSchema, input)
+
+  if (parsed.kind === 'refused') {
+    return parsed
+  }
+
+  const reached = await reachRecord(dependencies, caller, target, 'write')
+
+  if (reached.kind === 'refused') {
+    return reached
+  }
+
+  const { scope, workspace, row } = reached.value
+
+  // An archived record takes no new references, so there is nothing to pick for.
+  if (row.archivedAt !== null) {
+    return refused('archived')
+  }
+
+  const { provider, objectType, query } = parsed.value
+  const declared = declaredFor(dependencies.registry, row).some((declaration) => declaration.provider === provider && declaration.objectType === objectType)
+  const found = dependencies.providers.find(provider)
+
+  if (!declared || found === null) {
+    return refused('object_type_not_allowed', [{ path: 'objectType', message: 'This kind of record takes no references to that kind of item' }])
+  }
+
+  if (found.search === undefined) {
+    return refused('search_not_supported')
+  }
+
+  // The person who searches. Every credential they hold, session, API key or OAuth connection, draws on one share, so more keys never buy more searches.
+  const callerKey = accountIdOf(caller.actor)
+  const searched = await found.search({ workspaceId: workspace.id, objectType, query, limit: EXTERNAL_SEARCH_RESULTS_MAX, callerKey })
+
+  if (searched.kind !== 'found') {
+    return refusalOfFetch(searched)
+  }
+
+  // Read after the search, so a reference added meanwhile shows as linked.
+  const linked = new Set(
+    (await listExternalRefs(dependencies.db, scope, workspace.id, row.id))
+      .filter((stored) => stored.provider === provider && stored.objectType === objectType)
+      .map((stored) => stored.externalId),
+  )
+
+  return ok({
+    items: searched.items.slice(0, EXTERNAL_SEARCH_RESULTS_MAX).map((item) => ({ ...item, alreadyLinked: linked.has(item.externalId) })),
+    createUrl: searched.createUrl,
+  })
 }

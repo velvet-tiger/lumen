@@ -9,6 +9,10 @@
  * type cannot name a provider or object type that does not exist. The
  * provider's fetch runs only when a person adds or refreshes a reference.
  * Lists and record pages read the stored snapshot, never the outside system.
+ *
+ * A provider may also search the outside system (VEL-558), so a person can
+ * find an item by name instead of pasting its id. Results are never stored:
+ * only picking one adds a reference, through the same fetch as a paste.
  */
 
 /** A kind of item a provider can point at, such as a Kelpie company. */
@@ -26,6 +30,8 @@ export interface ExternalRefProviderDeclaration {
   /** What a person reads, such as "Kelpie". */
   readonly displayName: string
   readonly objectTypes: readonly ExternalObjectTypeDeclaration[]
+  /** True when the provider can search the outside system. The provider registry checks the working provider agrees. */
+  readonly searchable: boolean
 }
 
 export {
@@ -79,7 +85,39 @@ export interface ExternalAddress {
   readonly externalId: string
 }
 
-/** A provider: its declaration, how it fetches a snapshot, and how it reads a pasted address. */
+/** What a search asks for. */
+export interface ExternalSearchRequest {
+  /** The Lumen workspace whose connection is used. */
+  readonly workspaceId: string
+  readonly objectType: string
+  /** Trimmed, and not blank. */
+  readonly query: string
+  /** The most items to return. */
+  readonly limit: number
+  /** Names the person who searches, whatever credential they use, so a provider can give each person a share of a limit. Never shown to anyone. */
+  readonly callerKey: string
+}
+
+/** One item a search found, with its text cleaned and cut to the stored limits. */
+export interface ExternalSearchItem {
+  readonly externalId: string
+  readonly displayName: string
+  /** A short line that tells items apart, such as a company's domain. Null when there is none. */
+  readonly description: string | null
+  /** A piece of the item's own text, such as part of its summary. Null when there is none. */
+  readonly detail: string | null
+}
+
+/** What a provider found when asked to search. */
+export type ExternalSearchResult =
+  /** `createUrl` is where a person can create a missing item in the outside system, or null when there is no such place. */
+  | { readonly kind: 'found'; readonly items: readonly ExternalSearchItem[]; readonly createUrl: string | null }
+  /** The outside system could not answer. As for a fetch. */
+  | { readonly kind: 'unavailable'; readonly reason: string; readonly message: string }
+  /** The workspace has no working connection to the provider. */
+  | { readonly kind: 'not_connected' }
+
+/** A provider: its declaration, how it fetches a snapshot, how it reads a pasted address, and how it searches. */
 export interface ExternalRefProvider extends ExternalRefProviderDeclaration {
   /** Fetches one item. Every answer is a value, a network fault included. Never holds a database transaction. */
   readonly fetch: (request: ExternalFetchRequest) => Promise<ExternalFetchResult>
@@ -89,6 +127,14 @@ export interface ExternalRefProvider extends ExternalRefProviderDeclaration {
    * through it as `invalid_address`.
    */
   readonly parseAddress?: (input: string) => ExternalAddress | null
+  /**
+   * Searches the outside system for items of one object type. Every answer
+   * is a value. Never holds a database transaction. Left out by a provider
+   * whose declaration is not `searchable`. A picked result is added by
+   * sending its `externalId` as the address, so a provider that searches
+   * must also have `parseAddress`, and it must read each id it returns.
+   */
+  readonly search?: (request: ExternalSearchRequest) => Promise<ExternalSearchResult>
 }
 
 /** The providers a service may call, by name. */
@@ -103,13 +149,26 @@ export class InvalidExternalRefProviderError extends Error {
   override readonly name = 'InvalidExternalRefProviderError'
 }
 
-/** A registry of these providers. Throws when two share a name. */
+/**
+ * A registry of these providers. Throws when two share a name, when a
+ * provider's `searchable` does not match whether it can search, or when a
+ * provider that searches cannot read an id.
+ */
 export function createExternalRefProviderRegistry(providers: readonly ExternalRefProvider[]): ExternalRefProviderRegistry {
   const byName = new Map<string, ExternalRefProvider>()
 
   for (const provider of providers) {
     if (byName.has(provider.name)) {
       throw new InvalidExternalRefProviderError(`External reference provider "${provider.name}" is registered twice`)
+    }
+
+    if (provider.searchable !== (provider.search !== undefined)) {
+      throw new InvalidExternalRefProviderError(`External reference provider "${provider.name}" says it ${provider.searchable ? 'can' : 'cannot'} search, but ${provider.searchable ? 'has no' : 'has a'} search`)
+    }
+
+    // A picked search result is added by its id, through parseAddress.
+    if (provider.searchable && provider.parseAddress === undefined) {
+      throw new InvalidExternalRefProviderError(`External reference provider "${provider.name}" searches, but cannot read the ids it finds: it has no parseAddress`)
     }
 
     byName.set(provider.name, provider)
