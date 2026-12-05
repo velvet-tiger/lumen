@@ -1,6 +1,8 @@
 import { Navigate, useParams, useSearchParams } from 'react-router'
 
 import { ADMIN_PAGE_PATH } from '../admin/adminPaths.ts'
+import { CoveragePage } from '../compliance/CoveragePage.tsx'
+import { FRAMEWORK_TYPE_NAME } from '../compliance/coveragePaths.ts'
 import { HandbookPage } from '../handbook/HandbookPage.tsx'
 import { HANDBOOK_LIST_VIEW } from '../handbook/handbookPaths.ts'
 import { ReceivedInvitations } from '../invitations/ReceivedInvitations.tsx'
@@ -111,15 +113,22 @@ export function WorkspaceSectionScreen() {
 /**
  * `/w/:workspaceSlug/:sectionSlug/:recordId`, its `/edit`, and `/new`: one
  * record of the type the section lists, in the shell. A section that lists
- * no records has none of these screens.
+ * no records has none of these screens. `/coverage` is a Framework's
+ * coverage view, so only a section that lists Frameworks has it.
  */
-export function WorkspaceRecordScreen({ mode }: { readonly mode: 'view' | 'edit' | 'create' }) {
+export function WorkspaceRecordScreen({ mode }: { readonly mode: 'view' | 'edit' | 'create' | 'coverage' }) {
   const { workspaceSlug, sectionSlug, recordId } = useParams()
   const workspace = useVisibleWorkspace(workspaceSlug)
   const section = findSection(useRail(), sectionSlug)
   const recordType = section === undefined ? null : recordTypeOf(section)
 
-  if (workspace === undefined || section === undefined || recordType === null || (mode !== 'create' && recordId === undefined)) {
+  if (
+    workspace === undefined ||
+    section === undefined ||
+    recordType === null ||
+    (mode !== 'create' && recordId === undefined) ||
+    (mode === 'coverage' && recordType !== FRAMEWORK_TYPE_NAME)
+  ) {
     return <NotFoundPage />
   }
 
@@ -138,7 +147,9 @@ export function WorkspaceRecordScreen({ mode }: { readonly mode: 'view' | 'edit'
 
   return (
     <AppShell workspace={workspace} section={section}>
-      {mode === 'view' && recordId !== undefined ? (
+      {mode === 'coverage' && recordId !== undefined ? (
+        <CoveragePage key={key} workspace={workspace} section={section} frameworkId={recordId} />
+      ) : mode === 'view' && recordId !== undefined ? (
         <RecordDetailPage key={key} workspace={workspace} section={section} typeName={recordType} recordId={recordId} />
       ) : (
         <RecordEditPage key={key} workspace={workspace} section={section} typeName={recordType} recordId={mode === 'create' ? null : (recordId ?? null)} />

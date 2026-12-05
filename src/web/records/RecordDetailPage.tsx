@@ -5,6 +5,7 @@ import { Link } from 'react-router'
 import { messageOf } from '../api/request.ts'
 import { useApiRead } from '../api/useApiRead.ts'
 import type { ReadState } from '../api/useApiRead.ts'
+import { coveragePath, FRAMEWORK_TYPE_NAME } from '../compliance/coveragePaths.ts'
 import { ConfirmDialog } from '../components/ConfirmDialog.tsx'
 import { PageBreadcrumb } from '../handbook/PageBreadcrumb.tsx'
 import { Notice } from '../components/Notice.tsx'
@@ -72,8 +73,18 @@ export function RecordDetailPage({ workspace, section, typeName, recordId }: Det
         }
         badges={loaded === null ? null : <RecordBadges record={loaded} />}
         actions={
-          loaded === null || !canWriteIn(workspace) ? null : (
-            <RecordActions workspace={workspace} section={section} record={loaded} onNotice={setNotice} onChanged={record.reload} />
+          loaded === null ? null : (
+            <div className="flex gap-2">
+              {/* Anyone who can read a Framework can read its coverage. */}
+              {loaded.type === FRAMEWORK_TYPE_NAME ? (
+                <Link className={buttonVariants({ variant: 'secondary' })} to={coveragePath(workspace.slug, section.slug, loaded.id)}>
+                  Coverage
+                </Link>
+              ) : null}
+              {canWriteIn(workspace) ? (
+                <RecordActions workspace={workspace} section={section} record={loaded} onNotice={setNotice} onChanged={record.reload} />
+              ) : null}
+            </div>
           )
         }
       />

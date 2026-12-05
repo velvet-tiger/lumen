@@ -2,7 +2,9 @@ import { describe, expect, it } from 'vitest'
 
 // The UI's messages, imported here so the two cannot drift apart. The file is
 // pure TypeScript with no browser imports, so it loads in Node.
+import { COVERAGE_STATES as WEB_COVERAGE_STATES } from '../../web/api/coverageApi.ts'
 import { KNOWN_REFUSAL_CODES, refusalMessage } from '../../web/api/refusalMessages.ts'
+import { coverageRefusalMessage, KNOWN_COVERAGE_REFUSAL_CODES } from '../../web/compliance/coverageLabels.ts'
 import {
   attachmentRefusalMessage,
   handbookRefusalMessage,
@@ -16,7 +18,9 @@ import {
 import { KNOWN_SEARCH_REFUSAL_CODES, searchRefusalMessage } from '../../web/search/searchMessages.ts'
 import { ADMIN_REFUSAL_STATUSES } from './admin.ts'
 import { ATTACHMENT_REFUSAL_STATUSES, ATTACHMENT_ROUTE_ERRORS } from './attachments.ts'
+import { COVERAGE_STATES } from '../compliance/coverage.ts'
 import { CONTRACTING_ENTITY_REFUSAL_STATUSES } from './contractingEntities.ts'
+import { COVERAGE_REFUSAL_STATUSES, COVERAGE_ROUTE_ERRORS } from './coverage.ts'
 import { HANDBOOK_REFUSAL_STATUSES, HANDBOOK_ROUTE_ERRORS } from './handbook.ts'
 import { LINK_REFUSAL_STATUSES, LINK_ROUTE_ERRORS } from './links.ts'
 import { RECORD_REFUSAL_STATUSES, RECORD_ROUTE_ERRORS } from './records.ts'
@@ -82,5 +86,12 @@ describe('refusal messages in the UI', () => {
     // A search's `not_found` is a workspace, and `invalid_cursor` a search, not a record list.
     expect(KNOWN_SEARCH_REFUSAL_CODES).toEqual(expect.arrayContaining([...Object.keys(SEARCH_REFUSAL_STATUSES), ...SEARCH_ROUTE_ERRORS]))
     expect(searchRefusalMessage('rate_limited')).toBe(refusalMessage('rate_limited'))
+  })
+
+  it('cover every refusal the coverage route answers with, each in its own words, and every state it reports (VEL-567)', () => {
+    expect(KNOWN_COVERAGE_REFUSAL_CODES).toEqual(expect.arrayContaining([...Object.keys(COVERAGE_REFUSAL_STATUSES), ...COVERAGE_ROUTE_ERRORS]))
+    expect(coverageRefusalMessage('rate_limited')).toBe(refusalMessage('rate_limited'))
+    // The UI reads each state by name, so the two lists must match, in order.
+    expect(WEB_COVERAGE_STATES).toEqual(COVERAGE_STATES)
   })
 })
