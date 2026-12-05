@@ -15,6 +15,7 @@ import { RecordEditPage } from '../records/RecordEditPage.tsx'
 import { RecordListPage } from '../records/RecordListPage.tsx'
 import { RecordsElsewherePage } from '../records/RecordsElsewherePage.tsx'
 import { PAGE_TYPE_NAME } from '../records/recordSections.ts'
+import { SearchPage } from '../search/SearchPage.tsx'
 import { WorkspaceSettingsPage } from '../workspace/WorkspaceSettingsPage.tsx'
 import { NotFoundPage } from './NotFoundPage.tsx'
 import { SectionPlaceholderPage } from './SectionPlaceholderPage.tsx'
@@ -91,6 +92,8 @@ export function WorkspaceSectionScreen() {
     <AppShell workspace={workspace} section={section}>
       {home !== null && home !== workspace.slug ? (
         <RecordsElsewherePage workspace={workspace} section={section} homeSlug={home} />
+      ) : section.shows.kind === 'search' ? (
+        <SearchPage workspace={workspace} section={section} />
       ) : section.shows.kind === 'settings' ? (
         // Keyed by workspace, so switching workspaces starts the page afresh.
         <WorkspaceSettingsPage key={workspace.slug} workspace={workspace} />

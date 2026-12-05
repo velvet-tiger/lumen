@@ -1,17 +1,17 @@
-import { MenuIcon, SearchIcon } from 'lucide-react'
+import { MenuIcon } from 'lucide-react'
 import { useCallback, useEffect, useRef, useState } from 'react'
 import type { ReactNode } from 'react'
-import { Link } from 'react-router'
 
 import { brand } from '../../instance/brand.ts'
 import { Button } from '../components/ui/button.tsx'
 import { Sheet, SheetContent, SheetTrigger } from '../components/ui/sheet.tsx'
+import { SearchBox } from '../search/SearchBox.tsx'
 import type { Workspace } from '../session/session.ts'
 import { useSignedInSession } from '../session/sessionContext.ts'
 import { ProductMark } from './ProductMark.tsx'
 import { Rail } from './Rail.tsx'
 import type { Section } from './sections.ts'
-import { sectionPath, useRail } from './sections.ts'
+import { useRail } from './sections.ts'
 
 export type AppShellProps = {
   readonly workspace: Workspace
@@ -125,15 +125,7 @@ export function AppShell({ workspace, section, children }: AppShellProps) {
             <ProductMark />
             {workspace.name}
           </span>
-          {search === null ? null : (
-            <Link
-              to={sectionPath(workspace.slug, search.slug)}
-              aria-label={`Search ${workspace.name}`}
-              className="flex size-11 items-center justify-center rounded-md text-ink-muted hover:bg-sidebar-hover hover:text-ink focus-visible:outline-2 focus-visible:outline-ring"
-            >
-              <SearchIcon className="size-4" aria-hidden="true" />
-            </Link>
-          )}
+          {search === null ? null : <SearchBox workspaceSlug={workspace.slug} searchSlug={search.slug} className="w-40 shrink-0 sm:w-64" />}
         </header>
 
         <main
