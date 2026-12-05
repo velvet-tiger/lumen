@@ -18,7 +18,7 @@ related:
 
 ## Status
 
-Accepted, 2026-12-06. The owner approved the brief for VEL-557 on 2026-12-06. Plan §12 records its decisions as 134 to 138.
+Accepted, 2026-12-06. The owner approved the brief for VEL-557 on 2026-12-06. Plan §12 records its decisions as 134 to 138. The owner approved the search for VEL-558 on 2026-12-06; plan §12 records it as decisions 139 to 145.
 
 ## Context
 
@@ -41,6 +41,18 @@ Kelpie is the first outside system Lumen points at. It may not be the last. A po
 9. **The Kelpie provider.** It reads `GET /v1/<collection>/:id` with the workspace's sealed key (ADR-0024). The request has a 10-second timeout and follows no redirect. The answer is parsed for id, name and summary only. The id must match the one asked for. An id must use letters, digits, `_` and `-` only. The link is `<connection origin>/<collection>/<id>`, the path Kelpie's own web app uses.
 10. **The key stays out of every answer.** No answer, log line, error or snapshot holds the Kelpie key.
 11. **Routes now, MCP later.** VEL-557 builds the REST routes: list, add, remove and refresh under `.../records/:id/external-refs`. The MCP tools, `record_get` including references, and `lumen_guide` text belong to VEL-564.
+
+### Search
+
+Added for VEL-558 (decisions 139 to 145).
+
+1. **A provider may search.** `ExternalRefProvider.search` is optional. A declaration says `searchable`, and the provider registry refuses a provider whose `search` does not match it. The types API shows `searchable` with each declared kind, so the UI knows whether to offer a picker.
+2. **Who may search.** A search needs editor or owner on an active record, and a provider and object type the record's type declares. The query is trimmed and holds 2 to 200 characters. A search gives at most 10 results. Each result says whether the record already points at it. A provider with no search answers `search_not_supported`.
+3. **Nothing is stored.** Results are not stored, and no transaction is open while the provider answers. Picking a result adds it through the add flow above, so the snapshot, revision and audit entry are the same as for a paste.
+4. **The Kelpie search.** It reads `GET /v1/search?q=&type=&limit=` with one `type` per call, under the same rules as a record read. It parses only `id`, `title`, `subtitle` and `snippet` from the group asked for. The title becomes the name, the subtitle the description, and the snippet the detail, each cleaned and cut like a snapshot. A result whose id is unsafe or whose name is empty is dropped.
+5. **The create link.** Kelpie has no address that creates an item, so the link opens the collection list, `<origin>/<collection>`, where Kelpie's Add button is (Source: Kelpie's web app, not seen live). Lumen never creates Kelpie records.
+6. **A budget.** Each Lumen workspace may make 120 Kelpie searches a minute, counted in process memory in a fixed window, like the request limits (ADR-0017). Over it, a search answers unavailable `rate_limited` without calling Kelpie. Kelpie's own 429 answers the same. Several server instances would each count separately.
+7. **No MCP tool yet.** VEL-564 owns the Kelpie MCP tools. The REST route takes API keys.
 
 ### Assumptions to confirm
 
@@ -86,6 +98,6 @@ Adding or removing would change nothing a person can see in History. The owner c
 
 ## References
 
-- Plan §4, §5.3, §8 and §12 decisions 134 to 138.
+- Plan §4, §5.3, §8 and §12 decisions 134 to 145.
 - [`../architecture/kelpie-api.md`](../architecture/kelpie-api.md)
 - ADR-0024 for the sealed key.
