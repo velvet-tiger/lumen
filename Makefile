@@ -109,8 +109,22 @@ reset: ## Delete the local database and stored files, and start empty ones
 migrate: up ## Start Postgres, then apply migrations to the development database
 	npm run migrate
 
-dev: migrate ## Start Postgres and object storage, migrate, then run the API and the UI
-	npm run dev
+# The API listens on a port the OS reports free, so a busy 3000 never stops
+# `make dev`. Only the Vite proxy talks to the API, so the port can change each
+# run. PORT and API_PORT win over .env because Node's --env-file and Vite's
+# loadEnv both leave variables already in the environment alone. The web port
+# stays fixed: it is part of BETTER_AUTH_URL, which Google must know exactly.
+# Another process can take the port before the API binds it; the API then
+# fails to start, and running `make dev` again picks a new one.
+dev: migrate ## Start Postgres and object storage, migrate, then run the API (on a free port) and the UI
+	@port="$$(node -e "const s = require('node:net').createServer(); s.listen(0, () => { console.log(s.address().port); s.close() })")"; \
+	case "$$port" in \
+		'' | *[!0-9]*) \
+			echo "Could not find a free port for the API." >&2; \
+			exit 1 ;; \
+	esac; \
+	echo "api  localhost:$$port (proxied by the Vite dev server)"; \
+	PORT="$$port" API_PORT="$$port" npm run dev
 
 worker: migrate ## Start Postgres and object storage, migrate, then run the background worker
 	npm run worker

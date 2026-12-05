@@ -72,7 +72,7 @@ Run `make help` for the full list. Docker must be running.
 | Command | Does |
 |---|---|
 | `make setup` | Installs dependencies, copies `.env.example` to `.env` if missing, writes a new `SECRET_ENCRYPTION_KEY` into `.env` when its value is empty, starts Postgres and the SeaweedFS object store, runs migrations. Run once after cloning |
-| `make dev` | Starts Postgres and the object store, migrates, then runs the API and the Vite dev server. Open the address Vite prints |
+| `make dev` | Starts Postgres and the object store, migrates, then runs the API on a free port and the Vite dev server on `WEB_PORT`. Open the address Vite prints |
 | `make test` | Starts Postgres and the object store, then runs Vitest. Fails without a test database or the test bucket; it never skips |
 | `make typecheck` | `tsc` for the server and for the UI |
 | `make lint` | oxlint |
