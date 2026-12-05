@@ -59,6 +59,7 @@ const widgetType = {
     editorOnlyStatuses: [],
     bodyRequired: false,
     acceptsAttachments: true,
+    externalRefs: [],
     fieldsSchema: {
       $schema: 'https://json-schema.org/draft/2020-12/schema',
       type: 'object',
@@ -176,6 +177,7 @@ function fullRevision(revision: number, overrides: Record<string, unknown> = {})
     classification: 'internal',
     reviewBy: '2027-01-15',
     tags: [],
+    externalRefs: [],
     ...overrides,
   }
 }
@@ -1367,6 +1369,7 @@ describe('the people directory', () => {
       editorOnlyStatuses: [],
       bodyRequired: false,
       acceptsAttachments: false,
+      externalRefs: [],
       fieldsSchema: {
         type: 'object',
         properties: {
@@ -2122,5 +2125,157 @@ describe('a field that holds contracting entities (ADR-0025)', () => {
     await user.click(screen.getByRole('button', { name: 'Save' }))
 
     expect(await within(screen.getByRole('group', { name: 'Parties (optional)' })).findByText('gone: Choose a current contracting entity')).toBeInTheDocument()
+  })
+})
+
+describe('external references (VEL-557)', () => {
+  const declared = [
+    { provider: 'kelpie', providerDisplayName: 'Kelpie', objectType: 'company', objectTypeDisplayName: 'Company', label: 'Kelpie company' },
+    { provider: 'kelpie', providerDisplayName: 'Kelpie', objectType: 'deal', objectTypeDisplayName: 'Deal', label: 'Kelpie deal' },
+  ]
+  const referencingType = { ...widgetType, type: { ...widgetType.type, externalRefs: declared } }
+
+  function externalRef(id: string, overrides: Record<string, unknown> = {}) {
+    return {
+      id,
+      provider: 'kelpie',
+      providerDisplayName: 'Kelpie',
+      objectType: 'company',
+      label: 'Kelpie company',
+      externalId: 'com_1',
+      displayName: 'Acme Hosting',
+      summary: 'Our hosting provider',
+      url: 'https://au.kelpiecrm.com/companies/com_1',
+      goneAt: null,
+      refreshedAt: '2026-11-20T00:00:00.000Z',
+      createdAt: '2026-11-20T00:00:00.000Z',
+      ...overrides,
+    }
+  }
+
+  const refsPath = '/v1/workspaces/alpha/records/w-1/external-refs'
+
+  function refsApi(refs: readonly unknown[]): FakeApi {
+    const api = widgetApi()
+    api.on('GET', '/v1/record-types/test_widget', () => Response.json(referencingType))
+    api.on('GET', refsPath, () => Response.json({ refs, declared }))
+    return api
+  }
+
+  it('shows each reference from its snapshot, grouped by provider, with a safe link and a badge for one that is gone', async () => {
+    refsApi([
+      externalRef('ref-1'),
+      externalRef('ref-2', { displayName: 'Old deal', objectType: 'deal', label: 'Kelpie deal', summary: null, goneAt: '2026-11-21T00:00:00.000Z', url: 'javascript:alert(1)' }),
+    ])
+    renderApp(fakeSessionSource({ session }), '/w/alpha/projects/w-1')
+
+    const panel = within(await screen.findByRole('region', { name: 'External references' }))
+    expect(await panel.findByRole('heading', { level: 3, name: 'Kelpie' })).toBeInTheDocument()
+    expect(panel.getByText('Our hosting provider')).toBeInTheDocument()
+
+    const open = panel.getAllByRole('link', { name: 'Open in Kelpie' })
+    // The gone item's address is not http or https, so it gets no link.
+    expect(open).toHaveLength(1)
+    expect(open[0]).toHaveAttribute('href', 'https://au.kelpiecrm.com/companies/com_1')
+    expect(open[0]).toHaveAttribute('rel', 'noopener noreferrer')
+    expect(open[0]).toHaveAttribute('target', '_blank')
+
+    const gone = panel.getByText('Old deal').closest('li') as HTMLElement
+    expect(within(gone).getByText('Gone from Kelpie')).toBeInTheDocument()
+    expect(document.body.innerHTML).not.toContain('javascript:')
+  })
+
+  it('shows no panel for a type that takes no references', async () => {
+    widgetApi()
+    renderApp(fakeSessionSource({ session }), '/w/alpha/projects/w-1')
+
+    expect(await screen.findByRole('region', { name: 'Links' })).toBeInTheDocument()
+    expect(screen.queryByRole('region', { name: 'External references' })).toBeNull()
+  })
+
+  it('adds a reference with the record’s revision, then reads the record again', async () => {
+    const api = refsApi([])
+    api.on('POST', refsPath, () => Response.json({ ref: externalRef('ref-9', { objectType: 'deal', label: 'Kelpie deal', displayName: 'Renewal' }), revision: 4 }, { status: 201 }))
+    const { user } = renderApp(fakeSessionSource({ session }), '/w/alpha/projects/w-1')
+
+    const form = within(await screen.findByRole('form', { name: 'Add an external reference' }))
+    expect(form.getByRole('button', { name: 'Add reference' })).toBeDisabled()
+    await user.selectOptions(form.getByRole('combobox', { name: 'Kind' }), 'Kelpie deal')
+    await user.type(form.getByRole('textbox', { name: 'Id or address in Kelpie' }), ' del_1 ')
+    await user.click(form.getByRole('button', { name: 'Add reference' }))
+
+    expect(await screen.findByText('Added the reference.')).toBeInTheDocument()
+    const [sent] = api.sent('POST', refsPath)
+    expect(sent?.body).toEqual({ provider: 'kelpie', objectType: 'deal', address: 'del_1' })
+    expect(sent?.headers['if-match']).toBe('"3"')
+    expect(api.sent('GET', '/v1/workspaces/alpha/records/w-1').length).toBeGreaterThan(1)
+  })
+
+  it('shows the outside system’s own message when it cannot answer', async () => {
+    const api = refsApi([])
+    api.on('POST', refsPath, () =>
+      Response.json({ error: 'external_unavailable', reason: 'rate_limited', message: 'Kelpie is limiting requests. Try again in a minute.' }, { status: 424 }),
+    )
+    const { user } = renderApp(fakeSessionSource({ session }), '/w/alpha/projects/w-1')
+
+    const form = within(await screen.findByRole('form', { name: 'Add an external reference' }))
+    await user.type(form.getByRole('textbox', { name: 'Id or address in Kelpie' }), 'com_1')
+    await user.click(form.getByRole('button', { name: 'Add reference' }))
+
+    expect(await screen.findByText(/did not answer, so nothing changed.*Kelpie is limiting requests/u)).toBeInTheDocument()
+  })
+
+  it('refreshes a reference without reading the record again, and removes one with the record’s revision', async () => {
+    const api = refsApi([externalRef('ref-1')])
+    api.on('POST', `${refsPath}/ref-1/refresh`, () => Response.json({ ref: externalRef('ref-1', { displayName: 'Acme Cloud' }), result: 'refreshed' }))
+    api.on('DELETE', `${refsPath}/ref-1`, () => Response.json({ ref: externalRef('ref-1'), revision: 4 }))
+    const { user } = renderApp(fakeSessionSource({ session }), '/w/alpha/projects/w-1')
+
+    const panel = within(await screen.findByRole('region', { name: 'External references' }))
+    const refreshButton = await panel.findByRole('button', { name: 'Refresh' })
+    const recordReads = api.sent('GET', '/v1/workspaces/alpha/records/w-1').length
+    const refsReads = api.sent('GET', refsPath).length
+    await user.click(refreshButton)
+    expect(await screen.findByText('Checked Acme Hosting again.')).toBeInTheDocument()
+    // A refresh makes no revision: the references are read again, the record is not.
+    await waitFor(() => expect(api.sent('GET', refsPath).length).toBeGreaterThan(refsReads))
+    expect(api.sent('GET', '/v1/workspaces/alpha/records/w-1')).toHaveLength(recordReads)
+
+    await user.click(panel.getByRole('button', { name: 'Remove' }))
+    await user.click(await screen.findByRole('button', { name: 'Remove' }))
+    expect(await screen.findByText('Removed Acme Hosting.')).toBeInTheDocument()
+    expect(api.sent('DELETE', `${refsPath}/ref-1`)[0]?.headers['if-match']).toBe('"3"')
+  })
+
+  it('gives a viewer the references but no controls', async () => {
+    refsApi([externalRef('ref-1')])
+    const viewer: Session = { ...session, workspaces: [{ id: 'ws-1', slug: 'alpha', name: 'Alpha', role: 'viewer' }] }
+    renderApp(fakeSessionSource({ session: viewer }), '/w/alpha/projects/w-1')
+
+    const panel = within(await screen.findByRole('region', { name: 'External references' }))
+    expect(await panel.findByText('Acme Hosting')).toBeInTheDocument()
+    expect(panel.queryByRole('button')).toBeNull()
+    expect(screen.queryByRole('form', { name: 'Add an external reference' })).toBeNull()
+  })
+
+  it('lists each row’s references by name in the record list, marking one that is gone', async () => {
+    const api = refsApi([])
+    api.on('GET', '/v1/workspaces/alpha/records', () =>
+      page([
+        {
+          ...widget(),
+          externalRefs: [
+            { provider: 'kelpie', objectType: 'company', displayName: 'Acme Hosting', gone: false },
+            { provider: 'kelpie', objectType: 'deal', displayName: 'Old deal', gone: true },
+          ],
+        },
+      ]),
+    )
+    renderApp(fakeSessionSource({ session }), '/w/alpha/projects')
+
+    expect(await screen.findByRole('columnheader', { name: 'External references' })).toBeInTheDocument()
+    const row = (await screen.findByText('Acme Hosting')).closest('tr') as HTMLElement
+    expect(within(row).getByText('Old deal')).toBeInTheDocument()
+    expect(within(row).getByText('Gone')).toBeInTheDocument()
   })
 })

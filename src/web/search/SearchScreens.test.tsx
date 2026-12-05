@@ -283,6 +283,7 @@ describe('the search results page (VEL-538)', () => {
             editorOnlyStatuses: [],
             bodyRequired: false,
             acceptsAttachments: true,
+            externalRefs: [],
             fieldsSchema: { type: 'object', properties: {}, additionalProperties: false },
           },
           classifications: ['internal'],

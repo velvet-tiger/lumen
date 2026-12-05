@@ -31,6 +31,10 @@ const recordTypeSchema = z.object({
   // The body must hold something, as a page's must.
   bodyRequired: z.boolean(),
   acceptsAttachments: z.boolean(),
+  // The kinds of outside item the type points at, such as a Kelpie company (ADR-0026).
+  externalRefs: z
+    .array(z.object({ provider: z.string().min(1), providerDisplayName: z.string().min(1), objectType: z.string().min(1), objectTypeDisplayName: z.string().min(1), label: z.string().min(1) }))
+    .readonly(),
   // Read into controls by fieldControls.ts, which refuses what it cannot show.
   fieldsSchema: z.record(z.string(), z.unknown()),
 })
@@ -65,8 +69,16 @@ export type LumenRecord = Readonly<z.infer<typeof recordSchema>>
 export type RecordTag = LumenRecord['tags'][number]
 
 const oneSchema = z.object({ record: recordSchema })
-const pageSchema = z.object({ records: z.array(recordSchema).readonly(), nextCursor: z.string().nullable() })
 
+/** What a list row shows of one external reference, from its stored snapshot. */
+const externalRefBadgeSchema = z.object({ provider: z.string().min(1), objectType: z.string().min(1), displayName: z.string().min(1), gone: z.boolean() })
+
+// A row of a type that declares external references also carries them.
+const listedRecordSchema = recordSchema.extend({ externalRefs: z.array(externalRefBadgeSchema).readonly().optional() })
+const pageSchema = z.object({ records: z.array(listedRecordSchema).readonly(), nextCursor: z.string().nullable() })
+
+export type ExternalRefBadge = Readonly<z.infer<typeof externalRefBadgeSchema>>
+export type ListedRecord = Readonly<z.infer<typeof listedRecordSchema>>
 export type RecordPage = Readonly<z.infer<typeof pageSchema>>
 
 const candidateSchema = z.object({
@@ -425,6 +437,8 @@ const revisionSchema = revisionSummarySchema.extend({
   reviewBy: z.string().nullable(),
   // With the names they had at the time.
   tags: z.array(z.object({ id: z.string().min(1), name: z.string().min(1) })).readonly(),
+  // The external references the record had, by the names they had at the time (ADR-0026).
+  externalRefs: z.array(z.object({ provider: z.string().min(1), objectType: z.string().min(1), externalId: z.string().min(1), displayName: z.string().min(1) })).readonly(),
 })
 
 const oneRevisionSchema = z.object({ revision: revisionSchema })
@@ -516,4 +530,108 @@ export async function revertRecord(workspaceSlug: string, recordId: string, revi
       oneSchema,
     ),
   )
+}
+
+/**
+ * A record's external references (`.../records/:id/external-refs`,
+ * ADR-0026): pointers to items in outside systems, such as a Kelpie company,
+ * with a stored snapshot of each. Adding and removing change the record and
+ * name its revision. A refresh asks the outside system again.
+ */
+const externalRefSchema = z.object({
+  id: z.string().min(1),
+  provider: z.string().min(1),
+  providerDisplayName: z.string().min(1),
+  objectType: z.string().min(1),
+  label: z.string().min(1),
+  externalId: z.string().min(1),
+  displayName: z.string().min(1),
+  summary: z.string().nullable(),
+  url: z.string().min(1),
+  // When the outside system first said the item no longer exists.
+  goneAt: z.iso.datetime().nullable(),
+  refreshedAt: z.iso.datetime(),
+  createdAt: z.iso.datetime(),
+})
+
+const externalRefsSchema = z.object({ refs: z.array(externalRefSchema).readonly(), declared: recordTypeSchema.shape.externalRefs })
+const externalRefChangeSchema = z.object({ ref: externalRefSchema, revision: z.number().int().positive() })
+const externalRefRefreshSchema = z.object({ ref: externalRefSchema, result: z.enum(['refreshed', 'gone']) })
+const externalRefStaleSchema = z.object({ error: z.literal('stale_revision'), record: recordSchema })
+const externalUnavailableSchema = z.object({ error: z.literal('external_unavailable'), message: z.string().min(1) })
+
+export type ExternalRef = Readonly<z.infer<typeof externalRefSchema>>
+export type RecordExternalRefs = Readonly<z.infer<typeof externalRefsSchema>>
+
+/** What an add, a removal or a refresh came to. */
+export type ExternalRefResult =
+  | { readonly kind: 'changed' }
+  /** Someone else saved the record first. Nothing was changed; this is the record as it is now. */
+  | { readonly kind: 'stale'; readonly current: LumenRecord }
+  /** `detail` is the outside system's own explanation, when it could not answer. */
+  | { readonly kind: 'refused'; readonly error: string; readonly detail: string | null }
+
+function externalRefsPath(workspaceSlug: string, recordId: string): string {
+  return `${recordPath(workspaceSlug, recordId)}/external-refs`
+}
+
+function externalRefResult(result: ApiResult<unknown>): ExternalRefResult {
+  if (result.kind === 'ok') {
+    return { kind: 'changed' }
+  }
+
+  if (result.error === 'stale_revision') {
+    const stale = externalRefStaleSchema.safeParse(result.body)
+
+    // A stale answer always carries the record. Without it the screen could not show the newer version.
+    if (!stale.success) {
+      throw new Error('The server said the record had changed, but did not send the newer version.')
+    }
+
+    return { kind: 'stale', current: stale.data.record }
+  }
+
+  const unavailable = externalUnavailableSchema.safeParse(result.body)
+
+  return { kind: 'refused', error: result.error, detail: unavailable.success ? unavailable.data.message : null }
+}
+
+export async function fetchExternalRefs(workspaceSlug: string, recordId: string, signal: AbortSignal): Promise<ApiResult<RecordExternalRefs>> {
+  return callApiFor({ method: 'GET', url: externalRefsPath(workspaceSlug, recordId), signal }, externalRefsSchema)
+}
+
+export interface ExternalRefDraft {
+  readonly provider: string
+  /** Left out when the address says it, or the type takes one kind from the provider. */
+  readonly objectType?: string
+  /** The item's id, or its address in the outside system. */
+  readonly address: string
+}
+
+/** Adds a reference to the record at `revision`. Never over a newer save: that answers `stale`. */
+export async function addExternalRef(workspaceSlug: string, recordId: string, revision: number, draft: ExternalRefDraft): Promise<ExternalRefResult> {
+  return externalRefResult(
+    await callApiFor({ method: 'POST', url: externalRefsPath(workspaceSlug, recordId), headers: { 'if-match': `"${revision}"` }, body: draft }, externalRefChangeSchema),
+  )
+}
+
+export async function removeExternalRef(workspaceSlug: string, recordId: string, revision: number, refId: string): Promise<ExternalRefResult> {
+  return externalRefResult(
+    await callApiFor(
+      { method: 'DELETE', url: `${externalRefsPath(workspaceSlug, recordId)}/${encodeURIComponent(refId)}`, headers: { 'if-match': `"${revision}"` } },
+      externalRefChangeSchema,
+    ),
+  )
+}
+
+/** Asks the outside system for the item again. Changes no revision. */
+export async function refreshExternalRef(workspaceSlug: string, recordId: string, refId: string): Promise<ExternalRefResult> {
+  return externalRefResult(
+    await callApiFor({ method: 'POST', url: `${externalRefsPath(workspaceSlug, recordId)}/${encodeURIComponent(refId)}/refresh` }, externalRefRefreshSchema),
+  )
+}
+
+/** True for a link the UI may open: http or https only. Pure. */
+export function isOpenableUrl(url: string): boolean {
+  return URL.canParse(url) && ['http:', 'https:'].includes(new URL(url).protocol)
 }
