@@ -98,10 +98,10 @@ reset: ## Delete the local database and stored files, and start empty ones
 migrate: up ## Start Postgres, then apply migrations to the development database
 	npm run migrate
 
-dev: migrate ## Start Postgres, migrate, then run the API and the UI
+dev: migrate ## Start Postgres and object storage, migrate, then run the API and the UI
 	npm run dev
 
-worker: migrate ## Start Postgres, migrate, then run the background worker
+worker: migrate ## Start Postgres and object storage, migrate, then run the background worker
 	npm run worker
 
 # EMAIL is read from the shell environment ($$EMAIL), not expanded by make, so
