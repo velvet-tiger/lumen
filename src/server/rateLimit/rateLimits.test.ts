@@ -17,6 +17,7 @@ import {
   createTestApp,
   createTestAuth,
   noContractingEntities,
+  noCoverage,
   noOAuthConnections,
   noSearch,
   signInWithGoogle,
@@ -433,7 +434,7 @@ describe('rate limits on /mcp (VEL-549)', () => {
         tools:
           tools === 'test'
             ? [writeTool, readTool]
-            : shippedMcpTools({ workspaces, registry: RECORD_TYPES, records: testRecordService(database.db), links: testLinkService(database.db), search: noSearch, attachments: testAttachmentService(database.db), contractingEntities: noContractingEntities }),
+            : shippedMcpTools({ workspaces, registry: RECORD_TYPES, records: testRecordService(database.db), links: testLinkService(database.db), search: noSearch, attachments: testAttachmentService(database.db), contractingEntities: noContractingEntities, coverage: noCoverage }),
         publicOrigin: testAuthConfig.url,
         requestTimeoutMs: MCP_REQUEST_TIMEOUT_MS,
         rateLimits,
