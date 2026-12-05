@@ -9,5 +9,6 @@ type: Index
 # Architecture
 
 - [`overview.md`](overview.md): the target architecture. It is a proposal until the code exists and the open decisions are made.
+- [`kelpie-api.md`](kelpie-api.md): what Kelpie Cloud's API, webhooks and keys give Lumen, tested live where possible (VEL-555).
 
 Decisions that shape the architecture are recorded in [`../adr/`](../adr/index.md).

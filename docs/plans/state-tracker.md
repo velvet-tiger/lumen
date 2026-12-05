@@ -98,7 +98,7 @@ These issues have nothing left blocking them:
 ## L3: Kelpie
 
 - [ ] VEL-554 Decide which Kelpie Cloud workspaces Lumen connects to (Q11)
-- [ ] VEL-555 Spike: confirm what Kelpie Cloud's API gives Lumen
+- [x] VEL-555 Spike: confirm what Kelpie Cloud's API gives Lumen. Written up in [`../architecture/kelpie-api.md`](../architecture/kelpie-api.md), with each statement marked verified live, read in Kelpie's source, or documented only. Tested on 2026-12-05 with a `read:all` workspace key against `https://au.kelpiecrm.com`, on a Kelpie workspace with no records, so record shapes come from Kelpie's source. The key Lumen needs has `read:objects`, `members:read` and `webhooks:write`. Members have no email filter. Webhook bodies carry ids only. No webhook was registered, so signing and delivery were not tested live
 - [ ] VEL-556 Kelpie connection for each workspace
 - [ ] VEL-557 Kelpie references on records
 - [ ] VEL-558 Kelpie picker

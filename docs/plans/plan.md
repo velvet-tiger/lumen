@@ -369,7 +369,7 @@ Kelpie built its own OAuth for MCP (`kelpie/docs/plans/features/mcp-oauth.md`). 
 - The UI has a picker that searches Kelpie when you link a record.
 - MCP returns KelpieRefs with their ids. An agent connected to both servers follows them with Kelpie's own tools. Lumen does not proxy Kelpie's MCP in v1.
 
-We use **Kelpie Cloud** (decided), which runs on Fly.io in Sydney (`kelpie/docs/operations/fly.md`). Kelpie's REST API, API keys, webhooks and MCP are documented as built in `kelpie/docs/context/product.md` and `kelpie/kelpie-crm/docs/api-reference.md`. Confirm the exact endpoints and webhook payloads against that reference at the start of L3, and confirm Kelpie Cloud exposes them on our plan. Which Kelpie workspace each Lumen workspace connects to is Q11.
+We use **Kelpie Cloud** (decided), which runs on Fly.io in Sydney (`kelpie/docs/operations/fly.md`). Kelpie's REST API, API keys, webhooks and MCP are documented as built in `kelpie/docs/context/product.md` and `kelpie/kelpie-crm/docs/api-reference.md`. The VEL-555 spike confirmed them against Kelpie Cloud at `https://au.kelpiecrm.com`: see [`../architecture/kelpie-api.md`](../architecture/kelpie-api.md). Three findings change the design above. The connection's key needs the scopes `read:objects`, `members:read` and `webhooks:write`; the default key lacks the last two. Kelpie members cannot be looked up by email, so Lumen lists them and matches emails itself. A webhook body carries only the record's type and id, so each event costs one call to refresh the snapshot. Which Kelpie workspace each Lumen workspace connects to is Q11.
 
 ## 9. Built for agents
 
