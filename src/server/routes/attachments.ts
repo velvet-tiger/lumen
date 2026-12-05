@@ -17,7 +17,7 @@ import { WORKSPACES_PATH } from './workspaces.ts'
  * Attachment routes: thin adapters over `services/attachments.ts` (VEL-530,
  * ADR-0023).
  *
- *   GET    /v1/workspaces/:slug/records/:id/attachments                  the record's attachments, oldest first
+ *   GET    /v1/workspaces/:slug/records/:id/attachments                  the record's attachments, oldest first, with the size limit
  *   POST   /v1/workspaces/:slug/records/:id/attachments                  upload one file: multipart/form-data, one `file` field
  *   GET    /v1/workspaces/:slug/records/:id/attachments/:attachmentId    download the file
  *   DELETE /v1/workspaces/:slug/records/:id/attachments/:attachmentId    remove it
@@ -169,7 +169,7 @@ export function attachmentRoutes(dependencies: AttachmentRouteDependencies): Hon
       return refusal(c, outcome.refusal, outcome.issues)
     }
 
-    return c.json({ attachments: outcome.value.attachments.map(attachmentJson), truncated: outcome.value.truncated }, 200)
+    return c.json({ attachments: outcome.value.attachments.map(attachmentJson), truncated: outcome.value.truncated, maxBytes: dependencies.maxBytes }, 200)
   })
 
   routes.post(ATTACHMENTS_PATH, async (c) => {

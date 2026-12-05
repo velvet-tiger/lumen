@@ -1,5 +1,5 @@
 import { useState } from 'react'
-import type { FormEvent } from 'react'
+import type { ClipboardEvent, DragEvent, FormEvent } from 'react'
 import { useNavigate, useSearchParams } from 'react-router'
 
 import { messageOf } from '../api/request.ts'
@@ -17,6 +17,8 @@ import { Label } from '../components/ui/label.tsx'
 import { Select } from '../components/ui/select.tsx'
 import type { Workspace } from '../session/session.ts'
 import type { Section } from '../shell/sections.ts'
+import { attachmentPath, sendAttachmentChange, uploadAttachment } from './attachmentApi.ts'
+import { imageMarkdown, insertText, isPastableImage } from './attachmentMarkdown.ts'
 import { FieldInput } from './FieldInputs.tsx'
 import type { FieldProblems } from './FieldInputs.tsx'
 import { fieldsFromValues, formFieldPath, itemsOf, rowsOf, sentRowIndexes, valuesFromFields } from './fieldControls.ts'
@@ -505,7 +507,16 @@ function RecordForm({ workspace, section, type, candidates, tags, base: initialB
         />
       ))}
 
-      <BodyEditor body={form.body} required={bodyRequired} tab={tab} onTab={setTab} onChange={(next) => set({ body: next })} problems={messagesFor(issues, 'body')} />
+      <BodyEditor
+        body={form.body}
+        required={bodyRequired}
+        tab={tab}
+        onTab={setTab}
+        onChange={(next) => set({ body: next })}
+        onInsert={(insert) => setForm((previous) => ({ ...previous, body: insert(previous.body) }))}
+        attachTo={base === null ? null : { workspaceSlug: workspace.slug, recordId: base.id }}
+        problems={messagesFor(issues, 'body')}
+      />
 
       <ChangeNotes summary={form.summary} sources={form.sources} issues={issues} onChange={set} />
 
@@ -613,9 +624,23 @@ function TagPicker({
   )
 }
 
+/** The saved record a pasted or dropped image is attached to. */
+interface AttachTarget {
+  readonly workspaceSlug: string
+  readonly recordId: string
+}
+
+/** What the body editor says about images: nothing, an upload under way, or why one failed. */
+type ImageStatus = { readonly kind: 'idle' } | { readonly kind: 'uploading'; readonly count: number } | { readonly kind: 'failed'; readonly message: string }
+
+/** Said when an image is pasted into a record that is not saved yet: it has nowhere to be stored. */
+const SAVE_BEFORE_IMAGES = 'Save the record first. Then edit it to paste or drop images into the body.'
+
 /**
- * The markdown body, with a preview. Pasting images is not built.
- * TODO(VEL-530): paste-to-upload images once attachments exist.
+ * The markdown body, with a preview. On a saved record, pasting or dropping a
+ * PNG, JPEG, GIF or WebP image uploads it as an attachment (VEL-530) and puts
+ * `![name](path)` where the cursor was. A record being created has nowhere to
+ * store an image yet, so the editor says to save first.
  */
 function BodyEditor({
   body,
@@ -623,6 +648,8 @@ function BodyEditor({
   tab,
   onTab,
   onChange,
+  onInsert,
+  attachTo,
   problems,
 }: {
   readonly body: string
@@ -631,8 +658,58 @@ function BodyEditor({
   readonly tab: 'write' | 'preview'
   readonly onTab: (tab: 'write' | 'preview') => void
   readonly onChange: (body: string) => void
+  /** Changes the body as it is when an upload finishes, which may be after more typing. */
+  readonly onInsert: (insert: (body: string) => string) => void
+  /** Null while the record is being created. */
+  readonly attachTo: AttachTarget | null
   readonly problems: readonly string[]
 }) {
+  const [imageStatus, setImageStatus] = useState<ImageStatus>({ kind: 'idle' })
+
+  const attachImages = async (files: readonly File[], start: number, end: number): Promise<void> => {
+    if (attachTo === null) {
+      setImageStatus({ kind: 'failed', message: SAVE_BEFORE_IMAGES })
+      return
+    }
+
+    setImageStatus({ kind: 'uploading', count: files.length })
+    const inserted: string[] = []
+    let failure: string | null = null
+
+    // One at a time, in order, so the images land in the order they were pasted.
+    for (const file of files) {
+      const outcome = await sendAttachmentChange(() => uploadAttachment(attachTo.workspaceSlug, attachTo.recordId, file), null)
+
+      if (outcome.kind === 'failed') {
+        failure = `${file.name}: ${outcome.message}`
+        break
+      }
+
+      inserted.push(imageMarkdown(outcome.value.fileName, attachmentPath(attachTo.workspaceSlug, attachTo.recordId, outcome.value.id)))
+    }
+
+    if (inserted.length > 0) {
+      onInsert((current) => insertText(current, start, end, inserted.join('\n')).text)
+    }
+
+    setImageStatus(failure === null ? { kind: 'idle' } : { kind: 'failed', message: failure })
+  }
+
+  const takeImages = (files: FileList, target: HTMLTextAreaElement, event: { preventDefault: () => void }): void => {
+    const images = [...files].filter(isPastableImage)
+
+    // Anything else, such as text or a PDF, is left to the browser. PDFs go in the Attachments panel.
+    if (images.length === 0) {
+      return
+    }
+
+    event.preventDefault()
+    void attachImages(images, target.selectionStart, target.selectionEnd)
+  }
+
+  const onPaste = (event: ClipboardEvent<HTMLTextAreaElement>): void => takeImages(event.clipboardData.files, event.currentTarget, event)
+  const onDrop = (event: DragEvent<HTMLTextAreaElement>): void => takeImages(event.dataTransfer.files, event.currentTarget, event)
+
   return (
     <div className="flex flex-col gap-2">
       <div className="flex items-center justify-between">
@@ -662,6 +739,8 @@ function BodyEditor({
           className={TEXTAREA_CLASS}
           value={body}
           onChange={(event) => onChange(event.target.value)}
+          onPaste={onPaste}
+          onDrop={onDrop}
           {...(problems.length === 0 ? {} : { 'aria-invalid': true, 'aria-describedby': 'problem-body' })}
         />
       ) : (
@@ -670,7 +749,20 @@ function BodyEditor({
         </div>
       )}
       <InputProblems id="problem-body" messages={problems} />
-      <span className="text-sm text-ink-muted">{required ? 'Required. ' : ''}Markdown. Pasting images is not built yet.</span>
+      {imageStatus.kind === 'uploading' ? (
+        <span role="status" className="text-sm text-ink-muted">
+          {imageStatus.count === 1 ? 'Uploading the image…' : `Uploading ${imageStatus.count} images…`}
+        </span>
+      ) : null}
+      {imageStatus.kind === 'failed' ? (
+        <span role="alert" className="text-sm text-danger">
+          {imageStatus.message}
+        </span>
+      ) : null}
+      <span className="text-sm text-ink-muted">
+        {required ? 'Required. ' : ''}Markdown.{' '}
+        {attachTo === null ? 'You can paste or drop images once the record is saved.' : 'Paste or drop a PNG, JPEG, GIF or WebP image to attach it here.'}
+      </span>
     </div>
   )
 }

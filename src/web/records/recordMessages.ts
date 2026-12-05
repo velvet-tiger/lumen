@@ -104,6 +104,34 @@ export function linkChangesRefusalMessage(code: string): string {
 }
 
 /**
+ * What to tell a person when an attachment route refuses: each key is an
+ * `error` code from `src/server/routes/attachments.ts`. Every code has its
+ * own wording, because a file's `not_found` or `too_large` is not a record's.
+ */
+const ATTACHMENT_MESSAGE_TABLE: Readonly<Record<string, string>> = {
+  not_found: 'Lumen could not find that file or its record. It may have been removed, or you may no longer have access.',
+  forbidden: 'Only an editor or owner of this workspace can add or remove files.',
+  invalid_input: 'Lumen cannot store that file. It must not be empty, and its name must be 1 to 255 visible characters.',
+  invalid_request: 'Lumen could not read that upload. Choose the file again.',
+  too_large: 'That file is larger than Lumen accepts.',
+  archived: 'This record is archived. Restore it before adding or removing files.',
+}
+
+const ATTACHMENT_MESSAGES: ReadonlyMap<string, string> = new Map(Object.entries(ATTACHMENT_MESSAGE_TABLE))
+
+/** Every attachment code with its own message. */
+export const KNOWN_ATTACHMENT_REFUSAL_CODES: readonly string[] = [...ATTACHMENT_MESSAGES.keys()]
+
+/** A readable message for a refusal from an attachment route. `too_large` names the limit when it is known. */
+export function attachmentRefusalMessage(code: string, limit: string | null = null): string {
+  if (code === 'too_large' && limit !== null) {
+    return `That file is larger than Lumen accepts. Attach a file of at most ${limit}.`
+  }
+
+  return ATTACHMENT_MESSAGES.get(code) ?? refusalMessage(code)
+}
+
+/**
  * What to tell a person when a tag route refuses: each key is an `error`
  * code from `src/server/routes/tags.ts`. Every code has its own wording,
  * because a tag's `not_found` or `forbidden` is not a record's.

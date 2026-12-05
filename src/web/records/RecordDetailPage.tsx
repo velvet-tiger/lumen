@@ -15,6 +15,7 @@ import { Button } from '../components/ui/button.tsx'
 import { buttonVariants } from '../components/ui/button-variants.ts'
 import type { Workspace } from '../session/session.ts'
 import type { Section } from '../shell/sections.ts'
+import { AttachmentsPanel } from './AttachmentsPanel.tsx'
 import { FieldValue } from './FieldValue.tsx'
 import { Markdown } from './Markdown.tsx'
 import { HistoryPanel } from './HistoryPanel.tsx'
@@ -37,7 +38,7 @@ interface DetailProps {
 
 /**
  * One record of any type: the markdown body in the middle, its fields on the
- * side, and links and history below. Editors and owners can revert to an
+ * side, and links, attachments and history below. Editors and owners can revert to an
  * earlier revision from the history. The owner reads from the owner
  * candidates, or from the record's owner link when the candidates leave the
  * owner out, as they do an archived Person. Editors and owners can edit, archive
@@ -253,6 +254,7 @@ function RecordDetail({
         links={links.state}
         onChanged={onLinksChanged}
       />
+      <AttachmentsPanel workspaceSlug={workspace.slug} record={record} writable={writable} />
       <HistoryPanel
         workspaceSlug={workspace.slug}
         record={record}

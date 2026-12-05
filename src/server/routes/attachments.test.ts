@@ -46,7 +46,7 @@ const attachmentSchema = z
   })
   .strict()
 const uploadedSchema = z.object({ attachment: attachmentSchema }).strict()
-const listSchema = z.object({ attachments: z.array(attachmentSchema), truncated: z.boolean() }).strict()
+const listSchema = z.object({ attachments: z.array(attachmentSchema), truncated: z.boolean(), maxBytes: z.number().int().positive() }).strict()
 const createdRecordSchema = z.object({ record: z.object({ id: z.string() }) })
 
 interface World {
@@ -136,7 +136,9 @@ describe('uploading, listing, downloading and deleting', () => {
 
     expect(listed.status).toBe(200)
     expect(listed.headers.get('cache-control')).toBe('private, no-store')
-    expect(listSchema.parse(await listed.json()).attachments.map((item) => item.id)).toEqual([uploaded.id])
+    const list = listSchema.parse(await listed.json())
+    expect(list.attachments.map((item) => item.id)).toEqual([uploaded.id])
+    expect(list.maxBytes).toBe(MAX_BYTES)
 
     const downloaded = await w.app.request(attachmentsPath(w.workspace.slug, w.noteId, `/${uploaded.id}`), as(w.viewer))
 

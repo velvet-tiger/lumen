@@ -16,7 +16,7 @@ export interface RecordedRequest {
   readonly query: string
   /** The headers the screen set, with lower-case names. */
   readonly headers: Readonly<Record<string, string>>
-  /** The parsed JSON body, or null when there was none. */
+  /** The parsed JSON body, the FormData of a multipart one, or null when there was none. */
   readonly body: unknown
 }
 
@@ -31,6 +31,10 @@ export interface FakeApi {
 }
 
 function parseBody(body: BodyInit | null | undefined): unknown {
+  if (body instanceof FormData) {
+    return body
+  }
+
   return typeof body === 'string' ? JSON.parse(body) : null
 }
 
