@@ -1,0 +1,217 @@
+import type { Hono } from 'hono'
+import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from 'vitest'
+import { z } from 'zod'
+
+import { createTestApp, testAuthConfig } from '../testing/auth.ts'
+import { connectTestDatabase } from '../testing/database.ts'
+import type { TestDatabase } from '../testing/database.ts'
+import { createKelpieClient } from '../kelpie/kelpieClient.ts'
+import { FAKE_KELPIE_WORKSPACE, fakeKelpie } from '../testing/kelpie.ts'
+import type { FakeKelpie } from '../testing/kelpie.ts'
+import { silentLogger } from '../testing/logger.ts'
+import { testRecordTypes } from '../testing/records.ts'
+import { addMembership, as, createTestWorkspace, signInPerson } from '../testing/workspaces.ts'
+import type { SignedInPerson, TestWorkspace } from '../testing/workspaces.ts'
+import { KELPIE_REQUEST_MAX_BYTES } from './kelpieConnections.ts'
+
+let database: TestDatabase
+
+beforeAll(async () => {
+  database = await connectTestDatabase()
+})
+
+afterAll(async () => {
+  await database.close()
+})
+
+afterEach(() => {
+  vi.unstubAllGlobals()
+})
+
+const KEY = 'kp_live_example_key_1234'
+const ADDRESS = 'https://au.kelpiecrm.com'
+
+const kelpieSchema = z
+  .object({
+    status: z.enum(['working', 'failing', 'disconnected']),
+    baseUrl: z.string().nullable(),
+    keyLastFour: z.string().nullable(),
+    kelpieWorkspace: z.object({ id: z.string(), name: z.string() }).strict().nullable(),
+    lastError: z.string().nullable(),
+    lastCheckedAt: z.iso.datetime().nullable(),
+  })
+  .strict()
+const oneKelpieSchema = z.object({ kelpie: kelpieSchema }).strict()
+const errorSchema = z.object({ error: z.string() }).strict()
+
+interface World {
+  readonly app: Hono
+  readonly workspace: TestWorkspace
+  readonly owner: SignedInPerson
+  readonly editor: SignedInPerson
+  readonly outsider: SignedInPerson
+}
+
+function kelpiePath(slug: string, suffix = ''): string {
+  return `/v1/workspaces/${slug}/kelpie${suffix}`
+}
+
+/** An app whose Kelpie checks go to a fake Kelpie. Signs in the people one at a time: each sign-in stubs Google's token endpoint. */
+async function world(label: string, fake: FakeKelpie): Promise<World> {
+  const app = createTestApp(database.db, silentLogger, testAuthConfig, testRecordTypes, undefined, undefined, undefined, createKelpieClient({ fetch: fake.fetch, timeoutMs: 1_000 }))
+  const owner = await signInPerson(database.db, app, `${label}-owner`)
+  const editor = await signInPerson(database.db, app, `${label}-editor`)
+  const outsider = await signInPerson(database.db, app, `${label}-outsider`)
+  const workspace = await createTestWorkspace(database.db, label)
+  await addMembership(database.db, workspace.id, owner.accountId, 'owner')
+  await addMembership(database.db, workspace.id, editor.accountId, 'editor')
+
+  return { app, workspace, owner, editor, outsider }
+}
+
+const connectBody = { baseUrl: ADDRESS, apiKey: KEY }
+
+function putAs(person: SignedInPerson, body: unknown): RequestInit {
+  return as(person, { method: 'PUT', body })
+}
+
+describe('the Kelpie connection routes', () => {
+  it('shows an owner a disconnected connection before one is made', async () => {
+    const w = await world('route-empty', fakeKelpie())
+    const response = await w.app.request(kelpiePath(w.workspace.slug), as(w.owner))
+
+    expect(response.status).toBe(200)
+    expect(oneKelpieSchema.parse(await response.json()).kelpie).toEqual({
+      status: 'disconnected',
+      baseUrl: null,
+      keyLastFour: null,
+      kelpieWorkspace: null,
+      lastError: null,
+      lastCheckedAt: null,
+    })
+  })
+
+  it('connects with PUT, checks the key, and answers with the working connection and never the key', async () => {
+    const fake = fakeKelpie()
+    const w = await world('route-connect', fake)
+    const response = await w.app.request(kelpiePath(w.workspace.slug), putAs(w.owner, connectBody))
+    const text = await response.text()
+    const body = oneKelpieSchema.parse(JSON.parse(text))
+
+    expect(response.status).toBe(200)
+    expect(text).not.toContain(KEY)
+    expect(body.kelpie).toMatchObject({ status: 'working', baseUrl: ADDRESS, keyLastFour: '1234', kelpieWorkspace: FAKE_KELPIE_WORKSPACE, lastError: null })
+    expect(fake.calls.every((call) => call.authorization === `Bearer ${KEY}`)).toBe(true)
+  })
+
+  it('answers a key Kelpie refuses with 200 and the failure, because the key is saved', async () => {
+    const w = await world('route-refused', fakeKelpie({ mcpStatus: 401 }))
+    const response = await w.app.request(kelpiePath(w.workspace.slug), putAs(w.owner, connectBody))
+
+    expect(response.status).toBe(200)
+    expect(oneKelpieSchema.parse(await response.json()).kelpie).toMatchObject({ status: 'failing', keyLastFour: '1234', kelpieWorkspace: null })
+  })
+
+  it('answers an editor with 403, and an account the workspace does not reach with 404', async () => {
+    const w = await world('route-roles', fakeKelpie())
+
+    const editor = await w.app.request(kelpiePath(w.workspace.slug), putAs(w.editor, connectBody))
+    expect(editor.status).toBe(403)
+    expect(errorSchema.parse(await editor.json())).toEqual({ error: 'forbidden' })
+
+    const outsider = await w.app.request(kelpiePath(w.workspace.slug), putAs(w.outsider, connectBody))
+    expect(outsider.status).toBe(404)
+    expect(errorSchema.parse(await outsider.json())).toEqual({ error: 'not_found' })
+  })
+
+  it('refuses an address that is not Kelpie Cloud with 400, before Kelpie is called', async () => {
+    const fake = fakeKelpie()
+    const w = await world('route-address', fake)
+    const response = await w.app.request(kelpiePath(w.workspace.slug), putAs(w.owner, { baseUrl: 'http://au.kelpiecrm.com', apiKey: KEY }))
+
+    expect(response.status).toBe(400)
+    expect(errorSchema.parse(await response.json())).toEqual({ error: 'invalid_address' })
+    expect(fake.calls).toHaveLength(0)
+  })
+
+  it('refuses a key of the wrong shape with 400', async () => {
+    const w = await world('route-key-shape', fakeKelpie())
+    const response = await w.app.request(kelpiePath(w.workspace.slug), putAs(w.owner, { baseUrl: ADDRESS, apiKey: 'sk_live_not_kelpie' }))
+
+    expect(response.status).toBe(400)
+    expect(errorSchema.parse(await response.json())).toEqual({ error: 'invalid_key' })
+  })
+
+  it('refuses a body with an extra field with 400 invalid_request', async () => {
+    const w = await world('route-extra', fakeKelpie())
+    const response = await w.app.request(kelpiePath(w.workspace.slug), putAs(w.owner, { ...connectBody, workspace: 'other' }))
+
+    expect(response.status).toBe(400)
+    expect(errorSchema.parse(await response.json())).toEqual({ error: 'invalid_request' })
+  })
+
+  it('refuses a body over the size limit with 413, before it is read', async () => {
+    const w = await world('route-large', fakeKelpie())
+    const response = await w.app.request(kelpiePath(w.workspace.slug), putAs(w.owner, { baseUrl: ADDRESS, apiKey: 'a'.repeat(KELPIE_REQUEST_MAX_BYTES) }))
+
+    expect(response.status).toBe(413)
+    expect(errorSchema.parse(await response.json())).toEqual({ error: 'too_large' })
+  })
+
+  it('answers a request without a session cookie with 401, even when it carries a request origin', async () => {
+    const fake = fakeKelpie()
+    const w = await world('route-no-cookie', fake)
+    const response = await w.app.request(kelpiePath(w.workspace.slug), {
+      method: 'PUT',
+      headers: { 'content-type': 'application/json', origin: testAuthConfig.url },
+      body: JSON.stringify(connectBody),
+    })
+
+    expect(response.status).toBe(401)
+    expect(errorSchema.parse(await response.json())).toEqual({ error: 'unauthenticated' })
+    expect(fake.calls).toHaveLength(0)
+  })
+
+  it('refuses a change that comes from another origin with 403', async () => {
+    const w = await world('route-origin', fakeKelpie())
+    const response = await w.app.request(kelpiePath(w.workspace.slug), {
+      method: 'PUT',
+      headers: { 'content-type': 'application/json', cookie: w.owner.cookie, origin: 'https://evil.example' },
+      body: JSON.stringify(connectBody),
+    })
+
+    expect(response.status).toBe(403)
+    expect(errorSchema.parse(await response.json())).toEqual({ error: 'forbidden_origin' })
+  })
+
+  it('tests a saved key with POST, and refuses a test when no key is saved with 409', async () => {
+    const w = await world('route-test', fakeKelpie())
+
+    const none = await w.app.request(kelpiePath(w.workspace.slug, '/test'), as(w.owner, { method: 'POST' }))
+    expect(none.status).toBe(409)
+    expect(errorSchema.parse(await none.json())).toEqual({ error: 'not_connected' })
+
+    await w.app.request(kelpiePath(w.workspace.slug), putAs(w.owner, connectBody))
+    const tested = await w.app.request(kelpiePath(w.workspace.slug, '/test'), as(w.owner, { method: 'POST' }))
+
+    expect(tested.status).toBe(200)
+    expect(oneKelpieSchema.parse(await tested.json()).kelpie).toMatchObject({ status: 'working', keyLastFour: '1234' })
+  })
+
+  it('disconnects with DELETE, keeps the address, and drops the key', async () => {
+    const w = await world('route-disconnect', fakeKelpie())
+    await w.app.request(kelpiePath(w.workspace.slug), putAs(w.owner, connectBody))
+    const response = await w.app.request(kelpiePath(w.workspace.slug), as(w.owner, { method: 'DELETE' }))
+
+    expect(response.status).toBe(200)
+    expect(oneKelpieSchema.parse(await response.json()).kelpie).toMatchObject({ status: 'disconnected', baseUrl: ADDRESS, keyLastFour: null })
+  })
+
+  it('answers an unknown workspace with 404', async () => {
+    const w = await world('route-unknown', fakeKelpie())
+    const response = await w.app.request(kelpiePath('no-such-workspace'), as(w.owner))
+
+    expect(response.status).toBe(404)
+    expect(errorSchema.parse(await response.json())).toEqual({ error: 'not_found' })
+  })
+})

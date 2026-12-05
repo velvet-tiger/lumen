@@ -1,13 +1,11 @@
 {
   "agents": [
     "claude",
-    "cursor",
-    "codex"
+    "cursor"
   ],
-  "contexts": [
-    "literad"
-  ],
+  "custom_agents": [],
   "custom_commands": [],
+  "custom_skills": [],
   "description": "",
   "file_rules": {
     "_project": [
@@ -17,23 +15,38 @@
       "local-git-rules",
       "local-rules",
       "process-copy",
-      "general-copy"
+      "general-copy",
+      "automatic-choosing-subagents"
     ]
   },
   "id": "1df6a9bd-008c-4812-b22b-cc642c7fc545",
-  "instruction_mode": "per-agent",
+  "instruction_mode": "unified",
   "instructions_index_mode": false,
   "manage_gitignore": true,
   "mcp_servers": [
+    "automatic",
     "github",
-    "linear-literad"
+    "linear-vt"
   ],
   "name": "lumen",
   "profiles": [
     "General",
-    "Literad"
+    "Velvet Tiger"
   ],
   "providers": [],
-  "skills": [],
-  "tools": []
+  "skills": [
+    "automatic",
+    "subagent-coding-workflow",
+    "better-accessibility",
+    "better-colors",
+    "better-interface",
+    "better-layout",
+    "better-motion",
+    "better-typography",
+    "better-ui",
+    "better-writing"
+  ],
+  "tools": [
+    "dev-servers"
+  ]
 }

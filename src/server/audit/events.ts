@@ -42,6 +42,7 @@ export const AUDIT_TARGET_TYPES = [
   'api_key',
   'oauth_connection',
   'attachment',
+  'kelpie_connection',
   'contracting_entity',
 ] as const
 
@@ -212,6 +213,16 @@ export const AUDIT_EVENTS = {
   },
   // The first request a token of the connection authenticates. Written once per connection.
   'oauth_grant.first_used': { target: 'oauth_connection', details: z.object({ clientId: z.string().min(1) }).strict() },
+
+  // A workspace's Kelpie Cloud connection (VEL-556, ADR-0024). The target id is
+  // the workspace's id, one connection per workspace. Details name what changed,
+  // never the key, its last four characters or the Kelpie workspace's name.
+  'kelpie_connection.connected': { target: 'kelpie_connection', details: z.object({}).strict() },
+  'kelpie_connection.changed': {
+    target: 'kelpie_connection',
+    details: z.object({ baseUrlChanged: z.boolean(), keyReplaced: z.boolean() }).strict(),
+  },
+  'kelpie_connection.removed': { target: 'kelpie_connection', details: z.object({}).strict() },
 
   // A credential went over its request or write limit (VEL-549). The actor is
   // the credential. Written once per credential, per limit, per one-minute

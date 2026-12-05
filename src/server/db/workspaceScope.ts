@@ -13,6 +13,7 @@ import {
   auditEntry,
   apiKeyTable,
   idempotencyKey,
+  kelpieConnection,
   oauthConnection,
   oauthConnectionWorkspace,
   pageTree,
@@ -93,6 +94,8 @@ export const WORKSPACE_OWNED_TABLES = [
   idempotencyKey,
   // Read by connection, never by workspace: it narrows what a connection reaches (ADR-0019), in `grantWorkspaceRows`.
   oauthConnectionWorkspace,
+  // One Kelpie connection per workspace (VEL-556). Only owners reach it, through the service.
+  kelpieConnection,
 ] as const
 
 export type WorkspaceOwnedTable = (typeof WORKSPACE_OWNED_TABLES)[number]

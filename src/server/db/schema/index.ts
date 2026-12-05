@@ -21,6 +21,8 @@ export {
 } from './contractingEntities.ts'
 export { account, invitation, session, user, verification } from './auth.ts'
 export { IDEMPOTENCY_KEY_MAX_CHARACTERS, IDEMPOTENT_OPERATIONS, idempotencyKey } from './idempotencyKeys.ts'
+export { KELPIE_CONNECTION_STATUSES, KELPIE_KEY_LAST_FOUR_LENGTH, kelpieConnection } from './kelpie.ts'
+export type { KelpieConnectionStatus } from './kelpie.ts'
 export { LINK_CHANGE_ACTIONS, LINK_CHANGE_ACTOR_KINDS, recordLinkChange } from './linkChanges.ts'
 export { RECORD_LINK_KIND_PATTERN, RECORD_LINK_NOTE_MAX_CHARACTERS, recordLink } from './links.ts'
 export {

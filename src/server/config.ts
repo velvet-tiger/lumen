@@ -147,12 +147,23 @@ const attachmentMaxBytes = z
   .pipe(z.number().int().min(1, 'must be at least 1').max(ATTACHMENT_MAX_BYTES_CEILING, `must be at most ${ATTACHMENT_MAX_BYTES_CEILING} (100 MiB)`))
   .optional()
 
+/**
+ * The key that seals the Kelpie workspace keys Lumen must send again (VEL-556,
+ * ADR-0024): 32 random bytes, base64 encoded. `make setup` generates it. Losing
+ * it makes every saved Kelpie key unreadable, so each connection must be made again.
+ */
+const secretEncryptionKey = z
+  .string({ error: (issue) => (issue.input === undefined ? 'is not set' : 'must be a string') })
+  .regex(/^[A-Za-z0-9+/]{43}=$/u, 'must be 32 random bytes, base64 encoded, such as the output of `openssl rand -base64 32`')
+  .transform((value) => Buffer.from(value, 'base64'))
+
 const serverSchema = databaseSchema
   .extend(authSchema.shape)
   .extend(storageShape)
   .extend({
     PORT: z.coerce.number().int().min(1).max(65535),
     ATTACHMENT_MAX_BYTES: attachmentMaxBytes,
+    SECRET_ENCRYPTION_KEY: secretEncryptionKey,
   })
 
 const workerSchema = databaseSchema.extend(storageShape)
@@ -207,6 +218,8 @@ export interface ServerConfig extends DatabaseConfig {
   readonly auth: AuthConfig
   readonly storage: ObjectStorageConfig
   readonly attachments: AttachmentConfig
+  /** The 32-byte key that seals Kelpie workspace keys (ADR-0024). Never logged. */
+  readonly secretEncryptionKey: Buffer
 }
 
 /** Config for the worker: the database, and the bucket the attachment orphan sweep reads. */
@@ -327,6 +340,7 @@ export function parseServerConfig(source: EnvironmentSource): ServerConfig {
     port: parsed.PORT,
     storage: storageOf(parsed, parsed.S3_BUCKET),
     attachments: { maxBytes: parsed.ATTACHMENT_MAX_BYTES ?? ATTACHMENT_MAX_BYTES_DEFAULT },
+    secretEncryptionKey: parsed.SECRET_ENCRYPTION_KEY,
     auth: {
       secret: parsed.BETTER_AUTH_SECRET,
       url: parsed.BETTER_AUTH_URL,

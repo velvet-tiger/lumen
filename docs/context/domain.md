@@ -75,8 +75,10 @@ In Kelpie, a Person links to a Company only through a **Position**, which holds 
 
 | Term | Meaning |
 |---|---|
-| **Obligation** | Something that applies to us and why, such as an Australian Privacy Principle or an ISO 27001 control |
-| **Control** | What we do about an obligation |
-| **Evidence** | Proof a control works, with a date and an expiry |
+| **Framework** | A law, standard or set of rules we measure ourselves against, such as the Privacy Act or ISO 27001. Each instance creates its own |
+| **Obligation** | One thing a framework requires of us, and why it applies, such as an Australian Privacy Principle or an ISO 27001 control |
+| **Control** | What we do about one or more obligations, with an owner, a warning window and a review interval |
+| **Evidence** | Proof a control works, with a collection date and its own expiry date |
+| **Coverage view** | For one Framework and one contracting entity: which obligations are met, expiring, missing evidence, gaps or not applicable |
 
-The compliance types are not designed yet (VEL-566). Treat these three as working names.
+Designed in VEL-566 ([`../architecture/compliance-design.md`](../architecture/compliance-design.md)). Not built yet (VEL-567).

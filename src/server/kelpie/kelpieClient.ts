@@ -1,0 +1,254 @@
+import { z } from 'zod'
+
+/**
+ * Checks a Kelpie Cloud workspace key (VEL-556, plan §8, docs/architecture/kelpie-api.md).
+ *
+ * The check reads only. It calls `workspace_get` over MCP to learn which
+ * Kelpie workspace the key reaches. Then it lists members and companies once
+ * each. Those answer 403 when the key lacks `members:read` or `read:objects`.
+ * `webhooks:write` is not checked here, because checking it would write. VEL-562 checks it.
+ *
+ * The key goes only to the origin the owner saved. Redirects are not followed,
+ * so the key never reaches a second host. Every failure becomes a value, so the
+ * caller can save it as the connection's last error. Nothing here logs the key.
+ */
+
+/**
+ * Why a check failed, by code. The service stores the code and shows the message
+ * from `KELPIE_FAILURE_MESSAGES`. `not_checked` is a saved key that no check has run on yet.
+ * `key_unreadable` is a saved key that will not open with this server's encryption key.
+ */
+export const KELPIE_FAILURES = [
+  'not_checked',
+  'key_unreadable',
+  'key_refused',
+  'missing_scope',
+  'workspace_not_found',
+  'rate_limited',
+  'kelpie_error',
+  'redirected',
+  'timed_out',
+  'unreachable',
+  'unexpected_answer',
+] as const
+
+export type KelpieFailure = (typeof KELPIE_FAILURES)[number]
+
+export const KELPIE_FAILURE_MESSAGES: Record<KelpieFailure, string> = {
+  not_checked: 'Lumen has not checked this key yet.',
+  key_unreadable: 'The saved key cannot be opened. Connect again with the key.',
+  key_refused: 'Kelpie refused the key. Check that it is a workspace key and has not been revoked.',
+  missing_scope: 'The key lacks a scope Lumen needs. It needs members:read and read:objects.',
+  workspace_not_found: 'Kelpie did not find the workspace the key belongs to.',
+  rate_limited: 'Kelpie is limiting this key. Test again in a minute.',
+  kelpie_error: 'Kelpie answered with a server error. Test again later.',
+  redirected: 'Kelpie redirected the request. Lumen does not follow redirects, so check the address.',
+  timed_out: 'Kelpie did not answer in time.',
+  unreachable: 'Kelpie could not be reached at that address.',
+  unexpected_answer: 'Kelpie answered in a way Lumen does not recognise.',
+}
+
+export interface KelpieWorkspace {
+  readonly id: string
+  readonly name: string
+}
+
+export type KelpieCheck = { readonly kind: 'working'; readonly workspace: KelpieWorkspace } | { readonly kind: 'failing'; readonly failure: KelpieFailure }
+
+export interface KelpieClient {
+  /** Checks `apiKey` against the Kelpie origin. Returns a value for every answer, including a network fault. */
+  check(origin: string, apiKey: string): Promise<KelpieCheck>
+}
+
+export interface KelpieClientOptions {
+  readonly fetch: typeof fetch
+  /** How long one request may take. Ten seconds in production. */
+  readonly timeoutMs: number
+}
+
+/** How long one Kelpie request may take. A check is a button press, so it does not wait long. */
+export const KELPIE_CHECK_TIMEOUT_MS = 10_000
+
+/** The MCP revision Kelpie's `workspace_get` is verified on (VEL-555). */
+const MCP_PROTOCOL_VERSION = '2026-07-28'
+
+const mcpAnswerSchema = z.object({
+  result: z.object({
+    isError: z.boolean().optional(),
+    content: z.array(z.object({ type: z.literal('text'), text: z.string() })),
+  }),
+})
+
+const workspaceTextSchema = z.object({ id: z.string().min(1), name: z.string().min(1) })
+
+type Sent = { readonly kind: 'answered'; readonly response: Response } | { readonly kind: 'failed'; readonly failure: KelpieFailure }
+
+type Found = { readonly kind: 'found'; readonly workspace: KelpieWorkspace } | { readonly kind: 'failing'; readonly failure: KelpieFailure }
+
+export function createKelpieClient(options: KelpieClientOptions): KelpieClient {
+  return {
+    async check(origin, apiKey) {
+      const found = await workspaceOf(options, origin, apiKey)
+
+      if (found.kind === 'failing') {
+        return found
+      }
+
+      const workspacePath = `/v1/workspaces/${encodeURIComponent(found.workspace.id)}/members`
+      const members = await send(options, `${origin}${workspacePath}`, bearerGet(apiKey))
+
+      if (members.kind === 'failed') {
+        return { kind: 'failing', failure: members.failure }
+      }
+
+      const membersFailure = await failureOfAnswer(members.response)
+
+      if (membersFailure !== null) {
+        return { kind: 'failing', failure: membersFailure }
+      }
+
+      const companies = await send(options, `${origin}/v1/companies?limit=1`, bearerGet(apiKey))
+
+      if (companies.kind === 'failed') {
+        return { kind: 'failing', failure: companies.failure }
+      }
+
+      const companiesFailure = await failureOfAnswer(companies.response)
+
+      return companiesFailure === null ? { kind: 'working', workspace: found.workspace } : { kind: 'failing', failure: companiesFailure }
+    },
+  }
+}
+
+function bearerGet(apiKey: string): RequestInit {
+  return { method: 'GET', headers: { authorization: `Bearer ${apiKey}`, accept: 'application/json' } }
+}
+
+/** The Kelpie workspace the key belongs to, from MCP `workspace_get`. */
+async function workspaceOf(options: KelpieClientOptions, origin: string, apiKey: string): Promise<Found> {
+  const sent = await send(options, `${origin}/mcp`, {
+    method: 'POST',
+    headers: {
+      authorization: `Bearer ${apiKey}`,
+      'content-type': 'application/json',
+      accept: 'application/json, text/event-stream',
+      'mcp-protocol-version': MCP_PROTOCOL_VERSION,
+      'mcp-method': 'tools/call',
+      'mcp-name': 'workspace_get',
+    },
+    body: JSON.stringify({
+      jsonrpc: '2.0',
+      id: 1,
+      method: 'tools/call',
+      params: { name: 'workspace_get', arguments: {}, _meta: { 'io.modelcontextprotocol/protocolVersion': MCP_PROTOCOL_VERSION } },
+    }),
+  })
+
+  if (sent.kind === 'failed') {
+    return { kind: 'failing', failure: sent.failure }
+  }
+
+  const statusFailure = failureForStatus(sent.response.status)
+
+  if (statusFailure !== null) {
+    await sent.response.body?.cancel()
+    return { kind: 'failing', failure: statusFailure }
+  }
+
+  const workspace = workspaceFromMcp(await readJson(sent.response))
+
+  return workspace === null ? { kind: 'failing', failure: 'unexpected_answer' } : { kind: 'found', workspace }
+}
+
+function workspaceFromMcp(body: unknown): KelpieWorkspace | null {
+  const answer = mcpAnswerSchema.safeParse(body)
+
+  if (!answer.success || answer.data.result.isError === true || answer.data.result.content.length !== 1) {
+    return null
+  }
+
+  const text = answer.data.result.content[0]?.text ?? ''
+  const parsed = parseJsonText(text)
+  const workspace = workspaceTextSchema.safeParse(parsed)
+
+  return workspace.success ? { id: workspace.data.id, name: workspace.data.name } : null
+}
+
+/** The failure for a REST answer, or null for a 2xx. Always cancels the body it does not read. */
+async function failureOfAnswer(response: Response): Promise<KelpieFailure | null> {
+  const failure = failureForStatus(response.status)
+  await response.body?.cancel()
+
+  return failure
+}
+
+function failureForStatus(status: number): KelpieFailure | null {
+  if (status >= 200 && status < 300) {
+    return null
+  }
+
+  switch (status) {
+    case 401:
+      return 'key_refused'
+    case 403:
+      return 'missing_scope'
+    case 404:
+      return 'workspace_not_found'
+    case 429:
+      return 'rate_limited'
+    default:
+      return status >= 500 ? 'kelpie_error' : 'unexpected_answer'
+  }
+}
+
+/**
+ * One request with a timeout and no redirects. A redirect is a failure, because
+ * following it would send the key to another place.
+ */
+async function send(options: KelpieClientOptions, url: string, init: RequestInit): Promise<Sent> {
+  let response: Response
+
+  try {
+    response = await options.fetch(url, { ...init, redirect: 'manual', signal: AbortSignal.timeout(options.timeoutMs) })
+  } catch (error: unknown) {
+    return { kind: 'failed', failure: isTimeout(error) ? 'timed_out' : 'unreachable' }
+  }
+
+  if (response.status >= 300 && response.status < 400) {
+    await response.body?.cancel()
+    return { kind: 'failed', failure: 'redirected' }
+  }
+
+  return { kind: 'answered', response }
+}
+
+function isTimeout(error: unknown): boolean {
+  return error instanceof Error && (error.name === 'TimeoutError' || error.name === 'AbortError')
+}
+
+/** The body as JSON, or null when it is not JSON. A failed read of the body itself is thrown. */
+async function readJson(response: Response): Promise<unknown> {
+  try {
+    return await response.json()
+  } catch (error: unknown) {
+    // Only a body that is not JSON is expected here. Anything else is a fault to surface.
+    if (error instanceof SyntaxError) {
+      return null
+    }
+
+    throw error
+  }
+}
+
+function parseJsonText(text: string): unknown {
+  try {
+    return JSON.parse(text)
+  } catch (error: unknown) {
+    // Kelpie's text is expected to be JSON. A value that is not is an unexpected answer, reported as null.
+    if (error instanceof SyntaxError) {
+      return null
+    }
+
+    throw error
+  }
+}

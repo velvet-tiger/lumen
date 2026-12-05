@@ -41,13 +41,24 @@ help: ## Show this help
 	@grep -hE '^[a-zA-Z_-]+:.*?## ' $(MAKEFILE_LIST) \
 		| awk 'BEGIN {FS = ":.*?## "}; {printf "  \033[36m%-12s\033[0m %s\n", $$1, $$2}'
 
-setup: ## Install dependencies, create .env, start Postgres and object storage, and migrate
+setup: ## Install dependencies, create .env with a new SECRET_ENCRYPTION_KEY, start Postgres and object storage, and migrate
 	npm install
 	@if [ -f $(ENV_FILE) ]; then \
 		echo "$(ENV_FILE) already exists; leaving it alone"; \
 	else \
 		cp .env.example $(ENV_FILE); \
 		echo "created $(ENV_FILE) from .env.example"; \
+	fi
+	@if grep -Eq '^SECRET_ENCRYPTION_KEY=.+' $(ENV_FILE); then \
+		echo "$(ENV_FILE) already has SECRET_ENCRYPTION_KEY"; \
+	else \
+		key="$$(openssl rand -base64 32)"; \
+		if grep -Eq '^SECRET_ENCRYPTION_KEY=' $(ENV_FILE); then \
+			sed -i.bak "s|^SECRET_ENCRYPTION_KEY=.*|SECRET_ENCRYPTION_KEY=$$key|" $(ENV_FILE) && rm -f $(ENV_FILE).bak; \
+		else \
+			printf '\nSECRET_ENCRYPTION_KEY=%s\n' "$$key" >> $(ENV_FILE); \
+		fi; \
+		echo "wrote a new SECRET_ENCRYPTION_KEY to $(ENV_FILE)"; \
 	fi
 	@$(MAKE) --no-print-directory migrate
 
@@ -98,8 +109,22 @@ reset: ## Delete the local database and stored files, and start empty ones
 migrate: up ## Start Postgres, then apply migrations to the development database
 	npm run migrate
 
-dev: migrate ## Start Postgres and object storage, migrate, then run the API and the UI
-	npm run dev
+# The API listens on a port the OS reports free, so a busy 3000 never stops
+# `make dev`. Only the Vite proxy talks to the API, so the port can change each
+# run. PORT and API_PORT win over .env because Node's --env-file and Vite's
+# loadEnv both leave variables already in the environment alone. The web port
+# stays fixed: it is part of BETTER_AUTH_URL, which Google must know exactly.
+# Another process can take the port before the API binds it; the API then
+# fails to start, and running `make dev` again picks a new one.
+dev: migrate ## Start Postgres and object storage, migrate, then run the API (on a free port) and the UI
+	@port="$$(node -e "const s = require('node:net').createServer(); s.listen(0, () => { console.log(s.address().port); s.close() })")"; \
+	case "$$port" in \
+		'' | *[!0-9]*) \
+			echo "Could not find a free port for the API." >&2; \
+			exit 1 ;; \
+	esac; \
+	echo "api  localhost:$$port (proxied by the Vite dev server)"; \
+	PORT="$$port" API_PORT="$$port" npm run dev
 
 worker: migrate ## Start Postgres and object storage, migrate, then run the background worker
 	npm run worker

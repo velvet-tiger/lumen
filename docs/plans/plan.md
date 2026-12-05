@@ -80,7 +80,7 @@ Literad and Nextrad are **separate legal entities** (decided). Each is its own A
 
 - Every Vendor records its **contracting entities**, one or more of Literad and Nextrad, whichever workspace it sits in. A shared vendor in Company can have a contract with each.
 - Policies record which entity or entities they apply to.
-- The entities are a managed list that a platform admin keeps on `/admin`, not values fixed in code (decision 120, ADR-0025).
+- The entities are a managed list that a platform admin keeps on `/admin`, not values fixed in code (decision 133, ADR-0025).
 - The APP 8 and breach views in §5.6 can be filtered by entity.
 - The Company workspace is not a legal entity. It is a shared space. There is no parent or holding entity (decided), so every shared contract (Google Workspace, Xero and so on) is held by Literad, Nextrad or both, and the contracting entities field names each.
 
@@ -109,7 +109,8 @@ Workspace
   ├─ Project            │  structured records
   ├─ System             │  (typed fields + markdown body)
   ├─ Person             │
-  └─ Compliance (TBC)  ─┘
+  └─ Framework,        ─┘
+     Obligation, Control, Evidence (compliance, L4)
        │
        └─ Link         (typed relation between any two records)
            Revision    (every change, with actor and source)
@@ -127,7 +128,7 @@ One `records` table with a `type` column, a `fields` JSONB column, and a markdow
 
 Why this shape:
 
-- Compliance is TBC, and more types will follow. Adding one should not need a new table, new routes and new MCP tools each time.
+- Compliance types follow in L4 (§5.3), and more will follow them. Adding one should not need a new table, new routes and new MCP tools each time.
 - Agents get one set of tools (`record_create`, `record_update`, …) that work for every type, and discover each type's fields at run time (`type_describe`).
 - Search, revisions, links, review dates and permissions are written once.
 
@@ -243,7 +244,14 @@ Examples: `ravana-server`, the Literad back office, the Adva connector, Lumen.
 
 No pay, leave, performance, health, home address or emergency contacts. Those belong in Xero (decided). Person records live in the Company workspace.
 
-**Compliance** (TBC). Not in v1. A likely shape, to confirm: **Obligation** (what applies to us and why, for example an APP or an ISO 27001 control), **Control** (what we do about it), **Evidence** (proof, with a date), linked to Vendors, Systems and Pages (policies). The record engine (§5.1) should make this a type addition, not a rebuild. Clinical credentialing (AHPRA and similar) is out of scope for Lumen. It belongs in Literad (decided).
+**Compliance**. Designed (VEL-566, decisions 122 to 132), built in L4 (VEL-567). The full design is [`../architecture/compliance-design.md`](../architecture/compliance-design.md). In short:
+
+- Four core types. **Framework**: a law, standard or set of rules. **Obligation**: one thing a framework requires, linked to it with "Part of". **Control**: what we do, linked to obligations with "Addresses". **Evidence**: proof, linked to controls with "Supports", with a collection date and its own expiry date.
+- Each Framework, Obligation and Control lists the contracting entities it applies to.
+- Controls are "Implemented by" Pages, Systems and Vendors. Evidence is "Taken from" them.
+- A coverage view for each Framework and contracting entity shows each obligation as met, expiring soon, expired, missing evidence, not in place, a gap, or not applicable, with an overall verdict and an as-at date.
+- Core names no law or standard. Each instance creates its Frameworks. This instance's are the Privacy Act and APPs, vendor due diligence, ISO 27001 and contracts (VEL-568).
+- Clinical credentialing (AHPRA and similar) is out of scope for Lumen. It belongs in Literad (decided).
 
 ### 5.4 Links
 
@@ -364,7 +372,7 @@ Kelpie built its own OAuth for MCP (`kelpie/docs/plans/features/mcp-oauth.md`). 
 
 ### How
 
-- One **Kelpie connection** per Lumen workspace: Kelpie base URL and a Kelpie workspace API key, encrypted at rest (AES-256-GCM, with key rotation).
+- One **Kelpie connection** per Lumen workspace: Kelpie base URL and a Kelpie workspace API key, sealed at rest with AES-256-GCM under `SECRET_ENCRYPTION_KEY` (ADR-0024). Key rotation is deferred: the owner decided on 2026-12-05 that nothing needs rotating yet.
 - A **KelpieRef** stores the Kelpie object type and id, plus a small cached snapshot (display name, summary, URL) so lists render without a call to Kelpie.
 - Kelpie **webhooks** refresh snapshots and flag refs whose target was deleted. A nightly job reconciles anything missed.
 - The UI has a picker that searches Kelpie when you link a record.
@@ -474,7 +482,7 @@ L1 and L2 can overlap: an early read-only MCP server helps seed content.
 | 11 | Literad and Nextrad are **separate legal entities**, each its own APP entity (§3) |
 | 12 | The platform admin has a **break-glass passkey** sign-in, logged on every use (§3) |
 | 13 | The audit log is kept for **7 years** (§5.6) |
-| 14 | There is **no parent entity**. Contracting entity is Literad, Nextrad or both (§3). Decision 120 makes the entities a managed list |
+| 14 | There is **no parent entity**. Contracting entity is Literad, Nextrad or both (§3). Decision 133 makes the entities a managed list |
 | 15 | The code lives in the private GitHub repository **`literad/lumen`** (https://github.com/literad/lumen), cloned locally at `projects/lumen/lumen` in the Literad working folder. Default branch `main` |
 | 16 | The audit log is written in the **same transaction** as each change, and the database keeps it append-only (§5.6, ADR-0004) |
 | 17 | Changes made with `make` commands are recorded with surface **`cli`** and actor **`operator`**, alongside UI, API and MCP (§5.6) |
@@ -505,7 +513,7 @@ L1 and L2 can overlap: an early read-only MCP server helps seed content.
 | 42 | A Vendor's **renewal date is required** on every vendor, an evaluated one included: it is then the date a decision is due. The term is in whole months and the notice period in whole days (VEL-534, §5.3) |
 | 43 | A Vendor's **next due-diligence review is the record's review date**, with a 12-month interval to confirm. There is no separate field (VEL-534, §5.3, §5.6) |
 | 44 | **Record types declare their list sorts and columns**: date fields a list may sort on, a default sort, and fields shown as columns. The vendor list opens soonest renewal first (VEL-534, §5.1, ADR-0010) |
-| 45 | **Vendors can be in any workspace.** The contracting entity, Literad, Nextrad or both, is a required field (VEL-534, §3, §5.3). Decision 120 makes it a list from the managed list |
+| 45 | **Vendors can be in any workspace.** The contracting entity, Literad, Nextrad or both, is a required field (VEL-534, §3, §5.3). Decision 133 makes it a list from the managed list |
 | 46 | **A type can hide statuses from its list.** A list of one type leaves them out unless asked: `includeHidden=true`, or a filter on the status. Vendor hides `ended`, so an ended vendor's old renewal date does not put it first (VEL-534, §5.3, ADR-0010) |
 | 47 | A **System's Projects are "Belongs to" links**, not a field. They are not enforced on create, because a link needs the record to exist first. The needs-attention view (VEL-539) flags a System with none (VEL-536, §5.3, §5.4) |
 | 48 | A **System's hosting provider is a "Hosted on" link to a Vendor**, with the environment or environments in the link's note, such as "prod, staging". One link per Vendor, since two records have at most one link of each kind. A location row holds the environment, region and addresses only (VEL-536, §5.3) |
@@ -580,7 +588,20 @@ L1 and L2 can overlap: an early read-only MCP server helps seed content.
 | 117 | **The record body loads only images attached to the record being shown**, at that record's own attachment path in Lumen. Every other image, another record's included, stays text naming its address. Pasting or dropping an image uploads it only on a saved record; the create form says to save first (VEL-530, ADR-0023) |
 | 118 | **MCP shows attachment metadata in `record_get` only**: id, file name, content type, size and upload time. No MCP tool reads or adds a file yet (VEL-530, decision 86, ADR-0023) |
 | 119 | **A type can refuse attachments** (`acceptsAttachments: false` in the type registry). Person does, so no file about a person, such as HR material, lands in Lumen. An upload there is refused `attachments_not_accepted`, and the UI shows no upload control (VEL-530, ADR-0023) |
-| 120 | **Contracting entities are a managed list**, in an organisation-wide `contracting_entity` table. An entry has a key that never changes and a name. A platform admin adds, renames, archives and restores entries; there is no delete. A Vendor's `contractingEntities` and a policy Page's `appliesTo` are lists of keys. A key new to a record must name a current entry; a key the record already holds may name an archived one. "Both" is now two keys. The instance seeds the starter entries and maps old values, and `make seed` converts old records with an operator revision (VEL-601, §3, §5.3, ADR-0025) |
+| 120 | **Lumen stores one secret it must send again: a Kelpie Cloud workspace key, sealed with AES-256-GCM under `SECRET_ENCRYPTION_KEY`.** The API refuses to start without the key. No rotation yet: a changed or lost key leaves every saved key unreadable, and each workspace connects again. The key appears in no answer, log or error, and only its last four characters are shown. Any later stored secret needs its own ADR (VEL-556, owner decision 2026-12-05, ADR-0024) |
+| 121 | **A Kelpie connection sends its key to `https://au.kelpiecrm.com` only.** Loopback addresses (`localhost`, `127.0.0.1`) may use http, for a developer's own Kelpie. Redirects are not followed. Each Lumen workspace has one connection, which only its owner changes, with an audit entry in the same transaction. A check reads only. A key Kelpie refuses is still saved, with status `failing`. Which Kelpie workspaces Lumen connects to in general stays open as Q11 (VEL-556, owner decision 2026-12-05, ADR-0024) |
+| 122 | **Compliance uses four core types: Framework, Obligation, Control and Evidence**, linked "Part of", "Addresses", "Supports", "Implemented by" and "Taken from". Core names no law or standard; each instance creates its Frameworks (VEL-566, design in `architecture/compliance-design.md`) |
+| 123 | **An obligation that binds several contracting entities is one record that lists them**, not one record for each (VEL-566) |
+| 124 | **Evidence has its own required expiry date**, apart from the review date, which can be cleared and moves when a record is marked reviewed (VEL-566) |
+| 125 | **One working, evidenced control is enough for an obligation to be met** (VEL-566) |
+| 126 | **Each control sets its own warning window** before its evidence runs out, 60 days when left out (VEL-566) |
+| 127 | **Each control sets its own review interval**, 12 months when left out. A type may name a field as its records' review interval, used on create and when a record is marked reviewed (VEL-566) |
+| 128 | **A control that needs work does not stop an obligation being met** when another control works. The coverage row shows a marker (VEL-566) |
+| 129 | **A type may declare a rule that checks status and fields together**, run on every create and update. Obligation uses it to require a reason when not applicable (VEL-566) |
+| 130 | **A risk register is out of scope for the compliance types**. It gets its own ticket (VEL-566) |
+| 131 | **The coverage view is one new read**, keyed on a Framework, with a REST route and an MCP tool over one service. Coverage joins four types and three link kinds, which no generic list can do (VEL-566) |
+| 132 | **This instance keeps compliance records in Company.** The Notifiable Data Breaches scheme is a group inside the Privacy Act framework (VEL-566) |
+| 133 | **Contracting entities are a managed list**, in an organisation-wide `contracting_entity` table. An entry has a key that never changes and a name. A platform admin adds, renames, archives and restores entries; there is no delete. A Vendor's `contractingEntities` and a policy Page's `appliesTo` are lists of keys. A key new to a record must name a current entry; a key the record already holds may name an archived one. "Both" is now two keys. The instance seeds the starter entries and maps old values, and `make seed` converts old records with an operator revision (VEL-601, §3, §5.3, ADR-0025) |
 
 ### To decide
 

@@ -38,6 +38,11 @@ const MESSAGE_TABLE: Readonly<Record<string, string>> = {
   contracting_entity_name_taken: 'Another contracting entity already has that name.',
   contracting_entity_already_archived: 'That contracting entity is already archived.',
   contracting_entity_not_archived: 'That contracting entity is not archived.',
+  // The Kelpie Cloud connection routes (VEL-556, `src/server/routes/kelpieConnections.ts`).
+  invalid_input: 'Enter the Kelpie Cloud address and the workspace key.',
+  invalid_address: 'Check the address. Lumen sends the key only to Kelpie Cloud over https, or to a local address on this computer.',
+  invalid_key: 'Check the key. A Kelpie workspace key starts with kp_.',
+  not_connected: 'No Kelpie key is saved yet. Connect the workspace first.',
   // Any guarded route can answer this (VEL-549), for a read as well as a change.
   rate_limited: 'Too many requests. Wait a minute and try again.',
 }

@@ -203,3 +203,19 @@ OAuth discovery for Kelpie's MCP is live at `/.well-known/oauth-protected-resour
 1. Which Kelpie Cloud workspace each Lumen workspace connects to. This is Q11, VEL-554. The live key belongs to a Kelpie workspace named NextRad.
 2. Whether Lumen registers the webhook itself, which needs `webhooks:write`, or a person registers it by hand in Kelpie. Recommendation: Lumen registers it, so the secret goes straight into Lumen's encrypted store and is never copied by hand.
 3. Whether the record UI paths for people, deals, opportunities and partnerships follow the `/companies/<id>` pattern. Check in VEL-557.
+
+## 12. Live check of Lumen's connection (VEL-556)
+
+Run on 2026-12-05 against `https://au.kelpiecrm.com`, with a workspace key the owner approved for this check. The calls only read. The key was not written to any file.
+
+| Call | Status | Content-Type | Answer |
+|---|---|---|---|
+| `POST /mcp`, `tools/call` with `workspace_get` | 200 | `application/json` | Text with the workspace id and name |
+| `GET /v1/workspaces/:id/members` | 200 | `application/json` | `data` with one member |
+| `GET /v1/companies?limit=1` | 200 | `application/json` | `data` empty |
+
+- The MCP answer is plain JSON, not `text/event-stream`. The connection client reads JSON only, so the check works with this answer. (Verified)
+- `createKelpieClient` in `src/server/kelpie/kelpieClient.ts` returned `working` for this key, and named the Kelpie workspace NextRad. (Verified)
+- The check made six requests with one key, well under the 600 per minute limit. (Verified)
+
+Not run live: a refused key (401), a key without the scope (403), an unknown workspace (404) and a rate limit (429). The client maps each status to a failure message, and its tests cover the mapping. The Kelpie status codes for those cases come from Kelpie's documented error shape (Documented, not checked live).

@@ -33,6 +33,7 @@ import { createContractingEntityService } from '../services/contractingEntities.
 import type { ContractingEntityService } from '../services/contractingEntities.ts'
 import { createPlatformAdminService } from '../services/platformAdmin.ts'
 import type { PlatformAdminService } from '../services/platformAdmin.ts'
+import type { KelpieConnectionService } from '../services/kelpieConnections.ts'
 import { createHandbookService } from '../services/handbook.ts'
 import type { HandbookService } from '../services/handbook.ts'
 import { createLinkService } from '../services/links.ts'
@@ -51,6 +52,8 @@ import { createWorkspaceService } from '../services/workspaces.ts'
 import type { WorkspaceService } from '../services/workspaces.ts'
 import { createMemoryObjectStore } from '../storage/memoryObjectStore.ts'
 import type { ObjectStore } from '../storage/objectStore.ts'
+import type { KelpieClient } from '../kelpie/kelpieClient.ts'
+import { refusingKelpieClient, testKelpieService } from './kelpie.ts'
 import { silentLogger } from './logger.ts'
 
 /**
@@ -243,6 +246,8 @@ export function createTestApp(
   /** The link service's clock, for a test of the order of link changes. */
   linkClock: () => Date = () => new Date(),
   attachmentOptions: TestAppAttachments = {},
+  /** The client Kelpie keys are checked with. Left out: one that fails any check, so no test reaches Kelpie. */
+  kelpieClient: KelpieClient = refusingKelpieClient,
 ): Hono {
   const auth = createTestAuth(db, logger, config)
   const records = createRecordService({ db, registry: recordTypes, logger, now: () => new Date() })
@@ -270,6 +275,7 @@ export function createTestApp(
     apiKeys: createApiKeyService({ db, auth, access: testSessionAccess(db, config), now: () => new Date() }),
     oauthConnections: testOAuthConnectionService(db, config, auth),
     tags: createTagService({ db, registry: recordTypes, logger, now: () => new Date() }),
+    kelpie: testKelpieService(db, kelpieClient),
     handbook: createHandbookService({ db, registry: recordTypes, logger, now: () => new Date() }),
     attachments: createAttachmentService({
       db,
@@ -537,6 +543,14 @@ export interface TestAppAttachments {
   readonly maxBytes?: number
   /** How long an upload's body may take to arrive. Left out: the route's default. */
   readonly uploadReadTimeoutMs?: number
+}
+
+/** A Kelpie connection service for tests that never reach one: every call is not_found. */
+export const noKelpie: KelpieConnectionService = {
+  read: () => Promise.resolve(notFound),
+  connect: () => Promise.resolve(notFound),
+  test: () => Promise.resolve(notFound),
+  disconnect: () => Promise.resolve(notFound),
 }
 
 /** A handbook service for tests that never reach a page: every call is not_found. */

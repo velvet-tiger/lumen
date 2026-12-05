@@ -1,5 +1,5 @@
 {
-  "id": "ab20fc83-0c24-49da-a106-3cbc1951bd56",
+  "id": "f21548b9-2d83-4120-b7b6-f9f13186b8d7",
   "prevId": "fa7bf4ee-9f60-4825-8363-4d848bcceea8",
   "version": "7",
   "dialect": "postgresql",
@@ -658,97 +658,6 @@
       },
       "isRLSEnabled": false
     },
-    "public.contracting_entity": {
-      "name": "contracting_entity",
-      "schema": "",
-      "columns": {
-        "id": {
-          "name": "id",
-          "type": "uuid",
-          "primaryKey": true,
-          "notNull": true
-        },
-        "key": {
-          "name": "key",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "name": {
-          "name": "name",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "archived_at": {
-          "name": "archived_at",
-          "type": "timestamp with time zone",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "created_at": {
-          "name": "created_at",
-          "type": "timestamp with time zone",
-          "primaryKey": false,
-          "notNull": true,
-          "default": "now()"
-        },
-        "updated_at": {
-          "name": "updated_at",
-          "type": "timestamp with time zone",
-          "primaryKey": false,
-          "notNull": true,
-          "default": "now()"
-        }
-      },
-      "indexes": {
-        "contracting_entity_key_unique": {
-          "name": "contracting_entity_key_unique",
-          "columns": [
-            {
-              "expression": "key",
-              "isExpression": false,
-              "asc": true,
-              "nulls": "last"
-            }
-          ],
-          "isUnique": true,
-          "concurrently": false,
-          "method": "btree",
-          "with": {}
-        },
-        "contracting_entity_name_unique": {
-          "name": "contracting_entity_name_unique",
-          "columns": [
-            {
-              "expression": "lower(\"name\")",
-              "asc": true,
-              "isExpression": true,
-              "nulls": "last"
-            }
-          ],
-          "isUnique": true,
-          "concurrently": false,
-          "method": "btree",
-          "with": {}
-        }
-      },
-      "foreignKeys": {},
-      "compositePrimaryKeys": {},
-      "uniqueConstraints": {},
-      "policies": {},
-      "checkConstraints": {
-        "contracting_entity_key_check": {
-          "name": "contracting_entity_key_check",
-          "value": "key ~ '^[a-z0-9]+(?:_[a-z0-9]+)*$' and length(key) <= 100"
-        },
-        "contracting_entity_name_check": {
-          "name": "contracting_entity_name_check",
-          "value": "name = btrim(name) and length(name) between 1 and 100"
-        }
-      },
-      "isRLSEnabled": false
-    },
     "public.idempotency_key": {
       "name": "idempotency_key",
       "schema": "",
@@ -925,6 +834,115 @@
       },
       "policies": {},
       "checkConstraints": {},
+      "isRLSEnabled": false
+    },
+    "public.kelpie_connection": {
+      "name": "kelpie_connection",
+      "schema": "",
+      "columns": {
+        "workspace_id": {
+          "name": "workspace_id",
+          "type": "text",
+          "primaryKey": true,
+          "notNull": true
+        },
+        "base_url": {
+          "name": "base_url",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "sealed_key": {
+          "name": "sealed_key",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "key_last_four": {
+          "name": "key_last_four",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "status": {
+          "name": "status",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "kelpie_workspace_id": {
+          "name": "kelpie_workspace_id",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "kelpie_workspace_name": {
+          "name": "kelpie_workspace_name",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "last_failure": {
+          "name": "last_failure",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "last_checked_at": {
+          "name": "last_checked_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "updated_at": {
+          "name": "updated_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "now()"
+        }
+      },
+      "indexes": {},
+      "foreignKeys": {
+        "kelpie_connection_workspace_id_workspace_id_fk": {
+          "name": "kelpie_connection_workspace_id_workspace_id_fk",
+          "tableFrom": "kelpie_connection",
+          "tableTo": "workspace",
+          "columnsFrom": [
+            "workspace_id"
+          ],
+          "columnsTo": [
+            "id"
+          ],
+          "onDelete": "restrict",
+          "onUpdate": "no action"
+        }
+      },
+      "compositePrimaryKeys": {},
+      "uniqueConstraints": {},
+      "policies": {},
+      "checkConstraints": {
+        "kelpie_connection_status_check": {
+          "name": "kelpie_connection_status_check",
+          "value": "status in ('working', 'failing', 'disconnected')"
+        },
+        "kelpie_connection_key_check": {
+          "name": "kelpie_connection_key_check",
+          "value": "(\"kelpie_connection\".\"status\" = 'disconnected') = (\"kelpie_connection\".\"sealed_key\" is null)"
+        },
+        "kelpie_connection_last_four_check": {
+          "name": "kelpie_connection_last_four_check",
+          "value": "(\"kelpie_connection\".\"sealed_key\" is null) = (\"kelpie_connection\".\"key_last_four\" is null)"
+        },
+        "kelpie_connection_last_four_length_check": {
+          "name": "kelpie_connection_last_four_length_check",
+          "value": "key_last_four is null or length(key_last_four) = 4"
+        },
+        "kelpie_connection_kelpie_workspace_check": {
+          "name": "kelpie_connection_kelpie_workspace_check",
+          "value": "(\"kelpie_connection\".\"kelpie_workspace_id\" is null) = (\"kelpie_connection\".\"kelpie_workspace_name\" is null)"
+        }
+      },
       "isRLSEnabled": false
     },
     "public.oauth_access_token": {
