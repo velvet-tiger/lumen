@@ -20,7 +20,6 @@ coverage/
 /.agents/
 /.automatic/
 /.claude/
-/.codex/
 /.cursor/
 /.mcp.json
 /AGENTS.md
@@ -31,3 +30,5 @@ coverage/
 # Automatic currently ignores these by mistake. Re-include them until Automatic is fixed.
 !/AGENTS.md
 !/CLAUDE.md
+/.taste
+/.codex
