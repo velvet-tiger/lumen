@@ -19,6 +19,17 @@ export interface RevisionTag {
   readonly name: string
 }
 
+/**
+ * An external reference as a revision keeps it (ADR-0026): which item, and the
+ * name its snapshot had when the revision was made.
+ */
+export interface RevisionExternalRef {
+  readonly provider: string
+  readonly objectType: string
+  readonly externalId: string
+  readonly displayName: string
+}
+
 /** Who made a revision, where from, and what they said about it. */
 export interface RevisionProvenance {
   readonly actorKind: RevisionActorKind
@@ -33,17 +44,19 @@ export interface RevisionProvenance {
   readonly revertedFrom: number | null
 }
 
+/** What a record carries besides its own columns, as a revision keeps it. */
+export interface RevisionCarried {
+  readonly tags: readonly RevisionTag[]
+  readonly externalRefs: readonly RevisionExternalRef[]
+}
+
 /**
  * Inserts the revision for `row`, the record as the write left it, with the
- * tags it carries after the write. The primary key is (record, revision), so
- * a second insert for one write fails: every write makes exactly one.
+ * tags and external references it carries after the write. The primary key
+ * is (record, revision), so a second insert for one write fails: every write
+ * makes exactly one.
  */
-export async function insertRevision(
-  tx: DatabaseExecutor,
-  row: RecordRow,
-  tags: readonly RevisionTag[],
-  provenance: RevisionProvenance,
-): Promise<void> {
+export async function insertRevision(tx: DatabaseExecutor, row: RecordRow, carried: RevisionCarried, provenance: RevisionProvenance): Promise<void> {
   await tx.insert(recordRevision).values({
     recordId: row.id,
     workspaceId: row.workspaceId,
@@ -57,7 +70,13 @@ export async function insertRevision(
     classification: row.classification,
     reviewBy: row.reviewBy,
     archived: row.archivedAt !== null,
-    tags: tags.map((tag) => ({ id: tag.id, name: tag.name })),
+    tags: carried.tags.map((tag) => ({ id: tag.id, name: tag.name })),
+    externalRefs: carried.externalRefs.map((reference) => ({
+      provider: reference.provider,
+      objectType: reference.objectType,
+      externalId: reference.externalId,
+      displayName: reference.displayName,
+    })),
     actorKind: provenance.actorKind,
     actorAccountId: provenance.actorAccountId,
     actorCredentialId: provenance.actorCredentialId,

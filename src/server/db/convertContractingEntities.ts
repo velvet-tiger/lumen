@@ -10,6 +10,7 @@ import type { Database, DatabaseExecutor } from './connection.ts'
 import { findContractingEntitiesByKey } from './contractingEntityReads.ts'
 import { recordColumns } from './recordReads.ts'
 import type { RecordRow } from './recordReads.ts'
+import { externalRefsForRevision } from './externalRefReads.ts'
 import { insertRevision } from './revisionWrites.ts'
 import type { RevisionTag } from './revisionWrites.ts'
 import { record, recordTag, tag } from './schema/index.ts'
@@ -157,7 +158,7 @@ async function convertOne(db: Database, found: LegacyRecord, keys: readonly stri
       throw new Error(`Converting record ${locked.id}: the update found no row at revision ${locked.revision}, though it was locked`)
     }
 
-    await insertRevision(tx, updated, await tagsOf(tx, updated.id), {
+    await insertRevision(tx, updated, { tags: await tagsOf(tx, updated.id), externalRefs: await externalRefsForRevision(tx, updated.id) }, {
       actorKind: 'operator',
       actorAccountId: null,
       actorCredentialId: null,

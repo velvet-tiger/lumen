@@ -227,7 +227,7 @@ describe('a record’s link history', () => {
       { ...TEST_NOTE_TYPE, links: TEST_NOTE_TYPE.links.filter((link) => link.kind !== 'relates_to') },
       TEST_PERSON_TYPE,
       TEST_EVENT_TYPE,
-    ])
+    ], testRecordTypes.providers)
     const later = createLinkService({ db: database.db, registry: withoutRelates, logger: silentLogger, now: () => new Date() })
 
     const page = okValue(await later.listChanges(w.t.viewer, w.t.workspace.slug, w.noteA.id))

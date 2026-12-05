@@ -11,6 +11,7 @@ import { findPostgresError } from '../db/workspaceConstraints.ts'
 import { findRecord } from '../db/recordReads.ts'
 import type { RecordRow } from '../db/recordReads.ts'
 import { updateRecordAtRevision } from '../db/recordWrites.ts'
+import { externalRefsForRevision } from '../db/externalRefReads.ts'
 import { insertRevision } from '../db/revisionWrites.ts'
 import { listTagsOnRecords } from '../db/tagReads.ts'
 import { lockActorForShare } from '../db/workspaceWrites.ts'
@@ -524,7 +525,12 @@ async function applyMove(
 
   const tags = await tagsOnPages(tx, scope, [updated.id])
 
-  await insertRevision(tx, updated, tags.get(updated.id) ?? [], revisionProvenance(caller, move.provenance))
+  await insertRevision(
+    tx,
+    updated,
+    { tags: tags.get(updated.id) ?? [], externalRefs: await externalRefsForRevision(tx, updated.id) },
+    revisionProvenance(caller, move.provenance),
+  )
   await recordAuditEntry(drizzleAuditWriter(tx), {
     action: 'page.moved',
     actor: auditActorOf(caller.actor),

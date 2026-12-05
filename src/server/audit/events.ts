@@ -44,6 +44,7 @@ export const AUDIT_TARGET_TYPES = [
   'attachment',
   'kelpie_connection',
   'contracting_entity',
+  'external_ref',
 ] as const
 
 export type AuditTargetType = (typeof AUDIT_TARGET_TYPES)[number]
@@ -54,6 +55,11 @@ const email = z.string().min(1)
 export const SESSIONS_ENDED_REASONS = ['domain_not_allowed', 'not_invited', 'access_revoked'] as const
 
 const recordDetails = z.object({ type: z.string().min(1), revision: z.number().int().positive() }).strict()
+
+/** What an external reference entry holds: its record, what kind of item it points at, and the revision the change made. */
+const externalRefDetails = z
+  .object({ recordId: z.string().min(1), provider: z.string().min(1), objectType: z.string().min(1), revision: z.number().int().positive() })
+  .strict()
 
 /** What an attachment entry holds: its record, and the file's size and type. Never its name. Flat, as every detail is. */
 const attachmentDetails = z.object({ recordId: z.string().min(1), sizeBytes: z.number().int().nonnegative(), contentType: z.string().min(1) }).strict()
@@ -170,6 +176,15 @@ export const AUDIT_EVENTS = {
   // are never here either.
   'attachment.uploaded': { target: 'attachment', details: attachmentDetails },
   'attachment.deleted': { target: 'attachment', details: attachmentDetails },
+
+  // External references on a record (VEL-557, ADR-0026). The target id names
+  // the reference; `recordId` names its record, and `revision` the revision
+  // the change made. The provider and object type say what kind of item it
+  // points at. Never the outside id, the name or the summary: they come from
+  // the outside system, and the log outlives the reference. A refresh is a
+  // cache update, so it writes no entry.
+  'external_ref.added': { target: 'external_ref', details: externalRefDetails },
+  'external_ref.removed': { target: 'external_ref', details: externalRefDetails },
 
   // A workspace's tags (VEL-529, ADR-0009). Nothing but the target id, which
   // names the tag: like a record's title, a tag's name is left out of the log.

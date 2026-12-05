@@ -239,6 +239,13 @@
       "when": 1796472300769,
       "tag": "0033_contracting_entity",
       "breakpoints": true
+    },
+    {
+      "idx": 34,
+      "version": "7",
+      "when": 1796504479811,
+      "tag": "0034_external_ref",
+      "breakpoints": true
     }
   ]
 }

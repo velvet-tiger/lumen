@@ -315,3 +315,27 @@ describe('attachments (migration 0031, VEL-530)', () => {
     expect(byName.get('attachment_sha256_check')).toContain('[0-9a-f]{64}')
   })
 })
+
+describe('external references (migration 0034, VEL-557)', () => {
+  it('keys each reference to its record and workspace, cascading on delete, once per item, with a link that is http or https', async () => {
+    const rows = await database.db.execute<{ conname: string; definition: string }>(
+      sql`select conname, pg_get_constraintdef(oid) as definition from pg_constraint where conrelid = 'external_ref'::regclass order by conname`,
+    )
+    const byName = new Map(rows.map((row) => [row.conname, row.definition]))
+
+    expect(byName.get('external_ref_record_fk')).toContain('FOREIGN KEY (record_id, workspace_id) REFERENCES record(id, workspace_id) ON DELETE CASCADE')
+    expect(byName.get('external_ref_record_item_unique')).toBe('UNIQUE (record_id, provider, object_type, external_id)')
+    expect(byName.get('external_ref_url_check')).toContain('https?://')
+  })
+
+  it('gives every revision a list of references, empty by default, held by the append-only trigger', async () => {
+    const [column] = await database.db.execute<{ defaultValue: string; nullable: string }>(
+      sql`select column_default as "defaultValue", is_nullable as nullable from information_schema.columns where table_name = 'record_revision' and column_name = 'external_refs'`,
+    )
+    const [trigger] = await database.db.execute<{ source: string }>(sql`select prosrc as source from pg_proc where proname = 'record_revision_kept'`)
+
+    expect(column).toEqual({ defaultValue: "'[]'::jsonb", nullable: 'NO' })
+    expect(trigger?.source).toContain('NEW.external_refs')
+    expect(trigger?.source).toContain('OLD.external_refs')
+  })
+})

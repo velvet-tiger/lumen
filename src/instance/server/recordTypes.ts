@@ -1,3 +1,4 @@
+import { KELPIE_PROVIDER_NAME } from '../../server/externalRefs/kelpieProvider.ts'
 import { PAGE_TYPE } from '../../server/records/pageType.ts'
 import { PERSON_TYPE } from '../../server/records/personType.ts'
 import { PROJECT_TYPE } from '../../server/records/projectType.ts'
@@ -12,5 +13,23 @@ import { VENDOR_TYPE } from '../../server/records/vendorType.ts'
  * refuses a bad definition at start-up.
  *
  * Keep the Person type: owners are always Persons.
+ *
+ * The external references each type takes are the instance's choice
+ * (VEL-557, ADR-0026): a Vendor points at its Kelpie company, and a Project
+ * at its Kelpie deals, opportunities and partnerships. No type points at a
+ * Kelpie person.
  */
-export const instanceRecordTypes: readonly RecordTypeDefinition[] = [PROJECT_TYPE, PERSON_TYPE, VENDOR_TYPE, SYSTEM_TYPE, PAGE_TYPE]
+export const instanceRecordTypes: readonly RecordTypeDefinition[] = [
+  {
+    ...PROJECT_TYPE,
+    externalRefs: [
+      { provider: KELPIE_PROVIDER_NAME, objectType: 'deal', label: 'Kelpie deal' },
+      { provider: KELPIE_PROVIDER_NAME, objectType: 'opportunity', label: 'Kelpie opportunity' },
+      { provider: KELPIE_PROVIDER_NAME, objectType: 'partnership', label: 'Kelpie partnership' },
+    ],
+  },
+  PERSON_TYPE,
+  { ...VENDOR_TYPE, externalRefs: [{ provider: KELPIE_PROVIDER_NAME, objectType: 'company', label: 'Kelpie company' }] },
+  SYSTEM_TYPE,
+  PAGE_TYPE,
+]

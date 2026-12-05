@@ -15,7 +15,7 @@ import { testApiKeyService } from '../testing/auth.ts'
 import { connectTestDatabase } from '../testing/database.ts'
 import type { TestDatabase } from '../testing/database.ts'
 import { silentLogger } from '../testing/logger.ts'
-import { createRecordTeam, okValue, recordCaller, TEST_EVENT_TYPE, TEST_NOTE_TYPE, TEST_PERSON_TYPE, testNote } from '../testing/records.ts'
+import { createRecordTeam, okValue, recordCaller, TEST_EVENT_TYPE, TEST_NOTE_TYPE, TEST_PERSON_TYPE, testNote, testRecordTypes } from '../testing/records.ts'
 import type { RecordTeam } from '../testing/records.ts'
 import { addMembership } from '../testing/workspaces.ts'
 import { attachmentStorageKey, checkContentType, checkFileName, createAttachmentService, UNKNOWN_CONTENT_TYPE } from './attachments.ts'
@@ -40,7 +40,7 @@ afterAll(async () => {
 })
 
 /** The test types, with drafts of a note kept from viewers, as a Page's are (ADR-0011). */
-const registry = createRecordTypeRegistry([{ ...TEST_NOTE_TYPE, editorOnlyStatuses: ['draft'] }, TEST_PERSON_TYPE, TEST_EVENT_TYPE])
+const registry = createRecordTypeRegistry([{ ...TEST_NOTE_TYPE, editorOnlyStatuses: ['draft'] }, TEST_PERSON_TYPE, TEST_EVENT_TYPE], testRecordTypes.providers)
 
 const MAX_BYTES = 1_000
 

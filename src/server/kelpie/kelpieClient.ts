@@ -11,6 +11,9 @@ import { z } from 'zod'
  * The key goes only to the origin the owner saved. Redirects are not followed,
  * so the key never reaches a second host. Every failure becomes a value, so the
  * caller can save it as the connection's last error. Nothing here logs the key.
+ *
+ * It also reads one record by id, for an external reference's snapshot
+ * (VEL-557), under the same rules.
  */
 
 /**
@@ -55,9 +58,38 @@ export interface KelpieWorkspace {
 
 export type KelpieCheck = { readonly kind: 'working'; readonly workspace: KelpieWorkspace } | { readonly kind: 'failing'; readonly failure: KelpieFailure }
 
+/**
+ * The Kelpie collections Lumen reads one record from (VEL-557). Each is a REST
+ * path, `GET /v1/<collection>/:id`, and a path in Kelpie's web app,
+ * `/<collection>/:id` (Source: Kelpie's routes and `KelpieApp.tsx`, not seen live).
+ */
+export const KELPIE_COLLECTIONS = ['companies', 'deals', 'opportunities', 'partnerships'] as const
+
+export type KelpieCollection = (typeof KELPIE_COLLECTIONS)[number]
+
+/** The part of a Kelpie record Lumen keeps. Kelpie sends more; nothing else is read. */
+export interface KelpieRecord {
+  readonly id: string
+  readonly name: string
+  /** Null when Kelpie sends none, or an empty one. */
+  readonly summary: string | null
+}
+
+/** What reading one Kelpie record found. A 404 is `not_found`; every other failure is a code. */
+export type KelpieRecordRead =
+  | { readonly kind: 'found'; readonly record: KelpieRecord }
+  | { readonly kind: 'not_found' }
+  | { readonly kind: 'failing'; readonly failure: KelpieFailure }
+
 export interface KelpieClient {
   /** Checks `apiKey` against the Kelpie origin. Returns a value for every answer, including a network fault. */
   check(origin: string, apiKey: string): Promise<KelpieCheck>
+  /**
+   * Reads one record, `GET /v1/<collection>/:id`, with the same rules as a
+   * check: one origin, no redirects, a timeout. The answer must name the id
+   * asked for, or it is an unexpected answer. Returns a value for every answer.
+   */
+  getRecord(origin: string, apiKey: string, collection: KelpieCollection, id: string): Promise<KelpieRecordRead>
 }
 
 export interface KelpieClientOptions {
@@ -80,6 +112,9 @@ const mcpAnswerSchema = z.object({
 })
 
 const workspaceTextSchema = z.object({ id: z.string().min(1), name: z.string().min(1) })
+
+// Kelpie's record answers carry many more fields. Only these are read, so an added field is not a failure.
+const recordAnswerSchema = z.object({ id: z.string().min(1), name: z.string().min(1), summary: z.string().nullable().optional() })
 
 type Sent = { readonly kind: 'answered'; readonly response: Response } | { readonly kind: 'failed'; readonly failure: KelpieFailure }
 
@@ -117,7 +152,44 @@ export function createKelpieClient(options: KelpieClientOptions): KelpieClient {
 
       return companiesFailure === null ? { kind: 'working', workspace: found.workspace } : { kind: 'failing', failure: companiesFailure }
     },
+
+    getRecord: (origin, apiKey, collection, id) => getRecord(options, { origin, apiKey, collection, id }),
   }
+}
+
+async function getRecord(
+  options: KelpieClientOptions,
+  request: { readonly origin: string; readonly apiKey: string; readonly collection: KelpieCollection; readonly id: string },
+): Promise<KelpieRecordRead> {
+  const sent = await send(options, `${request.origin}/v1/${request.collection}/${encodeURIComponent(request.id)}`, bearerGet(request.apiKey))
+
+  if (sent.kind === 'failed') {
+    return { kind: 'failing', failure: sent.failure }
+  }
+
+  // Here a 404 is about the record asked for, not the key's workspace.
+  if (sent.response.status === 404) {
+    await sent.response.body?.cancel()
+    return { kind: 'not_found' }
+  }
+
+  const statusFailure = failureForStatus(sent.response.status)
+
+  if (statusFailure !== null) {
+    await sent.response.body?.cancel()
+    return { kind: 'failing', failure: statusFailure }
+  }
+
+  const answer = recordAnswerSchema.safeParse(await readJson(sent.response))
+
+  // An answer about another record would put the wrong name on the reference.
+  if (!answer.success || answer.data.id !== request.id) {
+    return { kind: 'failing', failure: 'unexpected_answer' }
+  }
+
+  const summary = answer.data.summary?.trim() ?? ''
+
+  return { kind: 'found', record: { id: answer.data.id, name: answer.data.name, summary: summary === '' ? null : summary } }
 }
 
 function bearerGet(apiKey: string): RequestInit {

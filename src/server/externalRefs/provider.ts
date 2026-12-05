@@ -1,0 +1,122 @@
+/**
+ * External references (VEL-557, ADR-0026): a Lumen record points at an item
+ * in an outside system, without copying it. A **provider** knows one outside
+ * system. It names the kinds of item it can point at (its object types),
+ * fetches a small snapshot of one item, and may read a pasted address.
+ *
+ * A provider's declaration is fixed in code. The type registry checks each
+ * type's declared references against the declarations at start-up, so a
+ * type cannot name a provider or object type that does not exist. The
+ * provider's fetch runs only when a person adds or refreshes a reference.
+ * Lists and record pages read the stored snapshot, never the outside system.
+ */
+
+/** A kind of item a provider can point at, such as a Kelpie company. */
+export interface ExternalObjectTypeDeclaration {
+  /** Lower-case letters and underscores, such as `company`. Stored in `external_ref.object_type`. */
+  readonly name: string
+  /** What a person reads, such as "Company". */
+  readonly displayName: string
+}
+
+/** What a provider is, without how it fetches. The type registry reads this. */
+export interface ExternalRefProviderDeclaration {
+  /** Lower-case letters and underscores, such as `kelpie`. Stored in `external_ref.provider`. */
+  readonly name: string
+  /** What a person reads, such as "Kelpie". */
+  readonly displayName: string
+  readonly objectTypes: readonly ExternalObjectTypeDeclaration[]
+}
+
+export {
+  EXTERNAL_REF_DISPLAY_NAME_MAX_CHARACTERS,
+  EXTERNAL_REF_ID_MAX_CHARACTERS,
+  EXTERNAL_REF_SOURCE_MAX_CHARACTERS,
+  EXTERNAL_REF_SUMMARY_MAX_CHARACTERS,
+  EXTERNAL_REF_URL_MAX_CHARACTERS,
+} from '../db/schema/externalRefs.ts'
+
+/** A small copy of an outside item: all Lumen keeps of it. */
+export interface ExternalSnapshot {
+  readonly displayName: string
+  /** Null when the item has none. */
+  readonly summary: string | null
+  /** Where a person opens the item. Always http or https. */
+  readonly url: string
+  /** Where in the provider the item lives, such as a Kelpie workspace id. Null when the provider does not know. */
+  readonly source: string | null
+}
+
+/** What a provider found when asked for one item. */
+export type ExternalFetchResult =
+  | { readonly kind: 'found'; readonly snapshot: ExternalSnapshot }
+  /** The outside system says the item does not exist. */
+  | { readonly kind: 'not_found' }
+  /** The outside system could not answer. `reason` is a provider code; `message` says it to a person. Nothing about the item is known. */
+  | { readonly kind: 'unavailable'; readonly reason: string; readonly message: string }
+  /** The workspace has no working connection to the provider. */
+  | { readonly kind: 'not_connected' }
+
+/** What a fetch asks for. */
+export interface ExternalFetchRequest {
+  /** The Lumen workspace whose connection is used. */
+  readonly workspaceId: string
+  readonly objectType: string
+  readonly externalId: string
+  /**
+   * The source a stored reference came from, or null for a new one. A
+   * provider answers `unavailable` when the connection now reaches another
+   * source, so a refresh never marks an item gone just because Lumen asked
+   * the wrong place.
+   */
+  readonly expectedSource: string | null
+}
+
+/** What a pasted address names: an object type, when the address says it, and the outside id. */
+export interface ExternalAddress {
+  /** Null for a bare id, which does not say its object type. */
+  readonly objectType: string | null
+  readonly externalId: string
+}
+
+/** A provider: its declaration, how it fetches a snapshot, and how it reads a pasted address. */
+export interface ExternalRefProvider extends ExternalRefProviderDeclaration {
+  /** Fetches one item. Every answer is a value, a network fault included. Never holds a database transaction. */
+  readonly fetch: (request: ExternalFetchRequest) => Promise<ExternalFetchResult>
+  /** Reads a pasted id or address. Null when it is neither. Pure. */
+  readonly parseAddress: (input: string) => ExternalAddress | null
+}
+
+/** The providers a service may call, by name. */
+export interface ExternalRefProviderRegistry {
+  readonly providers: readonly ExternalRefProvider[]
+  /** The provider with this name, or null. */
+  readonly find: (name: string) => ExternalRefProvider | null
+}
+
+/** Thrown when two providers share a name: a bug in the code that registers them. */
+export class InvalidExternalRefProviderError extends Error {
+  override readonly name = 'InvalidExternalRefProviderError'
+}
+
+/** A registry of these providers. Throws when two share a name. */
+export function createExternalRefProviderRegistry(providers: readonly ExternalRefProvider[]): ExternalRefProviderRegistry {
+  const byName = new Map<string, ExternalRefProvider>()
+
+  for (const provider of providers) {
+    if (byName.has(provider.name)) {
+      throw new InvalidExternalRefProviderError(`External reference provider "${provider.name}" is registered twice`)
+    }
+
+    byName.set(provider.name, provider)
+  }
+
+  return { providers: [...providers], find: (name) => byName.get(name) ?? null }
+}
+
+/** `text` cut to `max` characters, by code point, so a cut never splits a character in two. Pure. */
+export function truncateText(text: string, max: number): string {
+  const characters = Array.from(text)
+
+  return characters.length <= max ? text : characters.slice(0, max).join('')
+}

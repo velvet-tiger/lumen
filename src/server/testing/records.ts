@@ -8,6 +8,7 @@ import { createInvitation } from '../auth/invitations.ts'
 import type { Database, DatabaseExecutor, DatabaseTransaction } from '../db/connection.ts'
 import { contractingEntity, user } from '../db/schema/index.ts'
 import { PERSON_PICKER } from '../records/fieldWidgets.ts'
+import { KELPIE_PROVIDER_DECLARATION, KELPIE_PROVIDER_NAME } from '../externalRefs/kelpieProvider.ts'
 import { createRecordTypeRegistry, PERSON_RECORD_TYPE } from '../records/recordTypes.ts'
 import type { RecordTypeDefinition } from '../records/recordTypes.ts'
 import { storableDateSchema } from '../records/textRules.ts'
@@ -48,7 +49,11 @@ export async function ensureTestContractingEntity(db: DatabaseExecutor): Promise
   return TEST_CONTRACTING_ENTITY
 }
 
-/** A type with a classification and a required owner, fields with one required and one optional value, and links to Persons and to other notes. */
+/**
+ * A type with a classification and a required owner, fields with one
+ * required and one optional value, links to Persons and to other notes, and
+ * references to Kelpie companies and deals.
+ */
 export const TEST_NOTE_TYPE: RecordTypeDefinition = {
   name: 'test_note',
   description: 'A note for tests.',
@@ -65,6 +70,10 @@ export const TEST_NOTE_TYPE: RecordTypeDefinition = {
   links: [
     { kind: 'about', targetType: PERSON_RECORD_TYPE, label: 'About', inverseLabel: 'Notes about them' },
     { kind: 'relates_to', targetType: 'test_note', label: 'Relates to', inverseLabel: 'Related from' },
+  ],
+  externalRefs: [
+    { provider: KELPIE_PROVIDER_NAME, objectType: 'company', label: 'Kelpie company' },
+    { provider: KELPIE_PROVIDER_NAME, objectType: 'deal', label: 'Kelpie deal' },
   ],
 }
 
@@ -106,7 +115,7 @@ export const TEST_EVENT_TYPE: RecordTypeDefinition = {
   hiddenStatuses: ['held'],
 }
 
-export const testRecordTypes = createRecordTypeRegistry([TEST_NOTE_TYPE, TEST_PERSON_TYPE, TEST_EVENT_TYPE])
+export const testRecordTypes = createRecordTypeRegistry([TEST_NOTE_TYPE, TEST_PERSON_TYPE, TEST_EVENT_TYPE], [KELPIE_PROVIDER_DECLARATION])
 
 /** A caller that is a signed-in account, so a test can read its account id. */
 export interface AccountRecordCaller extends RecordCaller {

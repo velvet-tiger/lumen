@@ -20,6 +20,15 @@ export {
   contractingEntity,
 } from './contractingEntities.ts'
 export { account, invitation, session, user, verification } from './auth.ts'
+export {
+  EXTERNAL_REF_DISPLAY_NAME_MAX_CHARACTERS,
+  EXTERNAL_REF_ID_MAX_CHARACTERS,
+  EXTERNAL_REF_NAME_PATTERN,
+  EXTERNAL_REF_SOURCE_MAX_CHARACTERS,
+  EXTERNAL_REF_SUMMARY_MAX_CHARACTERS,
+  EXTERNAL_REF_URL_MAX_CHARACTERS,
+  externalRef,
+} from './externalRefs.ts'
 export { IDEMPOTENCY_KEY_MAX_CHARACTERS, IDEMPOTENT_OPERATIONS, idempotencyKey } from './idempotencyKeys.ts'
 export { KELPIE_CONNECTION_STATUSES, KELPIE_KEY_LAST_FOUR_LENGTH, kelpieConnection } from './kelpie.ts'
 export type { KelpieConnectionStatus } from './kelpie.ts'

@@ -8,6 +8,8 @@ import {
   handbookRefusalMessage,
   KNOWN_ATTACHMENT_REFUSAL_CODES,
   KNOWN_HANDBOOK_REFUSAL_CODES,
+  externalRefRefusalMessage,
+  KNOWN_EXTERNAL_REF_REFUSAL_CODES,
   KNOWN_LINK_REFUSAL_CODES,
   KNOWN_RECORD_REFUSAL_CODES,
   KNOWN_TAG_REFUSAL_CODES,
@@ -17,6 +19,7 @@ import { KNOWN_SEARCH_REFUSAL_CODES, searchRefusalMessage } from '../../web/sear
 import { ADMIN_REFUSAL_STATUSES } from './admin.ts'
 import { ATTACHMENT_REFUSAL_STATUSES, ATTACHMENT_ROUTE_ERRORS } from './attachments.ts'
 import { CONTRACTING_ENTITY_REFUSAL_STATUSES } from './contractingEntities.ts'
+import { EXTERNAL_REF_REFUSAL_STATUSES, EXTERNAL_REF_ROUTE_ERRORS } from './externalRefs.ts'
 import { HANDBOOK_REFUSAL_STATUSES, HANDBOOK_ROUTE_ERRORS } from './handbook.ts'
 import { LINK_REFUSAL_STATUSES, LINK_ROUTE_ERRORS } from './links.ts'
 import { RECORD_REFUSAL_STATUSES, RECORD_ROUTE_ERRORS } from './records.ts'
@@ -58,6 +61,13 @@ describe('refusal messages in the UI', () => {
     expect([...KNOWN_LINK_REFUSAL_CODES, ...KNOWN_RECORD_REFUSAL_CODES]).toEqual(expect.arrayContaining(codes))
     // Each link refusal has a message of its own or a record one: never the bare code fallback.
     expect(codes.filter((code) => linkRefusalMessage(code).includes('(Code:'))).toEqual([])
+  })
+
+  it('cover every refusal the external reference routes answer with, in their own words (VEL-557)', () => {
+    const codes = [...Object.keys(EXTERNAL_REF_REFUSAL_STATUSES), ...EXTERNAL_REF_ROUTE_ERRORS]
+
+    expect([...KNOWN_EXTERNAL_REF_REFUSAL_CODES, ...KNOWN_RECORD_REFUSAL_CODES]).toEqual(expect.arrayContaining(codes))
+    expect(codes.filter((code) => externalRefRefusalMessage(code).includes('(Code:'))).toEqual([])
   })
 
   it('cover every refusal the tag routes answer with, each in its own words', () => {

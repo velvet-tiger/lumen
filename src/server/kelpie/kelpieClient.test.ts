@@ -112,3 +112,96 @@ describe('checking a Kelpie workspace key', () => {
     }
   })
 })
+
+describe('reading one Kelpie record', () => {
+  const ID = 'com_01J8ZQ3R9V6X'
+  const found = { [`companies/${ID}`]: { id: ID, name: 'Acme Hosting', summary: 'Our hosting provider', website: 'https://acme.example' } }
+
+  it('reads the record from its collection with the key as a bearer token, keeping only the id, name and summary', async () => {
+    const fake = fakeKelpie({ records: found })
+
+    expect(await createKelpieClient({ fetch: fake.fetch, timeoutMs: 1_000 }).getRecord(ORIGIN, KEY, 'companies', ID)).toEqual({
+      kind: 'found',
+      record: { id: ID, name: 'Acme Hosting', summary: 'Our hosting provider' },
+    })
+    expect(fake.calls).toEqual([{ method: 'GET', url: `${ORIGIN}/v1/companies/${ID}`, authorization: `Bearer ${KEY}` }])
+  })
+
+  it.each([[undefined], [null], [''], ['   ']])('treats a summary of %j as none', async (summary) => {
+    const body = summary === undefined ? { id: ID, name: 'Acme' } : { id: ID, name: 'Acme', summary }
+    const client = createKelpieClient({ fetch: fakeKelpie({ records: { [`companies/${ID}`]: body } }).fetch, timeoutMs: 1_000 })
+
+    expect(await client.getRecord(ORIGIN, KEY, 'companies', ID)).toEqual({ kind: 'found', record: { id: ID, name: 'Acme', summary: null } })
+  })
+
+  it('answers not_found on a 404', async () => {
+    const client = createKelpieClient({ fetch: fakeKelpie().fetch, timeoutMs: 1_000 })
+
+    expect(await client.getRecord(ORIGIN, KEY, 'deals', 'del_missing')).toEqual({ kind: 'not_found' })
+  })
+
+  it.each<[number, KelpieFailure]>([
+    [401, 'key_refused'],
+    [403, 'missing_scope'],
+    [429, 'rate_limited'],
+    [500, 'kelpie_error'],
+    [503, 'kelpie_error'],
+    [418, 'unexpected_answer'],
+  ])('maps a %i answer to %s', async (status, failure) => {
+    const client = createKelpieClient({ fetch: fakeKelpie({ recordStatus: status }).fetch, timeoutMs: 1_000 })
+
+    expect(await client.getRecord(ORIGIN, KEY, 'companies', ID)).toEqual({ kind: 'failing', failure })
+  })
+
+  it('treats a redirect as a failure, and asks fetch not to follow it', async () => {
+    const seen: (RequestInit | undefined)[] = []
+    const redirecting = (_input: string | URL | Request, init?: RequestInit): Promise<Response> => {
+      seen.push(init)
+      return Promise.resolve(new Response(null, { status: 301, headers: { location: 'https://evil.example/' } }))
+    }
+
+    expect(await createKelpieClient({ fetch: redirecting, timeoutMs: 1_000 }).getRecord(ORIGIN, KEY, 'companies', ID)).toEqual({ kind: 'failing', failure: 'redirected' })
+    expect(seen[0]?.redirect).toBe('manual')
+  })
+
+  it('reports a read that does not answer in time as timed out', async () => {
+    const hanging = (_input: string | URL | Request, init?: RequestInit): Promise<Response> =>
+      new Promise<Response>((_resolve, reject) => {
+        const signal = init?.signal
+
+        signal?.addEventListener('abort', () => reject(signal.reason))
+      })
+
+    expect(await createKelpieClient({ fetch: hanging, timeoutMs: 20 }).getRecord(ORIGIN, KEY, 'companies', ID)).toEqual({ kind: 'failing', failure: 'timed_out' })
+  })
+
+  it('refuses an answer about another record', async () => {
+    const client = createKelpieClient({ fetch: fakeKelpie({ records: { [`companies/${ID}`]: { id: 'com_OTHER', name: 'Someone else' } } }).fetch, timeoutMs: 1_000 })
+
+    expect(await client.getRecord(ORIGIN, KEY, 'companies', ID)).toEqual({ kind: 'failing', failure: 'unexpected_answer' })
+  })
+
+  it.each([[{ id: ID }], [{ id: ID, name: '' }], [{ id: ID, name: 42 }], ['not an object'], [[]]])('refuses a body of %j', async (body) => {
+    const client = createKelpieClient({ fetch: fakeKelpie({ records: { [`companies/${ID}`]: body } }).fetch, timeoutMs: 1_000 })
+
+    expect(await client.getRecord(ORIGIN, KEY, 'companies', ID)).toEqual({ kind: 'failing', failure: 'unexpected_answer' })
+  })
+
+  it('refuses a body that is not JSON', async () => {
+    const text = (): Promise<Response> => Promise.resolve(new Response('<html>hello</html>', { status: 200, headers: { 'content-type': 'text/html' } }))
+
+    expect(await createKelpieClient({ fetch: text, timeoutMs: 1_000 }).getRecord(ORIGIN, KEY, 'companies', ID)).toEqual({ kind: 'failing', failure: 'unexpected_answer' })
+  })
+
+  it('never returns the key in any result', async () => {
+    const results = await Promise.all([
+      createKelpieClient({ fetch: fakeKelpie({ records: found }).fetch, timeoutMs: 1_000 }).getRecord(ORIGIN, KEY, 'companies', ID),
+      createKelpieClient({ fetch: fakeKelpie({ recordStatus: 401 }).fetch, timeoutMs: 1_000 }).getRecord(ORIGIN, KEY, 'companies', ID),
+      createKelpieClient({ fetch: fakeKelpie().fetch, timeoutMs: 1_000 }).getRecord(ORIGIN, KEY, 'companies', ID),
+    ])
+
+    for (const result of results) {
+      expect(JSON.stringify(result)).not.toContain(KEY)
+    }
+  })
+})
