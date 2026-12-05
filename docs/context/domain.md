@@ -71,7 +71,7 @@ Use these names in code, the API, MCP tools and docs. If a concept is missing, a
 
 In Kelpie, a Person links to a Company only through a **Position**, which holds the title. A **Deal** is the sales pipeline and an **Opportunity** is a non-sales chance. Keep Kelpie's terms when talking about Kelpie objects.
 
-## Compliance (planned, phase L4)
+## Compliance (phase L4)
 
 | Term | Meaning |
 |---|---|
@@ -81,4 +81,4 @@ In Kelpie, a Person links to a Company only through a **Position**, which holds 
 | **Evidence** | Proof a control works, with a collection date and its own expiry date |
 | **Coverage view** | For one Framework and one contracting entity: which obligations are met, expiring, missing evidence, gaps or not applicable |
 
-Designed in VEL-566 ([`../architecture/compliance-design.md`](../architecture/compliance-design.md)). Not built yet (VEL-567).
+Designed in VEL-566 ([`../architecture/compliance-design.md`](../architecture/compliance-design.md)). Built in VEL-567: the four types, their links and the coverage view, in the UI, the REST API and the `framework_coverage` MCP tool. This instance's frameworks and obligations are not seeded yet (VEL-568).

@@ -2,7 +2,7 @@
 title: State tracker
 description: What is built, what is decided, and what to work on next. Living checklist against the Linear issues.
 status: active
-updated: 2026-12-05
+updated: 2026-12-06
 type: Plan
 related:
   - plan.md
@@ -114,7 +114,7 @@ These issues have nothing left blocking them:
 
 - [ ] VEL-565 Decide which agent writes need a person's approval (D5)
 - [x] VEL-566 Design the compliance record types. Agreed 2026-12-05 (decisions 122 to 132). [`../architecture/compliance-design.md`](../architecture/compliance-design.md): Framework, Obligation, Control and Evidence as core types, their links, and the coverage view. VEL-567 also builds two engine additions: a type rule that checks status and fields together, and a review interval a record can set from one of its fields
-- [ ] VEL-567 Compliance types: obligations, controls and evidence
+- [x] VEL-567 Compliance types: obligations, controls and evidence. Built and tested (decisions 122 to 133, [`../architecture/compliance-design.md`](../architecture/compliance-design.md)). Engine: a type may declare `checkRecord`, run on create, update and revert against the next status and fields with today's date, and `reviewIntervalField`, an integer field whose months set a new record's review date (`src/server/records/recordRules.ts`). Types: Framework, Obligation, Control and Evidence in `src/server/records/`, with "Part of", "Addresses", "Implemented by", "Supports" and "Taken from" links; an Obligation marked not applicable needs a reason, and Evidence cannot be collected after today. They are registered, with rail sections, in this instance (Frameworks, Obligations, Controls, Evidence) and in the fixture instance. Coverage: the pure rules in `src/server/compliance/coverage.ts`, the service in `src/server/services/coverage.ts` with reads in `src/server/db/coverageReads.ts`, `GET /v1/workspaces/:slug/records/:id/coverage?contractingEntity=&asAt=` and the `framework_coverage` MCP tool. A control or obligation the caller cannot reach is only counted, and stops readiness. The UI: a "Coverage" link on a Framework opens `src/web/compliance/CoveragePage.tsx`, with an entity picker when there is more than one, an as-at date, the verdict, a count per state, obligations by group with their controls and a "needs work" marker, and a CSV built in the browser (`coverageCsv.ts`). Not yet walked through in a real browser. The seed is VEL-568
 - [ ] VEL-568 Seed obligations for the APPs, vendor due diligence and ISO 27001
 - [ ] VEL-569 Proposals and approvals for agent changes
 - [ ] VEL-570 Renewal and review reminders

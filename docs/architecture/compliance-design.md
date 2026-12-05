@@ -319,3 +319,13 @@ This instance:
 
 1. VEL-567 builds the two engine additions (the status and fields hook, and the per-record review interval), the four compliance types, their links and the coverage view. It tests them against the fixture instance as well as this one.
 2. VEL-568 seeds this instance's Frameworks and Obligations, and links them to the controls Lumen already has.
+
+### Where it landed
+
+VEL-567 built the engine additions, the four types and the coverage view. The rules are in `src/server/compliance/coverage.ts` and the screen in `src/web/compliance/`. These points differ from, or add to, the design above:
+
+- §7.5 expected no new routes. The view has its own read, `GET /v1/workspaces/:slug/records/:id/coverage`, and the `framework_coverage` MCP tool, so the UI and agents share one answer.
+- An obligation of the framework that the reader cannot reach is counted on the framework, and it stops "Ready".
+- A restricted control counts towards "Cannot confirm" even when it is archived. A restricted reference carries no archive state.
+- A visible control that addresses the obligation but is not relevant, with no restricted control, gives "Gap".
+- An archived Framework, like a retired one, has no coverage view.
