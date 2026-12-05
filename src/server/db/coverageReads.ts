@@ -9,8 +9,8 @@ import type { VisibleRecord, WorkspaceScope } from './workspaceScope.ts'
  * Reads for the coverage view (VEL-567, decision 131): the links of one kind
  * into several visible records, split into those from records the caller can
  * read and a count of those from records they cannot, and the readable
- * records at their sources. Archived sources never count, so they are left
- * out in SQL. Links are read under the scope module's `linksIntoAny`
+ * records at their sources. Archived readable sources never count, so they
+ * are left out in SQL. Restricted sources are counted archived or not. Links are read under the scope module's `linksIntoAny`
  * exception; a source the caller cannot reach gives nothing but a count.
  * Changes nothing.
  */
@@ -27,7 +27,7 @@ export interface LinkKind {
 }
 
 function linkConditions(scope: WorkspaceScope, targets: readonly VisibleRecord[], link: LinkKind) {
-  return and(linksIntoAny(scope, targets), eq(recordLink.kind, link.kind), eq(record.type, link.sourceType), isNull(record.archivedAt))
+  return and(linksIntoAny(scope, targets), eq(recordLink.kind, link.kind), eq(record.type, link.sourceType))
 }
 
 /**
@@ -50,16 +50,18 @@ export async function listReadableLinksInto(
     .select({ sourceId: recordLink.sourceId, targetId: recordLink.targetId })
     .from(recordLink)
     .innerJoin(record, eq(record.id, recordLink.sourceId))
-    .where(and(linkConditions(scope, targets, link), withinScope(scope, record)))
+    .where(and(linkConditions(scope, targets, link), withinScope(scope, record), isNull(record.archivedAt)))
     .orderBy(asc(recordLink.createdAt), asc(recordLink.id))
     .limit(limit)
 }
 
 /**
- * How many links of `kind` from current records of `sourceType` in
- * workspaces the caller cannot reach point at each of `targets`. A target
- * with none is left out. One row per target, so the answer is bounded by
- * the targets, not by what another workspace links.
+ * How many links of `kind` from records of `sourceType` in workspaces the
+ * caller cannot reach point at each of `targets`. A target with none is left
+ * out. One row per target, so the answer is bounded by the targets, not by
+ * what another workspace links. Archived sources count too: a restricted
+ * reference carries no archive state (ADR-0008, decision 30), so the count
+ * must not tell whether a record the caller cannot reach is archived.
  */
 export async function countRestrictedLinksInto(
   db: DatabaseExecutor,

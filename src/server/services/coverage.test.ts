@@ -215,13 +215,18 @@ describe('the coverage of a framework', () => {
     expect(rows(okValue(await coverage().forFramework(w.editor, w.compliance.slug, r.f.id, { contractingEntity: TEST_CONTRACTING_ENTITY })))).toEqual([['A.5.10', 'no_evidence', 0]])
   })
 
-  it('never counts an archived control the caller cannot reach', async () => {
+  it('still counts an archived control the caller cannot reach, so the answer never tells its archive state', async () => {
     const w = await world('cov-archived-restricted')
     const r = await framework(w)
+    const ask = async () => rows(okValue(await coverage().forFramework(w.editor, w.compliance.slug, r.f.id, { contractingEntity: TEST_CONTRACTING_ENTITY })))[0]
+    const before = await ask()
 
     okValue(await records().archive(w.hiddenEditor, w.hidden.slug, r.hiddenControl.id, { expectedRevision: 1 }))
 
-    expect(rows(okValue(await coverage().forFramework(w.editor, w.compliance.slug, r.f.id, { contractingEntity: TEST_CONTRACTING_ENTITY })))[0]).toEqual(['A.5.9', 'gap', 0])
+    expect(before).toEqual(['A.5.9', 'cannot_confirm', 1])
+    expect(await ask()).toEqual(before)
+    // The caller who reaches the control reads it as archived, so it does not count for them.
+    expect(rows(okValue(await coverage().forFramework(w.hiddenEditor, w.compliance.slug, r.f.id, { contractingEntity: TEST_CONTRACTING_ENTITY })))[0]).toEqual(['A.5.9', 'gap', 0])
   })
 
   it('lists an obligation under each framework it is part of', async () => {
