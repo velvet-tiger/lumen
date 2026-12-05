@@ -9,7 +9,7 @@ import {
   noAuditLog,
   noLinks,
   noSearch,
-  noPlatformAdmins, noHandbook, noAttachments, instanceRail, noTags, noRecords, noRecordTypes,
+  noPlatformAdmins, noHandbook, noAttachments, instanceRail, noTags, noKelpie, noRecords, noRecordTypes,
   noSessionAccess,
   noWorkspaces,
   signInWithGoogle,
@@ -328,7 +328,7 @@ describe('Google sign-in', () => {
         },
         now: () => new Date(),
       }),
-      sessionAccess: noSessionAccess, workspaces: noWorkspaces, audit: noAuditLog, admin: noPlatformAdmins, records: noRecords, recordTypes: noRecordTypes, links: noLinks, search: noSearch, tags: noTags, handbook: noHandbook, attachments: noAttachments, attachmentMaxBytes: 1, ...instanceRail, apiKeys: noApiKeys, oauthConnections: noOAuthConnections, rateLimits: noRateLimits, publicOrigin: testAuthConfig.url,
+      sessionAccess: noSessionAccess, workspaces: noWorkspaces, audit: noAuditLog, admin: noPlatformAdmins, records: noRecords, recordTypes: noRecordTypes, links: noLinks, search: noSearch, tags: noTags, kelpie: noKelpie, handbook: noHandbook, attachments: noAttachments, attachmentMaxBytes: 1, ...instanceRail, apiKeys: noApiKeys, oauthConnections: noOAuthConnections, rateLimits: noRateLimits, publicOrigin: testAuthConfig.url,
       webDirectory: null,
     })
 

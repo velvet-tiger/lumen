@@ -27,13 +27,14 @@ import { formatDate, roleLabel } from './labels.ts'
 import { RoleSelect } from './RoleSelect.tsx'
 import { MemberKeysPanel } from '../keys/MemberKeysPanel.tsx'
 import { TagsPanel } from './TagsPanel.tsx'
+import { KelpiePanel } from './KelpiePanel.tsx'
 
 /**
  * A workspace's Settings section. Every member sees who is in it and its
- * tags. An owner also invites people, changes roles, removes members, and
- * resends or cancels pending invitations. Editors and owners manage the
- * tags. The server decides each change: someone who reached a change their
- * role does not allow would get 403.
+ * tags. An owner also invites people, changes roles, removes members,
+ * resends or cancels pending invitations, and connects the workspace to
+ * Kelpie Cloud. Editors and owners manage the tags. The server decides each
+ * change: someone who reached a change their role does not allow would get 403.
  */
 export function WorkspaceSettingsPage({ workspace }: { readonly workspace: Workspace }) {
   const isOwner = workspace.role === 'owner'
@@ -110,7 +111,12 @@ export function WorkspaceSettingsPage({ workspace }: { readonly workspace: Works
       ) : null}
 
       <TagsPanel workspace={workspace} onChanged={(text) => setNotice({ tone: 'success', text })} onFailed={(text) => setNotice({ tone: 'error', text })} />
-      {isOwner ? <MemberKeysPanel workspace={workspace} onChanged={(text) => setNotice({ tone: 'success', text })} onFailed={(text) => setNotice({ tone: 'error', text })} /> : null}
+      {isOwner ? (
+        <>
+          <KelpiePanel workspace={workspace} onChanged={(text) => setNotice({ tone: 'success', text })} onFailed={(text) => setNotice({ tone: 'error', text })} />
+          <MemberKeysPanel workspace={workspace} onChanged={(text) => setNotice({ tone: 'success', text })} onFailed={(text) => setNotice({ tone: 'error', text })} />
+        </>
+      ) : null}
     </div>
   )
 }

@@ -41,13 +41,24 @@ help: ## Show this help
 	@grep -hE '^[a-zA-Z_-]+:.*?## ' $(MAKEFILE_LIST) \
 		| awk 'BEGIN {FS = ":.*?## "}; {printf "  \033[36m%-12s\033[0m %s\n", $$1, $$2}'
 
-setup: ## Install dependencies, create .env, start Postgres and object storage, and migrate
+setup: ## Install dependencies, create .env with a new SECRET_ENCRYPTION_KEY, start Postgres and object storage, and migrate
 	npm install
 	@if [ -f $(ENV_FILE) ]; then \
 		echo "$(ENV_FILE) already exists; leaving it alone"; \
 	else \
 		cp .env.example $(ENV_FILE); \
 		echo "created $(ENV_FILE) from .env.example"; \
+	fi
+	@if grep -Eq '^SECRET_ENCRYPTION_KEY=.+' $(ENV_FILE); then \
+		echo "$(ENV_FILE) already has SECRET_ENCRYPTION_KEY"; \
+	else \
+		key="$$(openssl rand -base64 32)"; \
+		if grep -Eq '^SECRET_ENCRYPTION_KEY=' $(ENV_FILE); then \
+			sed -i.bak "s|^SECRET_ENCRYPTION_KEY=.*|SECRET_ENCRYPTION_KEY=$$key|" $(ENV_FILE) && rm -f $(ENV_FILE).bak; \
+		else \
+			printf '\nSECRET_ENCRYPTION_KEY=%s\n' "$$key" >> $(ENV_FILE); \
+		fi; \
+		echo "wrote a new SECRET_ENCRYPTION_KEY to $(ENV_FILE)"; \
 	fi
 	@$(MAKE) --no-print-directory migrate
 

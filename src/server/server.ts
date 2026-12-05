@@ -27,6 +27,9 @@ import { createRecordService } from './services/records.ts'
 import { createSearchService } from './services/search.ts'
 import { postgresSearchIndex } from './search/postgresSearchIndex.ts'
 import { createTagService } from './services/tags.ts'
+import { createKelpieConnectionService } from './services/kelpieConnections.ts'
+import { createKelpieClient, KELPIE_CHECK_TIMEOUT_MS } from './kelpie/kelpieClient.ts'
+import { createSecretCipher } from './crypto/secretCipher.ts'
 import { createWorkspaceService } from './services/workspaces.ts'
 import { onShutdown } from './shutdown.ts'
 import { createS3ObjectStore } from './storage/s3ObjectStore.ts'
@@ -101,6 +104,13 @@ function main(): void {
     }),
     attachmentMaxBytes: config.attachments.maxBytes,
     tags: createTagService({ db: connection.db, registry: RECORD_TYPES, logger, now }),
+    kelpie: createKelpieConnectionService({
+      db: connection.db,
+      cipher: createSecretCipher(config.secretEncryptionKey),
+      client: createKelpieClient({ fetch, timeoutMs: KELPIE_CHECK_TIMEOUT_MS }),
+      logger,
+      now,
+    }),
     handbook: createHandbookService({ db: connection.db, registry: RECORD_TYPES, logger, now }),
     sections: serverInstanceContract.sections,
     personDirectorySlug: serverInstanceContract.settings.personDirectory.slug,

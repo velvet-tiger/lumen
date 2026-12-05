@@ -35,6 +35,7 @@ Write an ADR for a decision that shapes the architecture and would be costly to 
 | [0021](0021-removing-one-revisions-content.md) | Removing one revision's content, in place, with its audit entry in the same transaction | Accepted | 2026-12-05 |
 | [0022](0022-postgres-full-text-search-behind-a-search-index.md) | Postgres full-text search behind a search index interface | Accepted | 2026-12-05 |
 | [0023](0023-attachments-through-lumen-on-an-s3-interface.md) | Attachments stored on an S3 interface and served through Lumen | Accepted | 2026-12-05 |
+| [0024](0024-kelpie-connections-hold-a-sealed-workspace-key.md) | Kelpie connections hold a sealed workspace key, under a key from the environment | Accepted | 2026-12-05 |
 
 ## Expected next
 

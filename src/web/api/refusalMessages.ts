@@ -31,6 +31,11 @@ const MESSAGE_TABLE: Readonly<Record<string, string>> = {
   last_platform_admin: 'That is the last platform admin who can sign in. Make someone else a platform admin first.',
   current_revision: 'The record is still at that revision, so its content cannot be removed. Save a change to the record first, then remove this revision.',
   already_redacted: 'The content of that revision was already removed.',
+  // The Kelpie Cloud connection routes (VEL-556, `src/server/routes/kelpieConnections.ts`).
+  invalid_input: 'Enter the Kelpie Cloud address and the workspace key.',
+  invalid_address: 'Check the address. Lumen sends the key only to Kelpie Cloud over https, or to a local address on this computer.',
+  invalid_key: 'Check the key. A Kelpie workspace key starts with kp_.',
+  not_connected: 'No Kelpie key is saved yet. Connect the workspace first.',
   // Any guarded route can answer this (VEL-549), for a read as well as a change.
   rate_limited: 'Too many requests. Wait a minute and try again.',
 }

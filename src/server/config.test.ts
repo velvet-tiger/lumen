@@ -12,10 +12,13 @@ import {
 } from './config.ts'
 
 // Made-up values. None of them work against Google.
+const secretEncryptionKey = Buffer.alloc(32, 0x42)
+
 const valid = {
   DATABASE_URL: 'postgres://lumen:lumen@localhost:5432/lumen_dev',
   LOG_LEVEL: 'info',
   PORT: '3000',
+  SECRET_ENCRYPTION_KEY: secretEncryptionKey.toString('base64'),
   BETTER_AUTH_SECRET: 'config-test-secret-not-for-any-real-use',
   BETTER_AUTH_URL: 'http://localhost:5173',
   GOOGLE_CLIENT_ID: 'config-test-client-id.example.invalid',
@@ -53,7 +56,14 @@ describe('parseServerConfig', () => {
       },
       storage,
       attachments: { maxBytes: ATTACHMENT_MAX_BYTES_DEFAULT },
+      secretEncryptionKey,
     })
+  })
+
+  it('refuses a SECRET_ENCRYPTION_KEY that is missing, empty or not 32 bytes', () => {
+    expect(() => parseServerConfig({ ...valid, SECRET_ENCRYPTION_KEY: undefined })).toThrow(/SECRET_ENCRYPTION_KEY: is not set/u)
+    expect(() => parseServerConfig({ ...valid, SECRET_ENCRYPTION_KEY: '' })).toThrow(/SECRET_ENCRYPTION_KEY: must be 32 random bytes/u)
+    expect(() => parseServerConfig({ ...valid, SECRET_ENCRYPTION_KEY: Buffer.alloc(16).toString('base64') })).toThrow(/SECRET_ENCRYPTION_KEY/u)
   })
 
   it('reads ATTACHMENT_MAX_BYTES, and uses 25 MiB when it is not set', () => {

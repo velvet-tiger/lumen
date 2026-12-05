@@ -225,6 +225,13 @@
       "when": 1796457882682,
       "tag": "0031_attachment",
       "breakpoints": true
+    },
+    {
+      "idx": 32,
+      "version": "7",
+      "when": 1796469543460,
+      "tag": "0032_kelpie_connection",
+      "breakpoints": true
     }
   ]
 }

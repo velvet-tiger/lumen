@@ -363,7 +363,7 @@ Kelpie built its own OAuth for MCP (`kelpie/docs/plans/features/mcp-oauth.md`). 
 
 ### How
 
-- One **Kelpie connection** per Lumen workspace: Kelpie base URL and a Kelpie workspace API key, encrypted at rest (AES-256-GCM, with key rotation).
+- One **Kelpie connection** per Lumen workspace: Kelpie base URL and a Kelpie workspace API key, sealed at rest with AES-256-GCM under `SECRET_ENCRYPTION_KEY` (ADR-0024). Key rotation is deferred: the owner decided on 2026-12-05 that nothing needs rotating yet.
 - A **KelpieRef** stores the Kelpie object type and id, plus a small cached snapshot (display name, summary, URL) so lists render without a call to Kelpie.
 - Kelpie **webhooks** refresh snapshots and flag refs whose target was deleted. A nightly job reconciles anything missed.
 - The UI has a picker that searches Kelpie when you link a record.
@@ -579,6 +579,8 @@ L1 and L2 can overlap: an early read-only MCP server helps seed content.
 | 117 | **The record body loads only images attached to the record being shown**, at that record's own attachment path in Lumen. Every other image, another record's included, stays text naming its address. Pasting or dropping an image uploads it only on a saved record; the create form says to save first (VEL-530, ADR-0023) |
 | 118 | **MCP shows attachment metadata in `record_get` only**: id, file name, content type, size and upload time. No MCP tool reads or adds a file yet (VEL-530, decision 86, ADR-0023) |
 | 119 | **A type can refuse attachments** (`acceptsAttachments: false` in the type registry). Person does, so no file about a person, such as HR material, lands in Lumen. An upload there is refused `attachments_not_accepted`, and the UI shows no upload control (VEL-530, ADR-0023) |
+| 120 | **Lumen stores one secret it must send again: a Kelpie Cloud workspace key, sealed with AES-256-GCM under `SECRET_ENCRYPTION_KEY`.** The API refuses to start without the key. No rotation yet: a changed or lost key leaves every saved key unreadable, and each workspace connects again. The key appears in no answer, log or error, and only its last four characters are shown. Any later stored secret needs its own ADR (VEL-556, owner decision 2026-12-05, ADR-0024) |
+| 121 | **A Kelpie connection sends its key to `https://au.kelpiecrm.com` only.** Loopback addresses (`localhost`, `127.0.0.1`) may use http, for a developer's own Kelpie. Redirects are not followed. Each Lumen workspace has one connection, which only its owner changes, with an audit entry in the same transaction. A check reads only. A key Kelpie refuses is still saved, with status `failing`. Which Kelpie workspaces Lumen connects to in general stays open as Q11 (VEL-556, owner decision 2026-12-05, ADR-0024) |
 
 ### To decide
 

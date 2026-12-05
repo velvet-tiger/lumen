@@ -16,6 +16,7 @@ import { attachmentRoutes } from './routes/attachments.ts'
 import { auditRoutes } from './routes/audit.ts'
 import { handbookRoutes } from './routes/handbook.ts'
 import { healthRoutes } from './routes/health.ts'
+import { kelpieRoutes } from './routes/kelpieConnections.ts'
 import { linkRoutes } from './routes/links.ts'
 import { oauthRoutes } from './routes/oauth.ts'
 import { recordRoutes } from './routes/records.ts'
@@ -31,6 +32,7 @@ import type { AttachmentService } from './services/attachments.ts'
 import type { AuditService } from './services/audit.ts'
 import type { HandbookService } from './services/handbook.ts'
 import type { DatabaseProbe } from './services/health.ts'
+import type { KelpieConnectionService } from './services/kelpieConnections.ts'
 import type { LinkService } from './services/links.ts'
 import type { OAuthConnectionService } from './services/oauthConnections.ts'
 import type { PlatformAdminService } from './services/platformAdmin.ts'
@@ -77,6 +79,8 @@ export interface AppDependencies {
   readonly attachmentUploadReadTimeoutMs?: number
   /** Each workspace's tags. A record's tags change through `records`. */
   readonly tags: TagService
+  /** A workspace's Kelpie Cloud connection, for owners (VEL-556, ADR-0024). Session cookie only. */
+  readonly kelpie: KelpieConnectionService
   /** Each workspace's handbook tree. A Page's content changes through `records`. */
   readonly handbook: HandbookService
   /** The instance's rail sections, which `/v1/sections` serves to the UI (VEL-586). */
@@ -159,6 +163,7 @@ export function createApp(dependencies: AppDependencies): Hono {
   app.route('/', searchRoutes({ ...sessionChecks, search: dependencies.search, publicOrigin: dependencies.publicOrigin }))
   app.route('/', linkRoutes({ ...sessionChecks, links: dependencies.links, publicOrigin: dependencies.publicOrigin }))
   app.route('/', tagRoutes({ ...sessionChecks, tags: dependencies.tags, publicOrigin: dependencies.publicOrigin }))
+  app.route('/', kelpieRoutes({ ...sessionChecks, kelpie: dependencies.kelpie, publicOrigin: dependencies.publicOrigin }))
   app.route('/', handbookRoutes({ ...sessionChecks, handbook: dependencies.handbook, publicOrigin: dependencies.publicOrigin }))
   // MCP takes a bearer token only, never the session cookie (ADR-0016).
   app.route(
