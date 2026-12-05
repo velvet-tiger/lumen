@@ -191,11 +191,13 @@ describe('GET /v1/search (VEL-538)', () => {
   })
 
   it('counts against the caller’s request limit', async () => {
+    // A fixed clock, so the three requests always fall in one window.
+    const fixedClock = (): number => Date.UTC(2026, 11, 5, 10, 0, 30)
     const limited = createTestApp(database.db, silentLogger, testAuthConfig, RECORD_TYPES, testRateLimits(database.db, {
       api_key: { requests: 2, writes: 1 },
       account: { requests: 2, writes: 1 },
       oauth_grant: { requests: 2, writes: 1 },
-    }))
+    }, fixedClock))
     const w = await searchWorld(database.db, 'search-route-limit')
     const key = await keyOf(w.person)
 
