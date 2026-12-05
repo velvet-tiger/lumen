@@ -28,7 +28,7 @@ import {
 import { connectTestDatabase } from '../testing/database.ts'
 import type { TestDatabase } from '../testing/database.ts'
 import { createRecordingLogger, silentLogger } from '../testing/logger.ts'
-import { createRecordTeam, testLinkService, testRecordService } from '../testing/records.ts'
+import { createRecordTeam, testAttachmentService, testLinkService, testRecordService } from '../testing/records.ts'
 import type { RecordTeam } from '../testing/records.ts'
 import { addMembership, as, signInPerson } from '../testing/workspaces.ts'
 import type { SignedInPerson } from '../testing/workspaces.ts'
@@ -432,7 +432,7 @@ describe('rate limits on /mcp (VEL-549)', () => {
         tools:
           tools === 'test'
             ? [writeTool, readTool]
-            : shippedMcpTools({ workspaces, registry: RECORD_TYPES, records: testRecordService(database.db), links: testLinkService(database.db), search: noSearch }),
+            : shippedMcpTools({ workspaces, registry: RECORD_TYPES, records: testRecordService(database.db), links: testLinkService(database.db), search: noSearch, attachments: testAttachmentService(database.db) }),
         publicOrigin: testAuthConfig.url,
         requestTimeoutMs: MCP_REQUEST_TIMEOUT_MS,
         rateLimits,

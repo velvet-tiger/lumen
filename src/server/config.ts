@@ -86,9 +86,78 @@ const authSchema = z.object({
   AUTH_ALLOWED_DOMAINS: allowedDomains,
 })
 
-const serverSchema = databaseSchema.extend(authSchema.shape).extend({
-  PORT: z.coerce.number().int().min(1).max(65535),
-})
+/**
+ * An S3-compatible endpoint, such as `http://localhost:8333` for the local
+ * emulator. https unless it is on the developer's own machine, because the
+ * signed requests carry the files.
+ */
+const storageEndpoint = z
+  .url({
+    protocol: /^https?$/u,
+    error: (issue) => (issue.input === undefined ? 'is not set' : 'must be an http:// or https:// URL'),
+  })
+  .superRefine((value, context) => {
+    const url = new URL(value)
+
+    if (url.protocol !== 'https:' && !LOOPBACK_HOSTS.has(url.hostname)) {
+      context.addIssue({ code: 'custom', message: 'must be https unless the host is localhost or 127.0.0.1' })
+    }
+
+    if (url.search !== '' || url.hash !== '' || url.username !== '' || url.password !== '') {
+      context.addIssue({ code: 'custom', message: 'must have no query, fragment or credentials. Put the keys in S3_ACCESS_KEY_ID and S3_SECRET_ACCESS_KEY' })
+    }
+  })
+
+/** An S3 bucket name: 3 to 63 lowercase letters, digits, dots and hyphens. */
+const bucketName = z
+  .string({ error: 'is not set' })
+  .regex(/^[a-z0-9][a-z0-9.-]{1,61}[a-z0-9]$/u, 'must be a bucket name: 3 to 63 lowercase letters, digits, dots and hyphens')
+
+/** `true` or `false`, written out. Anything else is a typo, not a default. */
+const strictBoolean = z
+  .enum(['true', 'false'], { error: (issue) => (issue.input === undefined ? 'is not set' : 'must be true or false') })
+  .transform((value) => value === 'true')
+
+const storageShape = {
+  S3_ENDPOINT: storageEndpoint,
+  S3_REGION: requiredText,
+  S3_BUCKET: bucketName,
+  S3_ACCESS_KEY_ID: requiredText,
+  S3_SECRET_ACCESS_KEY: requiredText,
+  S3_FORCE_PATH_STYLE: strictBoolean,
+}
+
+/**
+ * The largest attachment, in bytes, when ATTACHMENT_MAX_BYTES is not set:
+ * 25 MiB. A proposal to confirm (plan §12). Set the variable to change it.
+ */
+export const ATTACHMENT_MAX_BYTES_DEFAULT = 26_214_400
+
+/**
+ * The most ATTACHMENT_MAX_BYTES may be: 100 MiB. An upload is buffered whole
+ * in the API's memory, about twice over, and a few run at once, so the
+ * ceiling keeps their sum within what a small host holds (ADR-0023).
+ */
+export const ATTACHMENT_MAX_BYTES_CEILING = 104_857_600
+
+const attachmentMaxBytes = z
+  .string()
+  .regex(/^[0-9]{1,10}$/u, 'must be a whole number of bytes, such as 26214400')
+  .transform(Number)
+  .pipe(z.number().int().min(1, 'must be at least 1').max(ATTACHMENT_MAX_BYTES_CEILING, `must be at most ${ATTACHMENT_MAX_BYTES_CEILING} (100 MiB)`))
+  .optional()
+
+const serverSchema = databaseSchema
+  .extend(authSchema.shape)
+  .extend(storageShape)
+  .extend({
+    PORT: z.coerce.number().int().min(1).max(65535),
+    ATTACHMENT_MAX_BYTES: attachmentMaxBytes,
+  })
+
+const workerSchema = databaseSchema.extend(storageShape)
+
+const testStorageSchema = z.object({ ...storageShape, S3_BUCKET: z.string().optional(), S3_TEST_BUCKET: bucketName })
 
 const memberToolSchema = databaseSchema.extend(authSchema.shape)
 
@@ -117,9 +186,32 @@ export interface AuthConfig {
   readonly allowedDomains: readonly string[]
 }
 
+/** Where attachments are stored (ADR-0023): an S3-compatible bucket. */
+export interface ObjectStorageConfig {
+  readonly endpoint: string
+  readonly region: string
+  readonly bucket: string
+  readonly accessKeyId: string
+  readonly secretAccessKey: string
+  /** True for an emulator or a provider that wants `endpoint/bucket/key` rather than `bucket.endpoint/key`. */
+  readonly forcePathStyle: boolean
+}
+
+export interface AttachmentConfig {
+  /** The largest file one upload may hold, in bytes. */
+  readonly maxBytes: number
+}
+
 export interface ServerConfig extends DatabaseConfig {
   readonly port: number
   readonly auth: AuthConfig
+  readonly storage: ObjectStorageConfig
+  readonly attachments: AttachmentConfig
+}
+
+/** Config for the worker: the database, and the bucket the attachment orphan sweep reads. */
+export interface WorkerConfig extends DatabaseConfig {
+  readonly storage: ObjectStorageConfig
 }
 
 /** Config for `make invite`: the database, and the domains an invitation may name. */
@@ -189,6 +281,41 @@ function refuseForbiddenAuthVariables(source: EnvironmentSource): void {
   }
 }
 
+function storageOf(parsed: {
+  readonly S3_ENDPOINT: string
+  readonly S3_REGION: string
+  readonly S3_ACCESS_KEY_ID: string
+  readonly S3_SECRET_ACCESS_KEY: string
+  readonly S3_FORCE_PATH_STYLE: boolean
+}, bucket: string): ObjectStorageConfig {
+  return {
+    endpoint: parsed.S3_ENDPOINT,
+    region: parsed.S3_REGION,
+    bucket,
+    accessKeyId: parsed.S3_ACCESS_KEY_ID,
+    secretAccessKey: parsed.S3_SECRET_ACCESS_KEY,
+    forcePathStyle: parsed.S3_FORCE_PATH_STYLE,
+  }
+}
+
+/** Config for the background worker. It refuses to start without the bucket, which the orphan sweep needs. */
+export function parseWorkerConfig(source: EnvironmentSource): WorkerConfig {
+  const parsed = parse(workerSchema, source)
+
+  return { databaseUrl: parsed.DATABASE_URL, logLevel: parsed.LOG_LEVEL, storage: storageOf(parsed, parsed.S3_BUCKET) }
+}
+
+/**
+ * Config for the tests that need the object storage emulator. The bucket is
+ * S3_TEST_BUCKET, which `make up` writes, so tests never touch development
+ * files. Tests fail, not skip, without it.
+ */
+export function parseTestStorageConfig(source: EnvironmentSource): ObjectStorageConfig {
+  const parsed = parse(testStorageSchema, source)
+
+  return storageOf(parsed, parsed.S3_TEST_BUCKET)
+}
+
 /** Config for the web service. */
 export function parseServerConfig(source: EnvironmentSource): ServerConfig {
   refuseForbiddenAuthVariables(source)
@@ -198,6 +325,8 @@ export function parseServerConfig(source: EnvironmentSource): ServerConfig {
     databaseUrl: parsed.DATABASE_URL,
     logLevel: parsed.LOG_LEVEL,
     port: parsed.PORT,
+    storage: storageOf(parsed, parsed.S3_BUCKET),
+    attachments: { maxBytes: parsed.ATTACHMENT_MAX_BYTES ?? ATTACHMENT_MAX_BYTES_DEFAULT },
     auth: {
       secret: parsed.BETTER_AUTH_SECRET,
       url: parsed.BETTER_AUTH_URL,

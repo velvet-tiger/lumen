@@ -109,6 +109,12 @@ export interface RecordTypeDefinition {
   readonly editorOnlyStatuses?: readonly string[]
   /** True: the markdown body must hold something besides spaces. Left out: it may be empty. */
   readonly bodyRequired?: boolean
+  /**
+   * False: records of this type take no attachments, so no file is uploaded
+   * to one (VEL-530, ADR-0023). Person sets it, since files about a person
+   * invite HR data, which Lumen never holds. Left out: they take attachments.
+   */
+  readonly acceptsAttachments?: boolean
 }
 
 /** What `types_list` shows for a type, without its fields. */
@@ -128,6 +134,7 @@ export interface RecordTypeSummary {
   readonly hiddenStatuses: readonly string[]
   readonly editorOnlyStatuses: readonly string[]
   readonly bodyRequired: boolean
+  readonly acceptsAttachments: boolean
 }
 
 /** What `type_describe` shows: the summary, and the JSON Schema of the fields a write must send. */
@@ -383,6 +390,11 @@ export function createRecordTypeRegistry(definitions: readonly RecordTypeDefinit
   return { types: [...definitions], find: (name) => byName.get(name) ?? null }
 }
 
+/** True when records of the type take attachments: unless the type says they do not. Pure. */
+export function acceptsAttachments(definition: RecordTypeDefinition): boolean {
+  return definition.acceptsAttachments !== false
+}
+
 function summarise(definition: RecordTypeDefinition): RecordTypeSummary {
   return {
     name: definition.name,
@@ -399,6 +411,7 @@ function summarise(definition: RecordTypeDefinition): RecordTypeSummary {
     hiddenStatuses: [...(definition.hiddenStatuses ?? [])],
     editorOnlyStatuses: [...(definition.editorOnlyStatuses ?? [])],
     bodyRequired: definition.bodyRequired ?? false,
+    acceptsAttachments: acceptsAttachments(definition),
   }
 }
 

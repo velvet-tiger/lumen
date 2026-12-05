@@ -1,6 +1,7 @@
 import type { Context } from 'hono'
 import { Hono } from 'hono'
 import { bodyLimit } from 'hono/body-limit'
+import { createMiddleware } from 'hono/factory'
 import { z } from 'zod'
 
 import { CLASSIFICATIONS } from '../records/classification.ts'
@@ -12,6 +13,7 @@ import { RECORD_CURSOR_MAX_CHARACTERS } from '../services/records.ts'
 import type { ListRecordsInput, PersonPage, RecordCaller, RecordRefusal, RecordService, RecordView, RecordWriteOutcome } from '../services/records.ts'
 import { REVISION_CURSOR_MAX_CHARACTERS } from '../services/revisionHistory.ts'
 import type { RevisionSummaryView, RevisionView } from '../services/revisionHistory.ts'
+import { isAttachmentPath } from './attachments.ts'
 import { requireCaller, requireSession, surfaceOf } from './requireSession.ts'
 import type { SessionCheckDependencies, SessionVariables } from './requireSession.ts'
 import { idSchema, invalidRequest, noStore, readBody, requireSameOriginForCookies, slugSchema } from './requestRules.ts'
@@ -438,7 +440,9 @@ function recordTarget(c: Context): Target {
 export function recordRoutes(dependencies: RecordRouteDependencies): Hono<Env> {
   const routes = new Hono<Env>()
   const { records, registry } = dependencies
-  const limitBody = bodyLimit({ maxSize: RECORD_REQUEST_MAX_BYTES, onError: (c) => c.json({ error: 'too_large' }, 413) })
+  const recordBodyLimit = bodyLimit({ maxSize: RECORD_REQUEST_MAX_BYTES, onError: (c) => c.json({ error: 'too_large' }, 413) })
+  // Attachments sit under the record paths, and their own routes cap a body at the attachment limit (VEL-530).
+  const limitBody = createMiddleware(async (c, next) => (isAttachmentPath(c.req.path) ? next() : recordBodyLimit(c, next)))
 
   // `/*` also matches the bare path in Hono. Under /v1/workspaces the
   // workspace routes' checks run too; each guard runs once per request. Keys

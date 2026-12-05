@@ -12,6 +12,7 @@ import type { InstanceSections } from '../instance/server/sections.ts'
 import type { RecordTypeRegistry } from './records/recordTypes.ts'
 import { adminRoutes } from './routes/admin.ts'
 import { apiKeyRoutes } from './routes/apiKeys.ts'
+import { attachmentRoutes } from './routes/attachments.ts'
 import { auditRoutes } from './routes/audit.ts'
 import { handbookRoutes } from './routes/handbook.ts'
 import { healthRoutes } from './routes/health.ts'
@@ -26,6 +27,7 @@ import { tagRoutes } from './routes/tags.ts'
 import { workspaceRoutes } from './routes/workspaces.ts'
 import { safeErrorMessage } from './safeErrorMessage.ts'
 import type { ApiKeyService } from './services/apiKeys.ts'
+import type { AttachmentService } from './services/attachments.ts'
 import type { AuditService } from './services/audit.ts'
 import type { HandbookService } from './services/handbook.ts'
 import type { DatabaseProbe } from './services/health.ts'
@@ -67,6 +69,12 @@ export interface AppDependencies {
   readonly links: LinkService
   /** Full-text search and title suggestions over every record the caller can read (VEL-538). */
   readonly search: SearchService
+  /** Files on records, stored in object storage and served through Lumen (VEL-530, ADR-0023). */
+  readonly attachments: AttachmentService
+  /** The largest attachment, in bytes (ATTACHMENT_MAX_BYTES). The upload route caps its body from it. */
+  readonly attachmentMaxBytes: number
+  /** Milliseconds an upload's body may take to arrive. Left out: the route's 60-second default. Tests pass a short one. */
+  readonly attachmentUploadReadTimeoutMs?: number
   /** Each workspace's tags. A record's tags change through `records`. */
   readonly tags: TagService
   /** Each workspace's handbook tree. A Page's content changes through `records`. */
@@ -123,6 +131,18 @@ export function createApp(dependencies: AppDependencies): Hono {
     oauthRoutes({ ...sessionChecks, oauthConnections: dependencies.oauthConnections, oauth: dependencies.auth.oauth, publicOrigin: dependencies.publicOrigin }),
   )
   app.route('/', adminRoutes({ ...sessionChecks, admin: dependencies.admin, publicOrigin: dependencies.publicOrigin }))
+  // Before the record routes, whose paths include these: the attachment group's
+  // middleware then wraps theirs, so its Cache-Control is the one sent.
+  app.route(
+    '/',
+    attachmentRoutes({
+      ...sessionChecks,
+      attachments: dependencies.attachments,
+      maxBytes: dependencies.attachmentMaxBytes,
+      publicOrigin: dependencies.publicOrigin,
+      ...(dependencies.attachmentUploadReadTimeoutMs === undefined ? {} : { uploadReadTimeoutMs: dependencies.attachmentUploadReadTimeoutMs }),
+    }),
+  )
   app.route(
     '/',
     recordRoutes({ ...sessionChecks, records: dependencies.records, registry: dependencies.recordTypes, publicOrigin: dependencies.publicOrigin }),
@@ -154,6 +174,7 @@ export function createApp(dependencies: AppDependencies): Hono {
         records: dependencies.records,
         links: dependencies.links,
         search: dependencies.search,
+        attachments: dependencies.attachments,
       }),
       publicOrigin: dependencies.publicOrigin,
       requestTimeoutMs: MCP_REQUEST_TIMEOUT_MS,

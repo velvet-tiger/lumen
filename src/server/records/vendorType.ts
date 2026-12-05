@@ -20,9 +20,8 @@ import { webAddressSchema } from './webAddress.ts'
  * top-level fields and lists of rows only. Their titles say which group
  * each belongs to.
  *
- * TODO(VEL-530): documents (contract, DPA, SOC 2 report, quotes) are
- * attachments, which are not built yet. They will attach to the record, not
- * sit in these fields.
+ * Documents (contract, DPA, SOC 2 report, quotes) are attachments on the
+ * record (VEL-530, ADR-0023), not fields here.
  * The vendor's Company in Kelpie (VEL-559) will be a Kelpie reference on the
  * record (VEL-557), not a field here.
  */

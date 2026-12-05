@@ -6,6 +6,12 @@
  */
 export { apiKeyTable, API_KEY_ROLES, API_KEY_LAST_FOUR_LENGTH } from './apiKeys.ts'
 export type { ApiKeyRole } from './apiKeys.ts'
+export {
+  attachment,
+  ATTACHMENT_ACTOR_KINDS,
+  ATTACHMENT_CONTENT_TYPE_MAX_CHARACTERS,
+  ATTACHMENT_FILE_NAME_MAX_CHARACTERS,
+} from './attachments.ts'
 export { AUDIT_ACTOR_KINDS, AUDIT_SURFACES, auditEntry } from './audit.ts'
 export { account, invitation, session, user, verification } from './auth.ts'
 export { IDEMPOTENCY_KEY_MAX_CHARACTERS, IDEMPOTENT_OPERATIONS, idempotencyKey } from './idempotencyKeys.ts'

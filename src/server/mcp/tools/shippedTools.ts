@@ -1,4 +1,5 @@
 import type { RecordTypeRegistry } from '../../records/recordTypes.ts'
+import type { AttachmentService } from '../../services/attachments.ts'
 import type { LinkService } from '../../services/links.ts'
 import type { RecordService } from '../../services/records.ts'
 import type { SearchService } from '../../services/search.ts'
@@ -25,6 +26,7 @@ export interface ShippedToolServices {
   readonly records: Pick<RecordService, 'get' | 'list' | 'ownerNames' | 'listRevisions' | 'createIdempotent' | 'update' | 'archive'>
   readonly links: Pick<LinkService, 'listForRecord' | 'create' | 'remove' | 'listChanges'>
   readonly search: Pick<SearchService, 'search'>
+  readonly attachments: Pick<AttachmentService, 'list'>
 }
 
 /** Every tool `/mcp` offers. Add a new tool here. */
@@ -34,7 +36,7 @@ export function shippedMcpTools(services: ShippedToolServices): readonly McpTool
     typesListTool(services.registry),
     typeDescribeTool(services.registry),
     recordsListTool(services.registry, services.records),
-    recordGetTool(services.records, services.links),
+    recordGetTool(services.records, services.links, services.attachments),
     recordHistoryTool(services.records),
     recordLinkHistoryTool(services.links),
     searchTool(services.registry, services.search, services.workspaces),

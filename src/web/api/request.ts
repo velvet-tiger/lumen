@@ -19,6 +19,8 @@ export interface ApiRequest {
   readonly method: 'GET' | 'POST' | 'PUT' | 'PATCH' | 'DELETE'
   readonly url: string
   readonly body?: object
+  /** A multipart body, such as a file upload. The browser sets its content type. Not with `body`. */
+  readonly form?: FormData
   /** Extra headers, such as `If-Match`. */
   readonly headers?: Readonly<Record<string, string>>
   readonly signal?: AbortSignal
@@ -49,6 +51,10 @@ async function readJson(response: Response): Promise<unknown> {
  * route that answers 204 with none.
  */
 export async function callApi<Value>(request: ApiRequest, schema: z.ZodType<Value> | null): Promise<ApiResult<Value | null>> {
+  if (request.body !== undefined && request.form !== undefined) {
+    throw new ApiRequestError(`${request.method} ${request.url}: a request takes a JSON body or a form, not both.`)
+  }
+
   const response = await fetch(request.url, {
     method: request.method,
     credentials: 'same-origin',
@@ -58,6 +64,7 @@ export async function callApi<Value>(request: ApiRequest, schema: z.ZodType<Valu
       ...(request.body === undefined ? {} : { 'content-type': 'application/json' }),
     },
     ...(request.body === undefined ? {} : { body: JSON.stringify(request.body) }),
+    ...(request.form === undefined ? {} : { body: request.form }),
     ...(request.signal === undefined ? {} : { signal: request.signal }),
   })
 

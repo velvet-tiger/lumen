@@ -4,6 +4,7 @@ import { serverInstance } from '../../../instance/server/settings.ts'
 import { REVISION_SOURCE_MAX_CHARACTERS, REVISION_SOURCES_MAX } from '../../records/provenance.ts'
 import type { RecordIssue } from '../../records/recordRules.ts'
 import type { RecordTypeRegistry } from '../../records/recordTypes.ts'
+import type { AttachmentRefusal } from '../../services/attachments.ts'
 import type { LinkEndView, LinkRefusal, LinkView, RecordLinks } from '../../services/links.ts'
 import { RECORD_TITLE_MAX_CHARACTERS } from '../../services/records.ts'
 import type { RecordRefusal, RecordTagView } from '../../services/records.ts'
@@ -28,8 +29,8 @@ export function typeNames(registry: RecordTypeRegistry): string {
   return registry.types.map((type) => type.name).join(', ')
 }
 
-/** A refusal from the record or link service. */
-export type ServiceRefusal = RecordRefusal | LinkRefusal
+/** A refusal from the record, link or attachment service. */
+export type ServiceRefusal = RecordRefusal | LinkRefusal | AttachmentRefusal
 
 /** Words for the refusals an agent can act on. Any other refusal is sent as its code. */
 const REFUSAL_WORDS: Readonly<Partial<Record<ServiceRefusal, string>>> = {

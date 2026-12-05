@@ -5,6 +5,7 @@ import { afterAll, beforeAll, describe, expect, it } from 'vitest'
 import { z } from 'zod'
 
 import { RECORD_TYPES } from '../../records/registry.ts'
+import { createAttachmentService } from '../../services/attachments.ts'
 import { createLinkService } from '../../services/links.ts'
 import type { LinkService } from '../../services/links.ts'
 import { createRecordService } from '../../services/records.ts'
@@ -20,6 +21,7 @@ import { addMembership, createTestWorkspace, ensureDirectoryWorkspace } from '..
 import type { TestWorkspace } from '../../testing/workspaces.ts'
 import type { WorkspaceRole } from '../../workspaceRole.ts'
 import { MCP_PATH } from '../mcpRoutes.ts'
+import { createMemoryObjectStore } from '../../storage/memoryObjectStore.ts'
 import { UNKNOWN_WORKSPACE_MESSAGE } from '../workspaceArgument.ts'
 
 /**
@@ -545,6 +547,34 @@ describe('record_get (VEL-544)', () => {
     const got = getAnswerSchema.parse(await answer(w.app, w.viewerKey, 'record_get', { workspace_id: w.home.id, record_id: hosted.id }))
     expect(got).toMatchObject({ id: hosted.id, archived: true, revision: 2 })
     expect(got.links.map((group) => group.label)).toEqual(['Owner'])
+  })
+
+  it('lists the record’s attachments as metadata, never their bytes or storage keys (VEL-530)', async () => {
+    const w = await world('mcpread-attachments')
+    const hosted = await createIn(w.person, w.home, vendor(w, 'Acme Hosting'))
+    const store = createMemoryObjectStore()
+    const attachments = createAttachmentService({ db: database.db, registry: RECORD_TYPES, store, maxBytes: 1_048_576, logger: silentLogger, now: () => new Date() })
+    const bytes = new TextEncoder().encode('%PDF-1.7 contract bytes')
+    const uploaded = okValue(await attachments.upload(w.person, w.home.slug, hosted.id, { fileName: 'contract.pdf', contentType: 'application/pdf', bytes }))
+
+    const text = await answerText(w.app, w.viewerKey, 'record_get', { workspace_id: w.home.id, record_id: hosted.id })
+    const got = z
+      .object({ attachments: z.array(z.record(z.string(), z.unknown())), attachments_truncated: z.boolean() })
+      .parse(JSON.parse(text))
+
+    expect(got.attachments).toEqual([
+      { id: uploaded.id, file_name: 'contract.pdf', content_type: 'application/pdf', size_bytes: bytes.byteLength, created_at: uploaded.createdAt.toISOString() },
+    ])
+    expect(got.attachments_truncated).toBe(false)
+    expect(text).not.toContain('contract bytes')
+    expect(text).not.toContain('attachments/')
+  })
+
+  it('answers an empty attachment list for a record with none (VEL-530)', async () => {
+    const w = await world('mcpread-noattachments')
+    const hosted = await createIn(w.person, w.home, vendor(w, 'Acme Hosting'))
+
+    expect(await answer(w.app, w.viewerKey, 'record_get', { workspace_id: w.home.id, record_id: hosted.id })).toMatchObject({ attachments: [], attachments_truncated: false })
   })
 })
 

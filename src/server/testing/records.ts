@@ -12,10 +12,14 @@ import { PERSON_PICKER } from '../records/fieldWidgets.ts'
 import { createRecordTypeRegistry, PERSON_RECORD_TYPE } from '../records/recordTypes.ts'
 import type { RecordTypeDefinition } from '../records/recordTypes.ts'
 import { storableDateSchema } from '../records/textRules.ts'
+import { createAttachmentService } from '../services/attachments.ts'
+import type { AttachmentService } from '../services/attachments.ts'
 import { createLinkService } from '../services/links.ts'
 import type { LinkService } from '../services/links.ts'
 import { createRecordService } from '../services/records.ts'
 import type { CreateRecordInput, RecordCaller, RecordService, RecordView } from '../services/records.ts'
+import { createMemoryObjectStore } from '../storage/memoryObjectStore.ts'
+import type { ObjectStore } from '../storage/objectStore.ts'
 import type { WorkspaceRole } from '../workspaceRole.ts'
 import { uniqueEmail } from './auth.ts'
 import { silentLogger } from './logger.ts'
@@ -60,6 +64,7 @@ export const TEST_PERSON_TYPE: RecordTypeDefinition = {
   hasClassification: false,
   ownerRequired: false,
   links: [],
+  acceptsAttachments: false,
 }
 
 /**
@@ -115,6 +120,11 @@ export function testRecordService(db: Database, now: () => Date = () => new Date
 /** The link service over the test types, with the real clock unless `now` is given. */
 export function testLinkService(db: Database, now: () => Date = () => new Date()): LinkService {
   return createLinkService({ db, registry: testRecordTypes, logger: silentLogger, now })
+}
+
+/** The attachment service over the test types, on a memory store unless a test passes one. Files up to 1 MiB. */
+export function testAttachmentService(db: Database, store: ObjectStore = createMemoryObjectStore()): AttachmentService {
+  return createAttachmentService({ db, registry: testRecordTypes, store, maxBytes: 1_048_576, logger: silentLogger, now: () => new Date() })
 }
 
 /**

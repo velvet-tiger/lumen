@@ -15,6 +15,7 @@ import { Button } from '../components/ui/button.tsx'
 import { buttonVariants } from '../components/ui/button-variants.ts'
 import type { Workspace } from '../session/session.ts'
 import type { Section } from '../shell/sections.ts'
+import { AttachmentsPanel } from './AttachmentsPanel.tsx'
 import { FieldValue } from './FieldValue.tsx'
 import { Markdown } from './Markdown.tsx'
 import { HistoryPanel } from './HistoryPanel.tsx'
@@ -37,7 +38,7 @@ interface DetailProps {
 
 /**
  * One record of any type: the markdown body in the middle, its fields on the
- * side, and links and history below. Editors and owners can revert to an
+ * side, and links, attachments and history below. Editors and owners can revert to an
  * earlier revision from the history. The owner reads from the owner
  * candidates, or from the record's owner link when the candidates leave the
  * owner out, as they do an archived Person. Editors and owners can edit, archive
@@ -215,7 +216,7 @@ function RecordDetail({
     <>
       <div className="grid gap-6 lg:grid-cols-[minmax(0,1fr)_18rem]">
         <section aria-label="Body" className="min-w-0 rounded-lg border border-border bg-surface p-5">
-          {record.body.trim() === '' ? <p className="text-ink-muted">No body yet.</p> : <Markdown source={record.body} />}
+          {record.body.trim() === '' ? <p className="text-ink-muted">No body yet.</p> : <Markdown source={record.body} shown={{ workspaceSlug: workspace.slug, recordId: record.id }} />}
         </section>
         <section aria-labelledby="fields-heading" className="flex flex-col gap-3">
           <h2 id="fields-heading" className="sr-only">
@@ -253,6 +254,7 @@ function RecordDetail({
         links={links.state}
         onChanged={onLinksChanged}
       />
+      <AttachmentsPanel workspaceSlug={workspace.slug} record={record} writable={writable} acceptsUploads={type.described.type.acceptsAttachments} />
       <HistoryPanel
         workspaceSlug={workspace.slug}
         record={record}

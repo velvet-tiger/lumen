@@ -26,6 +26,8 @@ import { RECORD_TYPES } from '../records/registry.ts'
 import { createApiKeyService } from '../services/apiKeys.ts'
 import { createAuditService } from '../services/audit.ts'
 import type { ApiKeyService } from '../services/apiKeys.ts'
+import { createAttachmentService } from '../services/attachments.ts'
+import type { AttachmentService } from '../services/attachments.ts'
 import type { AuditService } from '../services/audit.ts'
 import { createPlatformAdminService } from '../services/platformAdmin.ts'
 import type { PlatformAdminService } from '../services/platformAdmin.ts'
@@ -45,6 +47,8 @@ import { createTagService } from '../services/tags.ts'
 import type { TagService } from '../services/tags.ts'
 import { createWorkspaceService } from '../services/workspaces.ts'
 import type { WorkspaceService } from '../services/workspaces.ts'
+import { createMemoryObjectStore } from '../storage/memoryObjectStore.ts'
+import type { ObjectStore } from '../storage/objectStore.ts'
 import { silentLogger } from './logger.ts'
 
 /**
@@ -236,9 +240,11 @@ export function createTestApp(
   rateLimits: RateLimiting = noRateLimits,
   /** The link service's clock, for a test of the order of link changes. */
   linkClock: () => Date = () => new Date(),
+  attachmentOptions: TestAppAttachments = {},
 ): Hono {
   const auth = createTestAuth(db, logger, config)
   const records = createRecordService({ db, registry: recordTypes, logger, now: () => new Date() })
+  const attachmentMaxBytes = attachmentOptions.maxBytes ?? TEST_ATTACHMENT_MAX_BYTES
 
   return createApp({
     logger,
@@ -262,6 +268,16 @@ export function createTestApp(
     oauthConnections: testOAuthConnectionService(db, config, auth),
     tags: createTagService({ db, registry: recordTypes, logger, now: () => new Date() }),
     handbook: createHandbookService({ db, registry: recordTypes, logger, now: () => new Date() }),
+    attachments: createAttachmentService({
+      db,
+      registry: recordTypes,
+      store: attachmentOptions.store ?? createMemoryObjectStore(),
+      maxBytes: attachmentMaxBytes,
+      logger,
+      now: () => new Date(),
+    }),
+    attachmentMaxBytes,
+    ...(attachmentOptions.uploadReadTimeoutMs === undefined ? {} : { attachmentUploadReadTimeoutMs: attachmentOptions.uploadReadTimeoutMs }),
     ...instanceRail,
     rateLimits,
     publicOrigin: config.url,
@@ -488,6 +504,27 @@ export const noApiKeys: ApiKeyService = {
 export const noRateLimits: RateLimiting = {
   limiter: { take: () => ({ kind: 'allowed' }) },
   recordExceeded: () => Promise.reject(new Error('noRateLimits: nothing is ever over its limit, so nothing can be recorded')),
+}
+
+/** An attachment service for tests that never reach a record: every call is not_found. */
+export const noAttachments: AttachmentService = {
+  list: () => Promise.resolve(notFound),
+  checkUpload: () => Promise.resolve(notFound),
+  upload: () => Promise.resolve(notFound),
+  download: () => Promise.resolve(notFound),
+  remove: () => Promise.resolve(notFound),
+}
+
+/** The attachment size limit the test app uses unless a test passes another: 1 MiB, so a test of the limit sends little. */
+export const TEST_ATTACHMENT_MAX_BYTES = 1_048_576
+
+/** What a test may change about the test app's attachments. */
+export interface TestAppAttachments {
+  /** Defaults to an empty memory store. Pass one to read or break what is stored. */
+  readonly store?: ObjectStore
+  readonly maxBytes?: number
+  /** How long an upload's body may take to arrive. Left out: the route's default. */
+  readonly uploadReadTimeoutMs?: number
 }
 
 /** A handbook service for tests that never reach a page: every call is not_found. */

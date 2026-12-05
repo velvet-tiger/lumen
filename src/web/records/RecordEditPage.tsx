@@ -1,5 +1,5 @@
 import { useState } from 'react'
-import type { FormEvent } from 'react'
+import type { ClipboardEvent, DragEvent, FormEvent } from 'react'
 import { useNavigate, useSearchParams } from 'react-router'
 
 import { messageOf } from '../api/request.ts'
@@ -17,6 +17,8 @@ import { Label } from '../components/ui/label.tsx'
 import { Select } from '../components/ui/select.tsx'
 import type { Workspace } from '../session/session.ts'
 import type { Section } from '../shell/sections.ts'
+import { attachmentPath, fetchAttachments, sendAttachmentChange, uploadAttachment } from './attachmentApi.ts'
+import { formatBytes, imageMarkdown, insertText, isPastableImage } from './attachmentMarkdown.ts'
 import { FieldInput } from './FieldInputs.tsx'
 import type { FieldProblems } from './FieldInputs.tsx'
 import { fieldsFromValues, formFieldPath, itemsOf, rowsOf, sentRowIndexes, valuesFromFields } from './fieldControls.ts'
@@ -27,7 +29,7 @@ import { actorLabel, surfaceLabel } from './historyLabels.ts'
 import { createRecord, fetchRecord, fetchRevisions, updateRecord } from './recordApi.ts'
 import type { LumenRecord, OwnerCandidate, RecordDraft, RecordIssue, WriteResult } from './recordApi.ts'
 import { classificationLabel, editorOnlyStatusLabel, formatTime, statusLabel } from './recordLabels.ts'
-import { recordRefusalMessage } from './recordMessages.ts'
+import { attachmentRefusalMessage, recordRefusalMessage } from './recordMessages.ts'
 import { PAGE_TYPE_NAME, recordPath } from './recordSections.ts'
 import type { LoadedType } from './useRecordType.ts'
 import { canWriteIn, ownerName, useOwnerCandidates, useRecordType, useWorkspaceTags } from './useRecordType.ts'
@@ -505,7 +507,22 @@ function RecordForm({ workspace, section, type, candidates, tags, base: initialB
         />
       ))}
 
-      <BodyEditor body={form.body} required={bodyRequired} tab={tab} onTab={setTab} onChange={(next) => set({ body: next })} problems={messagesFor(issues, 'body')} />
+      <BodyEditor
+        body={form.body}
+        required={bodyRequired}
+        tab={tab}
+        onTab={setTab}
+        onChange={(next) => set({ body: next })}
+        onInsert={(insert) => setForm((previous) => ({ ...previous, body: insert(previous.body) }))}
+        images={
+          !type.described.type.acceptsAttachments
+            ? { kind: 'none' }
+            : base === null
+              ? { kind: 'after_save' }
+              : { kind: 'record', target: { workspaceSlug: workspace.slug, recordId: base.id } }
+        }
+        problems={messagesFor(issues, 'body')}
+      />
 
       <ChangeNotes summary={form.summary} sources={form.sources} issues={issues} onChange={set} />
 
@@ -613,9 +630,32 @@ function TagPicker({
   )
 }
 
+/** The saved record a pasted or dropped image is attached to. */
+interface AttachTarget {
+  readonly workspaceSlug: string
+  readonly recordId: string
+}
+
 /**
- * The markdown body, with a preview. Pasting images is not built.
- * TODO(VEL-530): paste-to-upload images once attachments exist.
+ * What pasting an image into the body does: upload it to the saved record,
+ * say to save first, or nothing, for a type that takes no attachments.
+ */
+type BodyImages = { readonly kind: 'record'; readonly target: AttachTarget } | { readonly kind: 'after_save' } | { readonly kind: 'none' }
+
+/** What the body editor says about images: nothing, an upload under way, or why one failed. */
+type ImageStatus = { readonly kind: 'idle' } | { readonly kind: 'uploading'; readonly count: number } | { readonly kind: 'failed'; readonly message: string }
+
+/** Said when an image is pasted into a record that is not saved yet: it has nowhere to be stored. */
+const SAVE_BEFORE_IMAGES = 'Save the record first. Then edit it to paste or drop images into the body.'
+
+const NO_LIMIT_READ = { kind: 'ok', status: 200, value: null } as const
+
+/**
+ * The markdown body, with a preview. On a saved record whose type takes
+ * attachments, pasting or dropping a PNG, JPEG, GIF or WebP image uploads it
+ * (VEL-530) and puts `![name](path)` where the cursor was. The text is
+ * read-only until the upload ends, so that place cannot move. A record being
+ * created has nowhere to store an image yet, so the editor says to save first.
  */
 function BodyEditor({
   body,
@@ -623,6 +663,8 @@ function BodyEditor({
   tab,
   onTab,
   onChange,
+  onInsert,
+  images,
   problems,
 }: {
   readonly body: string
@@ -631,8 +673,79 @@ function BodyEditor({
   readonly tab: 'write' | 'preview'
   readonly onTab: (tab: 'write' | 'preview') => void
   readonly onChange: (body: string) => void
+  /** Changes the body as it is when an upload finishes. */
+  readonly onInsert: (insert: (body: string) => string) => void
+  readonly images: BodyImages
   readonly problems: readonly string[]
 }) {
+  const [imageStatus, setImageStatus] = useState<ImageStatus>({ kind: 'idle' })
+  const target = images.kind === 'record' ? images.target : null
+  // The size limit, so an image too large is refused before it is sent.
+  const limitRead = useApiRead(
+    (signal) => (target === null ? Promise.resolve(NO_LIMIT_READ) : fetchAttachments(target.workspaceSlug, target.recordId, signal)),
+    target === null ? 'no-attachments' : `${target.workspaceSlug}:${target.recordId}:attachments`,
+  ).state
+  const maxBytes = limitRead.kind === 'loaded' && limitRead.value !== null ? limitRead.value.maxBytes : null
+  const uploading = imageStatus.kind === 'uploading'
+
+  const attachImages = async (into: AttachTarget, files: readonly File[], start: number, end: number): Promise<void> => {
+    const limit = maxBytes === null ? null : formatBytes(maxBytes)
+    const tooLarge = maxBytes === null ? undefined : files.find((file) => file.size > maxBytes)
+
+    if (tooLarge !== undefined) {
+      setImageStatus({ kind: 'failed', message: `${tooLarge.name}: ${attachmentRefusalMessage('too_large', limit)}` })
+      return
+    }
+
+    setImageStatus({ kind: 'uploading', count: files.length })
+    const inserted: string[] = []
+    let failure: string | null = null
+
+    // One at a time, in order, so the images land in the order they were pasted.
+    for (const file of files) {
+      const outcome = await sendAttachmentChange(() => uploadAttachment(into.workspaceSlug, into.recordId, file), limit)
+
+      if (outcome.kind === 'failed') {
+        failure = `${file.name}: ${outcome.message}`
+        break
+      }
+
+      inserted.push(imageMarkdown(outcome.value.fileName, attachmentPath(into.workspaceSlug, into.recordId, outcome.value.id)))
+    }
+
+    // The text was read-only throughout, so the selection still points where the paste was.
+    if (inserted.length > 0) {
+      onInsert((current) => insertText(current, start, end, inserted.join('\n')).text)
+    }
+
+    setImageStatus(failure === null ? { kind: 'idle' } : { kind: 'failed', message: failure })
+  }
+
+  const takeImages = (files: FileList, textarea: HTMLTextAreaElement, event: { preventDefault: () => void }): void => {
+    const pasted = [...files].filter(isPastableImage)
+
+    // Anything else, such as text or a PDF, is left to the browser. PDFs go in the Attachments panel.
+    if (pasted.length === 0 || images.kind === 'none') {
+      return
+    }
+
+    event.preventDefault()
+
+    if (uploading) {
+      return
+    }
+
+    if (images.kind === 'after_save') {
+      setImageStatus({ kind: 'failed', message: SAVE_BEFORE_IMAGES })
+      return
+    }
+
+    void attachImages(images.target, pasted, textarea.selectionStart, textarea.selectionEnd)
+  }
+
+  const onPaste = (event: ClipboardEvent<HTMLTextAreaElement>): void => takeImages(event.clipboardData.files, event.currentTarget, event)
+  const onDrop = (event: DragEvent<HTMLTextAreaElement>): void => takeImages(event.dataTransfer.files, event.currentTarget, event)
+
   return (
     <div className="flex flex-col gap-2">
       <div className="flex items-center justify-between">
@@ -661,16 +774,37 @@ function BodyEditor({
           aria-required={required}
           className={TEXTAREA_CLASS}
           value={body}
+          readOnly={uploading}
+          aria-busy={uploading}
           onChange={(event) => onChange(event.target.value)}
+          onPaste={onPaste}
+          onDrop={onDrop}
           {...(problems.length === 0 ? {} : { 'aria-invalid': true, 'aria-describedby': 'problem-body' })}
         />
       ) : (
         <div role="tabpanel" aria-label="Preview" className="min-h-64 rounded-md border border-border p-3">
-          {body.trim() === '' ? <p className="text-ink-muted">Nothing to preview.</p> : <Markdown source={body} />}
+          {body.trim() === '' ? <p className="text-ink-muted">Nothing to preview.</p> : <Markdown source={body} shown={target} />}
         </div>
       )}
       <InputProblems id="problem-body" messages={problems} />
-      <span className="text-sm text-ink-muted">{required ? 'Required. ' : ''}Markdown. Pasting images is not built yet.</span>
+      {imageStatus.kind === 'uploading' ? (
+        <span role="status" className="text-sm text-ink-muted">
+          {imageStatus.count === 1 ? 'Uploading the image…' : `Uploading ${imageStatus.count} images…`}
+        </span>
+      ) : null}
+      {imageStatus.kind === 'failed' ? (
+        <span role="alert" className="text-sm text-danger">
+          {imageStatus.message}
+        </span>
+      ) : null}
+      <span className="text-sm text-ink-muted">
+        {required ? 'Required. ' : ''}Markdown.{' '}
+        {images.kind === 'after_save'
+          ? 'You can paste or drop images once the record is saved.'
+          : images.kind === 'record'
+            ? 'Paste or drop a PNG, JPEG, GIF or WebP image to attach it here.'
+            : ''}
+      </span>
     </div>
   )
 }
@@ -764,7 +898,7 @@ function ConflictDialog({
               ))}
             </dl>
             <section aria-label="Newer body" className="rounded-md border border-border p-3">
-              {newer.body.trim() === '' ? <p className="text-ink-muted">No body.</p> : <Markdown source={newer.body} />}
+              {newer.body.trim() === '' ? <p className="text-ink-muted">No body.</p> : <Markdown source={newer.body} shown={{ workspaceSlug, recordId: newer.id }} />}
             </section>
           </div>
           <DialogFooter>

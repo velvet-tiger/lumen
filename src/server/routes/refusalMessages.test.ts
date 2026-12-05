@@ -4,7 +4,9 @@ import { describe, expect, it } from 'vitest'
 // pure TypeScript with no browser imports, so it loads in Node.
 import { KNOWN_REFUSAL_CODES, refusalMessage } from '../../web/api/refusalMessages.ts'
 import {
+  attachmentRefusalMessage,
   handbookRefusalMessage,
+  KNOWN_ATTACHMENT_REFUSAL_CODES,
   KNOWN_HANDBOOK_REFUSAL_CODES,
   KNOWN_LINK_REFUSAL_CODES,
   KNOWN_RECORD_REFUSAL_CODES,
@@ -13,6 +15,7 @@ import {
 } from '../../web/records/recordMessages.ts'
 import { KNOWN_SEARCH_REFUSAL_CODES, searchRefusalMessage } from '../../web/search/searchMessages.ts'
 import { ADMIN_REFUSAL_STATUSES } from './admin.ts'
+import { ATTACHMENT_REFUSAL_STATUSES, ATTACHMENT_ROUTE_ERRORS } from './attachments.ts'
 import { HANDBOOK_REFUSAL_STATUSES, HANDBOOK_ROUTE_ERRORS } from './handbook.ts'
 import { LINK_REFUSAL_STATUSES, LINK_ROUTE_ERRORS } from './links.ts'
 import { RECORD_REFUSAL_STATUSES, RECORD_ROUTE_ERRORS } from './records.ts'
@@ -65,6 +68,12 @@ describe('refusal messages in the UI', () => {
 
     expect([...KNOWN_HANDBOOK_REFUSAL_CODES, ...KNOWN_RECORD_REFUSAL_CODES]).toEqual(expect.arrayContaining(codes))
     expect(codes.filter((code) => handbookRefusalMessage(code).includes('(Code:'))).toEqual([])
+  })
+
+  it('cover every refusal the attachment routes answer with, each in its own words (VEL-530)', () => {
+    expect(KNOWN_ATTACHMENT_REFUSAL_CODES).toEqual(expect.arrayContaining([...Object.keys(ATTACHMENT_REFUSAL_STATUSES), ...ATTACHMENT_ROUTE_ERRORS]))
+    expect(attachmentRefusalMessage('too_large', '25 MiB')).toBe('That file is larger than Lumen accepts. Attach a file of at most 25 MiB.')
+    expect(attachmentRefusalMessage('rate_limited', null)).toBe(refusalMessage('rate_limited'))
   })
 
   it('cover every refusal the search routes answer with, each in its own words', () => {

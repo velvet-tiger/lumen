@@ -18,6 +18,8 @@ make dev
 
 `make dev` refuses to start until `.env` has the sign-in settings. If your `.env` predates sign-in, copy the sign-in block from `.env.example` into it.
 
+Docker runs Postgres and SeaweedFS, a local S3-compatible store for attachments (ADR-0023). `make up`, which `make dev` and `make test` run first, starts both and writes their ports and the store's development keys into `.env.local`. The API and the worker refuse to start without the `S3_*` settings.
+
 ### Set up Google sign-in
 
 The placeholders in `.env.example` let the API start, but Google rejects them. To sign in locally:

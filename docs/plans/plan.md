@@ -186,7 +186,7 @@ The Handbook section opens on the tree. Editors and owners move a page by draggi
 | data handled | None, internal, personal information, health information. Feeds compliance (§5.6). It is the record's classification, so it is not a separate field |
 | data location | Countries or regions where the vendor stores or accesses our data. Needed for APP 8 |
 | due diligence | Status (not started, in review, approved, approved with conditions, rejected), risk rating (low, medium, high), last reviewed, next review, reviewer (Person). The next review is the record's review date (decision 43), every 12 months by default. Certifications held (ISO 27001, SOC 2, other) with expiry dates. DPA signed (yes/no, date). Breach notification terms. Sub-processors (text or links) |
-| documents | Attachments: contract, DPA, SOC 2 report, quotes. Not built: waits on attachments (VEL-530) |
+| documents | Attachments: contract, DPA, SOC 2 report, quotes. Attached to the record, not fields (VEL-530, §5.5) |
 | Kelpie company | KelpieRef to the vendor's Company in Kelpie. Contacts come from Kelpie Positions (§8) |
 
 Category is one of SaaS, infrastructure, professional services, clinical software or other. The vendor list opens soonest renewal first and shows the contracting entity and renewal date (decision 44). Ended vendors are left out of the list unless the person ticks "Show ended" or filters on that status (decision 46). The renewal date and the earliest certification expiry are indexed for the needs-attention view (VEL-539).
@@ -261,6 +261,8 @@ A `record_link` table (built, VEL-528, ADR-0008): from record, to record, link k
 ### 5.5 Attachments
 
 Files on a record (contracts, diagrams, exports). Stored in S3-compatible object storage, not on a Render disk. Size limit, virus scan later. Text is extracted from PDFs for search in a later phase.
+
+Built in VEL-530 (decisions 111 to 118, ADR-0023). Lumen serves every file itself with the record's permissions; the bucket stays private. Anyone who can see a record downloads its files; editors and owners add and remove them. Images pasted into a saved record's body are stored the same way. Still to do: the storage provider (with D4), a virus scan (VEL-574) and PDF text for search (VEL-573).
 
 ### 5.6 Compliance readiness
 
@@ -568,6 +570,15 @@ L1 and L2 can overlap: an early read-only MCP server helps seed content.
 | 108 | **Results rank by relevance, then the latest update, then id**, with an opaque cursor that is refused for another search (`invalid_cursor`). Pages are 20 by default on REST, 10 on MCP, and at most 50 (VEL-538, ADR-0022) |
 | 109 | **A snippet is plain-text segments, never HTML.** REST sends `{ text, match }` segments and the UI marks matches itself. MCP sends one string with each match in `**` (VEL-538, decision 86, ADR-0022) |
 | 110 | **The MCP `search` tool is global** and takes a workspace id as `workspace`, since `workspace_id` belongs to workspace-scoped tools. `GET /v1/search` and `GET /v1/search/suggest` take a session or an API key; an OAuth token gets 401 there (decision 92) (VEL-538, §7.2, §7.3, ADR-0022) |
+| 111 | **Attachments live in S3-compatible object storage, behind an `ObjectStore` interface.** The provider waits on the hosting decision (D4, VEL-511). Local development and the tests use SeaweedFS 4.56 in Docker, since MinIO no longer publishes community images (VEL-530, §5.5, ADR-0023) |
+| 112 | **Lumen serves every file itself, with the record's permissions.** The bucket stays private and no presigned URL is issued. Anyone who can see the record lists and downloads its files; editors and owners upload and remove them; an archived record's files do not change until it is restored. A file the caller cannot reach answers `not_found` (VEL-530, ADR-0023) |
+| 113 | **Only PNG, JPEG, GIF and WebP images open in the browser.** Every other file, SVG included, downloads as `application/octet-stream` with `Content-Disposition: attachment`. Every download says `nosniff`, a sandboxing CSP and `private, no-store` (VEL-530, ADR-0023) |
+| 114 | **A file may be at most `ATTACHMENT_MAX_BYTES`, 25 MiB by default, at most 100 MiB.** The web service holds an upload in memory while it stores it. It checks the record and the caller's role before it reads a body, takes at most 4 uploads at once and 2 per credential (429 `uploads_busy` and `too_many_uploads`), and gives a body 60 seconds to arrive (408 `upload_timeout`). The 25 MiB default is a proposal to confirm (VEL-530, ADR-0023) |
+| 115 | **Upload and remove write `attachment.uploaded` and `attachment.deleted` audit entries in the same transaction as the row.** An entry names the record, size and content type, never the file name, as with a record's title. Attachments are not part of revisions (VEL-530, ADR-0004, ADR-0013, ADR-0023) |
+| 116 | **A daily job removes objects no row names**, once they are an hour old: those of hard-deleted records, and any a failed delete left behind (VEL-530, ADR-0023) |
+| 117 | **The record body loads only images attached to the record being shown**, at that record's own attachment path in Lumen. Every other image, another record's included, stays text naming its address. Pasting or dropping an image uploads it only on a saved record; the create form says to save first (VEL-530, ADR-0023) |
+| 118 | **MCP shows attachment metadata in `record_get` only**: id, file name, content type, size and upload time. No MCP tool reads or adds a file yet (VEL-530, decision 86, ADR-0023) |
+| 119 | **A type can refuse attachments** (`acceptsAttachments: false` in the type registry). Person does, so no file about a person, such as HR material, lands in Lumen. An upload there is refused `attachments_not_accepted`, and the UI shows no upload control (VEL-530, ADR-0023) |
 
 ### To decide
 

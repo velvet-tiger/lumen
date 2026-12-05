@@ -17,6 +17,7 @@ import { CREDENTIAL_RATE_LIMITS, createCredentialLimiter } from './rateLimit/cre
 import { databaseRateLimitRecorder } from './rateLimit/rateLimitRefusal.ts'
 import { RECORD_TYPES } from './records/registry.ts'
 import { createApiKeyService } from './services/apiKeys.ts'
+import { createAttachmentService } from './services/attachments.ts'
 import { createAuditService } from './services/audit.ts'
 import { createPlatformAdminService } from './services/platformAdmin.ts'
 import { createHandbookService } from './services/handbook.ts'
@@ -28,6 +29,7 @@ import { postgresSearchIndex } from './search/postgresSearchIndex.ts'
 import { createTagService } from './services/tags.ts'
 import { createWorkspaceService } from './services/workspaces.ts'
 import { onShutdown } from './shutdown.ts'
+import { createS3ObjectStore } from './storage/s3ObjectStore.ts'
 import { WebBundleError } from './webBundle.ts'
 
 /** Where `npm run build` puts the UI. */
@@ -89,6 +91,15 @@ function main(): void {
       now,
       logger,
     }),
+    attachments: createAttachmentService({
+      db: connection.db,
+      registry: RECORD_TYPES,
+      store: createS3ObjectStore(config.storage),
+      maxBytes: config.attachments.maxBytes,
+      logger,
+      now,
+    }),
+    attachmentMaxBytes: config.attachments.maxBytes,
     tags: createTagService({ db: connection.db, registry: RECORD_TYPES, logger, now }),
     handbook: createHandbookService({ db: connection.db, registry: RECORD_TYPES, logger, now }),
     sections: serverInstanceContract.sections,

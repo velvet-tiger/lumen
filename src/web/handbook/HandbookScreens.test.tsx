@@ -48,6 +48,7 @@ const pageType = {
     hiddenStatuses: [],
     editorOnlyStatuses: ['draft'],
     bodyRequired: true,
+    acceptsAttachments: true,
     fieldsSchema: {
       type: 'object',
       properties: { kind: { type: 'string', enum: ['policy', 'guide'], title: 'Kind' } },

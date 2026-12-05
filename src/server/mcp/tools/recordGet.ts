@@ -1,6 +1,7 @@
 import { z } from 'zod'
 
 import type { Caller } from '../../actor.ts'
+import type { AttachmentService, RecordAttachments } from '../../services/attachments.ts'
 import type { LinkService, RecordLinks } from '../../services/links.ts'
 import type { RecordService, RecordView } from '../../services/records.ts'
 import { defineMcpTool } from '../mcpServer.ts'
@@ -12,6 +13,9 @@ import { linkGroups, ownerAnswer, refusalText, tagNames } from './recordAnswers.
  * record and link services. A link's far end in a workspace the credential
  * cannot reach comes back restricted: its workspace and, for a current
  * Person, the name. Never its title (ADR-0008).
+ *
+ * It also lists the record's attachments, as metadata only (VEL-530,
+ * ADR-0023). No MCP tool uploads or downloads a file yet.
  */
 
 const RECORD_GET_TOOL = 'record_get'
@@ -92,13 +96,31 @@ export async function writtenRecordAnswer(services: RecordAnswerServices, caller
   return { ...envelopeAnswerOf(view, ownerNames), links: null, links_truncated: null, links_unavailable: true }
 }
 
-export function recordGetTool(records: Pick<RecordService, 'get' | 'ownerNames'>, links: Pick<LinkService, 'listForRecord'>): McpTool {
+/** One attachment as record_get shows it: what the file is, never its bytes or where they are stored. */
+function attachmentsAnswerOf(listed: RecordAttachments) {
+  return {
+    attachments: listed.attachments.map((attachment) => ({
+      id: attachment.id,
+      file_name: attachment.fileName,
+      content_type: attachment.contentType,
+      size_bytes: attachment.sizeBytes,
+      created_at: attachment.createdAt.toISOString(),
+    })),
+    attachments_truncated: listed.truncated,
+  }
+}
+
+export function recordGetTool(
+  records: Pick<RecordService, 'get' | 'ownerNames'>,
+  links: Pick<LinkService, 'listForRecord'>,
+  attachments: Pick<AttachmentService, 'list'>,
+): McpTool {
   return defineMcpTool({
     name: RECORD_GET_TOOL,
     scope: 'workspace',
     title: 'Get a record',
     description:
-      'Gets one record: its envelope, typed fields, markdown body and links. Links are grouped by kind, label and direction (out from this record, in to it). A far end in a workspace this credential cannot reach is restricted: its workspace and, for a Person, the name, nothing more. A stored link whose source record this credential can read carries its link_id, which link_delete takes on that source. revision is the current revision. Next: record_history for who changed it and why, or record_get on a linked record with its workspace_id.',
+      'Gets one record: its envelope, typed fields, markdown body, links and attachments. Attachments are listed by id, file name, content type, size and upload time; their files cannot be read or added over MCP. Links are grouped by kind, label and direction (out from this record, in to it). A far end in a workspace this credential cannot reach is restricted: its workspace and, for a Person, the name, nothing more. A stored link whose source record this credential can read carries its link_id, which link_delete takes on that source. revision is the current revision. Next: record_history for who changed it and why, or record_get on a linked record with its workspace_id.',
     inputShape: { record_id: z.string().min(1).max(200).describe('The record’s id, from records_list or a link.') },
     readOnly: true,
     run: async ({ caller, workspace }, args) => {
@@ -108,7 +130,20 @@ export function recordGetTool(records: Pick<RecordService, 'get' | 'ownerNames'>
         return { kind: 'refused', message: refusalText(found.refusal, found.issues) }
       }
 
-      return recordAnswer({ records, links }, caller, workspace.slug, found.value)
+      const answer = await recordAnswer({ records, links }, caller, workspace.slug, found.value)
+
+      if (answer.kind === 'refused') {
+        return answer
+      }
+
+      // Refused only as the links were: the record went, or the caller's reach changed, since it was read.
+      const listed = await attachments.list(caller, workspace.slug, found.value.id)
+
+      if (listed.kind === 'refused') {
+        return { kind: 'refused', message: refusalText(listed.refusal, listed.issues) }
+      }
+
+      return { kind: 'ok', value: { ...answer.value, ...attachmentsAnswerOf(listed.value) } }
     },
   })
 }
