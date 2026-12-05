@@ -2,7 +2,7 @@
 title: Architectural decision records
 description: The log of decisions that shape Lumen's architecture.
 status: active
-updated: 2026-12-02
+updated: 2026-12-05
 type: Index
 ---
 
@@ -33,6 +33,7 @@ Write an ADR for a decision that shapes the architecture and would be costly to 
 | [0019](0019-oauth-for-mcp-on-the-better-auth-oauth-provider.md) | OAuth 2.1 for MCP clients on Better Auth's OAuth provider | Accepted | 2026-12-01 |
 | [0020](0020-lumen-as-a-starter-with-an-instance-folder.md) | Lumen as a starter, with each adopter's choices in an instance folder | Proposed | 2026-12-02 |
 | [0021](0021-removing-one-revisions-content.md) | Removing one revision's content, in place, with its audit entry in the same transaction | Accepted | 2026-12-05 |
+| [0022](0022-postgres-full-text-search-behind-a-search-index.md) | Postgres full-text search behind a search index interface | Accepted | 2026-12-05 |
 
 ## Expected next
 
