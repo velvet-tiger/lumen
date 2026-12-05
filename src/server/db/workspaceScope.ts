@@ -9,6 +9,7 @@ import { workspaceRoleSchema } from '../workspaceRole.ts'
 import type { DatabaseExecutor } from './connection.ts'
 import {
   API_KEY_ROLES,
+  attachment,
   auditEntry,
   apiKeyTable,
   idempotencyKey,
@@ -59,6 +60,11 @@ import type { ApiKeyRole, OAuthAccessLevel } from './schema/index.ts'
  * that sent it and the key itself, so a caller only ever reads their own
  * credential's rows. The record a replay answers with is then read through
  * the scope, so a key never shows a record the caller cannot reach.
+ *
+ * The attachment orphan sweep (`jobs/attachmentOrphanSweep.ts`, ADR-0023)
+ * reads every attachment's storage key, in every workspace, to tell which
+ * stored objects no row names. It is a job with no caller, and it reads keys
+ * only, never a file name or a record.
  */
 
 /**
@@ -82,6 +88,7 @@ export const WORKSPACE_OWNED_TABLES = [
   pageTree,
   recordRevision,
   recordLinkChange,
+  attachment,
   // Read by credential and key, never by workspace: a replay then reads its record through the caller's scope.
   idempotencyKey,
   // Read by connection, never by workspace: it narrows what a connection reaches (ADR-0019), in `grantWorkspaceRows`.

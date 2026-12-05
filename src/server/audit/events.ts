@@ -41,6 +41,7 @@ export const AUDIT_TARGET_TYPES = [
   'tag',
   'api_key',
   'oauth_connection',
+  'attachment',
 ] as const
 
 export type AuditTargetType = (typeof AUDIT_TARGET_TYPES)[number]
@@ -51,6 +52,11 @@ const email = z.string().min(1)
 export const SESSIONS_ENDED_REASONS = ['domain_not_allowed', 'not_invited', 'access_revoked'] as const
 
 const recordDetails = z.object({ type: z.string().min(1), revision: z.number().int().positive() }).strict()
+
+/** What an attachment entry holds: its record, and the file as uploaded. Flat, as every detail is. */
+const attachmentDetails = z
+  .object({ recordId: z.string().min(1), fileName: z.string().min(1), sizeBytes: z.number().int().nonnegative(), contentType: z.string().min(1) })
+  .strict()
 
 const linkDetails = z.object({ kind: z.string().min(1), sourceId: z.string().min(1), targetId: z.string().min(1) }).strict()
 
@@ -156,6 +162,13 @@ export const AUDIT_EVENTS = {
   // workspace, which the link belongs to. The target id names the link.
   'link.created': { target: 'record_link', details: linkDetails },
   'link.deleted': { target: 'record_link', details: linkDetails },
+
+  // Files on a record (VEL-530, ADR-0023). The target id names the
+  // attachment; `recordId` names its record. The entry is in the record's
+  // workspace. The file name is kept so a reader can tell which file went,
+  // after the row is gone. The bytes and the storage key are never here.
+  'attachment.uploaded': { target: 'attachment', details: attachmentDetails },
+  'attachment.deleted': { target: 'attachment', details: attachmentDetails },
 
   // A workspace's tags (VEL-529, ADR-0009). Nothing but the target id, which
   // names the tag: like a record's title, a tag's name is left out of the log.

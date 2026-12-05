@@ -301,3 +301,17 @@ describe('the search vector (migration 0030, VEL-538)', () => {
     expect(row?.size).toBeLessThan(1_048_576)
   })
 })
+
+describe('attachments (migration 0031, VEL-530)', () => {
+  it('keys each attachment to its record and workspace, cascading on delete, with a unique storage key', async () => {
+    const rows = await database.db.execute<{ conname: string; definition: string }>(
+      sql`select conname, pg_get_constraintdef(oid) as definition from pg_constraint where conrelid = 'attachment'::regclass order by conname`,
+    )
+    const byName = new Map(rows.map((row) => [row.conname, row.definition]))
+
+    expect(byName.get('attachment_record_fk')).toContain('FOREIGN KEY (record_id, workspace_id) REFERENCES record(id, workspace_id) ON DELETE CASCADE')
+    expect(byName.get('attachment_storage_key_unique')).toBe('UNIQUE (storage_key)')
+    expect(byName.get('attachment_file_name_check')).toContain('255')
+    expect(byName.get('attachment_sha256_check')).toContain('[0-9a-f]{64}')
+  })
+})

@@ -7,6 +7,7 @@ import { z } from 'zod'
 
 import { OAUTH_REFRESH_TOKEN_PREFIX, oauthTokenHash } from '../auth/oauthProviderPlugin.ts'
 import { oauthClient, oauthRefreshToken, user } from '../db/schema/index.ts'
+import { createMemoryObjectStore } from '../storage/memoryObjectStore.ts'
 import { createTestApp } from '../testing/auth.ts'
 import { connectTestDatabase } from '../testing/database.ts'
 import type { TestDatabase } from '../testing/database.ts'
@@ -113,10 +114,10 @@ describe('purging expired refresh replays', () => {
     expect((await tokenRequest(app, { grant_type: 'refresh_token', refresh_token: b.tokens.refresh_token ?? '', client_id: a.clientId, resource: TEST_MCP_RESOURCE })).status).toBe(200)
   })
 
-  it('is one of the jobs the worker runs, with the other two', () => {
-    const names = jobDefinitions({ db: database.db, logger: silentLogger, now: () => new Date() }).map((job) => job.name)
+  it('is one of the jobs the worker runs, with the other three', () => {
+    const names = jobDefinitions({ db: database.db, logger: silentLogger, now: () => new Date(), store: createMemoryObjectStore() }).map((job) => job.name)
 
-    expect(names.sort()).toEqual(['idempotency.purge', 'oauth.client_purge', REFRESH_REPLAY_PURGE_JOB].sort())
+    expect(names.sort()).toEqual(['attachment.orphan_sweep', 'idempotency.purge', 'oauth.client_purge', REFRESH_REPLAY_PURGE_JOB].sort())
   })
 
   it('is scheduled every minute when the worker registers it', async () => {
