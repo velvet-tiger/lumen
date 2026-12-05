@@ -9,8 +9,10 @@ import { createKelpieProvider } from '../externalRefs/kelpieProvider.ts'
 import { createExternalRefProviderRegistry } from '../externalRefs/provider.ts'
 import type { ExternalRefProvider } from '../externalRefs/provider.ts'
 import { createKelpieClient } from '../kelpie/kelpieClient.ts'
+import { createSearchBudget } from '../kelpie/searchBudget.ts'
 import { EXTERNAL_REFS_PER_RECORD_MAX } from '../records/recordTypes.ts'
 import { auditEntriesIn } from '../testing/audit.ts'
+import { testApiKeyService } from '../testing/auth.ts'
 import { connectTestDatabase } from '../testing/database.ts'
 import type { TestDatabase } from '../testing/database.ts'
 import { FAKE_KELPIE_WORKSPACE, fakeKelpie, generousSearchBudget, testExternalRefService, testKelpieService, TEST_SECRET_ENCRYPTION_KEY } from '../testing/kelpie.ts'
@@ -522,6 +524,25 @@ describe('searching for an item to reference (VEL-558)', () => {
       refusal: 'external_unavailable',
       unavailable: { reason: 'kelpie_error' },
     })
+  })
+
+  it('gives each credential its own share of the workspace’s searches: a person’s session and each of their keys', async () => {
+    const { team, note } = await connectedWorld('xsearch-share')
+    const budget = createSearchBudget({ perWindow: 100, perCallerPerWindow: 1, now: () => 0 })
+    const fake = fakeKelpie({ searchItems: SEARCH_ITEMS })
+    const service = testExternalRefService(database.db, testRecordTypes, testRecordService(database.db), createKelpieClient({ fetch: fake.fetch, timeoutMs: 1_000 }), () => new Date(), budget)
+    const created = okValue(await testApiKeyService(database.db).createMine(team.editor, { name: 'Picker key', role: 'editor' }))
+    const keyCaller = { actor: { kind: 'api_key', key: { keyId: created.key.id, accountId: team.editor.actor.account.id, role: 'editor' } }, surface: 'api' } as const
+
+    expect((await service.search(team.editor, team.workspace.slug, note.id, search)).kind).toBe('ok')
+    expect(await service.search(team.editor, team.workspace.slug, note.id, search)).toMatchObject({
+      kind: 'refused',
+      refusal: 'external_unavailable',
+      unavailable: { reason: 'rate_limited' },
+    })
+    expect((await service.search(keyCaller, team.workspace.slug, note.id, search)).kind).toBe('ok')
+    expect((await service.search(team.owner, team.workspace.slug, note.id, search)).kind).toBe('ok')
+    expect(fake.calls).toHaveLength(3)
   })
 
   it('refuses a provider that cannot search', async () => {

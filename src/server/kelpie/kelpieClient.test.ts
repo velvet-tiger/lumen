@@ -328,9 +328,24 @@ describe('searching one Kelpie collection (VEL-558)', () => {
     expect(await client.search(ORIGIN, KEY, 'companies', 'acme', 10)).toEqual({ kind: 'failing', failure })
   })
 
+  it('keeps an item with an empty id or no title beside good ones, for the provider to drop', async () => {
+    const items = [{ id: 'com_1' }, { id: '', title: 'x' }, { id: 'com_3', title: null }, ACME]
+    const client = createKelpieClient({ fetch: fakeKelpie({ searchBody: { groups: [{ type: 'company', items }] } }).fetch, timeoutMs: 1_000 })
+
+    expect(await client.search(ORIGIN, KEY, 'companies', 'acme', 10)).toEqual({
+      kind: 'found',
+      items: [
+        { id: 'com_1', title: '', subtitle: null, snippet: null },
+        { id: '', title: 'x', subtitle: null, snippet: null },
+        { id: 'com_3', title: '', subtitle: null, snippet: null },
+        { id: 'com_1', title: 'Acme Hosting', subtitle: 'acme.example', snippet: 'Our hosting provider' },
+      ],
+    })
+  })
+
   it.each([
-    [{ groups: [{ type: 'company', items: [{ id: 'com_1' }] }] }],
-    [{ groups: [{ type: 'company', items: [{ id: '', title: 'x' }] }] }],
+    [{ groups: [{ type: 'company', items: [{ title: 'No id' }] }] }],
+    [{ groups: [{ type: 'company', items: [{ id: 42, title: 'x' }] }] }],
     [{ items: [] }],
     ['not an object'],
   ])('refuses a body of %j', async (body) => {

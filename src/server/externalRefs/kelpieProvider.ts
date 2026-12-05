@@ -52,9 +52,10 @@ import type {
  *
  * A search (VEL-558) asks Kelpie's `GET /v1/search` for one collection with
  * the same connection and key. Its results are cleaned the same way and
- * never stored. Each Lumen workspace has a budget of searches a minute
- * (`kelpie/searchBudget.ts`), checked before the key is opened; over it, the
- * search answers `rate_limited` without calling Kelpie. Kelpie has no web
+ * never stored. Each Lumen workspace has a budget of searches a minute, and
+ * each caller a share of it (`kelpie/searchBudget.ts`), checked before the
+ * key is opened; over either, the search answers `rate_limited` without
+ * calling Kelpie. Kelpie has no web
  * address that creates an item, so the create link opens the collection's
  * list, where Kelpie's Add button is (Source: Kelpie's web app routes, not
  * seen live).
@@ -98,7 +99,7 @@ export interface KelpieProviderDependencies {
   readonly cipher: SecretCipher
   readonly client: KelpieClient
   readonly logger: Logger
-  /** Searches each Lumen workspace may make a minute. */
+  /** Searches each Lumen workspace, and each caller in it, may make a minute. */
   readonly searchBudget: SearchBudget
 }
 
@@ -291,8 +292,8 @@ async function searchKelpie(dependencies: KelpieProviderDependencies, request: E
     return connection
   }
 
-  if (!dependencies.searchBudget.take(request.workspaceId)) {
-    dependencies.logger.info('kelpie: search refused by the workspace budget', { workspaceId: request.workspaceId, objectType: request.objectType })
+  if (!dependencies.searchBudget.take(request.workspaceId, request.callerKey)) {
+    dependencies.logger.info('kelpie: search refused by the search budget', { workspaceId: request.workspaceId, objectType: request.objectType })
     return { kind: 'unavailable', reason: 'rate_limited', message: SEARCH_RATE_LIMITED_MESSAGE }
   }
 

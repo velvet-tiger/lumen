@@ -9,7 +9,8 @@ import { externalRefRefusalMessage } from './recordMessages.ts'
  * Items in an outside system, found by name as a person types (VEL-558),
  * for the External references panel's picker. Like `search/useSuggestions.ts`:
  * it asks once typing pauses, and aborts a read still in flight when the
- * text or the kind of item changes, so an old answer never replaces a newer one.
+ * text, the kind of item or the version changes, so an old answer never
+ * replaces a newer one.
  */
 
 /** How long typing must pause before the outside system is asked. Each search counts against the workspace's budget. */
@@ -25,6 +26,12 @@ export interface ExternalSearchTarget {
   readonly recordId: string
   readonly provider: string
   readonly objectType: string
+  /**
+   * Changes whenever the record's references may have changed, such as after
+   * a pick or a new revision. An answer from an earlier version is never
+   * shown again, so an item just added is never offered as not linked.
+   */
+  readonly version: string
 }
 
 /** Where the search for the current text has got to. */
@@ -43,7 +50,7 @@ interface Answer {
 
 /** One string for the parts that pick what is searched. */
 function targetKey(target: ExternalSearchTarget): string {
-  return JSON.stringify([target.workspaceSlug, target.recordId, target.provider, target.objectType])
+  return JSON.stringify([target.workspaceSlug, target.recordId, target.provider, target.objectType, target.version])
 }
 
 /** The message for a refused search: the outside system's own words when it gave some. Pure. */

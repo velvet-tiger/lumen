@@ -218,12 +218,12 @@ describe('searching Kelpie (VEL-558)', () => {
     return team.workspace.id
   }
 
-  function search(provider: ExternalRefProvider, workspaceId: string, objectType = 'company') {
+  function search(provider: ExternalRefProvider, workspaceId: string, objectType = 'company', callerKey = 'caller-1') {
     if (provider.search === undefined) {
       throw new Error('The Kelpie provider has no search')
     }
 
-    return provider.search({ workspaceId, objectType, query: 'acme', limit: 10 })
+    return provider.search({ workspaceId, objectType, query: 'acme', limit: 10, callerKey })
   }
 
   it('declares that it searches, and the registry refuses a provider whose search does not match', () => {
@@ -233,6 +233,10 @@ describe('searching Kelpie (VEL-558)', () => {
     expect(KELPIE_PROVIDER_DECLARATION.searchable).toBe(true)
     expect(() => createExternalRefProviderRegistry([withoutSearch])).toThrow(InvalidExternalRefProviderError)
     expect(() => createExternalRefProviderRegistry([{ ...provider, searchable: false }])).toThrow(InvalidExternalRefProviderError)
+
+    // A picked result is added by its id, so a provider that searches must read ids.
+    const { parseAddress: _parseAddress, ...withoutParser } = provider
+    expect(() => createExternalRefProviderRegistry([withoutParser])).toThrow(/parseAddress/u)
   })
 
   it('searches the collection with the connection’s key, and links to the collection list for creating an item', async () => {
@@ -255,6 +259,8 @@ describe('searching Kelpie (VEL-558)', () => {
       { id: COMPANY, title: 'Ac\u0000me‮  Pty\nLtd', subtitle: '​', snippet: 'First\r\nSecond\u0000' },
       { id: 'com_long', title: 'n'.repeat(250), subtitle: null, snippet: 's'.repeat(600) },
       { id: '../admin', title: 'Unsafe id' },
+      { id: '', title: 'Empty id' },
+      { id: 'com_untitled' },
       { id: 'com_blank', title: '​\u0000' },
     ]
     const { provider } = searchingProvider({ searchItems: { company: items } })
@@ -273,26 +279,31 @@ describe('searching Kelpie (VEL-558)', () => {
     const team = await createRecordTeam(database.db, 'ksearch-none')
     const unchecked = await connectedWorkspace('ksearch-unchecked')
     await database.db.update(kelpieConnection).set({ kelpieWorkspaceId: null, kelpieWorkspaceName: null }).where(eq(kelpieConnection.workspaceId, unchecked))
-    const budget = createSearchBudget({ perWindow: 1, now: () => 0 })
+    const budget = createSearchBudget({ perWindow: 1, perCallerPerWindow: 1, now: () => 0 })
     const { fake, provider } = searchingProvider({ searchItems: { company: [ACME] } }, budget)
 
     expect(await search(provider, team.workspace.id)).toEqual({ kind: 'not_connected' })
     expect(await search(provider, unchecked)).toMatchObject({ kind: 'unavailable', reason: 'not_checked' })
     expect(fake.calls).toHaveLength(0)
-    expect(budget.take(team.workspace.id)).toBe(true)
-    expect(budget.take(unchecked)).toBe(true)
+    expect(budget.take(team.workspace.id, 'caller-1')).toBe(true)
+    expect(budget.take(unchecked, 'caller-1')).toBe(true)
   })
 
   it('answers rate_limited without calling Kelpie once the workspace has used its budget, and maps Kelpie’s own 429 the same way', async () => {
     const workspaceId = await connectedWorkspace('ksearch-budget')
     const other = await connectedWorkspace('ksearch-budget-other')
-    const { fake, provider } = searchingProvider({ searchItems: { company: [ACME] } }, createSearchBudget({ perWindow: 2, now: () => 0 }))
+    const { fake, provider } = searchingProvider({ searchItems: { company: [ACME] } }, createSearchBudget({ perWindow: 3, perCallerPerWindow: 2, now: () => 0 }))
 
     expect((await search(provider, workspaceId)).kind).toBe('found')
     expect((await search(provider, workspaceId)).kind).toBe('found')
+    // Over the caller's share: refused, while another caller in the workspace still searches.
     const refused = await search(provider, workspaceId)
+    expect(refused).toMatchObject({ kind: 'unavailable', reason: 'rate_limited' })
+    expect((await search(provider, workspaceId, 'company', 'caller-2')).kind).toBe('found')
+    // Over the workspace's budget: refused for every caller.
+    expect(await search(provider, workspaceId, 'company', 'caller-3')).toEqual(refused)
     expect(refused).toMatchObject({ kind: 'unavailable', reason: 'rate_limited', message: expect.stringMatching(/searches/u) })
-    expect(fake.calls).toHaveLength(2)
+    expect(fake.calls).toHaveLength(3)
     expect((await search(provider, other)).kind).toBe('found')
 
     const limited = searchingProvider({ searchStatus: 429 }).provider

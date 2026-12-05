@@ -848,7 +848,9 @@ async function searchRefs(
     return refused('search_not_supported')
   }
 
-  const searched = await found.search({ workspaceId: workspace.id, objectType, query, limit: EXTERNAL_SEARCH_RESULTS_MAX })
+  // The credential that searches: a person's sessions share one, and each key or OAuth connection is its own.
+  const callerKey = JSON.stringify([caller.actor.kind, actorId(caller.actor)])
+  const searched = await found.search({ workspaceId: workspace.id, objectType, query, limit: EXTERNAL_SEARCH_RESULTS_MAX, callerKey })
 
   if (searched.kind !== 'found') {
     return refusalOfFetch(searched)

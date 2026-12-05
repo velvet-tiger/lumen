@@ -94,6 +94,8 @@ export interface ExternalSearchRequest {
   readonly query: string
   /** The most items to return. */
   readonly limit: number
+  /** Names the credential that searches, so a provider can give each caller a share of a limit. Never shown to anyone. */
+  readonly callerKey: string
 }
 
 /** One item a search found, with its text cleaned and cut to the stored limits. */
@@ -128,7 +130,9 @@ export interface ExternalRefProvider extends ExternalRefProviderDeclaration {
   /**
    * Searches the outside system for items of one object type. Every answer
    * is a value. Never holds a database transaction. Left out by a provider
-   * whose declaration is not `searchable`.
+   * whose declaration is not `searchable`. A picked result is added by
+   * sending its `externalId` as the address, so a provider that searches
+   * must also have `parseAddress`, and it must read each id it returns.
    */
   readonly search?: (request: ExternalSearchRequest) => Promise<ExternalSearchResult>
 }
@@ -145,7 +149,11 @@ export class InvalidExternalRefProviderError extends Error {
   override readonly name = 'InvalidExternalRefProviderError'
 }
 
-/** A registry of these providers. Throws when two share a name, or when a provider's `searchable` does not match whether it can search. */
+/**
+ * A registry of these providers. Throws when two share a name, when a
+ * provider's `searchable` does not match whether it can search, or when a
+ * provider that searches cannot read an id.
+ */
 export function createExternalRefProviderRegistry(providers: readonly ExternalRefProvider[]): ExternalRefProviderRegistry {
   const byName = new Map<string, ExternalRefProvider>()
 
@@ -156,6 +164,11 @@ export function createExternalRefProviderRegistry(providers: readonly ExternalRe
 
     if (provider.searchable !== (provider.search !== undefined)) {
       throw new InvalidExternalRefProviderError(`External reference provider "${provider.name}" says it ${provider.searchable ? 'can' : 'cannot'} search, but ${provider.searchable ? 'has no' : 'has a'} search`)
+    }
+
+    // A picked search result is added by its id, through parseAddress.
+    if (provider.searchable && provider.parseAddress === undefined) {
+      throw new InvalidExternalRefProviderError(`External reference provider "${provider.name}" searches, but cannot read the ids it finds: it has no parseAddress`)
     }
 
     byName.set(provider.name, provider)

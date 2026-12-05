@@ -32,7 +32,7 @@ export const refusingKelpieClient: KelpieClient = {
 
 /** A search budget no test reaches, for tests that are not about the budget. */
 export function generousSearchBudget(): SearchBudget {
-  return createSearchBudget({ perWindow: 1_000_000, now: () => Date.now() })
+  return createSearchBudget({ perWindow: 1_000_000, perCallerPerWindow: 1_000_000, now: () => Date.now() })
 }
 
 /** The connection service over a test database, sealing with the test key and checking with `client`. */

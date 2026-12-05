@@ -97,7 +97,7 @@ const KELPIE_SEARCH_TYPES: Readonly<Record<KelpieCollection, string>> = {
 /** The most results Kelpie gives one search group (its `readPageSize`). */
 export const KELPIE_SEARCH_LIMIT_MAX = 200
 
-/** One search result, as Kelpie sends it. The text is not cleaned here. */
+/** One search result, as Kelpie sends it. Nothing is checked or cleaned here: the id may be empty, and a missing title is empty. */
 export interface KelpieSearchItem {
   readonly id: string
   readonly title: string
@@ -153,11 +153,14 @@ const workspaceTextSchema = z.object({ id: z.string().min(1), name: z.string().m
 const recordAnswerSchema = z.object({ id: z.string().min(1), name: z.string().min(1), summary: z.string().nullable().optional() })
 
 // The same for a search answer: each group's type and items, and four fields of each item.
+// Items are read leniently: an empty id or a missing title is one item the provider drops, not a failed search.
 const searchAnswerSchema = z.object({
   groups: z.array(
     z.object({
       type: z.string(),
-      items: z.array(z.object({ id: z.string().min(1), title: z.string(), subtitle: z.string().nullable().optional(), snippet: z.string().nullable().optional() })),
+      items: z.array(
+        z.object({ id: z.string(), title: z.string().nullable().optional(), subtitle: z.string().nullable().optional(), snippet: z.string().nullable().optional() }),
+      ),
     }),
   ),
 })
@@ -245,7 +248,7 @@ async function search(
 
   return {
     kind: 'found',
-    items: items.slice(0, request.limit).map((item) => ({ id: item.id, title: item.title, subtitle: item.subtitle ?? null, snippet: item.snippet ?? null })),
+    items: items.slice(0, request.limit).map((item) => ({ id: item.id, title: item.title ?? '', subtitle: item.subtitle ?? null, snippet: item.snippet ?? null })),
   }
 }
 
