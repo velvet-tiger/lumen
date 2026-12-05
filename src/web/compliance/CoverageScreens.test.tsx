@@ -139,6 +139,7 @@ describe('the Coverage link (VEL-567)', () => {
       fixedClassification: null,
       ownerRequired: true,
       links: [],
+      externalRefs: [],
       sortableDateFields: [],
       defaultSort: 'updated',
       listColumns: [],
