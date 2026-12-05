@@ -29,6 +29,8 @@ import type { ApiKeyService } from '../services/apiKeys.ts'
 import { createAttachmentService } from '../services/attachments.ts'
 import type { AttachmentService } from '../services/attachments.ts'
 import type { AuditService } from '../services/audit.ts'
+import { createContractingEntityService } from '../services/contractingEntities.ts'
+import type { ContractingEntityService } from '../services/contractingEntities.ts'
 import { createPlatformAdminService } from '../services/platformAdmin.ts'
 import type { PlatformAdminService } from '../services/platformAdmin.ts'
 import type { KelpieConnectionService } from '../services/kelpieConnections.ts'
@@ -265,6 +267,7 @@ export function createTestApp(
     }),
     audit: createAuditService({ db }),
     admin: createPlatformAdminService({ db, changes: auth.workspaces, logger, allowedDomains: config.allowedDomains, now: () => new Date() }),
+    contractingEntities: createContractingEntityService({ db, logger, now: () => new Date() }),
     records,
     recordTypes,
     search: createSearchService({ db, registry: recordTypes, index: postgresSearchIndex(db), records }),
@@ -471,6 +474,15 @@ export const noLinks: LinkService = {
   create: () => Promise.resolve(notFound),
   remove: () => Promise.resolve(notFound),
   listChanges: () => Promise.resolve(notFound),
+}
+
+/** A contracting entity service for tests that never reach one: every call answers not found. */
+export const noContractingEntities: ContractingEntityService = {
+  list: () => Promise.resolve({ kind: 'refused', refusal: 'not_found' }),
+  create: () => Promise.resolve({ kind: 'refused', refusal: 'not_found' }),
+  rename: () => Promise.resolve({ kind: 'refused', refusal: 'not_found' }),
+  archive: () => Promise.resolve({ kind: 'refused', refusal: 'not_found' }),
+  restore: () => Promise.resolve({ kind: 'refused', refusal: 'not_found' }),
 }
 
 /** A tag service for tests that never reach a tag: every call is not_found. */

@@ -2,7 +2,7 @@ import { parseServerInstanceSettings } from '../../server/instance/settings.ts'
 import type { ServerInstanceSettings } from '../../server/instance/settings.ts'
 
 export { parseServerInstanceSettings } from '../../server/instance/settings.ts'
-export type { ContractingEntities, SeedWorkspace, ServerInstanceSettings } from '../../server/instance/settings.ts'
+export type { SeedWorkspace, ServerInstanceSettings, StarterContractingEntity } from '../../server/instance/settings.ts'
 
 /*
  * This instance's server settings (ADR-0020). Core owns their shape and the
@@ -23,9 +23,10 @@ export const serverInstance: ServerInstanceSettings = parseServerInstanceSetting
   ],
   personDirectorySlug: 'company',
   starterTags: ['HR', 'IT', 'Software engineering', 'Finance', 'Legal', 'Clinical operations', 'Sales and marketing'],
-  contractingEntities: {
-    values: ['literad', 'nextrad', 'both'],
-    vendorFieldDescription: 'Literad and Nextrad are separate legal entities. Both means each holds a contract.',
-    pageFieldDescription: 'For a policy: the legal entity it binds. Literad and Nextrad are separate entities.',
-  },
+  starterContractingEntities: [
+    { key: 'literad', name: 'Literad' },
+    { key: 'nextrad', name: 'Nextrad' },
+  ],
+  // Before ADR-0025 a record held one value, and `both` meant each entity.
+  legacyContractingEntities: { literad: ['literad'], nextrad: ['nextrad'], both: ['literad', 'nextrad'] },
 })

@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest'
 
-import { serverInstance } from '../../instance/server/settings.ts'
 import { fieldControls } from '../../web/records/fieldControls.ts'
+import { CONTRACTING_ENTITY_PICKER_KEYWORD } from './fieldWidgets.ts'
 import { PAGE_TYPE } from './pageType.ts'
 import { bodyMissing, checkFields, envelopeRefusal } from './recordRules.ts'
 import { describeRecordType } from './recordTypes.ts'
@@ -36,12 +36,16 @@ describe('the Page type', () => {
     expect(issuesOf({ secret: 'x' })).toEqual(['fields'])
   })
 
-  it('needs a policy to say which entity it applies to, and nothing else to say so', () => {
+  it('needs a policy to say which entities it applies to, and nothing else to say so', () => {
     expect(issuesOf({ kind: 'policy' })).toEqual(['fields.appliesTo'])
-    expect(issuesOf({ kind: 'policy', appliesTo: serverInstance.contractingEntities.values[0] })).toBe('valid')
-    expect(issuesOf({ kind: 'policy', appliesTo: 'parent' })).toEqual(['fields.appliesTo'])
-    expect(issuesOf({ kind: 'guide', appliesTo: serverInstance.contractingEntities.values[0] })).toEqual(['fields.appliesTo'])
-    expect(issuesOf({ appliesTo: serverInstance.contractingEntities.values[0] })).toEqual(['fields.appliesTo'])
+    expect(issuesOf({ kind: 'policy', appliesTo: ['acme'] })).toBe('valid')
+    expect(issuesOf({ kind: 'policy', appliesTo: ['acme', 'acme_labs'] })).toBe('valid')
+    expect(issuesOf({ kind: 'policy', appliesTo: [] })).toEqual(['fields.appliesTo'])
+    expect(issuesOf({ kind: 'policy', appliesTo: ['acme', 'acme'] })).toEqual(['fields.appliesTo'])
+    // The single value a policy held before ADR-0025.
+    expect(issuesOf({ kind: 'policy', appliesTo: 'acme' })).toEqual(['fields.appliesTo'])
+    expect(issuesOf({ kind: 'guide', appliesTo: ['acme'] })).toEqual(['fields.appliesTo'])
+    expect(issuesOf({ appliesTo: ['acme'] })).toEqual(['fields.appliesTo'])
   })
 
   it('links to related pages, and is about projects, systems and vendors', () => {
@@ -55,10 +59,14 @@ describe('the Page type', () => {
     expect(RECORD_TYPES.find('system')?.links.find((link) => link.kind === 'runbook')?.targetType).toBe(RECORD_TYPES.find('page')?.name)
   })
 
-  it('takes the entities a policy applies to, and their help text, from the instance', () => {
+  it('marks the entities a policy applies to as keys from the managed list, with help text that names no company', () => {
     expect(describeRecordType(RECORD_TYPES, 'page')?.fieldsSchema).toMatchObject({
       properties: {
-        appliesTo: { enum: [...serverInstance.contractingEntities.values], description: serverInstance.contractingEntities.pageFieldDescription },
+        appliesTo: {
+          type: 'array',
+          description: 'For a policy: the legal entities it binds. Choose each one it does.',
+          items: { type: 'string', [CONTRACTING_ENTITY_PICKER_KEYWORD]: true },
+        },
       },
     })
   })
@@ -69,7 +77,7 @@ describe('the Page type', () => {
 
     expect(controls.map((control) => [control.key, control.kind])).toEqual([
       ['kind', 'select'],
-      ['appliesTo', 'select'],
+      ['appliesTo', 'contractingEntities'],
     ])
     expect(described).toMatchObject({ listColumns: ['kind'], bodyRequired: true, ownerRequired: true, hasClassification: true })
   })

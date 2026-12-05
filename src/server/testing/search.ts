@@ -10,7 +10,7 @@ import type { SearchService } from '../services/search.ts'
 import type { WorkspaceRole } from '../workspaceRole.ts'
 import { uniqueEmail } from './auth.ts'
 import { silentLogger } from './logger.ts'
-import { okValue, recordCaller, TEST_CONTRACTING_ENTITY } from './records.ts'
+import { ensureTestContractingEntity, okValue, recordCaller, TEST_CONTRACTING_ENTITY } from './records.ts'
 import type { AccountRecordCaller } from './records.ts'
 import { addMembership, createTestWorkspace, ensureDirectoryWorkspace } from './workspaces.ts'
 import type { TestWorkspace } from './workspaces.ts'
@@ -64,6 +64,8 @@ async function member(db: Database, workspace: TestWorkspace, label: string, rol
 }
 
 export async function searchWorld(db: Database, label: string): Promise<SearchWorld> {
+  // `vendorInput` names it.
+  await ensureTestContractingEntity(db)
   const home = await createTestWorkspace(db, `${label}-home`)
   const second = await createTestWorkspace(db, `${label}-second`)
   const elsewhere = await createTestWorkspace(db, `${label}-elsewhere`)
@@ -98,7 +100,7 @@ export function vendorInput(w: SearchWorld, title: string, overrides: Partial<Cr
     status: 'active',
     ownerId: w.owner.id,
     body: '',
-    fields: { contractingEntity: TEST_CONTRACTING_ENTITY, renewalDate: '2027-07-01' },
+    fields: { contractingEntities: [TEST_CONTRACTING_ENTITY], renewalDate: '2027-07-01' },
     classification: 'internal',
     ...overrides,
   }

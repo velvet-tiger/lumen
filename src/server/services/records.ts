@@ -14,6 +14,7 @@ import { countLinksForPlatformAdmin, listLinksFromOthersForPlatformAdmin } from 
 import { hasChildPagesForPlatformAdmin } from '../db/pageTreeReads.ts'
 import { insertPagePlacement } from '../db/pageTreeWrites.ts'
 import type { Database, DatabaseExecutor } from '../db/connection.ts'
+import { findContractingEntitiesByKey } from '../db/contractingEntityReads.ts'
 import { classifyRecordConstraint } from '../db/recordConstraints.ts'
 import type { RecordConstraintContext } from '../db/recordConstraints.ts'
 import {
@@ -64,7 +65,7 @@ import type { Provenance } from '../records/provenance.ts'
 import { bodyMissing, checkFields, envelopeRefusal, RECORD_BODY_MAX_CHARACTERS, toRecordIssues } from '../records/recordRules.ts'
 import type { EnvelopeRefusal, RecordIssue } from '../records/recordRules.ts'
 import { fieldSort, fieldSortKey, isRecordSort } from '../records/recordSorts.ts'
-import { editorOnlyStatusesOf, PERSON_RECORD_TYPE } from '../records/recordTypes.ts'
+import { contractingEntityFields, editorOnlyStatusesOf, PERSON_RECORD_TYPE } from '../records/recordTypes.ts'
 import type { RecordFields, RecordTypeDefinition, RecordTypeRegistry } from '../records/recordTypes.ts'
 import { addMonths } from '../records/reviewDate.ts'
 import { recordSlugSchema, slugFromTitle } from '../records/slug.ts'
@@ -114,6 +115,10 @@ import { writeRoute } from './writeRoute.ts'
  * A field a type marks as holding a Person's id, such as a Vendor's
  * reviewer, must name a current Person in the person directory when it is set or
  * changed, as an owner must.
+ *
+ * A field a type marks as holding contracting entity keys, such as a
+ * Vendor's contracting entities, must name current entries when a key is
+ * added (ADR-0025). A key the record already held may be archived since.
  *
  * Tags are part of the envelope (ADR-0009): they change through create and
  * update, so a change of tags makes a revision, needs the expected revision,
@@ -843,6 +848,51 @@ async function personFieldIssues(
   return issues
 }
 
+/** The keys a contracting entity field holds, with the path of each under `fields`. Anything that is not text is left out. Pure. */
+function contractingEntityValues(fields: RecordFields | null, key: string): readonly { readonly path: string; readonly value: string }[] {
+  const value = fields?.[key]
+
+  return Array.isArray(value) ? value.flatMap((item, index) => (typeof item === 'string' ? [{ path: `fields.${key}.${index}`, value: item }] : [])) : []
+}
+
+/**
+ * Issues with the contracting entity fields of `fields` (ADR-0025): a key
+ * new to the field must name a current entry. A key the field already held
+ * may name an archived one, so editing other fields never fails on an entry
+ * archived since. Reads only.
+ */
+async function contractingEntityFieldIssues(
+  db: Database,
+  definition: RecordTypeDefinition,
+  fields: RecordFields,
+  before: RecordFields | null,
+): Promise<readonly RecordIssue[]> {
+  const added = contractingEntityFields(definition).flatMap(({ key }) => {
+    const held = new Set(contractingEntityValues(before, key).map((entry) => entry.value))
+
+    return contractingEntityValues(fields, key).filter((entry) => !held.has(entry.value))
+  })
+
+  if (added.length === 0) {
+    return []
+  }
+
+  const rows = await findContractingEntitiesByKey(db, [...new Set(added.map((entry) => entry.value))])
+  const current = new Set(rows.filter((row) => row.archivedAt === null).map((row) => row.key))
+
+  return added.filter((entry) => !current.has(entry.value)).map((entry) => ({ path: entry.path, message: 'Choose a current contracting entity' }))
+}
+
+/** Issues with the fields that name a Person or a contracting entity. Reads only. */
+async function referenceFieldIssues(
+  db: Database,
+  definition: RecordTypeDefinition,
+  fields: RecordFields,
+  before: RecordFields | null,
+): Promise<readonly RecordIssue[]> {
+  return [...(await personFieldIssues(db, definition, fields, before)), ...(await contractingEntityFieldIssues(db, definition, fields, before))]
+}
+
 /** What a Person write sets, for the database rules. `before` is what the Person held, or null for a new one. */
 interface PersonWrite {
   readonly workspaceSlug: string
@@ -1060,10 +1110,10 @@ async function prepareCreate(
     return refused(ownerProblem)
   }
 
-  const personIssues = await personFieldIssues(dependencies.db, definition, fields.fields, null)
+  const referenceIssues = await referenceFieldIssues(dependencies.db, definition, fields.fields, null)
 
-  if (personIssues.length > 0) {
-    return refused('invalid_fields', personIssues)
+  if (referenceIssues.length > 0) {
+    return refused('invalid_fields', referenceIssues)
   }
 
   const now = dependencies.now()
@@ -1939,10 +1989,10 @@ async function prepareChanges(
     }
   }
 
-  const personIssues = fields === null ? [] : await personFieldIssues(dependencies.db, definition, fields.fields, view.fields)
+  const referenceIssues = fields === null ? [] : await referenceFieldIssues(dependencies.db, definition, fields.fields, view.fields)
 
-  if (personIssues.length > 0) {
-    return refused('invalid_fields', personIssues)
+  if (referenceIssues.length > 0) {
+    return refused('invalid_fields', referenceIssues)
   }
 
   // Tags live in their own table, so they are not a column change.

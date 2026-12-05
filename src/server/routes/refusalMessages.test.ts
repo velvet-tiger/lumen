@@ -16,6 +16,7 @@ import {
 import { KNOWN_SEARCH_REFUSAL_CODES, searchRefusalMessage } from '../../web/search/searchMessages.ts'
 import { ADMIN_REFUSAL_STATUSES } from './admin.ts'
 import { ATTACHMENT_REFUSAL_STATUSES, ATTACHMENT_ROUTE_ERRORS } from './attachments.ts'
+import { CONTRACTING_ENTITY_REFUSAL_STATUSES } from './contractingEntities.ts'
 import { HANDBOOK_REFUSAL_STATUSES, HANDBOOK_ROUTE_ERRORS } from './handbook.ts'
 import { LINK_REFUSAL_STATUSES, LINK_ROUTE_ERRORS } from './links.ts'
 import { RECORD_REFUSAL_STATUSES, RECORD_ROUTE_ERRORS } from './records.ts'
@@ -24,10 +25,11 @@ import { TAG_REFUSAL_STATUSES, TAG_ROUTE_ERRORS } from './tags.ts'
 import { WORKSPACE_REFUSAL_STATUSES } from './workspaces.ts'
 
 describe('refusal messages in the UI', () => {
-  it('cover every refusal the workspace and admin routes answer with', () => {
+  it('cover every refusal the workspace, admin and contracting entity routes answer with', () => {
     const codes = [
       ...Object.keys(WORKSPACE_REFUSAL_STATUSES),
       ...Object.keys(ADMIN_REFUSAL_STATUSES),
+      ...Object.keys(CONTRACTING_ENTITY_REFUSAL_STATUSES),
       'invalid_request',
       'forbidden_origin',
       'unauthenticated',

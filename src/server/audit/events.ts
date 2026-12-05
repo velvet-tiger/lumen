@@ -43,6 +43,7 @@ export const AUDIT_TARGET_TYPES = [
   'oauth_connection',
   'attachment',
   'kelpie_connection',
+  'contracting_entity',
 ] as const
 
 export type AuditTargetType = (typeof AUDIT_TARGET_TYPES)[number]
@@ -178,6 +179,15 @@ export const AUDIT_EVENTS = {
   'tag.archived': { target: 'tag', details: z.object({}).strict() },
   'tag.restored': { target: 'tag', details: z.object({}).strict() },
   'tag.deleted': { target: 'tag', details: z.object({}).strict() },
+
+  // The organisation's contracting entities (VEL-601, ADR-0025). A platform
+  // admin, or `make seed` as operator, changes them. Not in a workspace. The
+  // target id names the entry; `key`, which never changes, says which it is.
+  // Never the name.
+  'contracting_entity.created': { target: 'contracting_entity', details: z.object({ key: z.string().min(1) }).strict() },
+  'contracting_entity.renamed': { target: 'contracting_entity', details: z.object({ key: z.string().min(1) }).strict() },
+  'contracting_entity.archived': { target: 'contracting_entity', details: z.object({ key: z.string().min(1) }).strict() },
+  'contracting_entity.restored': { target: 'contracting_entity', details: z.object({ key: z.string().min(1) }).strict() },
 
   // Workspace API keys (VEL-542). The target id is the key's id. The log never
   // holds the secret, the key's name or its hash, only the role, which is what

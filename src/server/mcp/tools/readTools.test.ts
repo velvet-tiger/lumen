@@ -4,6 +4,7 @@ import type { Hono } from 'hono'
 import { afterAll, beforeAll, describe, expect, it } from 'vitest'
 import { z } from 'zod'
 
+import { contractingEntity } from '../../db/schema/index.ts'
 import { RECORD_TYPES } from '../../records/registry.ts'
 import { createAttachmentService } from '../../services/attachments.ts'
 import { createLinkService } from '../../services/links.ts'
@@ -15,7 +16,7 @@ import { createTestApp, testApiKeyService, uniqueEmail } from '../../testing/aut
 import { connectTestDatabase } from '../../testing/database.ts'
 import type { TestDatabase } from '../../testing/database.ts'
 import { silentLogger } from '../../testing/logger.ts'
-import { okValue, recordCaller, TEST_CONTRACTING_ENTITY } from '../../testing/records.ts'
+import { ensureTestContractingEntity, okValue, recordCaller, TEST_CONTRACTING_ENTITY } from '../../testing/records.ts'
 import type { AccountRecordCaller } from '../../testing/records.ts'
 import { addMembership, createTestWorkspace, ensureDirectoryWorkspace } from '../../testing/workspaces.ts'
 import type { TestWorkspace } from '../../testing/workspaces.ts'
@@ -35,6 +36,7 @@ let database: TestDatabase
 
 beforeAll(async () => {
   database = await connectTestDatabase()
+  await ensureTestContractingEntity(database.db)
 })
 
 afterAll(async () => {
@@ -243,7 +245,7 @@ function vendor(w: ReadWorld, title: string): CreateRecordInput {
     status: 'active',
     ownerId: w.owner.id,
     body: `# ${title}\n\nWhat we buy from them.`,
-    fields: { contractingEntity: TEST_CONTRACTING_ENTITY, renewalDate: '2027-07-01' },
+    fields: { contractingEntities: [TEST_CONTRACTING_ENTITY], renewalDate: '2027-07-01' },
     classification: 'internal',
   }
 }
@@ -271,7 +273,17 @@ describe('the read tools describe themselves from the registry (VEL-544)', () =>
     const typeNames = RECORD_TYPES.types.map((type) => type.name)
 
     // The write tools (VEL-545) follow the read tools.
-    expect([...byName.keys()].slice(0, 8)).toEqual(['workspaces_list', 'types_list', 'type_describe', 'records_list', 'record_get', 'record_history', 'record_link_history', 'search'])
+    expect([...byName.keys()].slice(0, 9)).toEqual([
+      'workspaces_list',
+      'types_list',
+      'type_describe',
+      'contracting_entities_list',
+      'records_list',
+      'record_get',
+      'record_history',
+      'record_link_history',
+      'search',
+    ])
 
     for (const tool of listed.tools) {
       expect(tool.description.length, tool.name).toBeGreaterThan(40)
@@ -306,8 +318,8 @@ describe('the read tools describe themselves from the registry (VEL-544)', () =>
       hidden_statuses: ['ended'],
       owner_required: true,
       default_sort: 'field:renewalDate',
-      list_columns: ['contractingEntity', 'renewalDate'],
-      fields: { type: 'object', properties: { contractingEntity: {}, renewalDate: {} } },
+      list_columns: ['contractingEntities', 'renewalDate'],
+      fields: { type: 'object', properties: { contractingEntities: { items: { 'x-lumen-contracting-entity': true } }, renewalDate: {} } },
     })
     expect(described.sorts).toEqual(expect.arrayContaining(['updated', 'title', 'field:renewalDate']))
     expect(described.linked_from).toContainEqual({ kind: 'hosted_on', from: 'system', label: 'Hosts' })
@@ -323,6 +335,20 @@ describe('the read tools describe themselves from the registry (VEL-544)', () =>
 
     const unknown = toolErrorSchema.parse(await rpc(w.app, w.viewerKey, toolCall('type_describe', { type: 'spaceship' })))
     expect(unknown.isError).toBe(true)
+  })
+
+  it('lists the contracting entities, archived ones marked, as compact JSON with no workspace argument (ADR-0025)', async () => {
+    const w = await world('mcpread-entities')
+    const archivedKey = `mcp_${randomUUID().replaceAll('-', '')}`
+    await database.db.insert(contractingEntity).values({ id: randomUUID(), key: archivedKey, name: `Archived ${archivedKey}`, archivedAt: new Date() })
+
+    const listed = z
+      .object({ contracting_entities: z.array(z.object({ key: z.string(), name: z.string(), archived: z.boolean() }).strict()) })
+      .parse(await answer(w.app, w.viewerKey, 'contracting_entities_list'))
+
+    expect(listed.contracting_entities).toContainEqual({ key: TEST_CONTRACTING_ENTITY, name: 'Test contracting entity', archived: false })
+    expect(listed.contracting_entities).toContainEqual({ key: archivedKey, name: `Archived ${archivedKey}`, archived: true })
+    expect(await answerText(w.app, w.viewerKey, 'contracting_entities_list')).not.toContain('\n')
   })
 })
 
@@ -344,7 +370,7 @@ describe('records_list (VEL-544)', () => {
         tags: [],
         review_by: acme.reviewBy,
         archived: false,
-        columns: { contractingEntity: TEST_CONTRACTING_ENTITY, renewalDate: '2027-07-01' },
+        columns: { contractingEntities: [TEST_CONTRACTING_ENTITY], renewalDate: '2027-07-01' },
       },
     ])
     expect(found.next_cursor).toBeNull()
@@ -372,7 +398,7 @@ describe('records_list (VEL-544)', () => {
     const refused = async (args: Readonly<Record<string, unknown>>) => refusal(w.app, w.viewerKey, 'records_list', { workspace_id: w.home.id, type: 'vendor', ...args })
     expect(await refused({ status: 'bankrupt' })).toMatch(/^invalid_status: /u)
     expect(await refused({ cursor: first.next_cursor, sort: 'updated' })).toMatch(/^invalid_cursor: /u)
-    expect(await refused({ sort: 'field:contractingEntity' })).toMatch(/^invalid_input .*sort: /u)
+    expect(await refused({ sort: 'field:contractingEntities' })).toMatch(/^invalid_input .*sort: /u)
     expect(await refused({ title: '   ' })).toMatch(/^invalid_title: /u)
     expect(await refused({ sort: 'newest' })).toMatch(/^invalid_input sort: /u)
     // The two service inputs the tool's schema does not check first come back under the tool's own names.
@@ -496,7 +522,7 @@ describe('record_get (VEL-544)', () => {
       revision: 1,
       archived: false,
       body: hosted.body,
-      fields: { contractingEntity: TEST_CONTRACTING_ENTITY, renewalDate: '2027-07-01' },
+      fields: { contractingEntities: [TEST_CONTRACTING_ENTITY], renewalDate: '2027-07-01' },
       // The owner is in the person directory, which the key cannot reach: a current Person's name is still shown (decision 31).
       owner: { id: w.owner.id, name: w.owner.title },
     })

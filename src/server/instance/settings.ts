@@ -1,12 +1,15 @@
 import { z } from 'zod'
 
+import { CONTRACTING_ENTITY_KEY_MAX_CHARACTERS, CONTRACTING_ENTITY_KEY_PATTERN, CONTRACTING_ENTITY_NAME_MAX_CHARACTERS } from '../db/schema/contractingEntities.ts'
 import { TAG_NAME_MAX_CHARACTERS } from '../db/schema/tags.ts'
-import { firstRepeated, notSet, slugSchema, text, visibleName } from './schemaRules.ts'
+import { firstRepeated, notSet, slugSchema, visibleName } from './schemaRules.ts'
 
 /**
  * The server's slice of the instance contract (ADR-0020): the workspaces
- * `make seed` creates, the one that holds every Person, the starter tags and
- * the contracting entities. Core owns the shape and the parser. An instance
+ * `make seed` creates, the one that holds every Person, the starter tags, the
+ * starter contracting entities and how `make seed` converts the values
+ * records held before contracting entities became data (ADR-0025). Core owns
+ * the shape and the parser. An instance
  * supplies the values in `src/instance/server/settings.ts`, and core server
  * code reads them from there and never names them itself.
  *
@@ -20,7 +23,14 @@ export type ServerInstanceSettings = {
   readonly personDirectory: SeedWorkspace
   /** Created in every seeded workspace by `make seed`, matched by name ignoring case. */
   readonly starterTags: readonly string[]
-  readonly contractingEntities: ContractingEntities
+  /** Created by `make seed` when missing, matched by key. An existing entry is never renamed (ADR-0025). */
+  readonly starterContractingEntities: readonly StarterContractingEntity[]
+  /**
+   * The keys each value a record held before ADR-0025 becomes, such as
+   * `both` to two keys. `make seed` converts records with it. Every key is a
+   * starter key.
+   */
+  readonly legacyContractingEntities: Readonly<Record<string, readonly [string, ...string[]]>>
 }
 
 export type SeedWorkspace = {
@@ -28,13 +38,10 @@ export type SeedWorkspace = {
   readonly name: string
 }
 
-/** The legal entities a Vendor contract or a policy Page names, with the help text on those fields. */
-export type ContractingEntities = {
-  readonly values: readonly [string, ...string[]]
-  /** On the Vendor's `contractingEntity` field. */
-  readonly vendorFieldDescription: string
-  /** On the Page's `appliesTo` field. */
-  readonly pageFieldDescription: string
+/** A contracting entity `make seed` creates. The key is what record fields store. */
+export type StarterContractingEntity = {
+  readonly key: string
+  readonly name: string
 }
 
 /** The file an instance writes its values in, named in every refusal. */
@@ -42,12 +49,14 @@ const FILE = 'src/instance/server/settings.ts'
 const NAME_MAX_CHARACTERS = 100
 /** The routes refuse a longer slug, so a longer seeded one could never be reached. */
 const SLUG_MAX_CHARACTERS = 100
-const DESCRIPTION_MAX_CHARACTERS = 300
 
 const slug = slugSchema(SLUG_MAX_CHARACTERS)
 
-/** Entity values are stored in record fields, so they follow the same rule as a slug. */
-const entityValue = z.string({ error: notSet }).regex(/^[a-z0-9]+(?:_[a-z0-9]+)*$/u, 'must be lower-case letters, digits and single underscores')
+/** Entity keys are stored in record fields, so they follow the table's rule. */
+const entityKey = z
+  .string({ error: notSet })
+  .regex(new RegExp(CONTRACTING_ENTITY_KEY_PATTERN, 'u'), 'must be lower-case letters, digits and single underscores')
+  .max(CONTRACTING_ENTITY_KEY_MAX_CHARACTERS, `is longer than ${CONTRACTING_ENTITY_KEY_MAX_CHARACTERS} characters`)
 
 const inputSchema = z
   .object({
@@ -56,14 +65,12 @@ const inputSchema = z
     personDirectorySlug: slug,
     // The tag service's own rule, so a starter tag is stored exactly as a person would type it.
     starterTags: z.array(visibleName(TAG_NAME_MAX_CHARACTERS), { error: notSet }),
-    contractingEntities: z.object(
-      {
-        values: z.tuple([entityValue], entityValue, { error: notSet }),
-        vendorFieldDescription: text(DESCRIPTION_MAX_CHARACTERS),
-        pageFieldDescription: text(DESCRIPTION_MAX_CHARACTERS),
-      },
+    starterContractingEntities: z.array(
+      z.object({ key: entityKey, name: visibleName(CONTRACTING_ENTITY_NAME_MAX_CHARACTERS) }).strict(),
       { error: notSet },
-    ).strict(),
+    ),
+    // An old value was any text a record held, so the map's keys are not checked against the key rule.
+    legacyContractingEntities: z.record(z.string().min(1), z.tuple([entityKey], entityKey, { error: notSet }), { error: notSet }),
   })
   .strict()
   .superRefine((input, context) => {
@@ -85,12 +92,45 @@ const inputSchema = z
       context.addIssue({ code: 'custom', path: ['starterTags'], message: `names "${repeatedTag}" twice`, input: input.starterTags })
     }
 
-    const repeatedEntity = firstRepeated(input.contractingEntities.values)
-
-    if (repeatedEntity !== undefined) {
-      context.addIssue({ code: 'custom', path: ['contractingEntities', 'values'], message: `names "${repeatedEntity}" twice`, input: input.contractingEntities.values })
-    }
+    checkContractingEntities(input, context)
   })
+
+type ParsedInput = {
+  readonly starterContractingEntities: readonly StarterContractingEntity[]
+  readonly legacyContractingEntities: Readonly<Record<string, readonly string[]>>
+}
+
+/** Each starter key and name once, ignoring case for names as the table does, and every legacy key a starter key. */
+function checkContractingEntities(input: ParsedInput, context: z.RefinementCtx): void {
+  const starters = input.starterContractingEntities
+  const repeatedKey = firstRepeated(starters.map((entity) => entity.key))
+
+  if (repeatedKey !== undefined) {
+    context.addIssue({ code: 'custom', path: ['starterContractingEntities'], message: `names the key "${repeatedKey}" twice`, input: starters })
+  }
+
+  const repeatedName = firstRepeated(starters.map((entity) => entity.name.toLocaleLowerCase('en-AU')))
+
+  if (repeatedName !== undefined) {
+    context.addIssue({ code: 'custom', path: ['starterContractingEntities'], message: `names "${repeatedName}" twice`, input: starters })
+  }
+
+  const starterKeys = new Set(starters.map((entity) => entity.key))
+
+  for (const [oldValue, keys] of Object.entries(input.legacyContractingEntities)) {
+    const unknown = keys.find((key) => !starterKeys.has(key))
+
+    if (unknown !== undefined) {
+      context.addIssue({ code: 'custom', path: ['legacyContractingEntities', oldValue], message: `names "${unknown}", which is not a starter key`, input: keys })
+    }
+
+    const repeated = firstRepeated(keys)
+
+    if (repeated !== undefined) {
+      context.addIssue({ code: 'custom', path: ['legacyContractingEntities', oldValue], message: `names "${repeated}" twice`, input: keys })
+    }
+  }
+}
 
 /**
  * Checks an instance's server settings and returns them typed. Fails with the

@@ -232,6 +232,13 @@
       "when": 1796469543460,
       "tag": "0032_kelpie_connection",
       "breakpoints": true
+    },
+    {
+      "idx": 33,
+      "version": "7",
+      "when": 1796472300769,
+      "tag": "0033_contracting_entity",
+      "breakpoints": true
     }
   ]
 }

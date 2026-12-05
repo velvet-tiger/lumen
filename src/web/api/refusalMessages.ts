@@ -1,8 +1,8 @@
 /**
  * What to tell a person when the API refuses a change. Each key is an
  * `error` code a Lumen route answers with: the refusals in
- * `src/server/routes/workspaces.ts`, `src/server/routes/admin.ts` and the
- * shared request checks.
+ * `src/server/routes/workspaces.ts`, `src/server/routes/admin.ts`,
+ * `src/server/routes/contractingEntities.ts` and the shared request checks.
  *
  * An unknown code still gets a message, with the code, so nothing is hidden.
  */
@@ -31,6 +31,13 @@ const MESSAGE_TABLE: Readonly<Record<string, string>> = {
   last_platform_admin: 'That is the last platform admin who can sign in. Make someone else a platform admin first.',
   current_revision: 'The record is still at that revision, so its content cannot be removed. Save a change to the record first, then remove this revision.',
   already_redacted: 'The content of that revision was already removed.',
+  // The contracting entity list (ADR-0025), changed on /admin.
+  invalid_contracting_entity_key: 'A key may use lower-case letters, digits and single underscores only, up to 100 characters.',
+  invalid_contracting_entity_name: 'Enter a name of 1 to 100 characters.',
+  contracting_entity_key_taken: 'Another contracting entity already uses that key. Keys never change, even when an entry is archived.',
+  contracting_entity_name_taken: 'Another contracting entity already has that name.',
+  contracting_entity_already_archived: 'That contracting entity is already archived.',
+  contracting_entity_not_archived: 'That contracting entity is not archived.',
   // The Kelpie Cloud connection routes (VEL-556, `src/server/routes/kelpieConnections.ts`).
   invalid_input: 'Enter the Kelpie Cloud address and the workspace key.',
   invalid_address: 'Check the address. Lumen sends the key only to Kelpie Cloud over https, or to a local address on this computer.',

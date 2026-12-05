@@ -1,3 +1,4 @@
+import { fetchContractingEntities } from '../api/contractingEntityApi.ts'
 import { fetchTags } from '../api/tagApi.ts'
 import type { Tag } from '../api/tagApi.ts'
 import { useApiRead } from '../api/useApiRead.ts'
@@ -5,7 +6,7 @@ import type { ReadState } from '../api/useApiRead.ts'
 import type { Workspace } from '../session/session.ts'
 import { describeType, fetchOwnerCandidates } from './recordApi.ts'
 import type { DescribedType, OwnerCandidate } from './recordApi.ts'
-import { fieldControls } from './fieldControls.ts'
+import { fieldControls, needsContractingEntities, withContractingEntities } from './fieldControls.ts'
 import type { FieldControl } from './fieldControls.ts'
 import { HIDDEN_OWNER_LABEL } from './recordLabels.ts'
 
@@ -15,12 +16,28 @@ export interface LoadedType {
   readonly controls: readonly FieldControl[]
 }
 
-/** Reads a type's description once per type name. */
+/**
+ * Reads a type's description once per type name. A type with a field that
+ * holds contracting entities also reads the list, archived entries included,
+ * so a record that holds an archived one still shows its name.
+ */
 export function useRecordType(typeName: string): ReadState<LoadedType> {
   const { state } = useApiRead(async (signal) => {
     const result = await describeType(typeName, signal)
 
-    return result.kind === 'ok' ? { ...result, value: { described: result.value, controls: fieldControls(result.value.type.fieldsSchema) } } : result
+    if (result.kind !== 'ok') {
+      return result
+    }
+
+    const controls = fieldControls(result.value.type.fieldsSchema)
+
+    if (!needsContractingEntities(controls)) {
+      return { ...result, value: { described: result.value, controls } }
+    }
+
+    const entities = await fetchContractingEntities(true, signal)
+
+    return entities.kind === 'ok' ? { ...entities, value: { described: result.value, controls: withContractingEntities(controls, entities.value) } } : entities
   }, typeName)
 
   return state

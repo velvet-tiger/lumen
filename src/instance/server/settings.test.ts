@@ -15,11 +15,11 @@ const valid = {
   ],
   personDirectorySlug: 'head-office',
   starterTags: ['Finance', 'Legal'],
-  contractingEntities: {
-    values: ['acme_pty_ltd'],
-    vendorFieldDescription: 'The company that holds the contract.',
-    pageFieldDescription: 'For a policy: the company it binds.',
-  },
+  starterContractingEntities: [
+    { key: 'acme_pty_ltd', name: 'Acme Pty Ltd' },
+    { key: 'acme_labs', name: 'Acme Labs' },
+  ],
+  legacyContractingEntities: { acme: ['acme_pty_ltd'], both: ['acme_pty_ltd', 'acme_labs'] },
 }
 
 describe('parseServerInstanceSettings', () => {
@@ -28,7 +28,8 @@ describe('parseServerInstanceSettings', () => {
       seedWorkspaces: valid.seedWorkspaces,
       personDirectory: { slug: 'head-office', name: 'Head office' },
       starterTags: ['Finance', 'Legal'],
-      contractingEntities: valid.contractingEntities,
+      starterContractingEntities: valid.starterContractingEntities,
+      legacyContractingEntities: valid.legacyContractingEntities,
     })
   })
 
@@ -59,17 +60,26 @@ describe('parseServerInstanceSettings', () => {
     ['a tag with a hidden character', { starterTags: ['Le\u200bgal'] }, 'starterTags.0'],
     ['two tags that differ only in spacing', { starterTags: ['Sales and marketing', 'Sales  and\u00a0marketing'] }, 'starterTags names "sales and marketing" twice'],
     ['a slug longer than a route accepts', { seedWorkspaces: [{ slug: 'a'.repeat(101), name: 'Long' }], personDirectorySlug: 'a'.repeat(101) }, 'seedWorkspaces.0.slug is longer than 100 characters'],
-    ['no contracting entities', { contractingEntities: { ...valid.contractingEntities, values: [] } }, 'contractingEntities.values'],
-    ['an entity with spaces', { contractingEntities: { ...valid.contractingEntities, values: ['Acme Pty'] } }, 'contractingEntities.values.0 must be lower-case'],
+    ['a starter entity key with spaces', { starterContractingEntities: [{ key: 'Acme Pty', name: 'Acme' }] }, 'starterContractingEntities.0.key must be lower-case'],
+    ['a starter entity with no name', { starterContractingEntities: [{ key: 'acme' }] }, 'starterContractingEntities.0.name is not set'],
     [
-      'an entity named twice',
-      { contractingEntities: { ...valid.contractingEntities, values: ['acme', 'acme'] } },
-      'contractingEntities.values names "acme" twice',
+      'a starter entity key named twice',
+      { starterContractingEntities: [{ key: 'acme', name: 'Acme' }, { key: 'acme', name: 'Acme again' }], legacyContractingEntities: {} },
+      'starterContractingEntities names the key "acme" twice',
     ],
-    ['a missing field description', { contractingEntities: { ...valid.contractingEntities, pageFieldDescription: undefined } }, 'contractingEntities.pageFieldDescription is not set'],
+    [
+      'two starter entity names that differ only in case',
+      { starterContractingEntities: [{ key: 'acme', name: 'Acme' }, { key: 'acme_two', name: 'ACME' }], legacyContractingEntities: {} },
+      'starterContractingEntities names "acme" twice',
+    ],
+    ['a legacy value that maps to no key', { legacyContractingEntities: { acme: [] } }, 'legacyContractingEntities.acme'],
+    ['a legacy value that maps to a key that is not a starter', { legacyContractingEntities: { acme: ['acme_holdings'] } }, 'legacyContractingEntities.acme names "acme_holdings", which is not a starter key'],
+    ['a legacy value that maps to one key twice', { legacyContractingEntities: { both: ['acme_labs', 'acme_labs'] } }, 'legacyContractingEntities.both names "acme_labs" twice'],
+    ['a missing legacy map', { legacyContractingEntities: undefined }, 'legacyContractingEntities is not set'],
     ['an unknown setting', { brand: 'Acme' }, 'Unrecognized key'],
     ['an unknown key on a seeded workspace', { seedWorkspaces: [{ ...valid.seedWorkspaces[0], nmae: 'x' }] }, 'Unrecognized key'],
-    ['an unknown key on the contracting entities', { contractingEntities: { ...valid.contractingEntities, extra: 1 } }, 'Unrecognized key'],
+    ['an unknown key on a starter entity', { starterContractingEntities: [{ key: 'acme_pty_ltd', name: 'Acme', extra: 1 }], legacyContractingEntities: {} }, 'Unrecognized key'],
+    ['the settings contracting entities had before ADR-0025', { contractingEntities: { values: ['acme'] } }, 'Unrecognized key'],
   ])('refuses %s, naming the file and the field', (_case, change, message) => {
     const parse = () => parseServerInstanceSettings({ ...valid, ...change })
 
@@ -88,7 +98,12 @@ describe("Literad's instance", () => {
   it('keeps Company as the person directory and seeds Company, Nextrad and Literad', () => {
     expect(serverInstance.personDirectory).toEqual({ slug: 'company', name: 'Company' })
     expect(serverInstance.seedWorkspaces.map((seed) => seed.slug)).toEqual(['company', 'nextrad', 'literad'])
-    expect(serverInstance.contractingEntities.values).toEqual(['literad', 'nextrad', 'both'])
+    expect(serverInstance.starterContractingEntities).toEqual([
+      { key: 'literad', name: 'Literad' },
+      { key: 'nextrad', name: 'Nextrad' },
+    ])
+    // `both` was one value before ADR-0025. It means each entity.
+    expect(serverInstance.legacyContractingEntities).toEqual({ literad: ['literad'], nextrad: ['nextrad'], both: ['literad', 'nextrad'] })
   })
 
   it('keeps the message `make member` gave for an unknown workspace before the names moved to the instance', () => {

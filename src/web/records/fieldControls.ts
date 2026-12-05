@@ -16,6 +16,16 @@ const MULTILINE_KEYWORD = 'x-lumen-multiline'
 /** Set by a type on a string field that holds a Person's id, to show a Person picker (`src/server/records/fieldWidgets.ts`). */
 const PERSON_PICKER_KEYWORD = 'x-lumen-person'
 
+/** Set by a type on the items of a list that holds contracting entity keys, to show a choice of entries (`src/server/records/fieldWidgets.ts`, ADR-0025). */
+const CONTRACTING_ENTITY_PICKER_KEYWORD = 'x-lumen-contracting-entity'
+
+/** An entry of the contracting entity list, as a control offers it. */
+export interface ContractingEntityOption {
+  readonly key: string
+  readonly name: string
+  readonly archived: boolean
+}
+
 interface ControlBase {
   /** The field's name in `fields`. */
   readonly key: string
@@ -41,6 +51,12 @@ export type FieldControl =
   | (ControlBase & { readonly kind: 'list'; readonly maxItems: number | null; readonly itemMaxLength: number | null })
   /** A list of objects, such as links with a label and an address. Each row has the same columns. */
   | (ControlBase & { readonly kind: 'rows'; readonly columns: readonly ScalarControl[] })
+  /**
+   * A list of contracting entity keys, chosen from the managed list. The
+   * schema does not hold the entries: `entities` starts empty, and the
+   * screen fills it from the list (`withContractingEntities`).
+   */
+  | (ControlBase & { readonly kind: 'contractingEntities'; readonly entities: readonly ContractingEntityOption[] })
   | (ControlBase & { readonly kind: 'unsupported'; readonly reason: string })
 
 /** The value a control holds while the form is open. Numbers and dates are held as the text typed. */
@@ -64,6 +80,8 @@ const propertySchema = z.looseObject({
 })
 
 const textItemsSchema = z.looseObject({ type: z.literal('string'), maxLength: z.number().optional() })
+
+const contractingEntityItemsSchema = z.looseObject({ type: z.literal('string'), [CONTRACTING_ENTITY_PICKER_KEYWORD]: z.literal(true) })
 
 /** The items of a list of plain text, or null for anything else: choices and formats need more than a text box. */
 function textItems(items: unknown): z.infer<typeof textItemsSchema> | null {
@@ -168,6 +186,10 @@ function controlFor(key: string, raw: unknown, required: boolean): FieldControl 
   }
 
   if (property.data.type === 'array') {
+    if (contractingEntityItemsSchema.safeParse(property.data.items).success) {
+      return { ...base(key, property.data, required), kind: 'contractingEntities', entities: [] }
+    }
+
     const items = textItems(property.data.items)
 
     return items === null
@@ -191,6 +213,21 @@ export function fieldControls(fieldsSchema: Readonly<Record<string, unknown>>): 
   return Object.entries(root.data.properties ?? {}).map(([key, raw]) => controlFor(key, raw, required.has(key)))
 }
 
+/** True when a type has a field that holds contracting entities, so its screens need the list. */
+export function needsContractingEntities(controls: readonly FieldControl[]): boolean {
+  return controls.some((control) => control.kind === 'contractingEntities')
+}
+
+/** The controls with the contracting entity list in each control that chooses from it. Pure. */
+export function withContractingEntities(controls: readonly FieldControl[], entities: readonly ContractingEntityOption[]): readonly FieldControl[] {
+  return controls.map((control) => (control.kind === 'contractingEntities' ? { ...control, entities } : control))
+}
+
+/** The name to show for a contracting entity key. A key the list does not hold shows as itself. */
+export function contractingEntityName(entities: readonly ContractingEntityOption[], key: string): string {
+  return entities.find((entity) => entity.key === key)?.name ?? key
+}
+
 /** A control's value from a stored value. Anything of the wrong kind starts empty. */
 function scalarValue(control: ScalarControl, stored: unknown): ScalarValue {
   if (control.kind === 'boolean') {
@@ -211,7 +248,7 @@ export function valuesFromFields(controls: readonly FieldControl[], fields: Read
   for (const control of controls) {
     const stored = Object.hasOwn(fields, control.key) ? fields[control.key] : undefined
 
-    if (control.kind === 'list') {
+    if (control.kind === 'list' || control.kind === 'contractingEntities') {
       values[control.key] = Array.isArray(stored) ? stored.filter((item: unknown): item is string => typeof item === 'string') : []
     } else if (control.kind === 'rows') {
       const rows = Array.isArray(stored) ? stored : []
@@ -325,6 +362,16 @@ export function fieldsFromValues(controls: readonly FieldControl[], values: Fiel
     const value = values[control.key]
 
     if (control.kind === 'unsupported') {
+      continue
+    }
+
+    if (control.kind === 'contractingEntities') {
+      const keys = [...new Set(itemsOf(value))]
+
+      if (keys.length > 0 || control.required) {
+        fields[control.key] = keys
+      }
+
       continue
     }
 

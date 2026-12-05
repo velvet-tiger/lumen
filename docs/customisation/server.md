@@ -2,7 +2,7 @@
 title: Customise workspaces, people, tags, entities and record types
 description: How to change the seeded workspaces, the workspace that holds every Person, the starter tags, the contracting entities and the record types of a Lumen instance.
 status: active
-updated: 2026-12-02
+updated: 2026-12-05
 type: Guide
 ---
 
@@ -17,8 +17,8 @@ The server reads these choices from `src/instance/server/`. Each change is made 
 | The workspaces `make seed` creates | `src/instance/server/settings.ts` | `seedWorkspaces` (slug and name) |
 | The workspace that holds every Person | `src/instance/server/settings.ts` | `personDirectorySlug` |
 | The tags `make seed` creates in each seeded workspace | `src/instance/server/settings.ts` | `starterTags` |
-| The legal entities on a Vendor contract and a policy Page | `src/instance/server/settings.ts` | `contractingEntities.values` |
-| The help text on those two fields | `src/instance/server/settings.ts` | `contractingEntities.vendorFieldDescription` and `pageFieldDescription` |
+| The contracting entities `make seed` creates | `src/instance/server/settings.ts` | `starterContractingEntities` (key and name) |
+| The keys each old contracting entity value becomes when `make seed` converts records | `src/instance/server/settings.ts` | `legacyContractingEntities` |
 | The record types the server registers, in order | `src/instance/server/recordTypes.ts` | `instanceRecordTypes` |
 | The rail: its sections in order, and the landing section | `src/instance/server/sections.ts` | `instanceSections` (`sections` and `landingSection`) |
 
@@ -30,7 +30,8 @@ The server reads these choices from `src/instance/server/`. Each change is made 
 - `personDirectorySlug` must be one of the seeded slugs. The workspace name in messages and field help, such as "A current Person in the Company workspace", comes from that seeded workspace.
 - A starter tag follows the tag rule in the app: at most 80 characters, no hidden characters, and spaces normalised. No two starter tags differ only in letter case or spacing.
 - A slug is at most 100 characters.
-- An entity value is lower-case letters, digits and single underscores. There is at least one, and none appears twice. The value is stored in records, so rename one only with a data change.
+- A starter contracting entity's key is lower-case letters, digits and single underscores, at most 100 characters. No key appears twice, and no two names differ only in letter case. Records store the key, so it never changes.
+- Every key in `legacyContractingEntities` is a starter key, and no old value lists a key twice.
 - A seeded workspace name is a visible name: at most 100 characters, with at least one visible character, and no control, zero-width or text-direction characters. Runs of spaces become one, and the ends are trimmed.
 - No setting is missing, and no unknown setting is present, at any level.
 
@@ -50,9 +51,9 @@ A bad setting stops the server, `make seed` and `make member` with the file and 
 
 1. Open `src/instance/server/settings.ts`.
 2. Change the values passed to `parseServerInstanceSettings` at the bottom of the file.
-3. Run `make seed` to create any new workspace or starter tag. It changes nothing that already exists.
+3. Run `make seed` to create any new workspace, starter tag or starter contracting entity. It changes no workspace, tag or contracting entity that already exists. It does rewrite any Vendor or policy Page that still holds one contracting entity value from before ADR-0025: each becomes a list of keys through `legacyContractingEntities`, with a new revision by the operator. It stops, converting nothing, if a record holds a value the map does not name, or the map names a key with no entry.
 
-`make seed` never renames or removes a workspace or a tag. Rename one in the app, on `/admin` or in the workspace's Settings.
+`make seed` never renames or removes a workspace, a tag or a contracting entity. Rename one in the app, on `/admin` or in the workspace's Settings. A platform admin adds, renames, archives and restores contracting entities on `/admin` (ADR-0025), so a new company needs no change here.
 
 Changing `personDirectorySlug` on a database that already holds Persons moves no records. The old workspace's Persons stop counting as owners. Do it only on a new instance.
 

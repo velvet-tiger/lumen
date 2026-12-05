@@ -1,8 +1,10 @@
+import { useState } from 'react'
+
 import { Button } from '../components/ui/button.tsx'
 import { Input } from '../components/ui/input.tsx'
 import { Label } from '../components/ui/label.tsx'
 import { Select } from '../components/ui/select.tsx'
-import { emptyRow, humanise, itemsOf, rowsOf } from './fieldControls.ts'
+import { contractingEntityName, emptyRow, humanise, itemsOf, rowsOf } from './fieldControls.ts'
 import type { ControlValue, FieldControl, RowValue, ScalarControl, ScalarValue } from './fieldControls.ts'
 import type { OwnerCandidate } from './recordApi.ts'
 import { ownerName } from './useRecordType.ts'
@@ -134,6 +136,7 @@ function ScalarControlInput({ control, name, value, problems, problemId, candida
 
 type RowsControl = Extract<FieldControl, { kind: 'rows' }>
 type ListControl = Extract<FieldControl, { kind: 'list' }>
+type ContractingEntitiesControl = Extract<FieldControl, { kind: 'contractingEntities' }>
 type Rows = readonly RowValue[]
 
 function RowsInput({
@@ -260,6 +263,56 @@ function ListInput({
   )
 }
 
+/**
+ * A tick box for each current contracting entity. An archived entry, or a
+ * key the list no longer holds, shows only when the record held it when the
+ * form opened, so saving does not drop it by accident (ADR-0025).
+ */
+function ContractingEntitiesInput({
+  control,
+  keys,
+  problems,
+  onChange,
+}: {
+  readonly control: ContractingEntitiesControl
+  readonly keys: readonly string[]
+  readonly problems: FieldProblems
+  readonly onChange: (keys: readonly string[]) => void
+}) {
+  // What the record held when the form opened. Unticking one keeps it on offer.
+  const [held] = useState<ReadonlySet<string>>(() => new Set(keys))
+  const listed = new Set(control.entities.map((entity) => entity.key))
+  const options = [
+    ...control.entities
+      .filter((entity) => !entity.archived || held.has(entity.key))
+      .map((entity) => ({ key: entity.key, name: entity.name, archived: entity.archived, unknown: false })),
+    ...[...held].filter((key) => !listed.has(key)).map((key) => ({ key, name: key, archived: false, unknown: true })),
+  ]
+  const chosen = new Set(keys)
+  const toggle = (key: string, on: boolean): void => onChange(on ? [...keys.filter((current) => current !== key), key] : keys.filter((current) => current !== key))
+  // The server names an entry by its place in the list sent, so say which one.
+  const indexProblems = keys.flatMap((key, index) => (problems[`${control.key}.${index}`] ?? []).map((message) => `${contractingEntityName(control.entities, key)}: ${message}`))
+  const messages = [...(problems[control.key] ?? []), ...indexProblems]
+
+  return (
+    <fieldset
+      className="flex flex-col gap-2 rounded-md border border-border p-3"
+      {...(messages.length > 0 ? { 'aria-invalid': true, 'aria-describedby': `problem-${control.key}` } : {})}
+    >
+      <legend className="px-1 text-sm font-medium text-ink">{labelText(control)}</legend>
+      {control.description === null ? null : <p className="text-sm text-ink-muted">{control.description}</p>}
+      <Problems id={`problem-${control.key}`} messages={messages} />
+      {options.length === 0 ? <p className="text-sm text-ink-muted">No contracting entities yet. A platform admin adds them on the Admin page.</p> : null}
+      {options.map((option) => (
+        <label key={option.key} className="flex items-center gap-2 text-sm text-ink">
+          <input type="checkbox" className="size-4 accent-accent" checked={chosen.has(option.key)} onChange={(event) => toggle(option.key, event.target.checked)} />
+          {option.unknown ? `${option.key} (not in the list)` : option.archived ? `${option.name} (archived)` : option.name}
+        </label>
+      ))}
+    </fieldset>
+  )
+}
+
 export function FieldInput({
   control,
   value,
@@ -285,6 +338,10 @@ export function FieldInput({
 
   if (control.kind === 'rows') {
     return <RowsInput control={control} rows={rowsOf(value)} problems={problems} candidates={candidates} onChange={onChange} />
+  }
+
+  if (control.kind === 'contractingEntities') {
+    return <ContractingEntitiesInput control={control} keys={itemsOf(value)} problems={problems} onChange={onChange} />
   }
 
   if (control.kind === 'list') {

@@ -3,7 +3,7 @@ import { afterAll, beforeAll, describe, expect, it } from 'vitest'
 import { connectTestDatabase } from '../testing/database.ts'
 import { SNIPPET_START, SNIPPET_STOP } from '../search/snippet.ts'
 import type { TestDatabase } from '../testing/database.ts'
-import { okValue, TEST_CONTRACTING_ENTITY } from '../testing/records.ts'
+import { ensureTestContractingEntity, okValue, TEST_CONTRACTING_ENTITY } from '../testing/records.ts'
 import { createIn, pageInput, searchRecords, searchService, searchWorld, systemInput, uniqueWord, vendorInput } from '../testing/search.ts'
 import type { SearchWorld } from '../testing/search.ts'
 import { createTagService } from './tags.ts'
@@ -26,6 +26,7 @@ let database: TestDatabase
 
 beforeAll(async () => {
   database = await connectTestDatabase()
+  await ensureTestContractingEntity(database.db)
 })
 
 afterAll(async () => {
@@ -97,7 +98,7 @@ describe('search finds what the caller can read (VEL-538)', () => {
       database.db,
       w.homeOwner,
       w.home,
-      vendorInput(w, `${word} Payroll`, { fields: { contractingEntity: TEST_CONTRACTING_ENTITY, renewalDate: '2027-07-01', usedFor: `Running payroll exports for ${word}` } }),
+      vendorInput(w, `${word} Payroll`, { fields: { contractingEntities: [TEST_CONTRACTING_ENTITY], renewalDate: '2027-07-01', usedFor: `Running payroll exports for ${word}` } }),
     )
 
     expect(okValue(await search().search(w.person, { q: `${word} payrolls` })).results.map((result) => result.id)).toEqual([vendor.id])

@@ -1,6 +1,7 @@
 import { z } from 'zod'
 
 import { serverInstance } from '../../instance/server/settings.ts'
+import { contractingEntityKeysSchema } from './contractingEntityKeys.ts'
 import { MULTILINE, PERSON_PICKER } from './fieldWidgets.ts'
 import { fieldSort } from './recordSorts.ts'
 import type { RecordTypeDefinition } from './recordTypes.ts'
@@ -26,8 +27,8 @@ import { webAddressSchema } from './webAddress.ts'
  * record (VEL-557), not a field here.
  */
 
-/** The instance's legal entities (ADR-0020). The Page type's `appliesTo` uses the same list. */
-export const CONTRACTING_ENTITIES = serverInstance.contractingEntities.values
+/** The field that names who holds the contract: keys from the managed list of contracting entities (ADR-0025). */
+export const VENDOR_CONTRACTING_ENTITIES_FIELD = 'contractingEntities'
 export const VENDOR_CATEGORIES = ['saas', 'infrastructure', 'professional_services', 'clinical_software', 'other'] as const
 export const BILLING_FREQUENCIES = ['monthly', 'quarterly', 'annually', 'one_off', 'usage_based'] as const
 export const DUE_DILIGENCE_STATUSES = ['not_started', 'in_review', 'approved', 'approved_with_conditions', 'rejected'] as const
@@ -88,9 +89,10 @@ const vendorFieldsSchema = z
     url: addressSchema.optional().meta({ title: 'Website' }),
     category: z.enum(VENDOR_CATEGORIES).optional().meta({ title: 'Category' }),
     usedFor: visibleText(z.string().trim().min(1).max(TEXT_MAX_CHARACTERS)).optional().meta({ title: 'What we use it for' }),
-    contractingEntity: z
-      .enum(CONTRACTING_ENTITIES)
-      .meta({ title: 'Contracting entity', description: serverInstance.contractingEntities.vendorFieldDescription }),
+    [VENDOR_CONTRACTING_ENTITIES_FIELD]: contractingEntityKeysSchema({
+      title: 'Contracting entities',
+      description: 'The legal entities that hold a contract with this vendor. Choose each one that does.',
+    }),
     contractStartDate: storableDateSchema.optional().meta({ title: 'Contract: start date' }),
     contractEndDate: storableDateSchema.optional().meta({ title: 'Contract: end date' }),
     termMonths: z.number().int().min(1).max(MONTHS_MAX).optional().meta({ title: 'Contract: term in months' }),
@@ -171,7 +173,7 @@ export const VENDOR_TYPE: RecordTypeDefinition = {
   links: [],
   sortableDateFields: [VENDOR_RENEWAL_DATE_FIELD, 'contractEndDate', 'lastReviewedOn'],
   defaultSort: fieldSort(VENDOR_RENEWAL_DATE_FIELD),
-  listColumns: ['contractingEntity', VENDOR_RENEWAL_DATE_FIELD],
+  listColumns: [VENDOR_CONTRACTING_ENTITIES_FIELD, VENDOR_RENEWAL_DATE_FIELD],
   // An ended vendor keeps its last renewal date, which would sort it first (decision 46).
   hiddenStatuses: ['ended'],
 }

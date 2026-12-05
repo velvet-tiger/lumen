@@ -55,7 +55,7 @@ The types connect through the existing `record_link` table (ADR-0008). There are
 - **No classification.** The shared scale describes the data a Vendor, System or Page handles. It does not fit these types.
 - **Attachments accepted.** Evidence needs them most.
 - **Tags** work as on any record. They are also how an instance groups controls by theme, such as ISO 27001's organisational, people, physical and technological controls. Tags are data each workspace manages, so core fixes no themes.
-- **"Applies to"** is a field on Framework, Obligation and Control. It lists one or more of the instance's contracting entities, the legal companies the record binds. How that list is held is outside this design.
+- **"Applies to"** is a field on Framework, Obligation and Control. It lists one or more of the instance's contracting entities, the legal companies the record binds. The field holds a list of keys from the managed list, marked `x-lumen-contracting-entity` (ADR-0025).
 - **Revisions, provenance, search, REST and MCP** come from the engine. An agent finds the types with `types_list` and `type_describe`.
 
 ## 4. The types
@@ -258,7 +258,7 @@ VEL-567 says the build should need no new routes or tools, and to record why if 
 | Item | Why |
 |---|---|
 | A built-in list of frameworks, laws, standards or control themes | Core is general. Frameworks are records each instance creates. Themes are tags |
-| How the list of contracting entities is held | A separate concern that Vendor and Page share. This design only reads the list |
+| How the list of contracting entities is held | Settled by ADR-0025 (VEL-601), which Vendor and Page already use. This design only reads the list |
 | Credentialing of individual people | Not a company obligation register. For this instance it belongs in the Literad product (decision 9) |
 | A risk register | Several frameworks need one, ISO 27001 clause 6.1 among them. It is a type of its own and gets its own ticket |
 | Incidents, audits and audit findings | Not needed to start. Later types if a programme begins |
@@ -272,7 +272,7 @@ VEL-567 says the build should need no new routes or tools, and to record why if 
 
 These are choices for this instance only. They live in `src/instance/` and in seeded content, never in core.
 
-- **Contracting entities.** Literad and Nextrad. Each is its own APP entity (decision 11).
+- **Contracting entities.** Literad and Nextrad, created by `make seed` as starter entries in the managed list (ADR-0025). Each is its own APP entity (decision 11).
 - **Workspace.** All compliance records sit in Company.
 - **Frameworks to seed (VEL-568).** The Privacy Act 1988 and the APPs, with the Notifiable Data Breaches scheme as a group inside it. Vendor due diligence (kind `internal`). ISO/IEC 27001:2022. "Contracts" (kind `contract`) for clauses that bind us.
 - **Control themes.** Company tags for ISO 27001's four themes, if wanted.
@@ -313,7 +313,7 @@ This instance:
 - The generic list filters by status, tag and title only. It cannot filter obligations by framework. The coverage view and the Framework's Links panel cover that need.
 - The as-at date judges evidence by its dates only. It does not rebuild what the records said on that date. A control that was `planned` then and is `in_place` now shows as in place.
 - The design has not been checked against a real audit or by a privacy or ISO 27001 practitioner.
-- "Applies to" assumes the instance offers a list of contracting entities that a field can hold several of. Today the list is fixed in instance code, and Vendor and Page hold one value each, with `both` as a value.
+- "Applies to" uses the managed list of contracting entities from ADR-0025 (VEL-601). Vendor and Page already hold lists of its keys, and `both` is gone.
 
 ## 13. What follows
 

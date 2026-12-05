@@ -41,7 +41,7 @@ Use these names in code, the API, MCP tools and docs. If a concept is missing, a
 | **Person** | One of our internal people. Lives in the Company workspace. Owners are always Persons |
 | **Tag** | An area of the business, such as HR, IT or Software engineering, used to group records. Each workspace has its own list. A record can have several. Called a capability until VEL-529 (decision 32) |
 | **Classification** | How sensitive a record's data is: none, internal, personal information, health information |
-| **Contracting entity** | The legal entity on a contract or policy: Literad, Nextrad, or both |
+| **Contracting entity** | A legal entity on a contract or policy, such as Literad or Nextrad. A Vendor or policy names one or more. A platform admin keeps the list (ADR-0025) |
 | **APP entity** | An organisation the Australian Privacy Principles apply to. Literad and Nextrad are each one |
 | **Link** | A named relation between two records, such as System "belongs to" Project. Links may cross workspaces |
 | **Restricted reference** | What a person sees for a linked record in a workspace they can't reach: the workspace name, nothing else |

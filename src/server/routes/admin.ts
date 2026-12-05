@@ -3,11 +3,14 @@ import { Hono } from 'hono'
 import { createMiddleware } from 'hono/factory'
 import { z } from 'zod'
 
+import { CONTRACTING_ENTITY_KEY_MAX_CHARACTERS, CONTRACTING_ENTITY_NAME_MAX_CHARACTERS } from '../db/schema/index.ts'
 import type { InvitationRow, MemberRow } from '../db/workspaceReads.ts'
+import type { ContractingEntityOutcome, ContractingEntityService, ContractingEntityView } from '../services/contractingEntities.ts'
 import { REVISION_NUMBER_MAX } from '../services/revisionHistory.ts'
 import { revisionRedactionReasonSchema } from '../records/revisionRedaction.ts'
 import type { PlatformAdminCaller, PlatformAdminRefusal, PlatformAdminService } from '../services/platformAdmin.ts'
 import { workspaceRoleSchema } from '../workspaceRole.ts'
+import { contractingEntityJson, contractingEntityRefusal } from './contractingEntities.ts'
 import { accountOf, requireSession, surfaceOf } from './requireSession.ts'
 import type { SessionCheckDependencies, SessionVariables } from './requireSession.ts'
 import { idSchema, invalidRequest, noStore, readBody, requireSameOriginForCookies, slugSchema } from './requestRules.ts'
@@ -31,12 +34,19 @@ import { idSchema, invalidRequest, noStore, readBody, requireSameOriginForCookie
  *   POST  /v1/admin/accounts/revoke                       revoke an address's access
  *   POST  /v1/admin/accounts/reinstate                    reinstate it
  *   POST  /v1/admin/workspaces/:slug/records/:id/revisions/:revision/redact   remove one revision's content (VEL-578, ADR-0021)
+ *   POST  /v1/admin/contracting-entities                  add a contracting entity (VEL-601, ADR-0025)
+ *   PATCH /v1/admin/contracting-entities/:id              rename it; the key never changes
+ *   POST  /v1/admin/contracting-entities/:id/archive      archive it
+ *   POST  /v1/admin/contracting-entities/:id/restore      restore it
+ *
+ * Anyone reads the contracting entities at `/v1/contracting-entities`.
  */
 
 export const ADMIN_PATH = '/v1/admin'
 
 export interface AdminRouteDependencies extends SessionCheckDependencies {
   readonly admin: PlatformAdminService
+  readonly contractingEntities: ContractingEntityService
   /** The public origin. Changes made with a session cookie must come from it. */
   readonly publicOrigin: string
 }
@@ -50,6 +60,11 @@ const renameBodySchema = z.object({ name: z.string().min(1).max(200) }).strict()
 const roleBodySchema = z.object({ role: workspaceRoleSchema }).strict()
 const emailBodySchema = z.object({ email: z.string().min(1).max(320) }).strict()
 const redactBodySchema = z.object({ reason: revisionRedactionReasonSchema }).strict()
+// The shape and a length cap, so the service never scans an oversized value. The service checks the key and name rules.
+const createEntityBodySchema = z
+  .object({ key: z.string().max(CONTRACTING_ENTITY_KEY_MAX_CHARACTERS), name: z.string().max(CONTRACTING_ENTITY_NAME_MAX_CHARACTERS) })
+  .strict()
+const renameEntityBodySchema = z.object({ name: z.string().max(CONTRACTING_ENTITY_NAME_MAX_CHARACTERS) }).strict()
 
 /** A revision number in a path, as the record routes read it. */
 const REVISION_PARAMETER_PATTERN = /^[1-9][0-9]{0,9}$/u
@@ -97,6 +112,33 @@ function requirePlatformAdmin(admin: PlatformAdminService) {
 
     await next()
   })
+}
+
+function contractingEntityResponse(c: Context, outcome: ContractingEntityOutcome<ContractingEntityView>, status: 200 | 201): Response {
+  return outcome.kind === 'refused'
+    ? contractingEntityRefusal(c, outcome.refusal)
+    : c.json({ contractingEntity: contractingEntityJson(outcome.value) }, status)
+}
+
+/** The contracting entity routes under /v1/admin. The group's middleware has already checked the session and the admin. */
+function addContractingEntityRoutes(routes: Hono<Env>, contractingEntities: ContractingEntityService): void {
+  const path = `${ADMIN_PATH}/contracting-entities`
+
+  routes.post(path, async (c) => {
+    const body = await readBody(c, createEntityBodySchema)
+
+    return body === null ? invalidRequest(c) : contractingEntityResponse(c, await contractingEntities.create(caller(c), body), 201)
+  })
+
+  routes.patch(`${path}/:id`, async (c) => {
+    const body = await readBody(c, renameEntityBodySchema)
+
+    return body === null ? invalidRequest(c) : contractingEntityResponse(c, await contractingEntities.rename(caller(c), c.req.param('id'), body.name), 200)
+  })
+
+  for (const action of ['archive', 'restore'] as const) {
+    routes.post(`${path}/:id/${action}`, async (c) => contractingEntityResponse(c, await contractingEntities[action](caller(c), c.req.param('id')), 200))
+  }
 }
 
 export function adminRoutes(dependencies: AdminRouteDependencies): Hono<Env> {
@@ -287,6 +329,8 @@ export function adminRoutes(dependencies: AdminRouteDependencies): Hono<Env> {
 
     return outcome.kind === 'refused' ? refusal(c, outcome.refusal) : c.json(outcome.value, 200)
   })
+
+  addContractingEntityRoutes(routes, dependencies.contractingEntities)
 
   return routes
 }
