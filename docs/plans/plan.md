@@ -115,7 +115,7 @@ Workspace
        └─ Link         (typed relation between any two records)
            Revision    (every change, with actor and source)
            Attachment  (files)
-           KelpieRef   (pointer to a Kelpie record)
+           External reference  (pointer to an item in an outside system, through a provider such as Kelpie)
 ```
 
 Every record, whatever its type, has the same envelope: id, workspace, type, title, slug, status, owner (a Person), tags, markdown body, typed fields, classification, review date, revision number, timestamps. Types differ only in their typed fields and their allowed links.
@@ -189,7 +189,7 @@ The Handbook section opens on the tree. Editors and owners move a page by draggi
 | data location | Countries or regions where the vendor stores or accesses our data. Needed for APP 8 |
 | due diligence | Status (not started, in review, approved, approved with conditions, rejected), risk rating (low, medium, high), last reviewed, next review, reviewer (Person). The next review is the record's review date (decision 43), every 12 months by default. Certifications held (ISO 27001, SOC 2, other) with expiry dates. DPA signed (yes/no, date). Breach notification terms. Sub-processors (text or links) |
 | documents | Attachments: contract, DPA, SOC 2 report, quotes. Attached to the record, not fields (VEL-530, §5.5) |
-| Kelpie company | KelpieRef to the vendor's Company in Kelpie. Contacts come from Kelpie Positions (§8) |
+| Kelpie company | An external reference with provider `kelpie` to the vendor's Company in Kelpie (VEL-557, ADR-0026). Contacts come from Kelpie Positions (§8) |
 
 Category is one of SaaS, infrastructure, professional services, clinical software or other. The vendor list opens soonest renewal first and shows the contracting entity and renewal date (decision 44). Ended vendors are left out of the list unless the person ticks "Show ended" or filters on that status (decision 46). The renewal date and the earliest certification expiry are indexed for the needs-attention view (VEL-539).
 
@@ -373,10 +373,10 @@ Kelpie built its own OAuth for MCP (`kelpie/docs/plans/features/mcp-oauth.md`). 
 ### How
 
 - One **Kelpie connection** per Lumen workspace: Kelpie base URL and a Kelpie workspace API key, sealed at rest with AES-256-GCM under `SECRET_ENCRYPTION_KEY` (ADR-0024). Key rotation is deferred: the owner decided on 2026-12-05 that nothing needs rotating yet.
-- A **KelpieRef** stores the Kelpie object type and id, plus a small cached snapshot (display name, summary, URL) so lists render without a call to Kelpie.
+- A Kelpie reference is an **external reference** with provider `kelpie` (built: VEL-557, ADR-0026). It stores the provider, the Kelpie object type and id, plus a small cached snapshot (display name, summary, URL), so lists render without a call to Kelpie. Adding or removing one makes a revision. A refresh updates the snapshot only. An item Kelpie no longer has is marked gone, not removed.
 - Kelpie **webhooks** refresh snapshots and flag refs whose target was deleted. A nightly job reconciles anything missed.
 - The UI has a picker that searches Kelpie when you link a record.
-- MCP returns KelpieRefs with their ids. An agent connected to both servers follows them with Kelpie's own tools. Lumen does not proxy Kelpie's MCP in v1.
+- MCP returns external references with their ids (VEL-564). An agent connected to both servers follows them with Kelpie's own tools. Lumen does not proxy Kelpie's MCP in v1.
 
 We use **Kelpie Cloud** (decided), which runs on Fly.io in Sydney (`kelpie/docs/operations/fly.md`). Kelpie's REST API, API keys, webhooks and MCP are documented as built in `kelpie/docs/context/product.md` and `kelpie/kelpie-crm/docs/api-reference.md`. The VEL-555 spike confirmed them against Kelpie Cloud at `https://au.kelpiecrm.com`: see [`../architecture/kelpie-api.md`](../architecture/kelpie-api.md). Three findings change the design above. The connection's key needs the scopes `read:objects`, `members:read` and `webhooks:write`; the default key lacks the last two. Kelpie members cannot be looked up by email, so Lumen lists them and matches emails itself. A webhook body carries only the record's type and id, so each event costs one call to refresh the snapshot. Which Kelpie workspace each Lumen workspace connects to is Q11.
 
@@ -451,7 +451,7 @@ Each phase ends with something usable.
 - Done when: an agent connected over OAuth can add a vendor with sources, and a human sees who did it and why.
 
 **L3: Kelpie**
-- Kelpie connection, KelpieRefs, picker, webhook refresh, nightly reconcile.
+- Kelpie connection, external references with provider `kelpie`, picker, webhook refresh, nightly reconcile.
 - Done when: a Vendor shows its Kelpie contacts, and they update when Kelpie changes.
 
 **L4: Compliance and upkeep**
@@ -602,6 +602,11 @@ L1 and L2 can overlap: an early read-only MCP server helps seed content.
 | 131 | **The coverage view is one new read**, keyed on a Framework, with a REST route and an MCP tool over one service. Coverage joins four types and three link kinds, which no generic list can do (VEL-566) |
 | 132 | **This instance keeps compliance records in Company.** The Notifiable Data Breaches scheme is a group inside the Privacy Act framework (VEL-566) |
 | 133 | **Contracting entities are a managed list**, in an organisation-wide `contracting_entity` table. An entry has a key that never changes and a name. A platform admin adds, renames, archives and restores entries; there is no delete. A Vendor's `contractingEntities` and a policy Page's `appliesTo` are lists of keys. A key new to a record must name a current entry; a key the record already holds may name an archived one. "Both" is now two keys. The instance seeds the starter entries and maps old values, and `make seed` converts old records with an operator revision (VEL-601, §3, §5.3, ADR-0025) |
+| 134 | **A Kelpie reference is a generic external reference behind a provider.** A provider is code that names its object types, fetches a small snapshot of one item and reads a pasted id or address. Kelpie is the only provider; there is no plain-link provider. A reference stores the provider, object type, outside id and the source it came from, plus a snapshot: display name, summary and link. Nothing else from the outside system is stored. Lists and record pages read the snapshot and never call the provider. A record holds at most 20 references (VEL-557, §4, §8, ADR-0026) |
+| 135 | **Adding or removing a reference changes the record.** Each names the record's revision in `If-Match`, makes one revision and writes one audit entry, in one transaction. A revision keeps the record's references by name in `record_revision.external_refs`. A revert leaves references alone (VEL-557, ADR-0026) |
+| 136 | **A refresh is a cache update, not a revision.** It writes no revision and no audit entry. An item the provider says is gone is marked gone and kept. When the provider cannot answer, nothing changes and the reference survives (VEL-557, ADR-0026) |
+| 137 | **Vendors take Kelpie companies; Projects take Kelpie deals, opportunities and partnerships.** No type takes a Kelpie person. Each type's references are declared in the instance and checked against the providers at start-up (VEL-557, §5.3, §8) |
+| 138 | **VEL-557 builds the REST routes for references.** The MCP tools, `record_get` including references, and the `lumen_guide` text belong to VEL-564 (VEL-557) |
 
 ### To decide
 

@@ -202,7 +202,7 @@ OAuth discovery for Kelpie's MCP is live at `/.well-known/oauth-protected-resour
 
 1. Which Kelpie Cloud workspace each Lumen workspace connects to. This is Q11, VEL-554. The live key belongs to a Kelpie workspace named NextRad.
 2. Whether Lumen registers the webhook itself, which needs `webhooks:write`, or a person registers it by hand in Kelpie. Recommendation: Lumen registers it, so the secret goes straight into Lumen's encrypted store and is never copied by hand.
-3. Whether the record UI paths for people, deals, opportunities and partnerships follow the `/companies/<id>` pattern. Check in VEL-557.
+3. ~~Whether the record UI paths for people, deals, opportunities and partnerships follow the `/companies/<id>` pattern.~~ Answered in VEL-557, read in Kelpie's source, not seen live: Kelpie's web app routes `people/:id`, `companies/:id`, `deals/:id`, `opportunities/:id` and `partnerships/:id` at the root, inside its shell (`kelpie-crm/packages/ui/src/app/KelpieApp.tsx`). Lumen builds a reference's link as `<connection origin>/<collection>/<id>` (ADR-0026). The record reads are `GET /v1/<collection>/:id`, which answer the object itself, not wrapped in `data`.
 
 ## 12. Live check of Lumen's connection (VEL-556)
 
