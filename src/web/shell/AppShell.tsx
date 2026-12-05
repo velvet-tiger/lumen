@@ -55,6 +55,11 @@ function useCloseWhenRailFixed(close: () => void): void {
   }, [close])
 }
 
+/** Whether `target` is a combobox showing its list, such as the search box with suggestions open. */
+function isOpenCombobox(target: EventTarget | null): boolean {
+  return target instanceof HTMLElement && target.getAttribute('role') === 'combobox' && target.getAttribute('aria-expanded') === 'true'
+}
+
 /**
  * The frame every signed-in screen sits in. From the `md` breakpoint up the
  * rail is fixed on the left. Below it, a top bar opens the same rail in a
@@ -111,6 +116,13 @@ export function AppShell({ workspace, section, children }: AppShellProps) {
               closeLabel="Close navigation"
               className="bg-sidebar text-sidebar-ink"
               titleClassName="px-5 pt-5 pb-2 text-sm"
+              onEscapeKeyDown={(event) => {
+                // Radix hears Escape on the document before the search box does. With the
+                // box's suggestions open, Escape closes those, and the drawer stays.
+                if (isOpenCombobox(event.target)) {
+                  event.preventDefault()
+                }
+              }}
               onCloseAutoFocus={(event) => {
                 if (navigatedFromDrawer.current) {
                   navigatedFromDrawer.current = false

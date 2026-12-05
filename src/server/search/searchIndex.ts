@@ -17,7 +17,12 @@ import type { SnippetSegment } from './snippet.ts'
 export interface SearchFilters {
   /** One workspace, or every workspace the scope reaches when null. */
   readonly workspaceId: string | null
-  readonly type: string | null
+  /**
+   * The types to match: one the caller chose, or every type the registry
+   * holds. A record of a type the registry no longer holds has no view, so
+   * it is never a match.
+   */
+  readonly types: readonly string[]
   readonly status: string | null
   readonly ownerId: string | null
   /** A tag of `workspaceId`. Only with a workspace. */
@@ -32,6 +37,12 @@ export interface SearchQuery extends SearchFilters {
   readonly offset: number
   /** How many matches to give back at most. */
   readonly limit: number
+}
+
+/** One page of matches, and whether more follow it. */
+export interface SearchHitPage {
+  readonly hits: readonly SearchHitWithSnippet[]
+  readonly more: boolean
 }
 
 export interface SuggestQuery extends SearchFilters {
@@ -57,8 +68,12 @@ export interface SearchHitWithSnippet extends SearchHit {
 }
 
 export interface SearchIndex {
-  /** The best matches first, then the newest, then by id. An empty or stopword-only query matches nothing. */
-  readonly search: (scope: WorkspaceScope, query: SearchQuery) => Promise<readonly SearchHitWithSnippet[]>
+  /**
+   * At most `limit` matches, the best first, then the newest, then by id, each
+   * with a snippet. A query with no word to look for, such as only stopwords
+   * or only negated words, matches nothing.
+   */
+  readonly search: (scope: WorkspaceScope, query: SearchQuery) => Promise<SearchHitPage>
   /** Titles that hold every word typed, the last one as a prefix: for typeahead. */
   readonly suggest: (scope: WorkspaceScope, query: SuggestQuery) => Promise<readonly SearchHit[]>
 }

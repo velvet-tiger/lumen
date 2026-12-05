@@ -182,6 +182,31 @@ describe('GET /v1/search (VEL-538)', () => {
     expect(await answer('/v1/search?q=a&limit=51')).toMatchObject({ status: 400, body: { error: 'invalid_input' } })
   })
 
+  it('never sends the search vector in a record answer', async () => {
+    const { w, session } = await routeWorld('search-route-vector')
+    const word = uniqueWord()
+    const records = `/v1/workspaces/${w.home.slug}/records`
+    const created = await app.request(records, {
+      method: 'POST',
+      headers: { cookie: session.cookie, origin: testAuthConfig.url, 'content-type': 'application/json' },
+      body: JSON.stringify(pageInput(w, `${word} Vector`)),
+    })
+    expect(created.status).toBe(201)
+    const createdText = await created.text()
+    const id = z.object({ record: z.object({ id: z.string() }) }).parse(JSON.parse(createdText)).record.id
+    const answers = [createdText]
+
+    for (const path of [`${records}?type=page`, `${records}/${id}`, `${records}/${id}/revisions`, `${records}/${id}/revisions/1`, searchUrl({ q: word })]) {
+      const response = await app.request(path, withSession(session))
+      expect(response.status, path).toBe(200)
+      answers.push(await response.text())
+    }
+
+    for (const answer of answers) {
+      expect(answer).not.toMatch(/search_?vector/iu)
+    }
+  })
+
   it('answers 401 without a credential', async () => {
     const response = await app.request('/v1/search?q=anything')
 

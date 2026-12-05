@@ -3,7 +3,7 @@
  *
  * `to_tsquery` reads its own syntax (`&`, `|`, `!`, `<->`, `:*`, brackets and
  * quotes), so text a person typed is never given to it as written. Each word
- * here holds only letters and digits, so it can carry no operator, and the
+ * here holds only letters, marks and digits, so it can carry no operator, and the
  * index joins them with operators of its own. The text is never spliced
  * into SQL: the joined string goes as a parameter.
  */
@@ -15,8 +15,12 @@ export interface PrefixQuery {
   readonly prefix: string
 }
 
-/** A run of letters or digits. Anything else, such as punctuation or a tsquery operator, separates words. */
-const WORD = /[\p{L}\p{N}]+/gu
+/**
+ * A run of letters, combining marks and digits. Marks keep a word whole, as
+ * Postgres's parser does: the vowel signs of Devanagari or Thai are marks.
+ * Anything else, such as punctuation or a tsquery operator, separates words.
+ */
+const WORD = /[\p{L}\p{M}\p{N}]+/gu
 
 /** At most this many words count: a title search needs no more. */
 export const PREFIX_QUERY_WORDS_MAX = 10

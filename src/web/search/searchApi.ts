@@ -9,6 +9,9 @@ import type { ApiResult } from '../api/request.ts'
  * never HTML, so the screen marks each match itself.
  */
 
+/** The longest search text the service takes. */
+export const SEARCH_TEXT_MAX_CHARACTERS = 200
+
 const workspaceSchema = z.object({ id: z.string().min(1), slug: z.string().min(1), name: z.string().min(1) })
 
 const suggestionSchema = z.object({

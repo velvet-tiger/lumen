@@ -13,6 +13,11 @@ describe('prefixQuery', () => {
     expect(prefixQuery('Größe 2026 café')).toEqual({ complete: 'größe:A & 2026:A', prefix: 'café:*A' })
   })
 
+  it('keeps a word with combining marks whole, as Postgres does', () => {
+    expect(prefixQuery('हिन्दी भाषा')).toEqual({ complete: 'हिन्दी:A', prefix: 'भाषा:*A' })
+    expect(prefixQuery('ภาษาไทย')).toEqual({ complete: '', prefix: 'ภาษาไทย:*A' })
+  })
+
   it('is null when no word is left', () => {
     expect(prefixQuery('')).toBeNull()
     expect(prefixQuery(' &|!:*() ')).toBeNull()

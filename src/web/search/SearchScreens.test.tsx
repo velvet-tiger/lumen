@@ -1,5 +1,6 @@
-import { screen, waitFor, within } from '@testing-library/react'
+import { fireEvent, screen, waitFor, within } from '@testing-library/react'
 import { afterEach, describe, expect, it, vi } from 'vitest'
+import type { Mock } from 'vitest'
 
 import type { Session } from '../session/session.ts'
 import { refusal, stubApi } from '../testing/fakeApi.ts'
@@ -126,6 +127,83 @@ describe('the search box (VEL-538)', () => {
     await user.click(await screen.findByRole('option', { name: /Acme Hosting/u }))
 
     expect(router.state.location.pathname).toBe('/w/alpha/vendors/v-1')
+  })
+
+  it('waits for typing to pause, and never lets a slow answer for earlier text replace the answer for the latest', async () => {
+    const answers = new Map<string, (response: Response) => void>()
+    const api = stubApi({
+      'GET /v1/search/suggest': (request) =>
+        new Promise<Response>((resolve) => {
+          answers.set(new URLSearchParams(request.query).get('q') ?? '', resolve)
+        }),
+    })
+    const { user } = renderApp(fakeSessionSource({ session }), '/w/alpha/settings')
+    await screen.findByRole('navigation', { name: 'Alpha sections' })
+    const box = searchBox()
+
+    await user.type(box, 'ac')
+    await waitFor(() => expect(answers.has('ac')).toBe(true))
+    // Typed without a pause, so "a" was never asked for.
+    expect(api.sent('GET', '/v1/search/suggest').map((request) => request.query)).toEqual(['q=ac'])
+
+    await user.type(box, 'me')
+    await waitFor(() => expect(answers.has('acme')).toBe(true))
+
+    // The read for "ac" was aborted when the text changed.
+    const calls = (fetch as Mock<typeof fetch>).mock.calls.filter(([input]) => String(input).startsWith('/v1/search/suggest'))
+    expect(calls.map(([input, init]) => [String(input), init?.signal?.aborted])).toEqual([
+      ['/v1/search/suggest?q=ac', true],
+      ['/v1/search/suggest?q=acme', false],
+    ])
+
+    answers.get('acme')?.(Response.json({ suggestions: [suggestion('v-1', 'Acme Hosting', 'vendor')] }))
+    answers.get('ac')?.(Response.json({ suggestions: [suggestion('v-9', 'Accounts Old', 'vendor')] }))
+
+    const list = await screen.findByRole('listbox', { name: 'Suggestions' })
+    expect(within(list).getAllByRole('option').map((option) => option.textContent)).toEqual(['Acme HostingVendor in Alpha'])
+    await new Promise((resolve) => setTimeout(resolve, 50))
+    expect(screen.queryByText('Accounts Old')).not.toBeInTheDocument()
+  })
+
+  it('takes at most 200 characters, as the search does', async () => {
+    stubApi({})
+    renderApp(fakeSessionSource({ session }), '/w/alpha/settings')
+    await screen.findByRole('navigation', { name: 'Alpha sections' })
+
+    expect(searchBox()).toHaveAttribute('maxlength', '200')
+  })
+
+  it('does not search when Enter ends an IME composition', async () => {
+    stubApi({ 'GET /v1/search/suggest': () => Response.json({ suggestions: [] }) })
+    const { user, router } = renderApp(fakeSessionSource({ session }), '/w/alpha/settings')
+    await screen.findByRole('navigation', { name: 'Alpha sections' })
+    const box = searchBox()
+
+    await user.type(box, 'kanji')
+    fireEvent.keyDown(box, { key: 'Enter', isComposing: true })
+
+    expect(router.state.location.pathname).toBe('/w/alpha/settings')
+    expect(box).toHaveValue('kanji')
+  })
+
+  it('closes only the suggestions on Escape in the navigation drawer, and keeps the drawer and the text', async () => {
+    stubApi({ 'GET /v1/search/suggest': () => Response.json({ suggestions: [suggestion('v-1', 'Acme Hosting', 'vendor')] }) })
+    const { user } = renderApp(fakeSessionSource({ session }), '/w/alpha/settings')
+    await user.click(await screen.findByRole('button', { name: 'Open navigation' }))
+    const drawer = await screen.findByRole('dialog')
+    const box = within(drawer).getByRole('combobox', { name: 'Search' })
+
+    await user.type(box, 'acme')
+    await within(drawer).findByRole('listbox', { name: 'Suggestions' })
+    await user.keyboard('{Escape}')
+
+    expect(screen.getByRole('dialog')).toBeInTheDocument()
+    expect(box).toHaveAttribute('aria-expanded', 'false')
+    expect(box).toHaveValue('acme')
+
+    // With the list closed, Escape closes the drawer as before.
+    await user.keyboard('{Escape}')
+    await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument())
   })
 
   it('says when suggestions could not load', async () => {
@@ -261,6 +339,22 @@ describe('the search results page (VEL-538)', () => {
     expect(screen.getByRole('link', { name: 'Beacon Two' })).toBeInTheDocument()
     expect(screen.queryByRole('button', { name: 'Load more' })).not.toBeInTheDocument()
     expect(api.sent('GET', '/v1/search').map((request) => request.query)).toContain('q=beacon&cursor=page-2')
+  })
+
+  it('shows a record once when it comes again on a later page', async () => {
+    stubApi({
+      'GET /v1/search': (request) =>
+        new URLSearchParams(request.query).get('cursor') === 'page-2'
+          ? Response.json({ results: [result('v-2', 'Acme Two'), result('v-3', 'Acme Three')], nextCursor: null })
+          : Response.json({ results: [result('v-1', 'Acme One'), result('v-2', 'Acme Two')], nextCursor: 'page-2' }),
+    })
+    const { user } = renderApp(fakeSessionSource({ session }), '/w/alpha/search?q=acme')
+
+    await user.click(await screen.findByRole('button', { name: 'Load more' }))
+
+    expect(await screen.findByRole('link', { name: 'Acme Three' })).toBeInTheDocument()
+    const list = screen.getByRole('list', { name: 'Results' })
+    expect(within(list).getAllByRole('link').map((link) => link.textContent)).toEqual(['Acme One', 'Acme Two', 'Acme Three'])
   })
 
   it('explains a refused search', async () => {

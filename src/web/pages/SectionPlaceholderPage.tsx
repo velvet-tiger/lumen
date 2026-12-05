@@ -2,8 +2,9 @@ import type { Workspace } from '../session/session.ts'
 import type { Section } from '../shell/sections.ts'
 
 /**
- * Stands in for each section until its screens exist. The record screens,
- * handbook and search all arrive in milestone L1.
+ * Stands in for a section with no screen of its own. Every section kind the
+ * rail serves now has one (records, search and settings), so this shows
+ * only if a new kind is added before its screen.
  */
 export function SectionPlaceholderPage({ workspace, section }: { readonly workspace: Workspace; readonly section: Section }) {
   return (

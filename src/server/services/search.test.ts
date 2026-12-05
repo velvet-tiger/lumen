@@ -10,6 +10,11 @@ import { createTagService } from './tags.ts'
 import { RECORD_TYPES } from '../records/registry.ts'
 import { silentLogger } from '../testing/logger.ts'
 import type { SearchPage } from './search.ts'
+import { createSearchService } from './search.ts'
+import { inArray } from 'drizzle-orm'
+import { record } from '../db/schema/index.ts'
+import { createRecordTypeRegistry } from '../records/recordTypes.ts'
+import { postgresSearchIndex } from '../search/postgresSearchIndex.ts'
 
 /**
  * The search service against real Postgres, with the production types
@@ -253,6 +258,66 @@ describe('search ranking, paging and query text (VEL-538)', () => {
     expect(okValue(await search().suggest(w.person, { q: '&|!' }))).toEqual([])
   })
 
+  it('matches nothing for a query of negated words only, which would otherwise match every record in reach', async () => {
+    const w = await searchWorld(database.db, 'search-negated')
+    const word = uniqueWord()
+    const other = uniqueWord()
+    const kept = await createIn(database.db, w.homeOwner, w.home, pageInput(w, `${word} Kept`))
+    await createIn(database.db, w.homeOwner, w.home, pageInput(w, `${word} ${other} Dropped`))
+
+    for (const q of [`-${word}`, `-${word} -${other}`, `-${other} or -${word}`]) {
+      expect(okValue(await search().search(w.person, { q })).results, q).toEqual([])
+    }
+
+    // A negated word beside a word to look for still narrows the matches.
+    expect(okValue(await search().search(w.person, { q: `${word} -${other}` })).results.map((result) => result.id)).toEqual([kept.id])
+  })
+
+  it('breaks a tie in rank by the newest change, then by id, so pages stay in one order', async () => {
+    const w = await searchWorld(database.db, 'search-ties')
+    const word = uniqueWord()
+    const made = []
+
+    for (let index = 0; index < 4; index += 1) {
+      made.push(await createIn(database.db, w.homeOwner, w.home, pageInput(w, `${word} Same`, { slug: `same-${word}-${index}`, body: '# Same' })))
+    }
+
+    const [a, b, c, d] = made
+
+    if (a === undefined || b === undefined || c === undefined || d === undefined) {
+      throw new Error('Expected four records.')
+    }
+
+    // Two at one time, two at a later time: the later pair comes first, each pair by id.
+    const earlier = new Date('2026-01-01T00:00:00.000Z')
+    const later = new Date('2026-02-01T00:00:00.000Z')
+    await database.db.update(record).set({ updatedAt: earlier }).where(inArray(record.id, [a.id, b.id]))
+    await database.db.update(record).set({ updatedAt: later }).where(inArray(record.id, [c.id, d.id]))
+    const expected = [...[c.id, d.id].toSorted(), ...[a.id, b.id].toSorted()]
+
+    expect(okValue(await search().search(w.person, { q: word })).results.map((result) => result.id)).toEqual(expected)
+    const first = okValue(await search().search(w.person, { q: word, limit: 3 }))
+    const second = okValue(await search().search(w.person, { q: word, limit: 3, cursor: first.nextCursor ?? '' }))
+    expect([...first.results, ...second.results].map((result) => result.id)).toEqual(expected)
+  })
+
+  it('leaves out records of a type the registry no longer holds, which have no view', async () => {
+    const w = await searchWorld(database.db, 'search-gone-type')
+    const word = uniqueWord()
+    const page = await createIn(database.db, w.homeOwner, w.home, pageInput(w, `${word} Page`))
+    await createIn(database.db, w.homeOwner, w.home, systemInput(w, `${word} System`))
+    const withoutSystems = createRecordTypeRegistry(RECORD_TYPES.types.filter((type) => type.name !== 'system'))
+    const narrowed = createSearchService({
+      db: database.db,
+      registry: withoutSystems,
+      index: postgresSearchIndex(database.db),
+      records: searchRecords(database.db),
+    })
+
+    expect(okValue(await narrowed.search(w.person, { q: word })).results.map((result) => result.id)).toEqual([page.id])
+    expect(okValue(await narrowed.suggest(w.person, { q: word })).map((result) => result.id)).toEqual([page.id])
+  })
+
   it('reads tsquery operators in the text as text, without failing', async () => {
     const w = await searchWorld(database.db, 'search-operators')
     const word = uniqueWord()
@@ -271,6 +336,14 @@ describe('search ranking, paging and query text (VEL-538)', () => {
 })
 
 describe('suggestions (VEL-538)', () => {
+  it('suggests a title in a script with combining marks from part of a word', async () => {
+    const w = await searchWorld(database.db, 'search-suggest-marks')
+    const word = uniqueWord()
+    const page = await createIn(database.db, w.homeOwner, w.home, pageInput(w, `हिन्दी ${word}`, { slug: `hindi-${word}` }))
+
+    expect(okValue(await search().suggest(w.person, { q: `${word} हिन्` })).map((result) => result.id)).toEqual([page.id])
+  })
+
   it('matches titles by the start of the last word, at most eight, and not words only in the body', async () => {
     const w = await searchWorld(database.db, 'search-suggest')
     const word = uniqueWord()

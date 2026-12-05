@@ -271,7 +271,7 @@ async function reachFilters(dependencies: SearchServiceDependencies, caller: Cal
     scope,
     filters: {
       workspaceId: workspace?.id ?? null,
-      type: filters.type ?? null,
+      types: filters.type === undefined ? dependencies.registry.types.map((type) => type.name) : [filters.type],
       status: filters.status ?? null,
       ownerId: filters.ownerId ?? null,
       tagId: tagId.value,
@@ -340,9 +340,7 @@ async function search(dependencies: SearchServiceDependencies, caller: Caller, i
 
   const { scope, filters } = reached.value
   const limit = asked ?? SEARCH_PAGE_LIMIT_DEFAULT
-  // One more than asked for says whether there is a next page.
-  const hits = await dependencies.index.search(scope, { ...filters, text: filterValues.q, offset, limit: limit + 1 })
-  const page = hits.slice(0, limit)
+  const { hits: page, more } = await dependencies.index.search(scope, { ...filters, text: filterValues.q, offset, limit })
   const tags = await tagNamesOf(
     dependencies.db,
     scope,
@@ -362,7 +360,7 @@ async function search(dependencies: SearchServiceDependencies, caller: Caller, i
       updatedAt: hit.updatedAt,
       snippet: hit.snippet,
     })),
-    nextCursor: hits.length > limit && next <= SEARCH_OFFSET_MAX ? encodeSearchCursor(next, fingerprint) : null,
+    nextCursor: more && next <= SEARCH_OFFSET_MAX ? encodeSearchCursor(next, fingerprint) : null,
   })
 }
 

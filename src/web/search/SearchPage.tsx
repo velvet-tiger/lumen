@@ -18,7 +18,7 @@ import type { Workspace } from '../session/session.ts'
 import { useSignedInSession } from '../session/sessionContext.ts'
 import type { Section } from '../shell/sections.ts'
 import { useRail } from '../shell/sections.ts'
-import { searchRecords } from './searchApi.ts'
+import { SEARCH_TEXT_MAX_CHARACTERS, searchRecords } from './searchApi.ts'
 import type { SearchQuery, SearchResult } from './searchApi.ts'
 import { searchRefusalMessage } from './searchMessages.ts'
 import { foundRecordPath, searchQueryFrom, searchUrlParameters } from './searchPaths.ts'
@@ -74,7 +74,7 @@ function SearchForm({ query, onChange }: { readonly query: SearchQuery; readonly
       <div className="flex gap-2">
         <Label className="flex-1">
           Search for
-          <Input type="search" value={draft} maxLength={200} onChange={(event) => setDraft(event.target.value)} />
+          <Input type="search" value={draft} maxLength={SEARCH_TEXT_MAX_CHARACTERS} onChange={(event) => setDraft(event.target.value)} />
         </Label>
         <Button type="submit" className="self-end">
           Search
@@ -171,6 +171,17 @@ interface MoreResults {
   readonly nextCursor: string | null
 }
 
+/**
+ * The results of a later page not already shown. Pages are read by offset,
+ * so a record whose rank or update time changed between pages can come
+ * again. Pure.
+ */
+function unseen(shown: readonly SearchResult[], page: readonly SearchResult[]): readonly SearchResult[] {
+  const ids = new Set(shown.map((result) => result.id))
+
+  return page.filter((result) => !ids.has(result.id))
+}
+
 /** The first page of results, then each page "Load more" asks for. Keyed by the query, so a new search starts afresh. */
 function SearchResults({ query }: { readonly query: SearchQuery }) {
   const first = useApiRead((signal) => searchRecords(query, null, signal), searchUrlParameters(query).toString())
@@ -205,7 +216,7 @@ function SearchResults({ query }: { readonly query: SearchQuery }) {
         return
       }
 
-      setMore({ results: [...(more?.results ?? []), ...result.value.results], nextCursor: result.value.nextCursor })
+      setMore({ results: [...(more?.results ?? []), ...unseen(results, result.value.results)], nextCursor: result.value.nextCursor })
     } catch (error: unknown) {
       setNotice({ tone: 'error', text: `Could not load more results: ${messageOf(error)}` })
     } finally {

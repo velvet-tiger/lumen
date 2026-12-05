@@ -29,12 +29,13 @@ The plan names Postgres full-text search for v1 and semantic search for later. T
 1. **One generated column.** `record.search_vector` is a stored tsvector generated from the title (weight A), every string value in `fields` (weight B, through `jsonb_to_tsvector` with `["string"]`) and the body (weight C), with the `english` configuration. A GIN index covers it. No trigger and no type-specific list of fields: a new string field is searchable as soon as a record holds it.
 2. **The body is indexed up to 50,000 characters.** A tsvector cannot exceed 1 MiB. A full 1,000,000-character body of distinct words overflows it, and the write fails. Only `left(body, 50000)` is indexed, so every record can be saved. A migration test writes the worst case: string fields at their 256 KiB limit, plus a full body of distinct words.
 3. **A `SearchIndex` interface.** `src/server/search/searchIndex.ts` declares `search` and `suggest`. `postgresSearchIndex` is the only implementation. The search service owns input rules, refusals, the cursor and the answer's shape. The index owns the SQL. Semantic search can add an implementation without touching the routes, the MCP tool or the UI.
-4. **The scope decides every row.** Every query, including the second query that builds snippets, goes through `withinScope`. A viewer never matches a record in an editor-only status. No new exception was added to the scope module.
-5. **Search spans every workspace the caller reaches**, unless the caller names one. A named workspace the caller cannot reach answers `not_found`, the same as one that does not exist. Statuses a list hides, such as an ended vendor, are included. Archived records are left out unless asked for.
-6. **Queries.** Search parses the text with `websearch_to_tsquery`, so quoted phrases, `or` and a leading `-` work, and no character is an error. Text that leaves no words, such as only stopwords, matches nothing. Suggestions match titles only. Every word but the last must match in full, and the last matches as a prefix, stemmed or not. Words are read as letters and digits only, so no character reaches `to_tsquery` as an operator.
-7. **Order and paging.** Results rank by `ts_rank_cd`, then by last update, newest first, then by id. The cursor is opaque: an offset and a fingerprint of the query and filters. A cursor from another search is refused as `invalid_cursor`.
-8. **Snippets are segments, never HTML.** `ts_headline` marks matches with control characters, which the server turns into `{ text, match }` segments. The UI draws `<mark>` itself. The MCP tool joins them into one string with `**` around each match.
-9. **Reads leave the vector out.** `recordColumns` lists every column of `record` except `search_vector`. Every read and `returning` that becomes a record view selects it, so the vector never reaches an API answer.
+4. **Only types the registry holds.** Every query matches only the registry's type names, or the one type asked for. A record of a type the registry no longer holds has no view, so opening it would fail.
+5. **The scope decides every row.** Every query, including the second query that builds snippets, goes through `withinScope`. A viewer never matches a record in an editor-only status. No new exception was added to the scope module.
+6. **Search spans every workspace the caller reaches**, unless the caller names one. A named workspace the caller cannot reach answers `not_found`, the same as one that does not exist. Statuses a list hides, such as an ended vendor, are included. Archived records are left out unless asked for.
+7. **Queries.** Search parses the text with `websearch_to_tsquery`, so quoted phrases, `or` and a leading `-` work, and no character is an error. Text that leaves no words, such as only stopwords, matches nothing. So does text of negated words only, such as `-draft` (Postgres's `querytree` is `T`), which would otherwise match and rank every record in reach. Suggestions match titles only. Every word but the last must match in full, and the last matches as a prefix, stemmed or not. Words are read as letters, combining marks and digits only, so no character reaches `to_tsquery` as an operator, and a word in Devanagari or Thai stays whole.
+8. **Order and paging.** Results rank by `ts_rank_cd`, then by last update, newest first, then by id. The cursor is opaque: an offset and a fingerprint of the query and filters. A cursor from another search is refused as `invalid_cursor`. The index reads one row past the page to know whether more follow, and builds snippets for the page's rows only.
+9. **Snippets are segments, never HTML.** `ts_headline` marks matches with control characters, which the server turns into `{ text, match }` segments. The UI draws `<mark>` itself. The MCP tool joins them into one string with `**` around each match.
+10. **Reads leave the vector out.** `recordColumns` lists every column of `record` except `search_vector`. Every read and `returning` that becomes a record view selects it, so the vector never reaches an API answer.
 
 ## Consequences
 
@@ -48,7 +49,7 @@ The plan names Postgres full-text search for v1 and semantic search for later. T
 
 - Text past the first 50,000 characters of a body is not searchable.
 - Stemming is English only. Words in other languages match only as written.
-- An offset cursor can skip or repeat a result when records change between pages.
+- An offset cursor can skip or repeat a result when records change between pages. The results page drops a repeat; an agent may see one.
 - Every write recomputes the vector, which costs more on records with long bodies.
 
 ### Risks

@@ -6,7 +6,7 @@ import { RECORD_SEARCH_BODY_CHARACTERS, record, recordTag } from '../db/schema/i
 import { withinScope } from '../db/workspaceScope.ts'
 import type { WorkspaceScope } from '../db/workspaceScope.ts'
 import { prefixQuery } from './prefixQuery.ts'
-import type { SearchFilters, SearchHit, SearchHitWithSnippet, SearchIndex, SearchQuery, SuggestQuery } from './searchIndex.ts'
+import type { SearchFilters, SearchHit, SearchHitPage, SearchIndex, SearchQuery, SuggestQuery } from './searchIndex.ts'
 import { SNIPPET_START, SNIPPET_STOP, snippetSegments } from './snippet.ts'
 
 /**
@@ -18,7 +18,9 @@ import { SNIPPET_START, SNIPPET_STOP, snippetSegments } from './snippet.ts'
  * type (quoted phrases, `or`, a leading `-`) and never fails on syntax.
  * Suggestions build a `to_tsquery` from letters and digits only
  * (`prefixQuery.ts`). The text is always a parameter. A query with no
- * lexemes left, such as only stopwords, matches nothing.
+ * word to look for matches nothing: one with no lexemes left, such as only
+ * stopwords, and one of negated words only, such as `-draft`, which would
+ * otherwise match, and rank, every record in reach.
  *
  * Ranking is `ts_rank_cd` with Postgres's default weights, so a title match
  * ranks above the same match in the body. Ties go to the newest change, then
@@ -58,9 +60,7 @@ const hitColumns = {
 function filterConditions(scope: WorkspaceScope, filters: SearchFilters): SQL[] {
   const parts: SQL[] = [withinScope(scope, record, filters.workspaceId ?? undefined)]
 
-  if (filters.type !== null) {
-    parts.push(eq(record.type, filters.type))
-  }
+  parts.push(inArray(record.type, [...filters.types]))
 
   if (filters.status !== null) {
     parts.push(eq(record.status, filters.status))
@@ -84,12 +84,17 @@ function filterConditions(scope: WorkspaceScope, filters: SearchFilters): SQL[] 
   return parts
 }
 
-/** The records whose vector matches `tsquery`, in rank order. `numnode` > 0 keeps an empty query from matching. */
+/**
+ * The records whose vector matches `tsquery`, in rank order. `numnode` > 0
+ * keeps an empty query from matching. `querytree` is `T` when no part of the
+ * query can use the index, as with negated words only, so that matches
+ * nothing too.
+ */
 function matching(db: DatabaseExecutor, scope: WorkspaceScope, filters: SearchFilters, tsquery: SQL, limit: number, offset: number) {
   return db
     .select(hitColumns)
     .from(record)
-    .where(and(...filterConditions(scope, filters), sql`numnode(${tsquery}) > 0`, sql`${record.searchVector} @@ ${tsquery}`))
+    .where(and(...filterConditions(scope, filters), sql`numnode(${tsquery}) > 0`, sql`querytree(${tsquery}) <> 'T'`, sql`${record.searchVector} @@ ${tsquery}`))
     .orderBy(sql`ts_rank_cd(${record.searchVector}, ${tsquery}) desc`, desc(record.updatedAt), asc(record.id))
     .limit(limit)
     .offset(offset)
@@ -109,9 +114,11 @@ async function snippetsOf(db: DatabaseExecutor, scope: WorkspaceScope, ids: read
   return new Map(rows.map((row) => [row.id, row.marked]))
 }
 
-async function search(db: DatabaseExecutor, scope: WorkspaceScope, query: SearchQuery): Promise<readonly SearchHitWithSnippet[]> {
+async function search(db: DatabaseExecutor, scope: WorkspaceScope, query: SearchQuery): Promise<SearchHitPage> {
   const tsquery = sql`websearch_to_tsquery(${CONFIG}, ${query.text})`
-  const hits = await matching(db, scope, query, tsquery, query.limit, query.offset)
+  // One more than asked for says whether there is a next page. It gets no snippet: it is not returned.
+  const found = await matching(db, scope, query, tsquery, query.limit + 1, query.offset)
+  const hits = found.slice(0, query.limit)
   const snippets = await snippetsOf(
     db,
     scope,
@@ -119,7 +126,7 @@ async function search(db: DatabaseExecutor, scope: WorkspaceScope, query: Search
     tsquery,
   )
 
-  return hits.map((hit) => ({ ...hit, snippet: snippetSegments(snippets.get(hit.id) ?? '') }))
+  return { hits: hits.map((hit) => ({ ...hit, snippet: snippetSegments(snippets.get(hit.id) ?? '') })), more: found.length > query.limit }
 }
 
 async function suggest(db: DatabaseExecutor, scope: WorkspaceScope, query: SuggestQuery): Promise<readonly SearchHit[]> {
