@@ -448,7 +448,6 @@ export const noLinks: LinkService = {
   listForRecord: () => Promise.resolve(notFound),
   create: () => Promise.resolve(notFound),
   remove: () => Promise.resolve(notFound),
-  listTargets: () => Promise.resolve(notFound),
   listChanges: () => Promise.resolve(notFound),
 }
 

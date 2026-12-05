@@ -193,6 +193,20 @@ describe('search filters (VEL-538)', () => {
     expect(withTags.results[0]?.tags).toEqual([`Finance ${word}`])
   })
 
+  it('suggests records of one type, across workspaces and without archived ones, as the link picker needs (VEL-600)', async () => {
+    const w = await searchWorld(database.db, 'search-suggest-type')
+    const word = uniqueWord()
+    const home = await createIn(database.db, w.homeOwner, w.home, systemInput(w, `${word} Home`))
+    const second = await createIn(database.db, w.secondOwner, w.second, systemInput(w, `${word} Second`))
+    await createIn(database.db, w.homeOwner, w.home, vendorInput(w, `${word} Vendor`))
+    const archived = await createIn(database.db, w.homeOwner, w.home, systemInput(w, `${word} Old`))
+    okValue(await searchRecords(database.db).archive(w.homeOwner, w.home.slug, archived.id, { expectedRevision: archived.revision }))
+
+    const suggested = okValue(await search().suggest(w.person, { q: word.slice(0, 6), type: 'system' }))
+    expect(suggested.map((suggestion) => suggestion.id).toSorted()).toEqual([home.id, second.id].toSorted())
+    expect(suggested.every((suggestion) => suggestion.type === 'system')).toBe(true)
+  })
+
   it('refuses a tag without a workspace, an unknown tag, an unknown type and a status the type does not have', async () => {
     const w = await searchWorld(database.db, 'search-refusals')
     const word = uniqueWord()

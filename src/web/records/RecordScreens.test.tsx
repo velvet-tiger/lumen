@@ -161,6 +161,11 @@ function fullRevision(revision: number, overrides: Record<string, unknown> = {})
 
 const noLinkChanges = { changes: [], nextCursor: null }
 
+/** A suggestion from the search suggest route, as the record picker reads it. */
+function suggestedWidget(id: string, title: string, workspace: { readonly id: string; readonly slug: string; readonly name: string }) {
+  return { id, workspace, type: 'test_widget', title, status: 'open', archived: false }
+}
+
 const widgetHistory = { revisions: [revisionSummary(3), revisionSummary(2), revisionSummary(1)], nextCursor: null, hiddenCount: 0 }
 
 function widgetApi(slug = 'alpha'): FakeApi {
@@ -173,7 +178,7 @@ function widgetApi(slug = 'alpha'): FakeApi {
     [`GET /v1/workspaces/${slug}/records/w-1/links`]: () => Response.json(noLinks),
     [`GET /v1/workspaces/${slug}/records/w-1/revisions`]: () => Response.json(widgetHistory),
     [`GET /v1/workspaces/${slug}/records/w-1/link-changes`]: () => Response.json(noLinkChanges),
-    'GET /v1/link-targets': () => Response.json({ targets: [], truncated: false }),
+    'GET /v1/search/suggest': () => Response.json({ suggestions: [] }),
     [`GET /v1/workspaces/${slug}/tags`]: () => Response.json({ tags: alphaTags }),
   })
 }
@@ -1540,16 +1545,10 @@ describe('the links panel', () => {
     expect(panel.getAllByRole('button', { name: 'Remove' })).toHaveLength(2)
   })
 
-  it('adds a link: a kind, a record from the targets, and a note', async () => {
+  it('adds a link: a kind, a record found by typing part of its title, and a note', async () => {
     const api = widgetApi()
-    api.on('GET', '/v1/link-targets', () =>
-      Response.json({
-        targets: [
-          { id: 'w-1', title: 'First widget', workspace: alpha },
-          { id: 'w-9', title: 'Far widget', workspace: beta },
-        ],
-        truncated: false,
-      }),
+    api.on('GET', '/v1/search/suggest', () =>
+      Response.json({ suggestions: [suggestedWidget('w-1', 'First widget', alpha), suggestedWidget('w-9', 'Far widget', beta)] }),
     )
     api.on('POST', '/v1/workspaces/alpha/records/w-1/links', () =>
       Response.json(
@@ -1560,21 +1559,97 @@ describe('the links panel', () => {
     const { user } = renderApp(fakeSessionSource({ session }), '/w/alpha/projects/w-1')
 
     const form = within(await screen.findByRole('form', { name: 'Add a link' }))
-    const record = await form.findByRole('combobox', { name: 'Record' })
+    expect(form.getByRole('button', { name: 'Add link' })).toBeDisabled()
+    await user.type(form.getByRole('combobox', { name: 'Record' }), 'wid')
+    const far = await form.findByRole('option', { name: /Far widget/u })
+    expect(far).toHaveTextContent('Beta')
     // A record cannot link to itself, so it is not offered.
-    expect(within(record).queryByRole('option', { name: 'First widget (Alpha)' })).toBeNull()
-    await user.selectOptions(record, 'w-9')
+    expect(form.queryByRole('option', { name: /First widget/u })).toBeNull()
+    // Asked for the target type only, from every workspace.
+    expect(new URLSearchParams(api.sent('GET', '/v1/search/suggest').at(-1)?.query ?? '')).toEqual(new URLSearchParams({ q: 'wid', type: 'test_widget' }))
+
+    await user.click(far)
+    expect(form.getByRole('group', { name: 'Record' })).toHaveTextContent('Far widget (Beta)')
     await user.type(form.getByRole('textbox', { name: 'Note (optional)' }), ' Shared ')
     await user.click(form.getByRole('button', { name: 'Add link' }))
 
     expect(await screen.findByText('Linked to Far widget.')).toBeInTheDocument()
     expect(api.sent('POST', '/v1/workspaces/alpha/records/w-1/links').map((request) => request.body)).toEqual([{ targetId: 'w-9', kind: 'relates_to', note: 'Shared' }])
-    expect(new URLSearchParams(api.sent('GET', '/v1/link-targets').at(-1)?.query ?? '').get('type')).toBe('test_widget')
-    // The links are read again after the change.
+    // The links are read again after the change, and the picker is ready for another.
     expect(api.sent('GET', '/v1/workspaces/alpha/records/w-1/links').length).toBeGreaterThan(1)
+    expect(form.getByRole('combobox', { name: 'Record' })).toHaveValue('')
   })
 
-  it('names the target type when two kinds of link share a label, and lists that type’s records', async () => {
+  it('picks a record with the keyboard, keeps focus, and Enter never submits the form', async () => {
+    const api = widgetApi()
+    api.on('GET', '/v1/search/suggest', () =>
+      Response.json({ suggestions: [suggestedWidget('w-8', 'Near widget', alpha), suggestedWidget('w-9', 'Far widget', beta)] }),
+    )
+    const { user } = renderApp(fakeSessionSource({ session }), '/w/alpha/projects/w-1')
+
+    const form = within(await screen.findByRole('form', { name: 'Add a link' }))
+    // Clicking the label puts the person in the field.
+    await user.click(form.getByText('Record', { selector: 'label' }))
+    const box = form.getByRole('combobox', { name: 'Record' })
+    expect(box).toHaveFocus()
+    await user.keyboard('widget')
+    await form.findByRole('option', { name: /Near widget/u })
+    expect(screen.getByText('2 suggestions.')).toBeInTheDocument()
+    // Enter with nothing highlighted picks nothing.
+    await user.keyboard('{Enter}')
+    expect(form.queryByRole('group', { name: 'Record' })).toBeNull()
+    expect(box).toHaveValue('widget')
+
+    // A highlight does not survive leaving the field, so Enter on return picks nothing unseen.
+    await user.keyboard('{ArrowDown}')
+    await user.tab()
+    await user.click(box)
+    expect(box).not.toHaveAttribute('aria-activedescendant')
+    await user.keyboard('{Enter}')
+    expect(form.queryByRole('group', { name: 'Record' })).toBeNull()
+
+    await user.keyboard('{ArrowDown}{ArrowDown}')
+    expect(box).toHaveAttribute('aria-activedescendant', expect.stringContaining('w-9'))
+    await user.keyboard('{Enter}')
+
+    expect(form.getByRole('group', { name: 'Record' })).toHaveTextContent('Far widget (Beta)')
+    // Focus moves to the button that changes the pick, not to the top of the page.
+    expect(form.getByRole('button', { name: 'Change the record' })).toHaveFocus()
+    expect(api.sent('POST', '/v1/workspaces/alpha/records/w-1/links')).toHaveLength(0)
+    expect(form.getByRole('button', { name: 'Add link' })).toBeEnabled()
+  })
+
+  it('changes a picked record, and the field gets focus back', async () => {
+    const api = widgetApi()
+    api.on('GET', '/v1/search/suggest', () => Response.json({ suggestions: [suggestedWidget('w-9', 'Far widget', beta)] }))
+    const { user } = renderApp(fakeSessionSource({ session }), '/w/alpha/projects/w-1')
+
+    const form = within(await screen.findByRole('form', { name: 'Add a link' }))
+    await user.type(form.getByRole('combobox', { name: 'Record' }), 'far')
+    await user.click(await form.findByRole('option', { name: /Far widget/u }))
+    await user.click(form.getByRole('button', { name: 'Change the record' }))
+
+    const box = form.getByRole('combobox', { name: 'Record' })
+    expect(box).toHaveFocus()
+    expect(box).toHaveValue('')
+    expect(form.getByRole('button', { name: 'Add link' })).toBeDisabled()
+  })
+
+  it('says when no record matches, and when the records could not load', async () => {
+    const api = widgetApi()
+    const { user } = renderApp(fakeSessionSource({ session }), '/w/alpha/projects/w-1')
+
+    const form = within(await screen.findByRole('form', { name: 'Add a link' }))
+    const box = form.getByRole('combobox', { name: 'Record' })
+    await user.type(box, 'zzz')
+    expect(await form.findByText('No test widget has a title that matches.', { selector: 'p:not(.sr-only)' })).toBeInTheDocument()
+
+    api.on('GET', '/v1/search/suggest', () => refusal(429, 'rate_limited'))
+    await user.type(box, 'q')
+    expect(await form.findByText('Could not load records: Too many requests. Wait a minute and try again.')).toBeInTheDocument()
+  })
+
+  it('names the target type when two kinds of link share a label, and searches that type’s records', async () => {
     const api = widgetApi()
     api.on('GET', '/v1/record-types/test_widget', () =>
       Response.json({
@@ -1588,25 +1663,33 @@ describe('the links panel', () => {
         },
       }),
     )
+    api.on('GET', '/v1/search/suggest', () => Response.json({ suggestions: [suggestedWidget('w-9', 'Far widget', beta)] }))
     const { user } = renderApp(fakeSessionSource({ session }), '/w/alpha/projects/w-1')
 
     const form = within(await screen.findByRole('form', { name: 'Add a link' }))
     const kind = form.getByRole('combobox', { name: 'Kind of link' })
     expect(within(kind).getAllByRole('option').map((option) => option.textContent)).toEqual(['Relates to (Test widget)', 'Relates to (Person)'])
 
+    // A record picked for one kind is dropped when the kind changes.
+    await user.type(form.getByRole('combobox', { name: 'Record' }), 'far')
+    await user.click(await form.findByRole('option', { name: /Far widget/u }))
     await user.selectOptions(kind, 'Relates to (Person)')
-    await form.findByRole('combobox', { name: 'Record' })
-    expect(new URLSearchParams(api.sent('GET', '/v1/link-targets').at(-1)?.query ?? '').get('type')).toBe('person')
+    expect(form.queryByRole('group', { name: 'Record' })).toBeNull()
+
+    await user.type(form.getByRole('combobox', { name: 'Record' }), 'sam')
+    await waitFor(() => expect(new URLSearchParams(api.sent('GET', '/v1/search/suggest').at(-1)?.query ?? '').get('type')).toBe('person'))
+    expect(new URLSearchParams(api.sent('GET', '/v1/search/suggest').at(-1)?.query ?? '').get('q')).toBe('sam')
   })
 
   it('shows a refusal to add a link as a readable message', async () => {
     const api = widgetApi()
-    api.on('GET', '/v1/link-targets', () => Response.json({ targets: [{ id: 'w-9', title: 'Far widget', workspace: beta }], truncated: false }))
+    api.on('GET', '/v1/search/suggest', () => Response.json({ suggestions: [suggestedWidget('w-9', 'Far widget', beta)] }))
     api.on('POST', '/v1/workspaces/alpha/records/w-1/links', () => refusal(409, 'link_exists'))
     const { user } = renderApp(fakeSessionSource({ session }), '/w/alpha/projects/w-1')
 
     const form = within(await screen.findByRole('form', { name: 'Add a link' }))
-    await user.selectOptions(await form.findByRole('combobox', { name: 'Record' }), 'w-9')
+    await user.type(form.getByRole('combobox', { name: 'Record' }), 'far')
+    await user.click(await form.findByRole('option', { name: /Far widget/u }))
     await user.click(form.getByRole('button', { name: 'Add link' }))
 
     expect(await screen.findByRole('alert')).toHaveTextContent('These records are already linked that way.')

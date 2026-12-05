@@ -155,7 +155,7 @@ describe('GET /v1/workspaces/:slug/handbook', () => {
     expect((await w.app.request(handbookPath('no-such-workspace'), as(w.editor))).status).toBe(404)
   })
 
-  it('never shows a viewer the draft, through the tree, the record routes, the list or the links', async () => {
+  it('never shows a viewer the draft, through the tree, the record routes, the list, the links or the link picker’s suggestions', async () => {
     const w = await world('hb-route-drafts')
     const answers = [
       await w.app.request(handbookPath(w.workspace.slug), as(w.viewer)),
@@ -163,7 +163,7 @@ describe('GET /v1/workspaces/:slug/handbook', () => {
       await w.app.request(`/v1/workspaces/${w.workspace.slug}/records?type=page`, as(w.viewer)),
       await w.app.request(`/v1/workspaces/${w.workspace.slug}/records?type=page&status=draft`, as(w.viewer)),
       await w.app.request(`/v1/workspaces/${w.workspace.slug}/records/${w.child}/links`, as(w.viewer)),
-      await w.app.request('/v1/link-targets?type=page', as(w.viewer)),
+      await w.app.request('/v1/search/suggest?q=draft&type=page', as(w.viewer)),
     ]
 
     for (const response of answers) {
@@ -174,6 +174,8 @@ describe('GET /v1/workspaces/:slug/handbook', () => {
       expect(text).not.toContain(w.draft)
     }
 
+    // The suggestion check above means something only if an editor is offered the draft.
+    expect(await (await w.app.request('/v1/search/suggest?q=draft&type=page', as(w.editor))).text()).toContain(w.draft)
     expect((await w.app.request(`/v1/workspaces/${w.workspace.slug}/records/${w.draft}`, as(w.viewer))).status).toBe(404)
     const tree = await readTree(w, w.viewer)
     expect(tree.pages.find((p) => p.id === w.child)).toMatchObject({ parentId: null, detached: false })

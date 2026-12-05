@@ -11,7 +11,7 @@ import { classifyLinkConstraint } from '../db/linkConstraints.ts'
 import { findOwnerEnd, listLinkEnds, listOwnedEnds } from '../db/linkReads.ts'
 import type { LinkDirection, LinkEndRow, LinkFarEnd, LinkRow } from '../db/linkReads.ts'
 import { deleteLinkFromSource, insertLink, lockLinkEndForShare, lockLinkTargetForShare } from '../db/linkWrites.ts'
-import { findRecord, findRecordInScope, listLinkTargets, listRecordSummaries } from '../db/recordReads.ts'
+import { findRecord, findRecordInScope, listRecordSummaries } from '../db/recordReads.ts'
 import type { RecordRow, RecordSummaryRow } from '../db/recordReads.ts'
 import { RECORD_LINK_NOTE_MAX_CHARACTERS } from '../db/schema/index.ts'
 import { listDirectoryPersonNamesById } from '../db/personReads.ts'
@@ -88,8 +88,6 @@ export type LinkRefusal =
   | 'self_link'
   /** One end is archived. Restore it first. On a removal, only a target the caller can see is checked. */
   | 'archived'
-  /** Link targets: the registry has no such type. */
-  | 'unknown_type'
   /** A write from a surface that needs a summary and sources (MCP) left one out (decision 63). */
   | 'provenance_required'
   /** The write's signal aborted before it committed. Nothing was written. */
@@ -156,24 +154,8 @@ export interface CreateLinkInput extends Provenance {
 /** What a removal may say about itself. Needed from MCP. */
 export type RemoveLinkInput = Provenance
 
-/** A record a caller may choose as a link's target. */
-export interface LinkTargetView {
-  readonly id: string
-  readonly title: string
-  readonly workspace: LinkWorkspace
-}
-
-export interface LinkTargets {
-  readonly targets: readonly LinkTargetView[]
-  /** True when more records match than `targets` holds. */
-  readonly truncated: boolean
-}
-
 /** The most links, or owned records, one list holds. Past this, the answer says it is cut short. */
 export const LINKS_LIST_MAX = 500
-
-/** The most link targets one answer holds, as for owner candidates. Past this, the picker needs search (VEL-538). */
-export const LINK_TARGETS_MAX = 1_000
 
 /** How an owner link reads at each end. Owners are not declared in the registry (`OWNED_BY_LINK_KIND`). */
 export const OWNED_BY_LABEL = 'Owner'
@@ -200,8 +182,6 @@ export interface LinkService {
     input?: RemoveLinkInput,
     options?: WriteOptions,
   ) => Promise<LinkOutcome<null>>
-  /** Current records of a type in every workspace the caller reaches, by workspace name, then title. */
-  readonly listTargets: (caller: RecordCaller, type: string) => Promise<LinkOutcome<LinkTargets>>
   /** The links made and removed from or to a record the caller can see, newest first (VEL-581). */
   readonly listChanges: (caller: RecordCaller, workspaceSlug: string, recordId: string, input?: ListLinkChangesInput) => Promise<LinkOutcome<LinkChangePage>>
 }
@@ -299,7 +279,6 @@ export function createLinkService(dependencies: LinkServiceDependencies): LinkSe
     create: (caller, workspaceSlug, sourceId, input, options = {}) => createLink(dependencies, caller, workspaceSlug, sourceId, input, options),
     remove: (caller, workspaceSlug, sourceId, linkId, input = {}, options = {}) =>
       removeLink(dependencies, caller, { workspaceSlug, sourceId, linkId }, input, options),
-    listTargets: (caller, type) => listTargets(dependencies, caller, type),
     listChanges: (caller, workspaceSlug, recordId, input = {}) => listChanges(dependencies, caller, workspaceSlug, recordId, input),
   }
 }
@@ -824,20 +803,3 @@ async function removeLink(
   return ok(null)
 }
 
-const typeNameSchema = z.string().regex(/^[a-z][a-z_]*$/u).max(100)
-
-async function listTargets(dependencies: LinkServiceDependencies, caller: RecordCaller, type: string): Promise<LinkOutcome<LinkTargets>> {
-  const name = typeNameSchema.safeParse(type)
-
-  if (!name.success || dependencies.registry.find(name.data) === null) {
-    return refused('unknown_type')
-  }
-
-  const scope = await loadWorkspaceScope(dependencies.db, caller.actor, editorOnlyStatusesOf(dependencies.registry))
-  const rows = await listLinkTargets(dependencies.db, scope, name.data, LINK_TARGETS_MAX + 1)
-
-  return ok({
-    targets: rows.slice(0, LINK_TARGETS_MAX).map((row) => ({ id: row.id, title: row.title, workspace: { id: row.workspaceId, slug: row.workspaceSlug, name: row.workspaceName } })),
-    truncated: rows.length > LINK_TARGETS_MAX,
-  })
-}

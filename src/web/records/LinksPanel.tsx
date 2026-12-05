@@ -16,10 +16,12 @@ import { Label } from '../components/ui/label.tsx'
 import { Select } from '../components/ui/select.tsx'
 import { sectionForRecordType, useRail } from '../shell/sections.ts'
 import { humanise } from './fieldControls.ts'
-import { createLink, fetchLinkTargets, fetchRecordTypeNames, removeLink } from './recordApi.ts'
+import type { SearchSuggestion } from '../search/searchApi.ts'
+import { createLink, fetchRecordTypeNames, removeLink } from './recordApi.ts'
 import type { LinkEnd, LumenRecord, RecordLink, RecordLinkDeclaration, RecordLinks } from './recordApi.ts'
 import { restrictedEndLabel } from './recordLabels.ts'
 import { linkRefusalMessage } from './recordMessages.ts'
+import { RecordPicker } from './RecordPicker.tsx'
 import { recordPath } from './recordSections.ts'
 
 /** The longest note the server takes (`src/server/db/schema/links.ts`). */
@@ -251,12 +253,10 @@ function AddLinkFields({
   readonly onFailed: (message: string) => void
 }) {
   const [choice, setChoice] = useState(0)
-  const [targetId, setTargetId] = useState('')
+  const [target, setTarget] = useState<SearchSuggestion | null>(null)
   const [note, setNote] = useState('')
   const [busy, setBusy] = useState(false)
   const declaration = available[choice] ?? available[0]
-  const targetType = declaration?.targetType ?? ''
-  const targets = useApiRead((signal) => fetchLinkTargets(targetType, signal), `link-targets:${targetType}`).state
 
   if (declaration === undefined) {
     return null
@@ -264,14 +264,19 @@ function AddLinkFields({
 
   const submit = async (event: FormEvent<HTMLFormElement>): Promise<void> => {
     event.preventDefault()
+
+    if (target === null) {
+      return
+    }
+
     setBusy(true)
 
     try {
       const trimmed = note.trim()
-      const result = await createLink(workspaceSlug, record.id, { targetId, kind: declaration.kind, note: trimmed === '' ? null : trimmed })
+      const result = await createLink(workspaceSlug, record.id, { targetId: target.id, kind: declaration.kind, note: trimmed === '' ? null : trimmed })
 
       if (result.kind === 'ok') {
-        setTargetId('')
+        setTarget(null)
         setNote('')
         onAdded(`Linked to ${endName(result.value.far)}.`)
       } else {
@@ -294,7 +299,7 @@ function AddLinkFields({
             value={String(choice)}
             onChange={(event) => {
               setChoice(Number(event.target.value))
-              setTargetId('')
+              setTarget(null)
             }}
           >
             {available.map((link, index) => (
@@ -304,33 +309,17 @@ function AddLinkFields({
             ))}
           </Select>
         </Label>
-        <Label className="flex-1">
-          Record
-          {targets.kind === 'loaded' ? (
-            <Select required value={targetId} onChange={(event) => setTargetId(event.target.value)}>
-              <option value="">Choose a record</option>
-              {targets.value.targets
-                .filter((target) => target.id !== record.id)
-                .map((target) => (
-                  <option key={target.id} value={target.id}>
-                    {target.title} ({target.workspace.name})
-                  </option>
-                ))}
-            </Select>
-          ) : (
-            <ReadStatus state={targets} what="the records you can link to" />
-          )}
-        </Label>
+        <div className="flex-1">
+          {/* Keyed by the kind, so changing it starts the search again for the new type. */}
+          <RecordPicker key={choice} label="Record" type={declaration.targetType} excludeId={record.id} chosen={target} onChange={setTarget} />
+        </div>
       </div>
       <Label>
         Note (optional)
         <Input value={note} maxLength={LINK_NOTE_MAX_CHARACTERS} onChange={(event) => setNote(event.target.value)} />
       </Label>
-      {targets.kind === 'loaded' && targets.value.truncated ? (
-        <p className="text-sm text-ink-muted">Only the first records are offered. Search is not built yet.</p>
-      ) : null}
       <div>
-        <Button type="submit" disabled={busy || targetId === ''} aria-busy={busy}>
+        <Button type="submit" disabled={busy || target === null} aria-busy={busy}>
           {busy ? 'Adding…' : 'Add link'}
         </Button>
       </div>

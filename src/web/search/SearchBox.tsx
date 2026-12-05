@@ -4,8 +4,9 @@ import { useId } from 'react'
 import { cn } from '../lib/cn.ts'
 import { humanise } from '../records/fieldControls.ts'
 import { SEARCH_TEXT_MAX_CHARACTERS } from './searchApi.ts'
-import { announcement, useSearchBox } from './useSearchBox.ts'
+import { useSearchBox } from './useSearchBox.ts'
 import type { SearchBoxTarget } from './useSearchBox.ts'
+import { announcement } from './useSuggestions.ts'
 
 export type SearchBoxProps = SearchBoxTarget & {
   readonly className?: string
@@ -50,6 +51,8 @@ export function SearchBox({ className, ...target }: SearchBoxProps) {
         role="listbox"
         aria-label="Suggestions"
         hidden={!box.expanded}
+        // Keeps focus in the box, so the blur does not close the list before a click or a scrollbar drag lands.
+        onMouseDown={(event) => event.preventDefault()}
         className="absolute inset-x-0 top-full z-40 mt-1 max-h-80 overflow-y-auto rounded-md border border-border bg-surface py-1 shadow-md"
       >
         {box.items.map((item, index) => (
@@ -58,8 +61,6 @@ export function SearchBox({ className, ...target }: SearchBoxProps) {
             id={`${id}-option-${item.id}`}
             role="option"
             aria-selected={index === box.active}
-            // Keeps focus in the box, so the blur does not close the list before the click lands.
-            onMouseDown={(event) => event.preventDefault()}
             onClick={() => box.choose(item)}
             className={cn('flex cursor-pointer flex-col px-3 py-2 text-sm', index === box.active ? 'bg-accent-soft' : 'hover:bg-sidebar-hover')}
           >
