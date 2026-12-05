@@ -53,10 +53,8 @@ export const SESSIONS_ENDED_REASONS = ['domain_not_allowed', 'not_invited', 'acc
 
 const recordDetails = z.object({ type: z.string().min(1), revision: z.number().int().positive() }).strict()
 
-/** What an attachment entry holds: its record, and the file as uploaded. Flat, as every detail is. */
-const attachmentDetails = z
-  .object({ recordId: z.string().min(1), fileName: z.string().min(1), sizeBytes: z.number().int().nonnegative(), contentType: z.string().min(1) })
-  .strict()
+/** What an attachment entry holds: its record, and the file's size and type. Never its name. Flat, as every detail is. */
+const attachmentDetails = z.object({ recordId: z.string().min(1), sizeBytes: z.number().int().nonnegative(), contentType: z.string().min(1) }).strict()
 
 const linkDetails = z.object({ kind: z.string().min(1), sourceId: z.string().min(1), targetId: z.string().min(1) }).strict()
 
@@ -165,8 +163,9 @@ export const AUDIT_EVENTS = {
 
   // Files on a record (VEL-530, ADR-0023). The target id names the
   // attachment; `recordId` names its record. The entry is in the record's
-  // workspace. The file name is kept so a reader can tell which file went,
-  // after the row is gone. The bytes and the storage key are never here.
+  // workspace. Like a record's title, the file name is left out: a person
+  // typed it, and the log outlives the file. The bytes and the storage key
+  // are never here either.
   'attachment.uploaded': { target: 'attachment', details: attachmentDetails },
   'attachment.deleted': { target: 'attachment', details: attachmentDetails },
 

@@ -216,7 +216,7 @@ function RecordDetail({
     <>
       <div className="grid gap-6 lg:grid-cols-[minmax(0,1fr)_18rem]">
         <section aria-label="Body" className="min-w-0 rounded-lg border border-border bg-surface p-5">
-          {record.body.trim() === '' ? <p className="text-ink-muted">No body yet.</p> : <Markdown source={record.body} />}
+          {record.body.trim() === '' ? <p className="text-ink-muted">No body yet.</p> : <Markdown source={record.body} shown={{ workspaceSlug: workspace.slug, recordId: record.id }} />}
         </section>
         <section aria-labelledby="fields-heading" className="flex flex-col gap-3">
           <h2 id="fields-heading" className="sr-only">
@@ -254,7 +254,7 @@ function RecordDetail({
         links={links.state}
         onChanged={onLinksChanged}
       />
-      <AttachmentsPanel workspaceSlug={workspace.slug} record={record} writable={writable} />
+      <AttachmentsPanel workspaceSlug={workspace.slug} record={record} writable={writable} acceptsUploads={type.described.type.acceptsAttachments} />
       <HistoryPanel
         workspaceSlug={workspace.slug}
         record={record}

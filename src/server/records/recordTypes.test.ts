@@ -74,7 +74,15 @@ describe('the record type registry', () => {
       hiddenStatuses: [],
       editorOnlyStatuses: [],
       bodyRequired: false,
+      acceptsAttachments: true,
     })
+  })
+
+  it('says which types take attachments: all but those that say not (VEL-530)', () => {
+    const accepting = new Map(listRecordTypes(testRecordTypes).map((type) => [type.name, type.acceptsAttachments]))
+
+    expect(accepting.get('person')).toBe(false)
+    expect([...accepting].filter(([name]) => name !== 'person').every(([, accepts]) => accepts)).toBe(true)
   })
 
   it('accepts editor-only statuses the type declares, and refuses an unknown one, a repeat, or keeping every status from viewers', () => {

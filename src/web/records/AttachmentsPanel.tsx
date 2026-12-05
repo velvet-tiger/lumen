@@ -21,9 +21,21 @@ import { attachmentRefusalMessage } from './recordMessages.ts'
  * A record's files (VEL-530, ADR-0023): each with its size, who added it and
  * when, and a link that downloads it through Lumen. Anyone who can see the
  * record sees them. Editors and owners add and remove files; viewers, and
- * anyone on an archived record, see no controls.
+ * anyone on an archived record, see no controls. A type that takes no files,
+ * such as a Person, offers no upload.
  */
-export function AttachmentsPanel({ workspaceSlug, record, writable }: { readonly workspaceSlug: string; readonly record: LumenRecord; readonly writable: boolean }) {
+export function AttachmentsPanel({
+  workspaceSlug,
+  record,
+  writable,
+  acceptsUploads,
+}: {
+  readonly workspaceSlug: string
+  readonly record: LumenRecord
+  readonly writable: boolean
+  /** False for a type that takes no attachments. */
+  readonly acceptsUploads: boolean
+}) {
   const listed = useApiRead((signal) => fetchAttachments(workspaceSlug, record.id, signal), `${workspaceSlug}:${record.id}:attachments`)
   const [notice, setNotice] = useState<NoticeValue | null>(null)
   const { busy, run } = useInFlight()
@@ -44,8 +56,15 @@ export function AttachmentsPanel({ workspaceSlug, record, writable }: { readonly
       <Notice notice={notice} />
       {listed.state.kind === 'loaded' ? (
         <>
-          <AttachmentItems workspaceSlug={workspaceSlug} list={listed.state.value} canRemove={canChange} busy={busy} onRemove={remove} />
-          {canChange ? (
+          <AttachmentItems
+            workspaceSlug={workspaceSlug}
+            list={listed.state.value}
+            empty={acceptsUploads ? 'No attachments yet.' : 'This kind of record takes no files.'}
+            canRemove={canChange}
+            busy={busy}
+            onRemove={remove}
+          />
+          {canChange && acceptsUploads ? (
             <UploadForm
               workspaceSlug={workspaceSlug}
               recordId={record.id}
@@ -67,18 +86,21 @@ export function AttachmentsPanel({ workspaceSlug, record, writable }: { readonly
 function AttachmentItems({
   workspaceSlug,
   list,
+  empty,
   canRemove,
   busy,
   onRemove,
 }: {
   readonly workspaceSlug: string
   readonly list: AttachmentList
+  /** What an empty list says. */
+  readonly empty: string
   readonly canRemove: boolean
   readonly busy: string | null
   readonly onRemove: (attachment: Attachment) => Promise<void>
 }) {
   if (list.attachments.length === 0) {
-    return <p className="rounded-lg border border-border bg-surface p-5 text-ink-muted">No attachments yet.</p>
+    return <p className="rounded-lg border border-border bg-surface p-5 text-ink-muted">{empty}</p>
   }
 
   return (

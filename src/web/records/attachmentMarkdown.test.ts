@@ -2,10 +2,20 @@ import { describe, expect, it } from 'vitest'
 
 import { formatBytes, imageMarkdown, insertText, isAttachmentImageSource, isPastableImage } from './attachmentMarkdown.ts'
 
+const shown = { workspaceSlug: 'alpha', recordId: 'w-1' }
+
 describe('which images the body loads (VEL-530)', () => {
-  it('loads an attachment’s own download path', () => {
-    expect(isAttachmentImageSource('/v1/workspaces/alpha/records/3f1c9a52-6b0e-4d7a-9c39-1f2e8d4b6a70/attachments/0b7e2c6d-58a1-4f93-b2d4-7c1e9a3f5d68')).toBe(true)
-    expect(isAttachmentImageSource('/v1/workspaces/two-words/records/w-1/attachments/a_1')).toBe(true)
+  it('loads an attachment of the record shown, at its download path', () => {
+    const record = { workspaceSlug: 'two-words', recordId: '3f1c9a52-6b0e-4d7a-9c39-1f2e8d4b6a70' }
+
+    expect(isAttachmentImageSource('/v1/workspaces/two-words/records/3f1c9a52-6b0e-4d7a-9c39-1f2e8d4b6a70/attachments/0b7e2c6d-58a1-4f93-b2d4-7c1e9a3f5d68', record)).toBe(true)
+    expect(isAttachmentImageSource('/v1/workspaces/alpha/records/w-1/attachments/a_1', shown)).toBe(true)
+  })
+
+  it('leaves an attachment of another record or workspace as text', () => {
+    expect(isAttachmentImageSource('/v1/workspaces/alpha/records/w-2/attachments/a-1', shown)).toBe(false)
+    expect(isAttachmentImageSource('/v1/workspaces/beta/records/w-1/attachments/a-1', shown)).toBe(false)
+    expect(isAttachmentImageSource('/v1/workspaces/alpha/records/w-10/attachments/a-1', shown)).toBe(false)
   })
 
   it('leaves every other address as text', () => {
@@ -23,7 +33,7 @@ describe('which images the body loads (VEL-530)', () => {
       '/v1/workspaces/alpha/records/w-1/links/a-1',
       'data:image/png;base64,AAAA',
     ]) {
-      expect(isAttachmentImageSource(source), source).toBe(false)
+      expect(isAttachmentImageSource(source, shown), source).toBe(false)
     }
   })
 })
@@ -51,11 +61,11 @@ describe('pasting images (VEL-530)', () => {
 })
 
 describe('file sizes (VEL-530)', () => {
-  it('reads in bytes, KB, MB and GB, counted in 1,024s', () => {
+  it('reads in bytes, KiB, MiB and GiB, counted in 1,024s', () => {
     expect(formatBytes(1)).toBe('1 byte')
     expect(formatBytes(17)).toBe('17 bytes')
-    expect(formatBytes(1536)).toBe('1.5 KB')
-    expect(formatBytes(26_214_400)).toBe('25 MB')
-    expect(formatBytes(1_073_741_824)).toBe('1 GB')
+    expect(formatBytes(1536)).toBe('1.5 KiB')
+    expect(formatBytes(26_214_400)).toBe('25 MiB')
+    expect(formatBytes(1_073_741_824)).toBe('1 GiB')
   })
 })

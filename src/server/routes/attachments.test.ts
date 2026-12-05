@@ -6,14 +6,19 @@ import { z } from 'zod'
 
 import { createMemoryObjectStore } from '../storage/memoryObjectStore.ts'
 import type { MemoryObjectStore } from '../storage/memoryObjectStore.ts'
-import { createTestApp, noRateLimits, testApiKeyService, testAuthConfig } from '../testing/auth.ts'
+import { createTestApp, noRateLimits, testApiKeyService, testAuthConfig, testRateLimits } from '../testing/auth.ts'
+import type { RateLimiting } from '../rateLimit/rateLimitRefusal.ts'
+import type { ObjectStore } from '../storage/objectStore.ts'
+import { attachment } from '../db/schema/index.ts'
+import { CREDENTIAL_RATE_LIMITS } from '../rateLimit/credentialLimiter.ts'
 import { connectTestDatabase } from '../testing/database.ts'
 import type { TestDatabase } from '../testing/database.ts'
 import { silentLogger } from '../testing/logger.ts'
 import { recordCaller, testRecordTypes } from '../testing/records.ts'
 import { addMembership, as, createTestWorkspace, ensureDirectoryWorkspace, signInPerson } from '../testing/workspaces.ts'
 import type { SignedInPerson, TestWorkspace } from '../testing/workspaces.ts'
-import { contentDisposition, isAttachmentPath, MULTIPART_OVERHEAD_BYTES } from './attachments.ts'
+import { contentDisposition, isAttachmentPath, MAX_CONCURRENT_UPLOADS, MULTIPART_OVERHEAD_BYTES } from './attachments.ts'
+import { ATTACHMENTS_LIST_MAX } from '../services/attachments.ts'
 import { RECORD_REQUEST_MAX_BYTES } from './records.ts'
 
 let database: TestDatabase
@@ -63,9 +68,18 @@ function attachmentsPath(slug: string, recordId: string, suffix = ''): string {
   return `/v1/workspaces/${slug}/records/${recordId}/attachments${suffix}`
 }
 
-async function world(label: string, maxBytes: number = MAX_BYTES): Promise<World> {
+interface WorldOptions {
+  /** Wraps the world's memory store, such as to hold uploads open. */
+  readonly storeOver?: (store: MemoryObjectStore) => ObjectStore
+  readonly rateLimits?: RateLimiting
+}
+
+async function world(label: string, maxBytes: number = MAX_BYTES, options: WorldOptions = {}): Promise<World> {
   const store = createMemoryObjectStore()
-  const app = createTestApp(database.db, silentLogger, testAuthConfig, testRecordTypes, noRateLimits, () => new Date(), { store, maxBytes })
+  const app = createTestApp(database.db, silentLogger, testAuthConfig, testRecordTypes, options.rateLimits ?? noRateLimits, () => new Date(), {
+    store: options.storeOver === undefined ? store : options.storeOver(store),
+    maxBytes,
+  })
   const editor = await signInPerson(database.db, app, `${label}-editor`)
   const viewer = await signInPerson(database.db, app, `${label}-viewer`)
   const stranger = await signInPerson(database.db, app, `${label}-stranger`)
@@ -283,5 +297,126 @@ describe('upload limits and shape', () => {
 
     expect(badName.status).toBe(400)
     expect(await badName.json()).toMatchObject({ error: 'invalid_input', issues: [{ path: 'fileName' }] })
+  })
+})
+
+describe('more upload rules (VEL-530 review)', () => {
+  it('answers 400, not 500, to a body that claims multipart but is broken', async () => {
+    const w = await world('att-route-broken')
+    const response = await w.app.request(attachmentsPath(w.workspace.slug, w.noteId), {
+      method: 'POST',
+      body: '--not-the-boundary\r\nContent-Disposition: form-data; name="file"\r\n\r\nno end',
+      headers: { cookie: w.editor.cookie, origin: testAuthConfig.url, 'content-type': 'multipart/form-data; boundary=expected' },
+    })
+
+    expect(response.status).toBe(400)
+    expect(await response.json()).toEqual({ error: 'invalid_request' })
+  })
+
+  it('refuses an upload with a viewer-role API key', async () => {
+    const w = await world('att-route-viewer-key')
+    const owner = await recordCaller(database.db, 'att-route-viewer-key-owner')
+
+    await addMembership(database.db, w.workspace.id, owner.actor.account.id, 'owner')
+    const created = await testApiKeyService(database.db).createMine(owner, { name: 'Reader', role: 'viewer' })
+
+    if (created.kind !== 'ok') {
+      throw new Error('The key was not created')
+    }
+
+    const form = new FormData()
+
+    form.append('file', pdfFile())
+    const response = await w.app.request(attachmentsPath(w.workspace.slug, w.noteId), { method: 'POST', body: form, headers: { authorization: `Bearer ${created.value.secret}` } })
+
+    expect(response.status).toBe(403)
+    expect(await response.json()).toEqual({ error: 'forbidden' })
+    expect(w.store.objects.size).toBe(0)
+  })
+
+  it('counts an upload against the write limit', async () => {
+    // The editor spends one write making the note in world(), so two allows one upload.
+    const limits = { ...CREDENTIAL_RATE_LIMITS, account: { requests: 100, writes: 2 } }
+    const w = await world('att-route-limited', MAX_BYTES, { rateLimits: testRateLimits(database.db, limits) })
+
+    await uploadOk(w, pdfFile())
+    const second = await w.app.request(attachmentsPath(w.workspace.slug, w.noteId), upload(w.editor, pdfFile()))
+
+    expect(second.status).toBe(429)
+    expect(await second.json()).toMatchObject({ error: 'rate_limited' })
+    expect(w.store.objects.size).toBe(1)
+  })
+
+  it('lists and downloads on an archived record, and refuses a change there', async () => {
+    const w = await world('att-route-archived')
+    const uploaded = await uploadOk(w, pdfFile())
+    const archived = await w.app.request(`/v1/workspaces/${w.workspace.slug}/records/${w.noteId}/archive`, as(w.editor, { method: 'POST', headers: { 'if-match': '"1"' } }))
+
+    expect(archived.status, await archived.clone().text()).toBe(200)
+    expect(listSchema.parse(await (await w.app.request(attachmentsPath(w.workspace.slug, w.noteId), as(w.viewer))).json()).attachments).toHaveLength(1)
+    expect((await w.app.request(attachmentsPath(w.workspace.slug, w.noteId, `/${uploaded.id}`), as(w.viewer))).status).toBe(200)
+    expect((await w.app.request(attachmentsPath(w.workspace.slug, w.noteId), upload(w.editor, pdfFile()))).status).toBe(409)
+    expect((await w.app.request(attachmentsPath(w.workspace.slug, w.noteId, `/${uploaded.id}`), as(w.editor, { method: 'DELETE' }))).status).toBe(409)
+  })
+
+  it('says when the list is cut short', async () => {
+    const w = await world('att-route-truncated')
+    const [workspaceId, recordId] = [w.workspace.id, w.noteId]
+
+    await database.db.insert(attachment).values(
+      Array.from({ length: ATTACHMENTS_LIST_MAX + 1 }, (_, index) => ({
+        id: `bulk-${w.noteId}-${index}`,
+        workspaceId,
+        recordId,
+        fileName: `file-${index}.txt`,
+        contentType: 'text/plain',
+        sizeBytes: 1,
+        sha256: '0'.repeat(64),
+        storageKey: `attachments/${workspaceId}/${recordId}/bulk-${index}`,
+        actorKind: 'operator' as const,
+        actorAccountId: null,
+        actorCredentialId: null,
+        surface: 'cli' as const,
+        createdAt: new Date(),
+      })),
+    )
+
+    const list = listSchema.parse(await (await w.app.request(attachmentsPath(w.workspace.slug, w.noteId), as(w.viewer))).json())
+
+    expect(list.attachments).toHaveLength(ATTACHMENTS_LIST_MAX)
+    expect(list.truncated).toBe(true)
+  })
+
+  it('answers 429 uploads_busy while every upload slot is taken, and takes uploads again after', async () => {
+    const held: (() => void)[] = []
+    const w = await world('att-route-busy', MAX_BYTES, {
+      storeOver: (store) => ({
+        ...store,
+        put: async (key, input) => {
+          await new Promise<void>((resolve) => held.push(resolve))
+          await store.put(key, input)
+        },
+      }),
+    })
+    const path = attachmentsPath(w.workspace.slug, w.noteId)
+    const pending = Array.from({ length: MAX_CONCURRENT_UPLOADS }, () => w.app.request(path, upload(w.editor, pdfFile())))
+
+    await vi.waitFor(() => expect(held).toHaveLength(MAX_CONCURRENT_UPLOADS))
+    const busy = await w.app.request(path, upload(w.editor, pdfFile()))
+
+    expect(busy.status).toBe(429)
+    expect(busy.headers.get('retry-after')).toBe('5')
+    expect(await busy.json()).toEqual({ error: 'uploads_busy' })
+
+    for (const release of held.splice(0)) {
+      release()
+    }
+
+    expect((await Promise.all(pending)).map((response) => response.status)).toEqual(Array.from({ length: MAX_CONCURRENT_UPLOADS }, () => 201))
+    const after = w.app.request(path, upload(w.editor, pdfFile()))
+
+    await vi.waitFor(() => expect(held).toHaveLength(1))
+    held.splice(0).forEach((release) => release())
+    expect((await after).status).toBe(201)
   })
 })

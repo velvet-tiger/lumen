@@ -131,7 +131,7 @@ describe('parseServerConfig', () => {
     ['ATTACHMENT_MAX_BYTES is not a number', { ...valid, ATTACHMENT_MAX_BYTES: '25MB' }],
     ['ATTACHMENT_MAX_BYTES is empty', { ...valid, ATTACHMENT_MAX_BYTES: '' }],
     ['ATTACHMENT_MAX_BYTES is zero', { ...valid, ATTACHMENT_MAX_BYTES: '0' }],
-    ['ATTACHMENT_MAX_BYTES is over 1 GiB', { ...valid, ATTACHMENT_MAX_BYTES: '2000000000' }],
+    ['ATTACHMENT_MAX_BYTES is over 100 MiB', { ...valid, ATTACHMENT_MAX_BYTES: '104857601' }],
   ])('rejects the environment when %s', (_, source) => {
     expect(() => parseServerConfig(source)).toThrow(ConfigError)
   })

@@ -115,6 +115,8 @@ const ATTACHMENT_MESSAGE_TABLE: Readonly<Record<string, string>> = {
   invalid_request: 'Lumen could not read that upload. Choose the file again.',
   too_large: 'That file is larger than Lumen accepts.',
   archived: 'This record is archived. Restore it before adding or removing files.',
+  attachments_not_accepted: 'This kind of record takes no files.',
+  uploads_busy: 'Lumen is busy with other uploads. Wait a few seconds and try again.',
 }
 
 const ATTACHMENT_MESSAGES: ReadonlyMap<string, string> = new Map(Object.entries(ATTACHMENT_MESSAGE_TABLE))
@@ -123,7 +125,7 @@ const ATTACHMENT_MESSAGES: ReadonlyMap<string, string> = new Map(Object.entries(
 export const KNOWN_ATTACHMENT_REFUSAL_CODES: readonly string[] = [...ATTACHMENT_MESSAGES.keys()]
 
 /** A readable message for a refusal from an attachment route. `too_large` names the limit when it is known. */
-export function attachmentRefusalMessage(code: string, limit: string | null = null): string {
+export function attachmentRefusalMessage(code: string, limit: string | null): string {
   if (code === 'too_large' && limit !== null) {
     return `That file is larger than Lumen accepts. Attach a file of at most ${limit}.`
   }

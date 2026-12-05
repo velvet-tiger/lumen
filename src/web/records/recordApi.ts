@@ -30,6 +30,7 @@ const recordTypeSchema = z.object({
   editorOnlyStatuses: z.array(z.string().min(1)).readonly(),
   // The body must hold something, as a page's must.
   bodyRequired: z.boolean(),
+  acceptsAttachments: z.boolean(),
   // Read into controls by fieldControls.ts, which refuses what it cannot show.
   fieldsSchema: z.record(z.string(), z.unknown()),
 })

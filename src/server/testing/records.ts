@@ -64,6 +64,7 @@ export const TEST_PERSON_TYPE: RecordTypeDefinition = {
   hasClassification: false,
   ownerRequired: false,
   links: [],
+  acceptsAttachments: false,
 }
 
 /**

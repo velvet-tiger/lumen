@@ -17,7 +17,7 @@ related:
 
 ## Status
 
-Accepted. The storage provider is still open, with the hosting decision (D4, VEL-511). The 25 MB default size limit is a proposal to confirm.
+Accepted. The storage provider is still open, with the hosting decision (D4, VEL-511). The 25 MiB default size limit is a proposal to confirm.
 
 ## Context
 
@@ -37,12 +37,15 @@ Local development and the tests need a store on the developer's machine. MinIO w
 4. **An object's key is made of ids only**: `attachments/<workspace>/<record>/<attachment>`. The file name never reaches the key.
 5. **Lumen serves every file itself.** The bucket stays private, and no presigned URL is issued. A download reads the row through the workspace scope, so the record's permissions decide, then streams the object. Anyone who can see the record lists and downloads its files. Editors and owners upload and remove them. An archived record takes no new file and loses none until it is restored.
 6. **A download is safe to open in Lumen's origin.** A PNG, JPEG, GIF or WebP image is served inline with its type. Every other file, SVG included, is served as `application/octet-stream` with `Content-Disposition: attachment`, so the browser saves it and never renders it. Every answer says `X-Content-Type-Options: nosniff`, `Content-Security-Policy: sandbox; default-src 'none'` and `Cache-Control: private, no-store`.
-7. **A file has a size limit**, `ATTACHMENT_MAX_BYTES`, 25 MB (26,214,400 bytes) by default and at most 1 GiB. The request body is capped at the limit plus 64 KiB for the multipart framing. Over it the answer is 413 `too_large`.
-8. **Upload and remove write audit entries in the same transaction as the row** (ADR-0004): `attachment.uploaded` and `attachment.deleted`, with the record id, file name, size and type. The log stream carries ids only. Attachments are not part of a record's revisions.
-9. **The object and the row are kept in step from the row's side.** An upload puts the object first, then commits the row and its audit entry. If that transaction refuses or fails, the object is deleted again. A remove commits the row's delete and its audit entry, then deletes the object. An object left behind, by a record's hard delete or by a failed delete or clean-up, is removed by the daily `attachment.orphan_sweep` job, which deletes objects no row names once they are an hour old. The hour keeps it away from an upload still committing.
-10. **The record body loads only images at an attachment's own path**, `/v1/workspaces/<slug>/records/<id>/attachments/<id>`, from Lumen's origin. Every other image stays text naming its address, as before, so another site never learns who read the record.
-11. **Pasting or dropping an image into the body of a saved record uploads it** and inserts `![name](path)` at the cursor. A record being created has nowhere to store it yet, so the editor says to save first.
-12. **MCP sees attachment metadata only.** `record_get` lists each file's id, name, type, size and upload time. No MCP tool reads or adds a file yet. One that does must carry provenance like the other MCP writes (decision 63).
+7. **A file has a size limit**, `ATTACHMENT_MAX_BYTES`, 25 MiB (26,214,400 bytes) by default and at most 100 MiB. The request body is capped at the limit plus 64 KiB for the multipart framing. Over it the answer is 413 `too_large`.
+8. **An upload is buffered in memory, and the web service takes at most 4 at once.** The multipart parser holds the whole body, and the file is read into one buffer before it is stored, so one upload costs about twice its size. The 100 MiB ceiling and the cap of 4 bound that to under 1 GiB. A fifth upload while 4 are running gets 429 `uploads_busy` with `Retry-After: 5`, before its body is read. The cap is per process, in memory, like the rate limits (ADR-0017).
+9. **Upload and remove write audit entries in the same transaction as the row** (ADR-0004): `attachment.uploaded` and `attachment.deleted`, with the attachment id as the target and the record id, size and content type as details. The file name is left out, as a record's title is, since a person can type anything into it. The log stream carries ids only. Attachments are not part of a record's revisions.
+10. **The object and the row are kept in step from the row's side.** An upload puts the object first, then commits the row and its audit entry. If that transaction refuses, the object is deleted again. If it throws, the commit may still have happened, so the object is deleted only after a read shows no row names it; if that read fails too, the object is left to the sweep. A remove commits the row's delete and its audit entry, then deletes the object. An object left behind, by a record's hard delete or by a failed delete or clean-up, is removed by the daily `attachment.orphan_sweep` job, which deletes objects no row names once they are an hour old. The hour keeps it away from an upload still committing.
+11. **The record body loads only images attached to the record being shown**, at `/v1/workspaces/<slug>/records/<id>/attachments/<id>` with that record's own workspace slug and id, from Lumen's origin. Every other image stays text naming its address, as before, so another site never learns who read the record. Another record's attachment stays text too, so a body cannot make a reader's browser fetch a file from a record they did not open.
+12. **A type can refuse attachments.** The type registry's `acceptsAttachments` is left out, meaning yes, on every type but Person, which sets it to false. A person's record is the place HR material would be attached, and Lumen holds no HR data. An upload there is refused `attachments_not_accepted` (409), and the record page shows no upload control.
+13. **A download that loses a race with a remove answers `not_found`.** When the object is gone, the download reads the row again. No row means the file was removed in between. A row with no object is a real fault and fails loudly.
+14. **Pasting or dropping an image into the body of a saved record uploads it** and inserts `![name](path)` at the cursor. A record being created has nowhere to store it yet, so the editor says to save first.
+15. **MCP sees attachment metadata only.** `record_get` lists each file's id, name, type, size and upload time. No MCP tool reads or adds a file yet. One that does must carry provenance like the other MCP writes (decision 63).
 
 ## Consequences
 
@@ -55,10 +58,12 @@ Local development and the tests need a store on the developer's machine. MinIO w
 
 ### Negative
 
-- Every download passes through the web service, which costs its bandwidth and a connection for the length of the transfer. For a handful of people and files of at most 25 MB this is acceptable.
+- Every download passes through the web service, which costs its bandwidth and a connection for the length of the transfer. For a handful of people and files of at most 25 MiB this is acceptable.
 - Attachments are not in revisions. A revert does not bring back a removed file, and the history does not show uploads. The audit log does.
 - An image is pasted only after the record is saved once.
 - A removed image's markdown stays in the body and shows as a broken image until someone edits it out.
+- An image pasted into an edit that is then discarded stays attached to the record. It shows in the Attachments panel, where an editor can remove it.
+- Uploads are buffered, not streamed. A busy service turns a fifth upload away for a few seconds.
 
 ### Risks
 
@@ -87,7 +92,7 @@ A revision would name the files the record had at that point. Rejected for now: 
 
 ## References
 
-- Plan §5.5, and decisions 111 to 118 in §12
+- Plan §5.5, and decisions 111 to 119 in §12
 - [ADR-0004](0004-append-only-audit-log-in-the-same-transaction.md), [ADR-0011](0011-statuses-only-editors-see.md), [ADR-0013](0013-revisions-as-full-copies.md)
 - `src/server/services/attachments.ts`, `src/server/routes/attachments.ts`, `src/server/storage/`, `src/server/jobs/attachmentOrphanSweep.ts`
 - RFC 6266 and RFC 5987, for `Content-Disposition` with a UTF-8 file name

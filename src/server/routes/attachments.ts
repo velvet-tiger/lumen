@@ -27,6 +27,11 @@ import { WORKSPACES_PATH } from './workspaces.ts'
  * attachment the caller cannot reach answers 404, like one that does not
  * exist. Uploads and deletes count as writes against the rate limits.
  *
+ * An upload is buffered whole in memory before it is stored: the multipart
+ * parser holds the body, and the file's bytes are read from it once. So each
+ * process runs at most MAX_CONCURRENT_UPLOADS at a time, and answers 429
+ * `uploads_busy`, with `Retry-After`, past that.
+ *
  * Downloads are served by Lumen, never from the bucket, so the record's
  * permissions decide who gets the file. Every download says
  * `X-Content-Type-Options: nosniff` and a sandboxing Content-Security-Policy,
@@ -73,10 +78,46 @@ export const ATTACHMENT_REFUSAL_STATUSES = {
   invalid_input: 400,
   too_large: 413,
   archived: 409,
+  attachments_not_accepted: 409,
 } as const satisfies Record<AttachmentRefusal, number>
 
 /** Codes the attachment routes answer with besides the service's refusals. Exported for the UI messages test. */
-export const ATTACHMENT_ROUTE_ERRORS = ['invalid_request'] as const
+export const ATTACHMENT_ROUTE_ERRORS = ['invalid_request', 'uploads_busy'] as const
+
+/**
+ * The most uploads one process handles at once. Each holds its whole file in
+ * memory, so this and ATTACHMENT_MAX_BYTES bound what uploads can take.
+ */
+export const MAX_CONCURRENT_UPLOADS = 4
+
+/** Seconds a client is asked to wait when every upload slot is taken. */
+const UPLOADS_BUSY_RETRY_AFTER_SECONDS = 5
+
+/** Counts the uploads in progress, up to a limit. In process memory, like the rate limits (ADR-0017). */
+export interface UploadSlots {
+  /** Takes a slot, or answers false when all are in use. */
+  readonly take: () => boolean
+  readonly release: () => void
+}
+
+/** Upload slots, `limit` at once. */
+export function createUploadSlots(limit: number): UploadSlots {
+  let inUse = 0
+
+  return {
+    take: () => {
+      if (inUse >= limit) {
+        return false
+      }
+
+      inUse += 1
+      return true
+    },
+    release: () => {
+      inUse = Math.max(0, inUse - 1)
+    },
+  }
+}
 
 function refusal(c: Context, reason: AttachmentRefusal, issues: readonly RecordIssue[] = []): Response {
   return c.json(issues.length === 0 ? { error: reason } : { error: reason, issues }, ATTACHMENT_REFUSAL_STATUSES[reason])
@@ -138,7 +179,19 @@ async function readUploadedFile(c: Context): Promise<File | null> {
     return null
   }
 
-  const form = await c.req.parseBody({ all: true })
+  let form: Awaited<ReturnType<typeof c.req.parseBody>>
+
+  try {
+    form = await c.req.parseBody({ all: true })
+  } catch (error: unknown) {
+    // The platform's form parser throws a TypeError for a body that is not valid multipart.
+    if (error instanceof TypeError) {
+      return null
+    }
+
+    throw error
+  }
+
   const keys = Object.keys(form)
   const file = form['file']
 
@@ -148,6 +201,7 @@ async function readUploadedFile(c: Context): Promise<File | null> {
 export function attachmentRoutes(dependencies: AttachmentRouteDependencies): Hono<Env> {
   const routes = new Hono<Env>()
   const { attachments } = dependencies
+  const slots = createUploadSlots(MAX_CONCURRENT_UPLOADS)
   const limitBody = bodyLimit({
     maxSize: dependencies.maxBytes + MULTIPART_OVERHEAD_BYTES,
     onError: (c) => refusal(c, 'too_large', [{ path: 'file', message: `Attach a file of at most ${dependencies.maxBytes} bytes` }]),
@@ -179,19 +233,26 @@ export function attachmentRoutes(dependencies: AttachmentRouteDependencies): Hon
       return target.response
     }
 
-    const file = await readUploadedFile(c)
-
-    if (file === null) {
-      return invalidRequest(c)
+    // Taken before the body is read, since reading it is what fills memory.
+    if (!slots.take()) {
+      c.header('Retry-After', String(UPLOADS_BUSY_RETRY_AFTER_SECONDS))
+      return c.json({ error: 'uploads_busy' }, 429)
     }
 
-    const outcome = await attachments.upload(caller(c), target.slug, target.id, {
-      fileName: file.name,
-      contentType: file.type,
-      bytes: new Uint8Array(await file.arrayBuffer()),
-    })
+    try {
+      const file = await readUploadedFile(c)
 
-    return outcome.kind === 'refused' ? refusal(c, outcome.refusal, outcome.issues) : c.json({ attachment: attachmentJson(outcome.value) }, 201)
+      if (file === null) {
+        return invalidRequest(c)
+      }
+
+      // `bytes()` gives the file's bytes as they are, with no second view to copy into.
+      const outcome = await attachments.upload(caller(c), target.slug, target.id, { fileName: file.name, contentType: file.type, bytes: await file.bytes() })
+
+      return outcome.kind === 'refused' ? refusal(c, outcome.refusal, outcome.issues) : c.json({ attachment: attachmentJson(outcome.value) }, 201)
+    } finally {
+      slots.release()
+    }
   })
 
   routes.get(`${ATTACHMENTS_PATH}/:attachmentId`, async (c) => {

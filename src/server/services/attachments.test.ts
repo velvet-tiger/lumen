@@ -9,6 +9,7 @@ import { ATTACHMENT_ORPHAN_GRACE_MS, sweepAttachmentOrphans } from '../jobs/atta
 import { createRecordTypeRegistry } from '../records/recordTypes.ts'
 import { createMemoryObjectStore } from '../storage/memoryObjectStore.ts'
 import type { MemoryObjectStore } from '../storage/memoryObjectStore.ts'
+import type { ObjectStore } from '../storage/objectStore.ts'
 import { auditEntriesAbout, failAuditEntries } from '../testing/audit.ts'
 import { testApiKeyService } from '../testing/auth.ts'
 import { connectTestDatabase } from '../testing/database.ts'
@@ -62,12 +63,21 @@ async function world(label: string, now: () => Date = () => new Date()): Promise
   return { t, store, attachments, records, note }
 }
 
+/** The service over another store, such as one that does something mid-call, with the world's database and types. */
+function serviceOver(store: ObjectStore): AttachmentService {
+  return createAttachmentService({ db: database.db, registry, store, maxBytes: MAX_BYTES, logger: silentLogger, now: () => new Date() })
+}
+
+async function rowsOn(recordId: string) {
+  return database.db.select().from(attachment).where(eq(attachment.recordId, recordId))
+}
+
 function pdf(overrides: Partial<UploadAttachmentInput> = {}): UploadAttachmentInput {
   return { fileName: 'Contract.pdf', contentType: 'application/pdf', bytes: new TextEncoder().encode('%PDF-1.7 test contract'), ...overrides }
 }
 
 describe('uploading', () => {
-  it('stores the file under an id-only key, with a row, a SHA-256 and an audit entry naming the file', async () => {
+  it('stores the file under an id-only key, with a row, a SHA-256 and an audit entry that leaves the file name out', async () => {
     const w = await world('att-upload')
     const uploaded = okValue(await w.attachments.upload(w.t.editor, w.t.workspace.slug, w.note.id, pdf({ fileName: '  Contract.pdf ' })))
     const key = attachmentStorageKey(w.t.workspace.id, w.note.id, uploaded.id)
@@ -90,8 +100,9 @@ describe('uploading', () => {
       action: 'attachment.uploaded',
       targetType: 'attachment',
       workspaceId: w.t.workspace.id,
-      details: { recordId: w.note.id, fileName: 'Contract.pdf', sizeBytes: 22, contentType: 'application/pdf' },
+      details: { recordId: w.note.id, sizeBytes: 22, contentType: 'application/pdf' },
     })
+    expect(JSON.stringify(entry?.details)).not.toContain('Contract')
   })
 
   it('lets owners and editors upload, refuses a viewer, and answers not_found to a stranger', async () => {
@@ -154,6 +165,74 @@ describe('uploading', () => {
     expect(await database.db.select().from(attachment).where(eq(attachment.recordId, w.note.id))).toEqual([])
   })
 
+  it('deletes the object when the write is refused inside its transaction, such as an archive while the file was stored', async () => {
+    const w = await world('att-refused-in-tx')
+    const archiving: ObjectStore = {
+      ...w.store,
+      put: async (key, input) => {
+        await w.store.put(key, input)
+        okValue(await w.records.archive(w.t.editor, w.t.workspace.slug, w.note.id, { expectedRevision: w.note.revision }))
+      },
+    }
+
+    expect(await serviceOver(archiving).upload(w.t.editor, w.t.workspace.slug, w.note.id, pdf())).toMatchObject({ refusal: 'archived' })
+    expect(w.store.objects.size).toBe(0)
+    expect(await rowsOn(w.note.id)).toEqual([])
+  })
+
+  it('leaves the object to the sweep when its clean-up delete fails, and still answers the refusal', async () => {
+    const w = await world('att-cleanup-fails')
+    const archiving: ObjectStore = {
+      ...w.store,
+      put: async (key, input) => {
+        await w.store.put(key, input)
+        okValue(await w.records.archive(w.t.editor, w.t.workspace.slug, w.note.id, { expectedRevision: w.note.revision }))
+        w.store.failNext('delete', new Error('store down'))
+      },
+    }
+
+    expect(await serviceOver(archiving).upload(w.t.editor, w.t.workspace.slug, w.note.id, pdf())).toMatchObject({ refusal: 'archived' })
+    expect(w.store.objects.size).toBe(1)
+    expect(await rowsOn(w.note.id)).toEqual([])
+  })
+
+  it('keeps the object when the commit landed but the call still failed, such as a connection lost after commit', async () => {
+    const w = await world('att-ambiguous-commit')
+    const lostAfterCommit = new Proxy(database.db, {
+      get: (target, property, receiver) =>
+        property === 'transaction'
+          ? async (...args: Parameters<typeof target.transaction>) => {
+              await target.transaction(...args)
+              throw new Error('connection lost after commit')
+            }
+          : Reflect.get(target, property, receiver),
+    })
+    const attachments = createAttachmentService({ db: lostAfterCommit, registry, store: w.store, maxBytes: MAX_BYTES, logger: silentLogger, now: () => new Date() })
+
+    await expect(attachments.upload(w.t.editor, w.t.workspace.slug, w.note.id, pdf())).rejects.toThrow('connection lost after commit')
+    const [row] = await rowsOn(w.note.id)
+
+    // The row committed, so its object must stay: a download of it still works.
+    expect(row).toBeDefined()
+    expect(w.store.objects.has(row?.storageKey ?? '')).toBe(true)
+  })
+
+  it('writes no row when the store refuses the file', async () => {
+    const w = await world('att-put-fails')
+
+    w.store.failNext('put', new Error('store down'))
+    await expect(w.attachments.upload(w.t.editor, w.t.workspace.slug, w.note.id, pdf())).rejects.toThrow('store down')
+    expect(w.store.objects.size).toBe(0)
+    expect(await rowsOn(w.note.id)).toEqual([])
+  })
+
+  it('refuses a file on a type that takes none, such as a Person', async () => {
+    const w = await world('att-person')
+
+    expect(await w.attachments.upload(w.t.directoryOwner, w.t.directory.slug, w.t.person.id, pdf())).toMatchObject({ refusal: 'attachments_not_accepted' })
+    expect(w.store.objects.size).toBe(0)
+  })
+
   it('records the key an upload came through', async () => {
     const w = await world('att-key')
     const created = okValue(await testApiKeyService(database.db).createMine(w.t.editor, { name: 'Upload key', role: 'editor' }))
@@ -213,6 +292,20 @@ describe('listing and downloading', () => {
 
     w.store.objects.clear()
     await expect(w.attachments.download(w.t.editor, w.t.workspace.slug, w.note.id, uploaded.id)).rejects.toThrow(/no object in the store/u)
+  })
+
+  it('answers not_found when the file is removed between reading its row and reading its bytes', async () => {
+    const w = await world('att-download-race')
+    const uploaded = okValue(await w.attachments.upload(w.t.editor, w.t.workspace.slug, w.note.id, pdf()))
+    const removing: ObjectStore = {
+      ...w.store,
+      get: async (key) => {
+        okValue(await w.attachments.remove(w.t.editor, w.t.workspace.slug, w.note.id, uploaded.id))
+        return w.store.get(key)
+      },
+    }
+
+    expect(await serviceOver(removing).download(w.t.viewer, w.t.workspace.slug, w.note.id, uploaded.id)).toMatchObject({ refusal: 'not_found' })
   })
 })
 

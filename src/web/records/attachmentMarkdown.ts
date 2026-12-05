@@ -4,21 +4,26 @@
  * and how a file size reads.
  */
 
-/**
- * An attachment's download path, and nothing else: no host, query or
- * fragment, a workspace slug as the server allows it, and ids of letters,
- * digits, `-` and `_` only. Anything outside that, such as `..`, `%2F` or a
- * second slash, does not match.
- */
-const ATTACHMENT_IMAGE_SOURCE = /^\/v1\/workspaces\/[a-z0-9]+(?:-[a-z0-9]+)*\/records\/[A-Za-z0-9_-]{1,200}\/attachments\/[A-Za-z0-9_-]{1,200}$/u
+/** The record whose body is shown: only its own attachments load as images. */
+export interface ShownRecord {
+  readonly workspaceSlug: string
+  readonly recordId: string
+}
+
+/** An attachment id as it may appear in an image path: letters, digits, `-` and `_` only, so `..`, `%2F` or a slash never match. */
+const ATTACHMENT_ID = /^[A-Za-z0-9_-]{1,200}$/u
 
 /**
- * True for an image the body may load: one stored as an attachment, served
- * by Lumen's own origin with the record's permissions. Every other address
- * would tell another site who read the record, so it stays text.
+ * True for an image the body may load: an attachment of the record being
+ * shown, at exactly its download path, served by Lumen's own origin with the
+ * record's permissions. An attachment of another record stays text, so one
+ * body cannot make every reader fetch files from elsewhere. Any other
+ * address would tell another site who read the record, so it stays text too.
  */
-export function isAttachmentImageSource(source: string): boolean {
-  return ATTACHMENT_IMAGE_SOURCE.test(source)
+export function isAttachmentImageSource(source: string, shown: ShownRecord): boolean {
+  const prefix = `/v1/workspaces/${encodeURIComponent(shown.workspaceSlug)}/records/${encodeURIComponent(shown.recordId)}/attachments/`
+
+  return source.startsWith(prefix) && ATTACHMENT_ID.test(source.slice(prefix.length))
 }
 
 /** Image types the server serves inline, so the body can show them. The same list as `INLINE_IMAGE_TYPES` on the server. */
@@ -52,9 +57,9 @@ export function insertText(text: string, start: number, end: number, inserted: s
   return { text: `${text.slice(0, from)}${inserted}${text.slice(to)}`, cursor: from + inserted.length }
 }
 
-const UNITS = ['KB', 'MB', 'GB'] as const
+const UNITS = ['KiB', 'MiB', 'GiB'] as const
 
-/** A size for people: "17 bytes", "1.5 KB", "25 MB". Counted in 1,024s, as the size limit is. */
+/** A size for people: "17 bytes", "1.5 KiB", "25 MiB". Counted in 1,024s, as the size limit is. */
 export function formatBytes(bytes: number): string {
   if (bytes < 1024) {
     return bytes === 1 ? '1 byte' : `${bytes} bytes`

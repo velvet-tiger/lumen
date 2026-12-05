@@ -72,8 +72,8 @@ describe('refusal messages in the UI', () => {
 
   it('cover every refusal the attachment routes answer with, each in its own words (VEL-530)', () => {
     expect(KNOWN_ATTACHMENT_REFUSAL_CODES).toEqual(expect.arrayContaining([...Object.keys(ATTACHMENT_REFUSAL_STATUSES), ...ATTACHMENT_ROUTE_ERRORS]))
-    expect(attachmentRefusalMessage('too_large', '25 MB')).toBe('That file is larger than Lumen accepts. Attach a file of at most 25 MB.')
-    expect(attachmentRefusalMessage('rate_limited')).toBe(refusalMessage('rate_limited'))
+    expect(attachmentRefusalMessage('too_large', '25 MiB')).toBe('That file is larger than Lumen accepts. Attach a file of at most 25 MiB.')
+    expect(attachmentRefusalMessage('rate_limited', null)).toBe(refusalMessage('rate_limited'))
   })
 
   it('cover every refusal the search routes answer with, each in its own words', () => {

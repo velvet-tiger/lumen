@@ -17,8 +17,8 @@ import { Label } from '../components/ui/label.tsx'
 import { Select } from '../components/ui/select.tsx'
 import type { Workspace } from '../session/session.ts'
 import type { Section } from '../shell/sections.ts'
-import { attachmentPath, sendAttachmentChange, uploadAttachment } from './attachmentApi.ts'
-import { imageMarkdown, insertText, isPastableImage } from './attachmentMarkdown.ts'
+import { attachmentPath, fetchAttachments, sendAttachmentChange, uploadAttachment } from './attachmentApi.ts'
+import { formatBytes, imageMarkdown, insertText, isPastableImage } from './attachmentMarkdown.ts'
 import { FieldInput } from './FieldInputs.tsx'
 import type { FieldProblems } from './FieldInputs.tsx'
 import { fieldsFromValues, formFieldPath, itemsOf, rowsOf, sentRowIndexes, valuesFromFields } from './fieldControls.ts'
@@ -29,7 +29,7 @@ import { actorLabel, surfaceLabel } from './historyLabels.ts'
 import { createRecord, fetchRecord, fetchRevisions, updateRecord } from './recordApi.ts'
 import type { LumenRecord, OwnerCandidate, RecordDraft, RecordIssue, WriteResult } from './recordApi.ts'
 import { classificationLabel, editorOnlyStatusLabel, formatTime, statusLabel } from './recordLabels.ts'
-import { recordRefusalMessage } from './recordMessages.ts'
+import { attachmentRefusalMessage, recordRefusalMessage } from './recordMessages.ts'
 import { PAGE_TYPE_NAME, recordPath } from './recordSections.ts'
 import type { LoadedType } from './useRecordType.ts'
 import { canWriteIn, ownerName, useOwnerCandidates, useRecordType, useWorkspaceTags } from './useRecordType.ts'
@@ -514,7 +514,13 @@ function RecordForm({ workspace, section, type, candidates, tags, base: initialB
         onTab={setTab}
         onChange={(next) => set({ body: next })}
         onInsert={(insert) => setForm((previous) => ({ ...previous, body: insert(previous.body) }))}
-        attachTo={base === null ? null : { workspaceSlug: workspace.slug, recordId: base.id }}
+        images={
+          !type.described.type.acceptsAttachments
+            ? { kind: 'none' }
+            : base === null
+              ? { kind: 'after_save' }
+              : { kind: 'record', target: { workspaceSlug: workspace.slug, recordId: base.id } }
+        }
         problems={messagesFor(issues, 'body')}
       />
 
@@ -630,17 +636,26 @@ interface AttachTarget {
   readonly recordId: string
 }
 
+/**
+ * What pasting an image into the body does: upload it to the saved record,
+ * say to save first, or nothing, for a type that takes no attachments.
+ */
+type BodyImages = { readonly kind: 'record'; readonly target: AttachTarget } | { readonly kind: 'after_save' } | { readonly kind: 'none' }
+
 /** What the body editor says about images: nothing, an upload under way, or why one failed. */
 type ImageStatus = { readonly kind: 'idle' } | { readonly kind: 'uploading'; readonly count: number } | { readonly kind: 'failed'; readonly message: string }
 
 /** Said when an image is pasted into a record that is not saved yet: it has nowhere to be stored. */
 const SAVE_BEFORE_IMAGES = 'Save the record first. Then edit it to paste or drop images into the body.'
 
+const NO_LIMIT_READ = { kind: 'ok', status: 200, value: null } as const
+
 /**
- * The markdown body, with a preview. On a saved record, pasting or dropping a
- * PNG, JPEG, GIF or WebP image uploads it as an attachment (VEL-530) and puts
- * `![name](path)` where the cursor was. A record being created has nowhere to
- * store an image yet, so the editor says to save first.
+ * The markdown body, with a preview. On a saved record whose type takes
+ * attachments, pasting or dropping a PNG, JPEG, GIF or WebP image uploads it
+ * (VEL-530) and puts `![name](path)` where the cursor was. The text is
+ * read-only until the upload ends, so that place cannot move. A record being
+ * created has nowhere to store an image yet, so the editor says to save first.
  */
 function BodyEditor({
   body,
@@ -649,7 +664,7 @@ function BodyEditor({
   onTab,
   onChange,
   onInsert,
-  attachTo,
+  images,
   problems,
 }: {
   readonly body: string
@@ -658,17 +673,27 @@ function BodyEditor({
   readonly tab: 'write' | 'preview'
   readonly onTab: (tab: 'write' | 'preview') => void
   readonly onChange: (body: string) => void
-  /** Changes the body as it is when an upload finishes, which may be after more typing. */
+  /** Changes the body as it is when an upload finishes. */
   readonly onInsert: (insert: (body: string) => string) => void
-  /** Null while the record is being created. */
-  readonly attachTo: AttachTarget | null
+  readonly images: BodyImages
   readonly problems: readonly string[]
 }) {
   const [imageStatus, setImageStatus] = useState<ImageStatus>({ kind: 'idle' })
+  const target = images.kind === 'record' ? images.target : null
+  // The size limit, so an image too large is refused before it is sent.
+  const limitRead = useApiRead(
+    (signal) => (target === null ? Promise.resolve(NO_LIMIT_READ) : fetchAttachments(target.workspaceSlug, target.recordId, signal)),
+    target === null ? 'no-attachments' : `${target.workspaceSlug}:${target.recordId}:attachments`,
+  ).state
+  const maxBytes = limitRead.kind === 'loaded' && limitRead.value !== null ? limitRead.value.maxBytes : null
+  const uploading = imageStatus.kind === 'uploading'
 
-  const attachImages = async (files: readonly File[], start: number, end: number): Promise<void> => {
-    if (attachTo === null) {
-      setImageStatus({ kind: 'failed', message: SAVE_BEFORE_IMAGES })
+  const attachImages = async (into: AttachTarget, files: readonly File[], start: number, end: number): Promise<void> => {
+    const limit = maxBytes === null ? null : formatBytes(maxBytes)
+    const tooLarge = maxBytes === null ? undefined : files.find((file) => file.size > maxBytes)
+
+    if (tooLarge !== undefined) {
+      setImageStatus({ kind: 'failed', message: `${tooLarge.name}: ${attachmentRefusalMessage('too_large', limit)}` })
       return
     }
 
@@ -678,16 +703,17 @@ function BodyEditor({
 
     // One at a time, in order, so the images land in the order they were pasted.
     for (const file of files) {
-      const outcome = await sendAttachmentChange(() => uploadAttachment(attachTo.workspaceSlug, attachTo.recordId, file), null)
+      const outcome = await sendAttachmentChange(() => uploadAttachment(into.workspaceSlug, into.recordId, file), limit)
 
       if (outcome.kind === 'failed') {
         failure = `${file.name}: ${outcome.message}`
         break
       }
 
-      inserted.push(imageMarkdown(outcome.value.fileName, attachmentPath(attachTo.workspaceSlug, attachTo.recordId, outcome.value.id)))
+      inserted.push(imageMarkdown(outcome.value.fileName, attachmentPath(into.workspaceSlug, into.recordId, outcome.value.id)))
     }
 
+    // The text was read-only throughout, so the selection still points where the paste was.
     if (inserted.length > 0) {
       onInsert((current) => insertText(current, start, end, inserted.join('\n')).text)
     }
@@ -695,16 +721,26 @@ function BodyEditor({
     setImageStatus(failure === null ? { kind: 'idle' } : { kind: 'failed', message: failure })
   }
 
-  const takeImages = (files: FileList, target: HTMLTextAreaElement, event: { preventDefault: () => void }): void => {
-    const images = [...files].filter(isPastableImage)
+  const takeImages = (files: FileList, textarea: HTMLTextAreaElement, event: { preventDefault: () => void }): void => {
+    const pasted = [...files].filter(isPastableImage)
 
     // Anything else, such as text or a PDF, is left to the browser. PDFs go in the Attachments panel.
-    if (images.length === 0) {
+    if (pasted.length === 0 || images.kind === 'none') {
       return
     }
 
     event.preventDefault()
-    void attachImages(images, target.selectionStart, target.selectionEnd)
+
+    if (uploading) {
+      return
+    }
+
+    if (images.kind === 'after_save') {
+      setImageStatus({ kind: 'failed', message: SAVE_BEFORE_IMAGES })
+      return
+    }
+
+    void attachImages(images.target, pasted, textarea.selectionStart, textarea.selectionEnd)
   }
 
   const onPaste = (event: ClipboardEvent<HTMLTextAreaElement>): void => takeImages(event.clipboardData.files, event.currentTarget, event)
@@ -738,6 +774,8 @@ function BodyEditor({
           aria-required={required}
           className={TEXTAREA_CLASS}
           value={body}
+          readOnly={uploading}
+          aria-busy={uploading}
           onChange={(event) => onChange(event.target.value)}
           onPaste={onPaste}
           onDrop={onDrop}
@@ -745,7 +783,7 @@ function BodyEditor({
         />
       ) : (
         <div role="tabpanel" aria-label="Preview" className="min-h-64 rounded-md border border-border p-3">
-          {body.trim() === '' ? <p className="text-ink-muted">Nothing to preview.</p> : <Markdown source={body} />}
+          {body.trim() === '' ? <p className="text-ink-muted">Nothing to preview.</p> : <Markdown source={body} shown={target} />}
         </div>
       )}
       <InputProblems id="problem-body" messages={problems} />
@@ -761,7 +799,11 @@ function BodyEditor({
       ) : null}
       <span className="text-sm text-ink-muted">
         {required ? 'Required. ' : ''}Markdown.{' '}
-        {attachTo === null ? 'You can paste or drop images once the record is saved.' : 'Paste or drop a PNG, JPEG, GIF or WebP image to attach it here.'}
+        {images.kind === 'after_save'
+          ? 'You can paste or drop images once the record is saved.'
+          : images.kind === 'record'
+            ? 'Paste or drop a PNG, JPEG, GIF or WebP image to attach it here.'
+            : ''}
       </span>
     </div>
   )
@@ -856,7 +898,7 @@ function ConflictDialog({
               ))}
             </dl>
             <section aria-label="Newer body" className="rounded-md border border-border p-3">
-              {newer.body.trim() === '' ? <p className="text-ink-muted">No body.</p> : <Markdown source={newer.body} />}
+              {newer.body.trim() === '' ? <p className="text-ink-muted">No body.</p> : <Markdown source={newer.body} shown={{ workspaceSlug, recordId: newer.id }} />}
             </section>
           </div>
           <DialogFooter>

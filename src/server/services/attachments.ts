@@ -2,7 +2,7 @@ import { createHash, randomUUID } from 'node:crypto'
 
 import { accountIdOf, actorId, auditActorOf, credentialIdOf } from '../actor.ts'
 import { recordAuditEntry } from '../audit/record.ts'
-import { findAttachment, findUploaderName, listAttachments } from '../db/attachmentReads.ts'
+import { findAttachment, findUploaderName, listAttachments, listNamedStorageKeys } from '../db/attachmentReads.ts'
 import type { AttachmentRow } from '../db/attachmentReads.ts'
 import { deleteAttachmentFromRecord, insertAttachment, lockAttachmentRecordForShare } from '../db/attachmentWrites.ts'
 import { drizzleAuditWriter } from '../db/auditWrites.ts'
@@ -14,7 +14,7 @@ import { lockActorForShare } from '../db/workspaceWrites.ts'
 import { findReachableWorkspace, loadWorkspaceScope } from '../db/workspaceScope.ts'
 import type { WorkspaceScope } from '../db/workspaceScope.ts'
 import type { Logger } from '../logger.ts'
-import { editorOnlyStatusesOf } from '../records/recordTypes.ts'
+import { acceptsAttachments, editorOnlyStatusesOf } from '../records/recordTypes.ts'
 import type { RecordTypeRegistry } from '../records/recordTypes.ts'
 import type { RecordIssue } from '../records/recordRules.ts'
 import { hasInvisibleCharacter, isStorableId } from '../records/textRules.ts'
@@ -60,6 +60,8 @@ export type AttachmentRefusal =
   | 'too_large'
   /** The record is archived. Restore it first. */
   | 'archived'
+  /** The record's type takes no attachments, such as a Person (ADR-0023). */
+  | 'attachments_not_accepted'
 
 type Refused = { readonly kind: 'refused'; readonly refusal: AttachmentRefusal; readonly issues: readonly RecordIssue[] }
 
@@ -327,7 +329,7 @@ function prepareUpload(input: UploadAttachmentInput, maxBytes: number): Attachme
   return ok({ fileName: fileName.value, contentType: contentType.value, bytes: input.bytes, sha256: createHash('sha256').update(input.bytes).digest('hex') })
 }
 
-/** The audit entry for an attachment: its record and the file as uploaded. */
+/** The audit entry for an attachment: its record, and the file's size and type. Never its name (ADR-0023). */
 function auditEntryFor(caller: RecordCaller, action: 'attachment.uploaded' | 'attachment.deleted', row: AttachmentRow) {
   return {
     action,
@@ -335,7 +337,7 @@ function auditEntryFor(caller: RecordCaller, action: 'attachment.uploaded' | 'at
     surface: caller.surface,
     workspaceId: row.workspaceId,
     targetId: row.id,
-    details: { recordId: row.recordId, fileName: row.fileName, sizeBytes: row.sizeBytes, contentType: row.contentType },
+    details: { recordId: row.recordId, sizeBytes: row.sizeBytes, contentType: row.contentType },
   }
 }
 
@@ -384,21 +386,68 @@ async function deleteObjectOrLeaveToSweep(dependencies: AttachmentServiceDepende
 
 type Committed = { readonly kind: 'written'; readonly row: AttachmentRow } | { readonly kind: 'refused'; readonly refusal: AttachmentRefusal }
 
-async function upload(dependencies: AttachmentServiceDependencies, caller: RecordCaller, target: OnRecord, input: UploadAttachmentInput): Promise<AttachmentOutcome<AttachmentView>> {
-  const { db, registry, store, logger } = dependencies
-  const prepared = prepareUpload(input, dependencies.maxBytes)
+/** The row an upload will insert, before its transaction. */
+type NewAttachment = Parameters<typeof insertAttachment>[1]
 
-  if (prepared.kind === 'refused') {
-    return prepared
+/**
+ * The upload's transaction: the write checks again with locks, then the row
+ * and its audit entry. A refusal writes nothing.
+ */
+async function commitUpload(dependencies: AttachmentServiceDependencies, caller: RecordCaller, reached: Reached, values: NewAttachment): Promise<Committed> {
+  return dependencies.db.transaction(async (tx): Promise<Committed> => {
+    const denied = await writeRefusal(tx, caller, reached)
+
+    if (denied !== null) {
+      return { kind: 'refused', refusal: denied }
+    }
+
+    const row = await insertAttachment(tx, values)
+
+    await recordAuditEntry(drizzleAuditWriter(tx), auditEntryFor(caller, 'attachment.uploaded', row))
+    return { kind: 'written', row }
+  })
+}
+
+/**
+ * Removes the object of an upload whose transaction threw. A throw can come
+ * after the commit reached the database, such as a dropped connection, so
+ * the object is deleted only once a read shows no row names it. If that read
+ * fails too, the object stays for the orphan sweep, which makes the same check.
+ */
+async function cleanUpAfterFailedCommit(dependencies: AttachmentServiceDependencies, storageKey: string, ids: Readonly<Record<string, string>>): Promise<void> {
+  let named: ReadonlySet<string>
+
+  try {
+    named = await listNamedStorageKeys(dependencies.db, [storageKey])
+  } catch (error: unknown) {
+    // Any database failure lands here: the commit's outcome stays unknown, so the object is left for the sweep.
+    dependencies.logger.error('attachments: could not check an upload that failed; the orphan sweep will decide', { ...ids, error: safeErrorMessage(error) })
+    return
   }
 
-  const reached = await reachRecord(db, registry, caller, target, 'write')
+  if (!named.has(storageKey)) {
+    await deleteObjectOrLeaveToSweep(dependencies, storageKey, ids)
+  }
+}
+
+/**
+ * The record an upload goes to, if the caller may add a file to it now. The
+ * write checks run again inside the transaction.
+ */
+async function uploadTarget(dependencies: AttachmentServiceDependencies, caller: RecordCaller, target: OnRecord): Promise<AttachmentOutcome<Reached>> {
+  const reached = await reachRecord(dependencies.db, dependencies.registry, caller, target, 'write')
 
   if (reached.kind === 'refused') {
     return reached
   }
 
   const { record } = reached.value
+  const type = dependencies.registry.find(record.type)
+
+  // A record of a type the registry no longer holds takes nothing new, like a type that says no.
+  if (type === null || !acceptsAttachments(type)) {
+    return refused('attachments_not_accepted')
+  }
 
   if (record.archivedAt !== null) {
     return refused('archived')
@@ -408,50 +457,59 @@ async function upload(dependencies: AttachmentServiceDependencies, caller: Recor
     throw new Error(`Only direct writes exist until proposals (VEL-569); an attachment on record ${record.id} was routed elsewhere`)
   }
 
+  return reached
+}
+
+async function upload(dependencies: AttachmentServiceDependencies, caller: RecordCaller, target: OnRecord, input: UploadAttachmentInput): Promise<AttachmentOutcome<AttachmentView>> {
+  const { db, store, logger } = dependencies
+  const prepared = prepareUpload(input, dependencies.maxBytes)
+
+  if (prepared.kind === 'refused') {
+    return prepared
+  }
+
+  const reached = await uploadTarget(dependencies, caller, target)
+
+  if (reached.kind === 'refused') {
+    return reached
+  }
+
+  const { record } = reached.value
   const id = randomUUID()
   const storageKey = attachmentStorageKey(record.workspaceId, record.id, id)
+  const ids = { workspaceId: record.workspaceId, recordId: record.id, attachmentId: id }
   const file = prepared.value
 
   // The object first: a row must never name an object that is not there.
   await store.put(storageKey, { body: file.bytes, contentLength: file.bytes.byteLength, contentType: file.contentType })
 
-  let committed: Committed | null = null
+  let committed: Committed
 
   try {
-    committed = await db.transaction(async (tx): Promise<Committed> => {
-      const denied = await writeRefusal(tx, caller, reached.value)
-
-      if (denied !== null) {
-        return { kind: 'refused', refusal: denied }
-      }
-
-      const row = await insertAttachment(tx, {
-        id,
-        workspaceId: record.workspaceId,
-        recordId: record.id,
-        fileName: file.fileName,
-        contentType: file.contentType,
-        sizeBytes: file.bytes.byteLength,
-        sha256: file.sha256,
-        storageKey,
-        actorKind: caller.actor.kind,
-        actorAccountId: accountIdOf(caller.actor),
-        actorCredentialId: credentialIdOf(caller.actor),
-        surface: caller.surface,
-        createdAt: dependencies.now(),
-      })
-
-      await recordAuditEntry(drizzleAuditWriter(tx), auditEntryFor(caller, 'attachment.uploaded', row))
-      return { kind: 'written', row }
+    committed = await commitUpload(dependencies, caller, reached.value, {
+      id,
+      workspaceId: record.workspaceId,
+      recordId: record.id,
+      fileName: file.fileName,
+      contentType: file.contentType,
+      sizeBytes: file.bytes.byteLength,
+      sha256: file.sha256,
+      storageKey,
+      actorKind: caller.actor.kind,
+      actorAccountId: accountIdOf(caller.actor),
+      actorCredentialId: credentialIdOf(caller.actor),
+      surface: caller.surface,
+      createdAt: dependencies.now(),
     })
-  } finally {
-    // A refusal, or a transaction that threw, leaves the object with no row. Remove it now.
-    if (committed === null || committed.kind === 'refused') {
-      await deleteObjectOrLeaveToSweep(dependencies, storageKey, { workspaceId: record.workspaceId, recordId: record.id, attachmentId: id })
-    }
+  } catch (error: unknown) {
+    // Rethrown below: this only tidies up the object before the caller hears of the failure.
+    await cleanUpAfterFailedCommit(dependencies, storageKey, ids)
+    throw error
   }
 
   if (committed.kind === 'refused') {
+    // Nothing committed, so no row names the object.
+    await deleteObjectOrLeaveToSweep(dependencies, storageKey, ids)
     return refused(committed.refusal)
   }
 
@@ -459,16 +517,11 @@ async function upload(dependencies: AttachmentServiceDependencies, caller: Recor
   return ok(viewOf(committed.row, await findUploaderName(db, committed.row.actorAccountId)))
 }
 
-async function download(dependencies: AttachmentServiceDependencies, caller: RecordCaller, target: OnRecord, attachmentId: string): Promise<AttachmentOutcome<AttachmentDownload>> {
-  const { db, registry, store } = dependencies
-
-  if (!isStorableId(attachmentId)) {
-    return refused('not_found')
-  }
-
-  const found = await db.transaction(
+/** The attachment's row, read in one snapshot with the caller's reach, or why not. */
+async function findReachableAttachment(dependencies: AttachmentServiceDependencies, caller: RecordCaller, target: OnRecord, attachmentId: string): Promise<AttachmentOutcome<AttachmentRow>> {
+  return dependencies.db.transaction(
     async (tx): Promise<AttachmentOutcome<AttachmentRow>> => {
-      const reached = await reachRecord(tx, registry, caller, target, 'read')
+      const reached = await reachRecord(tx, dependencies.registry, caller, target, 'read')
 
       if (reached.kind === 'refused') {
         return reached
@@ -480,6 +533,16 @@ async function download(dependencies: AttachmentServiceDependencies, caller: Rec
     },
     { isolationLevel: 'repeatable read', accessMode: 'read only' },
   )
+}
+
+async function download(dependencies: AttachmentServiceDependencies, caller: RecordCaller, target: OnRecord, attachmentId: string): Promise<AttachmentOutcome<AttachmentDownload>> {
+  const { db, store } = dependencies
+
+  if (!isStorableId(attachmentId)) {
+    return refused('not_found')
+  }
+
+  const found = await findReachableAttachment(dependencies, caller, target, attachmentId)
 
   if (found.kind === 'refused') {
     return found
@@ -489,6 +552,13 @@ async function download(dependencies: AttachmentServiceDependencies, caller: Rec
   const object = await store.get(row.storageKey)
 
   if (object === null) {
+    // A remove that committed after the read above deletes the object next: the file is gone, not lost.
+    const again = await findReachableAttachment(dependencies, caller, target, attachmentId)
+
+    if (again.kind === 'refused') {
+      return again
+    }
+
     throw new AttachmentObjectMissingError(`Attachment ${row.id} on record ${row.recordId} has no object in the store`)
   }
 

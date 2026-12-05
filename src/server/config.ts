@@ -133,14 +133,18 @@ const storageShape = {
  */
 export const ATTACHMENT_MAX_BYTES_DEFAULT = 26_214_400
 
-/** The most ATTACHMENT_MAX_BYTES may be: 1 GiB. Uploads stream through the API, so a larger file belongs elsewhere. */
-export const ATTACHMENT_MAX_BYTES_CEILING = 1_073_741_824
+/**
+ * The most ATTACHMENT_MAX_BYTES may be: 100 MiB. An upload is buffered whole
+ * in the API's memory, about twice over, and a few run at once, so the
+ * ceiling keeps their sum within what a small host holds (ADR-0023).
+ */
+export const ATTACHMENT_MAX_BYTES_CEILING = 104_857_600
 
 const attachmentMaxBytes = z
   .string()
   .regex(/^[0-9]{1,10}$/u, 'must be a whole number of bytes, such as 26214400')
   .transform(Number)
-  .pipe(z.number().int().min(1, 'must be at least 1').max(ATTACHMENT_MAX_BYTES_CEILING, `must be at most ${ATTACHMENT_MAX_BYTES_CEILING} (1 GiB)`))
+  .pipe(z.number().int().min(1, 'must be at least 1').max(ATTACHMENT_MAX_BYTES_CEILING, `must be at most ${ATTACHMENT_MAX_BYTES_CEILING} (100 MiB)`))
   .optional()
 
 const serverSchema = databaseSchema

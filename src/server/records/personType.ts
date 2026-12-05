@@ -107,4 +107,6 @@ export const PERSON_TYPE: RecordTypeDefinition = {
   ownerRequired: false,
   // The manager stays in the typed fields for now (decision 24). Moving it to a link is a follow-up.
   links: [{ kind: 'works_on', targetType: 'project', label: 'Works on', inverseLabel: 'People on it' }],
+  // Files about a person invite HR data, which Lumen never holds (VEL-530, ADR-0023).
+  acceptsAttachments: false,
 }

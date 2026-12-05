@@ -58,6 +58,7 @@ const widgetType = {
     hiddenStatuses: [],
     editorOnlyStatuses: [],
     bodyRequired: false,
+    acceptsAttachments: true,
     fieldsSchema: {
       $schema: 'https://json-schema.org/draft/2020-12/schema',
       type: 'object',
@@ -126,7 +127,7 @@ function page(records: readonly unknown[], nextCursor: string | null = null) {
 
 const noLinks = { outgoing: [], incoming: [], truncated: false }
 
-/** The size limit the attachment list reports in these tests: 25 MB. */
+/** The size limit the attachment list reports in these tests: 25 MiB. */
 const ATTACHMENT_LIMIT = 26_214_400
 
 const noAttachments = { attachments: [], truncated: false, maxBytes: ATTACHMENT_LIMIT }
@@ -1342,6 +1343,7 @@ describe('the people directory', () => {
       hiddenStatuses: [],
       editorOnlyStatuses: [],
       bodyRequired: false,
+      acceptsAttachments: false,
       fieldsSchema: {
         type: 'object',
         properties: {
@@ -1405,6 +1407,16 @@ describe('the people directory', () => {
     stubApi({})
     renderApp(fakeSessionSource({ session }), '/w/alpha/people/person-1')
     expect(await screen.findAllByText(/You are not a member of that workspace/u)).not.toHaveLength(0)
+  })
+
+  it('offers no upload on a Person, whose type takes no files (VEL-530)', async () => {
+    const api = peopleApi()
+    api.on('GET', '/v1/workspaces/hub/records/person-1/attachments', () => Response.json(noAttachments))
+    renderApp(fakeSessionSource({ session: hubSession }), '/w/hub/people/person-1')
+
+    const panel = within(await screen.findByRole('region', { name: 'Attachments' }))
+    expect(await panel.findByText('This kind of record takes no files.')).toBeInTheDocument()
+    expect(screen.queryByRole('form', { name: 'Attach a file' })).toBeNull()
   })
 
   it('shows a Person with their tags, manager, account and what they own', async () => {
@@ -1727,15 +1739,19 @@ describe('attachments (VEL-530)', () => {
     const api = widgetApi()
     api.on('GET', ATTACHMENTS, () => Response.json({ ...noAttachments, attachments: [attachment('att-1')] }))
     api.on('GET', '/v1/workspaces/alpha/records/w-1', () =>
-      Response.json({ record: widget({ body: '![diagram](/v1/workspaces/alpha/records/w-1/attachments/att-2) ![logo](https://example.com/logo.png)' }) }),
+      Response.json({
+        record: widget({
+          body: '![diagram](/v1/workspaces/alpha/records/w-1/attachments/att-2) ![logo](https://example.com/logo.png) ![elsewhere](/v1/workspaces/alpha/records/w-2/attachments/att-3)',
+        }),
+      }),
     )
     renderApp(fakeSessionSource({ session }), '/w/alpha/projects/w-1')
 
     const panel = within(await screen.findByRole('region', { name: 'Attachments' }))
     const link = await panel.findByRole('link', { name: 'Contract.pdf' })
     expect(link).toHaveAttribute('href', `${ATTACHMENTS}/att-1`)
-    expect(panel.getByText(/1\.5 KB · added by Editor Person on/u)).toBeInTheDocument()
-    expect(panel.getByText('Files up to 25 MB. Anyone who can see this record can download them.')).toBeInTheDocument()
+    expect(panel.getByText(/1\.5 KiB · added by Editor Person on/u)).toBeInTheDocument()
+    expect(panel.getByText('Files up to 25 MiB. Anyone who can see this record can download them.')).toBeInTheDocument()
 
     const body = within(screen.getByRole('region', { name: 'Body' }))
     const image = body.getByRole('img', { name: 'diagram' })
@@ -1743,6 +1759,8 @@ describe('attachments (VEL-530)', () => {
     expect(image).toHaveAttribute('referrerpolicy', 'no-referrer')
     // An image from another site still never loads.
     expect(body.getByText('Image: logo (https://example.com/logo.png)')).toBeInTheDocument()
+    // Another record's attachment stays text too, so one body cannot send every reader elsewhere.
+    expect(body.getByText('Image: elsewhere (/v1/workspaces/alpha/records/w-2/attachments/att-3)')).toBeInTheDocument()
     expect(document.querySelectorAll('.markdown img')).toHaveLength(1)
   })
 
@@ -1861,7 +1879,7 @@ describe('attachments (VEL-530)', () => {
     expect(api.sent('POST', ATTACHMENTS)).toHaveLength(0)
 
     fireEvent.paste(editor, { clipboardData: { files: [new File(['png'], 'huge.png', { type: 'image/png' })] } })
-    expect(await screen.findByText('huge.png: That file is larger than Lumen accepts.')).toBeInTheDocument()
+    expect(await screen.findByText('huge.png: That file is larger than Lumen accepts. Attach a file of at most 25 MiB.')).toBeInTheDocument()
   })
 
   it('says to save first when an image is pasted into a record being created', async () => {
@@ -1876,4 +1894,51 @@ describe('attachments (VEL-530)', () => {
     expect(api.requests.filter((request) => request.path.endsWith('/attachments'))).toHaveLength(0)
     expect(editor).toHaveValue('')
   })
+
+  it('uploads an image dropped into the body, and keeps the text read-only until it is in', async () => {
+    const api = widgetApi()
+    api.on('GET', '/v1/workspaces/alpha/records/w-1', () => Response.json({ record: widget({ body: 'Start' }) }))
+    let finish: (response: Response) => void = () => undefined
+    api.on('POST', ATTACHMENTS, () => new Promise<Response>((resolve) => (finish = resolve)))
+    renderApp(fakeSessionSource({ session }), '/w/alpha/projects/w-1/edit')
+
+    const editor = await screen.findByRole('textbox', { name: 'Body' })
+    // Wait for the size limit, read from the attachment list.
+    await waitFor(() => expect(api.sent('GET', ATTACHMENTS).length).toBeGreaterThan(0))
+    ;(editor as HTMLTextAreaElement).setSelectionRange(5, 5)
+    fireEvent.drop(editor, { dataTransfer: { files: [new File(['gif'], 'drop.gif', { type: 'image/gif' })] } })
+
+    expect(await screen.findByText('Uploading the image…')).toBeInTheDocument()
+    expect(editor).toHaveAttribute('readonly')
+    await act(async () => finish(Response.json({ attachment: attachment('att-7', { fileName: 'drop.gif', contentType: 'image/gif' }) }, { status: 201 })))
+
+    await waitFor(() => expect(editor).toHaveValue('Start![drop.gif](/v1/workspaces/alpha/records/w-1/attachments/att-7)'))
+    expect(editor).not.toHaveAttribute('readonly')
+  })
+
+  it('refuses a pasted image over the limit before sending it, naming the limit', async () => {
+    const api = widgetApi()
+    api.on('GET', ATTACHMENTS, () => Response.json({ ...noAttachments, maxBytes: 4 }))
+    renderApp(fakeSessionSource({ session }), '/w/alpha/projects/w-1/edit')
+
+    const editor = await screen.findByRole('textbox', { name: 'Body' })
+    await waitFor(() => expect(api.sent('GET', ATTACHMENTS).length).toBeGreaterThan(0))
+    await act(async () => undefined)
+    fireEvent.paste(editor, { clipboardData: { files: [new File(['too many bytes'], 'big.png', { type: 'image/png' })] } })
+
+    expect(await screen.findByText('big.png: That file is larger than Lumen accepts. Attach a file of at most 4 bytes.')).toBeInTheDocument()
+    expect(api.sent('POST', ATTACHMENTS)).toHaveLength(0)
+  })
+
+  it('says when Lumen is busy with other uploads', async () => {
+    const api = widgetApi()
+    api.on('POST', ATTACHMENTS, () => Response.json({ error: 'uploads_busy' }, { status: 429, headers: { 'retry-after': '5' } }))
+    const { user } = renderApp(fakeSessionSource({ session }), '/w/alpha/projects/w-1')
+
+    const form = within(await screen.findByRole('form', { name: 'Attach a file' }))
+    await user.upload(form.getByLabelText('File'), new File(['small'], 'small.pdf', { type: 'application/pdf' }))
+    await user.click(form.getByRole('button', { name: 'Attach' }))
+    expect(await screen.findByText('Lumen is busy with other uploads. Wait a few seconds and try again.')).toBeInTheDocument()
+  })
 })
+
