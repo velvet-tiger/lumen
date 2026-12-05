@@ -10,6 +10,7 @@ related:
   - 0006-one-generic-records-table.md
   - 0011-statuses-only-editors-see.md
   - 0012-handbook-tree-in-its-own-table.md
+  - 0021-removing-one-revisions-content.md
   - ../plans/plan.md
 ---
 
@@ -17,7 +18,7 @@ related:
 
 ## Status
 
-Accepted. The owner approved the VEL-527 design on 2026-11-30 (plan §12, decisions 56 to 63).
+Accepted. The owner approved the VEL-527 design on 2026-11-30 (plan §12, decisions 56 to 63). Amended by [ADR-0021](0021-removing-one-revisions-content.md): one revision's content can now be removed, in place.
 
 ## Context
 

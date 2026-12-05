@@ -409,6 +409,7 @@ export const noPlatformAdmins: PlatformAdminService = {
   inviteToSignIn: () => Promise.resolve({ kind: 'refused', refusal: 'not_found' }),
   revokeAccess: () => Promise.resolve({ kind: 'refused', refusal: 'not_found' }),
   reinstateAccess: () => Promise.resolve({ kind: 'refused', refusal: 'not_found' }),
+  redactRevision: () => Promise.resolve({ kind: 'refused', refusal: 'not_found' }),
 }
 
 const notFound = { kind: 'refused', refusal: 'not_found', issues: [] } as const

@@ -415,6 +415,8 @@ const revisionSummarySchema = z.object({
   title: z.string(),
   status: z.string(),
   archived: z.boolean(),
+  // Set when a platform admin removed this revision's content (VEL-578, ADR-0021).
+  redactedAt: z.iso.datetime().nullable(),
 })
 
 const revisionPageSchema = z.object({

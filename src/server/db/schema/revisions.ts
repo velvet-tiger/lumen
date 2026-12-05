@@ -26,6 +26,9 @@ import { record } from './records.ts'
  * 0016 with a fixed search path): no UPDATE, and
  * no DELETE except the cascade from the record's own delete. It also gives
  * every record that existed before it one revision, at its current number.
+ *
+ * Migration 0029 lets one function remove a revision's content, and only
+ * that. It sets `redacted_at` and `redacted_by_account_id` (ADR-0021).
  */
 
 /**
@@ -77,6 +80,10 @@ export const recordRevision = pgTable(
     sources: jsonb().notNull().default(sql`'[]'::jsonb`),
     // For a revert: the revision whose content this one restored.
     revertedFrom: integer(),
+    // Set once a platform admin removed this revision's content (ADR-0021). The
+    // content columns then hold the placeholders migration 0029's function writes.
+    redactedAt: timestamp({ withTimezone: true }),
+    redactedByAccountId: text(),
     createdAt: timestamp({ withTimezone: true }).defaultNow().notNull(),
   },
   (table) => [
@@ -94,5 +101,6 @@ export const recordRevision = pgTable(
     check('record_revision_tags_check', sql`jsonb_typeof(tags) = 'array'`),
     check('record_revision_fields_check', sql`jsonb_typeof(fields) = 'object'`),
     check('record_revision_reverted_from_check', sql`reverted_from is null or (reverted_from >= 1 and reverted_from < revision)`),
+    check('record_revision_redacted_check', sql`(redacted_at is null) = (redacted_by_account_id is null)`),
   ],
 )

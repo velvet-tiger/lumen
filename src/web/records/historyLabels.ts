@@ -92,3 +92,13 @@ export const HIDDEN_LINK_PROVENANCE_LABEL = 'Made from a record you cannot see, 
 
 /** The link changes list with nothing in it. */
 export const NO_LINK_CHANGES_LABEL = 'No link changes.'
+
+const REMOVED_DATE_FORMAT = new Intl.DateTimeFormat(undefined, { dateStyle: 'medium' })
+
+/** On a revision whose content a platform admin removed. Names the date only, never the admin (VEL-578, ADR-0021). */
+export function contentRemovedLabel(redactedAt: string): string {
+  return `Content removed on ${REMOVED_DATE_FORMAT.format(new Date(redactedAt))} by a platform admin.`
+}
+
+/** Above a comparison with a removed revision in it: its blank or placeholder values are not edits. */
+export const REMOVED_CONTENT_COMPARE_NOTE = 'One of these revisions has its content removed. Blank or “Removed” values there are placeholders, not edits.'

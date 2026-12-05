@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 
-import { actorLabel, isLinkSource } from './historyLabels.ts'
+import { actorLabel, contentRemovedLabel, isLinkSource } from './historyLabels.ts'
 
 describe('actorLabel', () => {
   it('names an account by its name, and a credential acting for it', () => {
@@ -35,5 +35,11 @@ describe('isLinkSource', () => {
     expect(isLinkSource('javascript:alert(1)')).toBe(false)
     expect(isLinkSource('docs/plans/plan.md')).toBe(false)
     expect(isLinkSource('VEL-527')).toBe(false)
+  })
+})
+
+describe('contentRemovedLabel', () => {
+  it('says the date the content was removed, and names no one', () => {
+    expect(contentRemovedLabel('2026-12-05T10:00:00.000Z')).toMatch(/^Content removed on .*2026.* by a platform admin\.$/u)
   })
 })

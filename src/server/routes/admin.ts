@@ -4,6 +4,8 @@ import { createMiddleware } from 'hono/factory'
 import { z } from 'zod'
 
 import type { InvitationRow, MemberRow } from '../db/workspaceReads.ts'
+import { REVISION_NUMBER_MAX } from '../services/revisionHistory.ts'
+import { revisionRedactionReasonSchema } from '../records/revisionRedaction.ts'
 import type { PlatformAdminCaller, PlatformAdminRefusal, PlatformAdminService } from '../services/platformAdmin.ts'
 import { workspaceRoleSchema } from '../workspaceRole.ts'
 import { accountOf, requireSession, surfaceOf } from './requireSession.ts'
@@ -28,6 +30,7 @@ import { idSchema, invalidRequest, noStore, readBody, requireSameOriginForCookie
  *   POST  /v1/admin/accounts/invite                       invite an address to sign in
  *   POST  /v1/admin/accounts/revoke                       revoke an address's access
  *   POST  /v1/admin/accounts/reinstate                    reinstate it
+ *   POST  /v1/admin/workspaces/:slug/records/:id/revisions/:revision/redact   remove one revision's content (VEL-578, ADR-0021)
  */
 
 export const ADMIN_PATH = '/v1/admin'
@@ -46,6 +49,10 @@ const createWorkspaceBodySchema = z
 const renameBodySchema = z.object({ name: z.string().min(1).max(200) }).strict()
 const roleBodySchema = z.object({ role: workspaceRoleSchema }).strict()
 const emailBodySchema = z.object({ email: z.string().min(1).max(320) }).strict()
+const redactBodySchema = z.object({ reason: revisionRedactionReasonSchema }).strict()
+
+/** A revision number in a path, as the record routes read it. */
+const REVISION_PARAMETER_PATTERN = /^[1-9][0-9]{0,9}$/u
 
 /** The HTTP status for each refusal. Exported so a test can check the UI has a message for each. */
 export const ADMIN_REFUSAL_STATUSES = {
@@ -61,6 +68,8 @@ export const ADMIN_REFUSAL_STATUSES = {
   not_invited: 404,
   cannot_revoke_self: 409,
   last_platform_admin: 409,
+  current_revision: 409,
+  already_redacted: 409,
 } as const satisfies Record<PlatformAdminRefusal, number>
 
 function refusal(c: Context, reason: PlatformAdminRefusal): Response {
@@ -236,6 +245,35 @@ export function adminRoutes(dependencies: AdminRouteDependencies): Hono<Env> {
     const outcome = await admin.revokeAccess(caller(c), body.email)
 
     return outcome.kind === 'refused' ? refusal(c, outcome.refusal) : c.json(outcome.value, 200)
+  })
+
+  routes.post(`${ADMIN_PATH}/workspaces/:slug/records/:id/revisions/:revision/redact`, async (c) => {
+    const slug = slugSchema.safeParse(c.req.param('slug'))
+    const recordId = idSchema.safeParse(c.req.param('id'))
+    const number = c.req.param('revision')
+
+    if (!slug.success || !recordId.success || !REVISION_PARAMETER_PATTERN.test(number) || Number(number) > REVISION_NUMBER_MAX) {
+      return refusal(c, 'not_found')
+    }
+
+    const body = await readBody(c, redactBodySchema)
+
+    if (body === null) {
+      return invalidRequest(c)
+    }
+
+    const outcome = await admin.redactRevision(caller(c), {
+      workspaceSlug: slug.data,
+      recordId: recordId.data,
+      revision: Number(number),
+      reason: body.reason,
+    })
+
+    if (outcome.kind === 'refused') {
+      return refusal(c, outcome.refusal)
+    }
+
+    return c.json({ revision: outcome.value.revision, redactedAt: outcome.value.redactedAt.toISOString() }, 200)
   })
 
   routes.post(`${ADMIN_PATH}/accounts/reinstate`, async (c) => {

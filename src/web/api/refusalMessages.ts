@@ -29,6 +29,8 @@ const MESSAGE_TABLE: Readonly<Record<string, string>> = {
   not_invited: 'That address has no invitation to sign in.',
   cannot_revoke_self: 'You cannot revoke your own access.',
   last_platform_admin: 'That is the last platform admin who can sign in. Make someone else a platform admin first.',
+  current_revision: 'The record is still at that revision, so its content cannot be removed. Save a change to the record first, then remove this revision.',
+  already_redacted: 'The content of that revision was already removed.',
   // Any guarded route can answer this (VEL-549), for a read as well as a change.
   rate_limited: 'Too many requests. Wait a minute and try again.',
 }

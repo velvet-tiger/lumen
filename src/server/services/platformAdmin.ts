@@ -9,6 +9,8 @@ import type { WorkspaceChanges } from '../auth/createAuth.ts'
 import { inviteAddress } from '../auth/inviteAddress.ts'
 import { isPlatformAdmin } from '../auth/platformAdmins.ts'
 import { reinstateAccess, revokeAccess } from '../auth/revocation.ts'
+import { redactRevision } from './revisionRedaction.ts'
+import type { RedactedRevision, RedactRevisionInput } from './revisionRedaction.ts'
 import { normaliseEmail } from '../auth/signInPolicy.ts'
 import { findAccountForAdministration, listAccountsForAdministration, listUnusedSignInInvitations } from '../db/accountReads.ts'
 import { drizzleAuditWriter } from '../db/auditWrites.ts'
@@ -73,6 +75,10 @@ export type PlatformAdminRefusal =
   | 'cannot_revoke_self'
   /** The address is the last platform admin who can sign in. */
   | 'last_platform_admin'
+  /** The record is at this revision now, so its content cannot be removed yet (VEL-578). */
+  | 'current_revision'
+  /** This revision's content was removed before. */
+  | 'already_redacted'
 
 export type PlatformAdminOutcome<Value> =
   | { readonly kind: 'ok'; readonly value: Value }
@@ -164,6 +170,11 @@ export interface PlatformAdminService {
     caller: PlatformAdminCaller,
     email: string,
   ) => Promise<PlatformAdminOutcome<{ readonly changed: boolean; readonly email: string }>>
+  /** Removes one revision's content (VEL-578, ADR-0021). The admin reads no content, and the entry names the record, the revision and a reason. */
+  readonly redactRevision: (
+    caller: PlatformAdminCaller,
+    input: RedactRevisionInput,
+  ) => Promise<PlatformAdminOutcome<RedactedRevision>>
 }
 
 /** Workspace names: trimmed, 1 to 100 characters. */
@@ -301,6 +312,17 @@ export function createPlatformAdminService(dependencies: PlatformAdminDependenci
 
         dependencies.logger.info('admin: access reinstated', { by: caller.account.id, changed: outcome.kind === 'reinstated' })
         return ok({ changed: outcome.kind === 'reinstated', email: outcome.email })
+      }),
+
+    redactRevision: (caller, input) =>
+      asAdmin(caller, async () => {
+        const outcome = await redactRevision(
+          { db, logger: dependencies.logger, now: dependencies.now },
+          { accountId: caller.account.id, email: caller.account.email, surface: caller.surface },
+          input,
+        )
+
+        return outcome.kind === 'ok' ? ok(outcome.value) : refused(outcome.refusal)
       }),
   }
 }

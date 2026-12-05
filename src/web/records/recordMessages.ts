@@ -50,6 +50,7 @@ const RECORD_MESSAGE_TABLE: Readonly<Record<string, string>> = {
   stale: 'Someone else saved this record first. Nothing of yours was saved.',
   if_match_required: 'Lumen did not say which version you changed. Reload and try again.',
   invalid_if_match: 'Lumen did not say which version you changed. Reload and try again.',
+  revision_redacted: 'That revision’s content was removed, so it cannot be restored. Choose another revision.',
 }
 
 // A Map, so a code such as `constructor` cannot reach Object's prototype.

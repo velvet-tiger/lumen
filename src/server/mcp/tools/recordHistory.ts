@@ -24,7 +24,7 @@ export function recordHistoryTool(records: Pick<RecordService, 'listRevisions'>)
     scope: 'workspace',
     title: 'Get a record’s history',
     description:
-      'Lists a record’s revisions, newest first: the revision number, when, the actor (kind and name), the surface it came from (ui, api, mcp, cli), the change summary, the sources it was based on, and reverted_from for a revert. hidden_count says how many revisions this credential may not see. Pass next_cursor back as cursor for older ones. Next: record_get for the record as it is now.',
+      'Lists a record’s revisions, newest first: the revision number, when, the actor (kind and name), the surface it came from (ui, api, mcp, cli), the change summary, the sources it was based on, and reverted_from for a revert. redacted_at is set when a platform admin removed that revision’s content: its title, body, fields, summary and sources then read as placeholders. hidden_count says how many revisions this credential may not see. Pass next_cursor back as cursor for older ones. Next: record_get for the record as it is now.',
     inputShape: {
       record_id: z.string().min(1).max(200).describe('The record’s id, from records_list or a link.'),
       cursor: z.string().min(1).max(REVISION_CURSOR_MAX_CHARACTERS).optional().describe('next_cursor from the previous page.'),
@@ -58,6 +58,7 @@ export function recordHistoryTool(records: Pick<RecordService, 'listRevisions'>)
             summary: revision.summary,
             sources: revision.sources,
             reverted_from: revision.revertedFrom,
+            redacted_at: revision.redactedAt === null ? null : revision.redactedAt.toISOString(),
           })),
           hidden_count: page.value.hiddenCount,
           next_cursor: page.value.nextCursor,
