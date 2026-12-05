@@ -10,7 +10,7 @@ import type { Logger } from '../logger.ts'
 import { RECORD_TYPES } from '../records/registry.ts'
 import type { WorkspaceView } from '../services/workspaces.ts'
 import { createWorkspaceService } from '../services/workspaces.ts'
-import { createTestApp, createTestAuth, FROM_COMMAND_LINE, testApiKeyService, testAuthConfig, testOAuthConnectionService, noRateLimits, noSearch } from '../testing/auth.ts'
+import { createTestApp, createTestAuth, FROM_COMMAND_LINE, testApiKeyService, testAuthConfig, testOAuthConnectionService, noAttachments, noRateLimits, noSearch } from '../testing/auth.ts'
 import { connectTestDatabase } from '../testing/database.ts'
 import type { TestDatabase } from '../testing/database.ts'
 import { createRecordingLogger, silentLogger } from '../testing/logger.ts'
@@ -459,6 +459,7 @@ describe('the tool runner (VEL-543)', () => {
       records: testRecordService(database.db),
       links: testLinkService(database.db),
       search: noSearch,
+      attachments: noAttachments,
     }
 
     expect(shippedMcpTools(services).map((tool) => tool.name)).toEqual([
