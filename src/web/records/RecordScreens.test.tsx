@@ -209,6 +209,24 @@ afterEach(() => {
 })
 
 /** The query of the last list request, as parameters. */
+/**
+ * Answers record w-1's attachment list in alpha with `maxBytes`, and returns a wait that ends
+ * once the editor has the limit. A paste before then is sent with no limit
+ * known, so its too_large message cannot name it.
+ */
+function attachmentLimit(api: FakeApi, maxBytes: number = ATTACHMENT_LIMIT): () => Promise<void> {
+  let answered: () => void = () => undefined
+  const firstAnswer = new Promise<void>((resolve) => (answered = resolve))
+
+  api.on('GET', '/v1/workspaces/alpha/records/w-1/attachments', () => {
+    answered()
+    return Response.json({ ...noAttachments, maxBytes })
+  })
+
+  // A macrotask after the answer, so the response is parsed and the state set inside act.
+  return () => act(async () => firstAnswer.then(() => new Promise<void>((resolve) => setTimeout(resolve, 0))))
+}
+
 function lastListQuery(api: FakeApi, slug = 'alpha'): URLSearchParams {
   const requests = api.sent('GET', `/v1/workspaces/${slug}/records`)
   return new URLSearchParams(requests.at(-1)?.query ?? '')
@@ -1871,10 +1889,12 @@ describe('attachments (VEL-530)', () => {
 
   it('leaves a pasted PDF to the browser, and says why a pasted image failed', async () => {
     const api = widgetApi()
+    const limitLoaded = attachmentLimit(api)
     api.on('POST', ATTACHMENTS, () => refusal(413, 'too_large'))
     renderApp(fakeSessionSource({ session }), '/w/alpha/projects/w-1/edit')
 
     const editor = await screen.findByRole('textbox', { name: 'Body' })
+    await limitLoaded()
     fireEvent.paste(editor, { clipboardData: { files: [new File(['pdf'], 'doc.pdf', { type: 'application/pdf' })] } })
     expect(api.sent('POST', ATTACHMENTS)).toHaveLength(0)
 
@@ -1899,12 +1919,12 @@ describe('attachments (VEL-530)', () => {
     const api = widgetApi()
     api.on('GET', '/v1/workspaces/alpha/records/w-1', () => Response.json({ record: widget({ body: 'Start' }) }))
     let finish: (response: Response) => void = () => undefined
+    const limitLoaded = attachmentLimit(api)
     api.on('POST', ATTACHMENTS, () => new Promise<Response>((resolve) => (finish = resolve)))
     renderApp(fakeSessionSource({ session }), '/w/alpha/projects/w-1/edit')
 
     const editor = await screen.findByRole('textbox', { name: 'Body' })
-    // Wait for the size limit, read from the attachment list.
-    await waitFor(() => expect(api.sent('GET', ATTACHMENTS).length).toBeGreaterThan(0))
+    await limitLoaded()
     ;(editor as HTMLTextAreaElement).setSelectionRange(5, 5)
     fireEvent.drop(editor, { dataTransfer: { files: [new File(['gif'], 'drop.gif', { type: 'image/gif' })] } })
 
@@ -1918,12 +1938,11 @@ describe('attachments (VEL-530)', () => {
 
   it('refuses a pasted image over the limit before sending it, naming the limit', async () => {
     const api = widgetApi()
-    api.on('GET', ATTACHMENTS, () => Response.json({ ...noAttachments, maxBytes: 4 }))
+    const limitLoaded = attachmentLimit(api, 4)
     renderApp(fakeSessionSource({ session }), '/w/alpha/projects/w-1/edit')
 
     const editor = await screen.findByRole('textbox', { name: 'Body' })
-    await waitFor(() => expect(api.sent('GET', ATTACHMENTS).length).toBeGreaterThan(0))
-    await act(async () => undefined)
+    await limitLoaded()
     fireEvent.paste(editor, { clipboardData: { files: [new File(['too many bytes'], 'big.png', { type: 'image/png' })] } })
 
     expect(await screen.findByText('big.png: That file is larger than Lumen accepts. Attach a file of at most 4 bytes.')).toBeInTheDocument()
