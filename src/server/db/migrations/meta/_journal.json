@@ -225,6 +225,13 @@
       "when": 1796457882682,
       "tag": "0031_attachment",
       "breakpoints": true
+    },
+    {
+      "idx": 32,
+      "version": "7",
+      "when": 1796470301408,
+      "tag": "0032_contracting_entity",
+      "breakpoints": true
     }
   ]
 }

@@ -1,14 +1,16 @@
 import { randomUUID } from 'node:crypto'
 
+import { eq } from 'drizzle-orm'
 import { afterAll, beforeAll, describe, expect, it } from 'vitest'
 
 import { grantPlatformAdmin } from '../auth/platformAdmins.ts'
+import { contractingEntity } from '../db/schema/index.ts'
 import { RECORD_TYPES } from '../records/registry.ts'
 import { uniqueEmail } from '../testing/auth.ts'
 import { connectTestDatabase } from '../testing/database.ts'
 import type { TestDatabase } from '../testing/database.ts'
 import { silentLogger } from '../testing/logger.ts'
-import { okValue, recordCaller, TEST_CONTRACTING_ENTITY } from '../testing/records.ts'
+import { ensureTestContractingEntity, okValue, recordCaller, TEST_CONTRACTING_ENTITY } from '../testing/records.ts'
 import { addMembership, createTestWorkspace, ensureDirectoryWorkspace } from '../testing/workspaces.ts'
 import type { TestWorkspace } from '../testing/workspaces.ts'
 import { createLinkService } from './links.ts'
@@ -27,6 +29,7 @@ let database: TestDatabase
 
 beforeAll(async () => {
   database = await connectTestDatabase()
+  await ensureTestContractingEntity(database.db)
 })
 
 afterAll(async () => {
@@ -79,6 +82,18 @@ async function world(label: string): Promise<VendorWorld> {
   return { workspace, editor, directory, directoryOwner, person }
 }
 
+/** A contracting entity with a key no other test uses, archived when asked. */
+async function entity(label: string, archived = false): Promise<string> {
+  const key = `${label}_${randomUUID().replaceAll('-', '')}`
+
+  await database.db.insert(contractingEntity).values({ id: randomUUID(), key, name: `Entity ${key}`, archivedAt: archived ? new Date() : null })
+  return key
+}
+
+async function archive(key: string): Promise<void> {
+  await database.db.update(contractingEntity).set({ archivedAt: new Date() }).where(eq(contractingEntity.key, key))
+}
+
 function vendor(w: VendorWorld, title: string, fields: Readonly<Record<string, string>>): CreateRecordInput {
   return {
     type: 'vendor',
@@ -86,7 +101,7 @@ function vendor(w: VendorWorld, title: string, fields: Readonly<Record<string, s
     status: 'active',
     ownerId: w.person.id,
     body: '',
-    fields: { contractingEntity: TEST_CONTRACTING_ENTITY, ...fields },
+    fields: { contractingEntities: [TEST_CONTRACTING_ENTITY], ...fields },
     classification: 'personal_information',
   }
 }
@@ -186,7 +201,63 @@ describe('vendors with the production types', () => {
     expect(await service.hardDelete(admin, w.person.id, { expectedRevision: archived.revision })).toMatchObject({ kind: 'refused', refusal: 'person_field_in_use' })
 
     // Once the vendor names another reviewer, the delete goes ahead.
-    okValue(await service.update(w.editor, w.workspace.slug, reviewed.id, { expectedRevision: reviewed.revision, changes: { fields: { contractingEntity: TEST_CONTRACTING_ENTITY, renewalDate: '2027-07-01', reviewer: owner.id } } }))
+    okValue(await service.update(w.editor, w.workspace.slug, reviewed.id, { expectedRevision: reviewed.revision, changes: { fields: { contractingEntities: [TEST_CONTRACTING_ENTITY], renewalDate: '2027-07-01', reviewer: owner.id } } }))
     expect(await service.hardDelete(admin, w.person.id, { expectedRevision: archived.revision })).toEqual({ kind: 'ok', value: null })
+  })
+})
+
+describe('contracting entities on a vendor (ADR-0025)', () => {
+  it('takes only current entries on create, naming the one at fault, and keeps an archived one the record already has', async () => {
+    const w = await world('vendor-entities')
+    const service = records()
+    const north = await entity('north')
+    const south = await entity('south')
+    const old = await entity('old', true)
+
+    const both = okValue(await service.create(w.editor, w.workspace.slug, { ...vendor(w, 'Both', { renewalDate: '2027-07-01' }), fields: { contractingEntities: [north, south], renewalDate: '2027-07-01' } }))
+    expect(both.fields).toMatchObject({ contractingEntities: [north, south] })
+
+    for (const keys of [[north, old], [north, 'no_such_entity']]) {
+      const refused = await service.create(w.editor, w.workspace.slug, { ...vendor(w, 'Refused', {}), fields: { contractingEntities: keys, renewalDate: '2027-07-01' } })
+      expect(refused).toMatchObject({ kind: 'refused', refusal: 'invalid_fields', issues: [{ path: 'fields.contractingEntities.1', message: 'Choose a current contracting entity' }] })
+    }
+
+    await archive(south)
+    // The record already holds south: a change that keeps it saves.
+    const renamed = okValue(await service.update(w.editor, w.workspace.slug, both.id, { expectedRevision: both.revision, changes: { title: 'Both, renamed' } }))
+    expect(renamed.fields).toMatchObject({ contractingEntities: [north, south] })
+    // Adding an archived entry it did not hold is refused.
+    const added = await service.update(w.editor, w.workspace.slug, both.id, {
+      expectedRevision: renamed.revision,
+      changes: { fields: { contractingEntities: [north, south, old], renewalDate: '2027-07-01' } },
+    })
+    expect(added).toMatchObject({ kind: 'refused', refusal: 'invalid_fields', issues: [{ path: 'fields.contractingEntities.2' }] })
+  })
+
+  it('refuses a revert that brings back an entry archived since, and allows one that keeps what the record holds', async () => {
+    const w = await world('vendor-entities-revert')
+    const service = records()
+    const north = await entity('north')
+    const east = await entity('east')
+
+    const first = okValue(await service.create(w.editor, w.workspace.slug, { ...vendor(w, 'Revert', {}), fields: { contractingEntities: [north, east], renewalDate: '2027-07-01' } }))
+    const second = okValue(
+      await service.update(w.editor, w.workspace.slug, first.id, { expectedRevision: first.revision, changes: { fields: { contractingEntities: [north], renewalDate: '2027-07-01' } } }),
+    )
+    await archive(east)
+
+    const back = await service.revert(w.editor, w.workspace.slug, first.id, { expectedRevision: second.revision, toRevision: first.revision })
+    // A revert names the revision as well as the field, as for any field that no longer fits.
+    expect(back).toMatchObject({
+      kind: 'refused',
+      refusal: 'invalid_input',
+      issues: [{ path: 'toRevision' }, { path: 'fields.contractingEntities.1', message: 'Choose a current contracting entity' }],
+    })
+
+    await archive(north)
+    const third = okValue(await service.update(w.editor, w.workspace.slug, first.id, { expectedRevision: second.revision, changes: { title: 'Revert, renamed' } }))
+    // Revision 2 holds north only, which the record holds now, archived.
+    const kept = okValue(await service.revert(w.editor, w.workspace.slug, first.id, { expectedRevision: third.revision, toRevision: second.revision }))
+    expect(kept.fields).toMatchObject({ contractingEntities: [north] })
   })
 })

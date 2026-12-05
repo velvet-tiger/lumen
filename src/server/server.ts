@@ -19,6 +19,7 @@ import { RECORD_TYPES } from './records/registry.ts'
 import { createApiKeyService } from './services/apiKeys.ts'
 import { createAttachmentService } from './services/attachments.ts'
 import { createAuditService } from './services/audit.ts'
+import { createContractingEntityService } from './services/contractingEntities.ts'
 import { createPlatformAdminService } from './services/platformAdmin.ts'
 import { createHandbookService } from './services/handbook.ts'
 import { createLinkService } from './services/links.ts'
@@ -78,6 +79,7 @@ function main(): void {
       allowedDomains: config.auth.allowedDomains,
       now,
     }),
+    contractingEntities: createContractingEntityService({ db: connection.db, logger, now }),
     records,
     recordTypes: RECORD_TYPES,
     search: createSearchService({ db: connection.db, registry: RECORD_TYPES, index: postgresSearchIndex(connection.db), records }),

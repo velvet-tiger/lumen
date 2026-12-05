@@ -15,7 +15,7 @@ import { createTestApp, createTestAuth, noOAuthConnections, noRateLimits, testAp
 import { connectTestDatabase } from '../../testing/database.ts'
 import type { TestDatabase } from '../../testing/database.ts'
 import { silentLogger } from '../../testing/logger.ts'
-import { okValue, recordCaller, TEST_CONTRACTING_ENTITY } from '../../testing/records.ts'
+import { ensureTestContractingEntity, okValue, recordCaller, TEST_CONTRACTING_ENTITY } from '../../testing/records.ts'
 import type { AccountRecordCaller } from '../../testing/records.ts'
 import { addMembership, as, createTestWorkspace, ensureDirectoryWorkspace, signInPerson } from '../../testing/workspaces.ts'
 import type { TestWorkspace } from '../../testing/workspaces.ts'
@@ -37,6 +37,7 @@ let database: TestDatabase
 
 beforeAll(async () => {
   database = await connectTestDatabase()
+  await ensureTestContractingEntity(database.db)
 })
 
 afterAll(async () => {
@@ -179,7 +180,7 @@ function vendorArgs(w: WriteWorld, title: string, overrides: Readonly<Record<str
     status: 'active',
     owner_id: w.owner.id,
     body: `# ${title}\n\nWhat we buy from them.`,
-    fields: { contractingEntity: TEST_CONTRACTING_ENTITY, renewalDate: '2027-07-01' },
+    fields: { contractingEntities: [TEST_CONTRACTING_ENTITY], renewalDate: '2027-07-01' },
     classification: 'internal',
     change_summary: `Add ${title} as a vendor`,
     sources: [...SOURCES],
@@ -243,7 +244,7 @@ describe('record_create (VEL-545)', () => {
       archived: false,
       replayed: false,
       owner: { id: w.owner.id, name: w.owner.title },
-      fields: { contractingEntity: TEST_CONTRACTING_ENTITY, renewalDate: '2027-07-01' },
+      fields: { contractingEntities: [TEST_CONTRACTING_ENTITY], renewalDate: '2027-07-01' },
     })
 
     const [revision] = await database.db.select().from(recordRevision).where(eq(recordRevision.recordId, created.id))
@@ -303,7 +304,7 @@ describe('record_create (VEL-545)', () => {
     expect(await refusal(w.app, w.editorKey.secret, 'record_create', vendorArgs(w, 'Elsewhere', { workspace_id: w.elsewhere.id }))).toBe(UNKNOWN_WORKSPACE_MESSAGE)
     expect(await refusal(w.app, w.editorKey.secret, 'record_create', vendorArgs(w, 'No owner', { owner_id: undefined }))).toMatch(/^owner_required: /u)
     expect(await refusal(w.app, w.editorKey.secret, 'record_create', vendorArgs(w, 'Bad status', { status: 'bankrupt' }))).toMatch(/^invalid_status: /u)
-    expect(await refusal(w.app, w.editorKey.secret, 'record_create', vendorArgs(w, 'Bad fields', { fields: { contractingEntity: 'acme' } }))).toMatch(
+    expect(await refusal(w.app, w.editorKey.secret, 'record_create', vendorArgs(w, 'Bad fields', { fields: { contractingEntities: ['no_such_entity'], renewalDate: '2027-07-01' } }))).toMatch(
       /^invalid_fields /u,
     )
     expect(await recordsTitled(w.home.id, 'Viewer vendor')).toBe(0)
@@ -361,7 +362,7 @@ describe('record_update and record_archive (VEL-545)', () => {
         workspace_id: w.home.id,
         record_id: vendor.id,
         expected_revision: 1,
-        fields: { contractingEntity: TEST_CONTRACTING_ENTITY, renewalDate: '2028-07-01' },
+        fields: { contractingEntities: [TEST_CONTRACTING_ENTITY], renewalDate: '2028-07-01' },
         change_summary: 'Record the renewal',
         sources: ['https://example.com/contracts/acme-renewal'],
       }),

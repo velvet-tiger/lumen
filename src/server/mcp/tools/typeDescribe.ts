@@ -1,5 +1,5 @@
 import { CLASSIFICATIONS } from '../../records/classification.ts'
-import { PERSON_PICKER_KEYWORD } from '../../records/fieldWidgets.ts'
+import { CONTRACTING_ENTITY_PICKER_KEYWORD, PERSON_PICKER_KEYWORD } from '../../records/fieldWidgets.ts'
 import { fieldSort, RECORD_SORTS } from '../../records/recordSorts.ts'
 import { describeRecordType } from '../../records/recordTypes.ts'
 import type { RecordTypeDescription, RecordTypeRegistry } from '../../records/recordTypes.ts'
@@ -56,7 +56,7 @@ export function typeDescribeTool(registry: RecordTypeRegistry): McpTool {
     name: TYPE_DESCRIBE_TOOL,
     scope: 'global',
     title: 'Describe a record type',
-    description: `Describes one record type (${typeNames(registry)}): its fields as JSON Schema, statuses, which statuses a list hides and which only editors see, owner and classification rules, the links it makes and receives, and the sorts its list takes. A field marked ${PERSON_PICKER_KEYWORD} holds a Person's record id. Next: records_list to find records of the type.`,
+    description: `Describes one record type (${typeNames(registry)}): its fields as JSON Schema, statuses, which statuses a list hides and which only editors see, owner and classification rules, the links it makes and receives, and the sorts its list takes. A field marked ${PERSON_PICKER_KEYWORD} holds a Person's record id. A field, or list item, marked ${CONTRACTING_ENTITY_PICKER_KEYWORD} holds a key from contracting_entities_list. Next: records_list to find records of the type.`,
     inputShape: { type: recordTypeArgument(registry).describe('The record type. types_list says what each is for.') },
     readOnly: true,
     run: (_context, args) => {

@@ -3,11 +3,10 @@ import { randomUUID } from 'node:crypto'
 import { DrizzleQueryError, sql } from 'drizzle-orm'
 import { z } from 'zod'
 
-import { serverInstance } from '../../instance/server/settings.ts'
 import type { AuditSurface } from '../audit/events.ts'
 import { createInvitation } from '../auth/invitations.ts'
 import type { Database, DatabaseExecutor, DatabaseTransaction } from '../db/connection.ts'
-import { user } from '../db/schema/index.ts'
+import { contractingEntity, user } from '../db/schema/index.ts'
 import { PERSON_PICKER } from '../records/fieldWidgets.ts'
 import { createRecordTypeRegistry, PERSON_RECORD_TYPE } from '../records/recordTypes.ts'
 import type { RecordTypeDefinition } from '../records/recordTypes.ts'
@@ -31,8 +30,23 @@ import type { TestWorkspace } from './workspaces.ts'
  * services with these types, so no test depends on a production type.
  */
 
-/** A contracting entity the instance declares, for a Vendor's required field. */
-export const TEST_CONTRACTING_ENTITY: string = serverInstance.contractingEntities.values[0]
+/** The key of a contracting entity for a Vendor's required field. `ensureTestContractingEntity` makes it exist. */
+export const TEST_CONTRACTING_ENTITY = 'test_entity'
+
+/**
+ * Makes sure the current contracting entity TEST_CONTRACTING_ENTITY exists,
+ * as `make seed` would make a starter one. The test database is shared by the
+ * files a worker runs, so an entry already there is left as it is. Call it
+ * before a test writes a Vendor or a policy Page.
+ */
+export async function ensureTestContractingEntity(db: DatabaseExecutor): Promise<string> {
+  await db
+    .insert(contractingEntity)
+    .values({ id: randomUUID(), key: TEST_CONTRACTING_ENTITY, name: 'Test contracting entity' })
+    .onConflictDoNothing({ target: contractingEntity.key })
+
+  return TEST_CONTRACTING_ENTITY
+}
 
 /** A type with a classification and a required owner, fields with one required and one optional value, and links to Persons and to other notes. */
 export const TEST_NOTE_TYPE: RecordTypeDefinition = {

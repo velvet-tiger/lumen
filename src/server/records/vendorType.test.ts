@@ -2,14 +2,14 @@ import { describe, expect, it } from 'vitest'
 
 import { serverInstance } from '../../instance/server/settings.ts'
 import { fieldControls } from '../../web/records/fieldControls.ts'
-import { PERSON_PICKER_KEYWORD } from './fieldWidgets.ts'
+import { CONTRACTING_ENTITY_PICKER_KEYWORD, PERSON_PICKER_KEYWORD } from './fieldWidgets.ts'
 import { checkFields, envelopeRefusal } from './recordRules.ts'
 import { describeRecordType } from './recordTypes.ts'
 import { RECORD_TYPES } from './registry.ts'
 import { holdsCardNumber, VENDOR_TYPE } from './vendorType.ts'
 
 /** The smallest vendor the type accepts. */
-const minimal = { contractingEntity: serverInstance.contractingEntities.values[0], renewalDate: '2027-07-01' } as const
+const minimal = { contractingEntities: ['acme'], renewalDate: '2027-07-01' } as const
 
 function issuesOf(fields: unknown): readonly string[] | 'valid' | 'too_large' {
   const checked = checkFields(VENDOR_TYPE, fields)
@@ -66,11 +66,17 @@ describe('the Vendor type', () => {
     expect(envelopeRefusal(VENDOR_TYPE, { status: 'evaluating', classification: 'health_information', ownerId: 'p' })).toBeNull()
   })
 
-  it('needs a contracting entity and a renewal date, even while it is being evaluated', () => {
+  it('needs at least one contracting entity and a renewal date, even while it is being evaluated', () => {
     expect(issuesOf(minimal)).toBe('valid')
-    expect(issuesOf({ renewalDate: '2027-07-01' })).toEqual(['fields.contractingEntity'])
-    expect(issuesOf({ contractingEntity: serverInstance.contractingEntities.values[0] })).toEqual(['fields.renewalDate'])
-    expect(issuesOf({ ...minimal, contractingEntity: 'parent' })).toEqual(['fields.contractingEntity'])
+    expect(issuesOf({ ...minimal, contractingEntities: ['acme', 'acme_labs'] })).toBe('valid')
+    expect(issuesOf({ renewalDate: '2027-07-01' })).toEqual(['fields.contractingEntities'])
+    expect(issuesOf({ contractingEntities: ['acme'] })).toEqual(['fields.renewalDate'])
+    expect(issuesOf({ ...minimal, contractingEntities: [] })).toEqual(['fields.contractingEntities'])
+    expect(issuesOf({ ...minimal, contractingEntities: ['acme', 'acme'] })).toEqual(['fields.contractingEntities'])
+    // The shape only: whether a key names an entry is the record service's check.
+    expect(issuesOf({ ...minimal, contractingEntities: ['Acme Pty'] })).toEqual(['fields.contractingEntities.0'])
+    // The single value a vendor held before ADR-0025.
+    expect(issuesOf({ renewalDate: '2027-07-01', contractingEntity: 'acme' })).toEqual(['fields.contractingEntities', 'fields'])
     // The shared date schema reports both its format and its year check, so the path can appear twice.
     expect(new Set(issuesOf({ ...minimal, renewalDate: '1 July 2027' }))).toEqual(new Set(['fields.renewalDate']))
   })
@@ -132,23 +138,26 @@ describe('the Vendor type', () => {
     }
   })
 
-  it('takes its contracting entities and their help text from the instance', () => {
+  it('marks each contracting entity as a key from the managed list, with help text that names no company', () => {
     expect(describeRecordType(RECORD_TYPES, 'vendor')?.fieldsSchema).toMatchObject({
       properties: {
-        contractingEntity: {
-          enum: [...serverInstance.contractingEntities.values],
-          description: serverInstance.contractingEntities.vendorFieldDescription,
+        contractingEntities: {
+          type: 'array',
+          minItems: 1,
+          title: 'Contracting entities',
+          description: 'The legal entities that hold a contract with this vendor. Choose each one that does.',
+          items: { type: 'string', [CONTRACTING_ENTITY_PICKER_KEYWORD]: true },
         },
         reviewer: { description: `A current Person in the ${serverInstance.personDirectory.name} workspace.` },
       },
     })
   })
 
-  it('opens its list soonest renewal first, and shows the contracting entity and the renewal date', () => {
+  it('opens its list soonest renewal first, and shows the contracting entities and the renewal date', () => {
     expect(describeRecordType(RECORD_TYPES, 'vendor')).toMatchObject({
       sortableDateFields: ['renewalDate', 'contractEndDate', 'lastReviewedOn'],
       defaultSort: 'field:renewalDate',
-      listColumns: ['contractingEntity', 'renewalDate'],
+      listColumns: ['contractingEntities', 'renewalDate'],
       hiddenStatuses: ['ended'],
       hasClassification: true,
       fixedClassification: null,
@@ -167,8 +176,9 @@ describe('the Vendor type', () => {
 
     expect(controls.filter((control) => control.kind === 'unsupported')).toEqual([])
     expect(controls.find((control) => control.key === 'reviewer')?.kind).toBe('person')
+    expect(controls.find((control) => control.key === 'contractingEntities')?.kind).toBe('contractingEntities')
     expect(described.fieldsSchema).toMatchObject({
-      required: ['contractingEntity', 'renewalDate'],
+      required: ['contractingEntities', 'renewalDate'],
       properties: { reviewer: { [PERSON_PICKER_KEYWORD]: true }, renewalDate: { type: 'string', format: 'date' } },
     })
   })

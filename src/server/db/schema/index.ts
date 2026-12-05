@@ -13,6 +13,12 @@ export {
   ATTACHMENT_FILE_NAME_MAX_CHARACTERS,
 } from './attachments.ts'
 export { AUDIT_ACTOR_KINDS, AUDIT_SURFACES, auditEntry } from './audit.ts'
+export {
+  CONTRACTING_ENTITY_KEY_MAX_CHARACTERS,
+  CONTRACTING_ENTITY_KEY_PATTERN,
+  CONTRACTING_ENTITY_NAME_MAX_CHARACTERS,
+  contractingEntity,
+} from './contractingEntities.ts'
 export { account, invitation, session, user, verification } from './auth.ts'
 export { IDEMPOTENCY_KEY_MAX_CHARACTERS, IDEMPOTENT_OPERATIONS, idempotencyKey } from './idempotencyKeys.ts'
 export { LINK_CHANGE_ACTIONS, LINK_CHANGE_ACTOR_KINDS, recordLinkChange } from './linkChanges.ts'

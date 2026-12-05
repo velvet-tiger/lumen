@@ -2,7 +2,7 @@ import { parseServerInstanceSettings } from '../../instance/settings.ts'
 import type { ServerInstanceSettings } from '../../instance/settings.ts'
 
 export { parseServerInstanceSettings } from '../../instance/settings.ts'
-export type { ContractingEntities, SeedWorkspace, ServerInstanceSettings } from '../../instance/settings.ts'
+export type { SeedWorkspace, ServerInstanceSettings, StarterContractingEntity } from '../../instance/settings.ts'
 
 /**
  * The fixture instance's server settings, which core tests read in place of
@@ -17,9 +17,9 @@ export const serverInstance: ServerInstanceSettings = parseServerInstanceSetting
   ],
   personDirectorySlug: 'head-office',
   starterTags: ['Facilities', 'Procurement', 'Research'],
-  contractingEntities: {
-    values: ['north', 'south', 'both'],
-    vendorFieldDescription: 'North and South are separate legal entities. Both means each holds a contract.',
-    pageFieldDescription: 'For a policy: the legal entity it binds.',
-  },
+  starterContractingEntities: [
+    { key: 'north', name: 'North' },
+    { key: 'south', name: 'South' },
+  ],
+  legacyContractingEntities: { north: ['north'], south: ['south'], both: ['north', 'south'] },
 })

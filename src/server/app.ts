@@ -14,6 +14,7 @@ import { adminRoutes } from './routes/admin.ts'
 import { apiKeyRoutes } from './routes/apiKeys.ts'
 import { attachmentRoutes } from './routes/attachments.ts'
 import { auditRoutes } from './routes/audit.ts'
+import { contractingEntityRoutes } from './routes/contractingEntities.ts'
 import { handbookRoutes } from './routes/handbook.ts'
 import { healthRoutes } from './routes/health.ts'
 import { linkRoutes } from './routes/links.ts'
@@ -29,6 +30,7 @@ import { safeErrorMessage } from './safeErrorMessage.ts'
 import type { ApiKeyService } from './services/apiKeys.ts'
 import type { AttachmentService } from './services/attachments.ts'
 import type { AuditService } from './services/audit.ts'
+import type { ContractingEntityService } from './services/contractingEntities.ts'
 import type { HandbookService } from './services/handbook.ts'
 import type { DatabaseProbe } from './services/health.ts'
 import type { LinkService } from './services/links.ts'
@@ -61,6 +63,8 @@ export interface AppDependencies {
   readonly audit: AuditService
   /** What a platform admin does from the admin screens. */
   readonly admin: PlatformAdminService
+  /** The organisation's contracting entities: anyone reads them, a platform admin changes them (ADR-0025). */
+  readonly contractingEntities: ContractingEntityService
   /** Records of every type in `recordTypes`. */
   readonly records: RecordService
   /** The types the record routes describe. The same registry the record service checks writes against. */
@@ -130,7 +134,11 @@ export function createApp(dependencies: AppDependencies): Hono {
     '/',
     oauthRoutes({ ...sessionChecks, oauthConnections: dependencies.oauthConnections, oauth: dependencies.auth.oauth, publicOrigin: dependencies.publicOrigin }),
   )
-  app.route('/', adminRoutes({ ...sessionChecks, admin: dependencies.admin, publicOrigin: dependencies.publicOrigin }))
+  app.route(
+    '/',
+    adminRoutes({ ...sessionChecks, admin: dependencies.admin, contractingEntities: dependencies.contractingEntities, publicOrigin: dependencies.publicOrigin }),
+  )
+  app.route('/', contractingEntityRoutes({ ...sessionChecks, contractingEntities: dependencies.contractingEntities, publicOrigin: dependencies.publicOrigin }))
   // Before the record routes, whose paths include these: the attachment group's
   // middleware then wraps theirs, so its Cache-Control is the one sent.
   app.route(
@@ -175,6 +183,7 @@ export function createApp(dependencies: AppDependencies): Hono {
         links: dependencies.links,
         search: dependencies.search,
         attachments: dependencies.attachments,
+        contractingEntities: dependencies.contractingEntities,
       }),
       publicOrigin: dependencies.publicOrigin,
       requestTimeoutMs: MCP_REQUEST_TIMEOUT_MS,

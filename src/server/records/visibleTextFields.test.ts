@@ -39,12 +39,12 @@ interface TextFieldCase {
  * here, or the coverage test below fails.
  */
 const cases: readonly TextFieldCase[] = [
-  { field: 'vendor detail', type: VENDOR_TYPE, fields: { contractingEntity: TEST_CONTRACTING_ENTITY, renewalDate: '2027-07-01', certifications: [{ kind: 'other', detail: HIDDEN }] }, path: 'fields.certifications.0.detail' },
-  { field: 'vendor usedFor', type: VENDOR_TYPE, fields: { contractingEntity: TEST_CONTRACTING_ENTITY, renewalDate: '2027-07-01', usedFor: HIDDEN }, path: 'fields.usedFor' },
-  { field: 'vendor paymentMethod', type: VENDOR_TYPE, fields: { contractingEntity: TEST_CONTRACTING_ENTITY, renewalDate: '2027-07-01', paymentMethod: HIDDEN }, path: 'fields.paymentMethod' },
-  { field: 'vendor dataLocations', type: VENDOR_TYPE, fields: { contractingEntity: TEST_CONTRACTING_ENTITY, renewalDate: '2027-07-01', dataLocations: [HIDDEN] }, path: 'fields.dataLocations.0' },
-  { field: 'vendor breachNotificationTerms', type: VENDOR_TYPE, fields: { contractingEntity: TEST_CONTRACTING_ENTITY, renewalDate: '2027-07-01', breachNotificationTerms: HIDDEN }, path: 'fields.breachNotificationTerms' },
-  { field: 'vendor sub-processor name', type: VENDOR_TYPE, fields: { contractingEntity: TEST_CONTRACTING_ENTITY, renewalDate: '2027-07-01', subProcessors: [{ name: HIDDEN }] }, path: 'fields.subProcessors.0.name' },
+  { field: 'vendor detail', type: VENDOR_TYPE, fields: { contractingEntities: [TEST_CONTRACTING_ENTITY], renewalDate: '2027-07-01', certifications: [{ kind: 'other', detail: HIDDEN }] }, path: 'fields.certifications.0.detail' },
+  { field: 'vendor usedFor', type: VENDOR_TYPE, fields: { contractingEntities: [TEST_CONTRACTING_ENTITY], renewalDate: '2027-07-01', usedFor: HIDDEN }, path: 'fields.usedFor' },
+  { field: 'vendor paymentMethod', type: VENDOR_TYPE, fields: { contractingEntities: [TEST_CONTRACTING_ENTITY], renewalDate: '2027-07-01', paymentMethod: HIDDEN }, path: 'fields.paymentMethod' },
+  { field: 'vendor dataLocations', type: VENDOR_TYPE, fields: { contractingEntities: [TEST_CONTRACTING_ENTITY], renewalDate: '2027-07-01', dataLocations: [HIDDEN] }, path: 'fields.dataLocations.0' },
+  { field: 'vendor breachNotificationTerms', type: VENDOR_TYPE, fields: { contractingEntities: [TEST_CONTRACTING_ENTITY], renewalDate: '2027-07-01', breachNotificationTerms: HIDDEN }, path: 'fields.breachNotificationTerms' },
+  { field: 'vendor sub-processor name', type: VENDOR_TYPE, fields: { contractingEntities: [TEST_CONTRACTING_ENTITY], renewalDate: '2027-07-01', subProcessors: [{ name: HIDDEN }] }, path: 'fields.subProcessors.0.name' },
   { field: 'system location region', type: SYSTEM_TYPE, fields: { locations: [{ environment: 'prod', region: HIDDEN }] }, path: 'fields.locations.0.region' },
   { field: 'system stack', type: SYSTEM_TYPE, fields: { stack: [HIDDEN] }, path: 'fields.stack.0' },
   { field: 'system personalInformation', type: SYSTEM_TYPE, fields: { personalInformation: HIDDEN }, path: 'fields.personalInformation' },

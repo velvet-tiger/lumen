@@ -21,7 +21,7 @@ import { attachmentPath, fetchAttachments, sendAttachmentChange, uploadAttachmen
 import { formatBytes, imageMarkdown, insertText, isPastableImage } from './attachmentMarkdown.ts'
 import { FieldInput } from './FieldInputs.tsx'
 import type { FieldProblems } from './FieldInputs.tsx'
-import { fieldsFromValues, formFieldPath, itemsOf, rowsOf, sentRowIndexes, valuesFromFields } from './fieldControls.ts'
+import { contractingEntityName, fieldsFromValues, formFieldPath, itemsOf, rowsOf, sentRowIndexes, valuesFromFields } from './fieldControls.ts'
 import type { ControlValue, FieldControl, FieldValues } from './fieldControls.ts'
 import { FieldValue } from './FieldValue.tsx'
 import { Markdown } from './Markdown.tsx'
@@ -232,7 +232,7 @@ function shownFieldPaths(controls: readonly FieldControl[], values: FieldValues)
       rowsOf(value).forEach((_row, index) => control.columns.forEach((column) => paths.add(`${control.key}.${index}.${column.key}`)))
     }
 
-    if (control.kind === 'list') {
+    if (control.kind === 'list' || control.kind === 'contractingEntities') {
       itemsOf(value).forEach((_item, index) => paths.add(`${control.key}.${index}`))
     }
   }
@@ -277,6 +277,12 @@ function controlValueText(control: FieldControl, value: ControlValue | undefined
 
   if (control.kind === 'list') {
     return itemsOf(value).join('\n')
+  }
+
+  if (control.kind === 'contractingEntities') {
+    return itemsOf(value)
+      .map((key) => contractingEntityName(control.entities, key))
+      .join('\n')
   }
 
   if (control.kind !== 'rows') {

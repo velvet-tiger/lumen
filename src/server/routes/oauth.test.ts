@@ -52,7 +52,7 @@ import {
   workspacesReached,
 } from '../testing/oauth.ts'
 import type { ConnectedClient } from '../testing/oauth.ts'
-import { okValue, recordCaller, TEST_CONTRACTING_ENTITY } from '../testing/records.ts'
+import { ensureTestContractingEntity, okValue, recordCaller, TEST_CONTRACTING_ENTITY } from '../testing/records.ts'
 import { addMembership, as, createTestWorkspace, ensureDirectoryWorkspace, signInPerson } from '../testing/workspaces.ts'
 import type { SignedInPerson, TestWorkspace } from '../testing/workspaces.ts'
 import type { WorkspaceRole } from '../workspaceRole.ts'
@@ -69,6 +69,7 @@ let app: Hono
 
 beforeAll(async () => {
   database = await connectTestDatabase()
+  await ensureTestContractingEntity(database.db)
   app = createTestApp(database.db, silentLogger)
 })
 
@@ -1226,7 +1227,7 @@ describe('fix round 2 (VEL-550)', () => {
       status: 'active',
       owner_id: owner.id,
       body: '# Step-up\n\nWhat we buy from them.',
-      fields: { contractingEntity: TEST_CONTRACTING_ENTITY, renewalDate: '2027-07-01' },
+      fields: { contractingEntities: [TEST_CONTRACTING_ENTITY], renewalDate: '2027-07-01' },
       classification: 'internal',
       change_summary: 'Add a vendor after stepping up',
       sources: ['VEL-550'],

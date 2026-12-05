@@ -2,10 +2,10 @@ import { describe, expect, it } from 'vitest'
 import { z } from 'zod'
 
 import { TEST_NOTE_TYPE, TEST_PERSON_TYPE, testRecordTypes } from '../testing/records.ts'
-import { PERSON_PICKER } from './fieldWidgets.ts'
+import { CONTRACTING_ENTITY_PICKER, PERSON_PICKER } from './fieldWidgets.ts'
 import { addMonths, calendarDate } from './reviewDate.ts'
 import { RECORD_TYPES } from './registry.ts'
-import { createRecordTypeRegistry, describeRecordType, editorOnlyStatusesOf, InvalidRecordTypeError, listRecordTypes, TYPE_DESCRIPTION_MAX_CHARACTERS } from './recordTypes.ts'
+import { contractingEntityFields, createRecordTypeRegistry, describeRecordType, editorOnlyStatusesOf, InvalidRecordTypeError, listRecordTypes, TYPE_DESCRIPTION_MAX_CHARACTERS } from './recordTypes.ts'
 import type { RecordTypeDefinition } from './recordTypes.ts'
 import { slugFromTitle } from './slug.ts'
 
@@ -118,14 +118,14 @@ describe('the record type registry', () => {
   })
 
   it('refuses a sort on a field that is not a top-level date, a default sort it does not offer, and a column with more than one value', () => {
-    const fields = z.object({ role: z.string(), due: z.iso.date().optional(), tags: z.array(z.string()).optional() }).strict()
+    const fields = z.object({ role: z.string(), due: z.iso.date().optional(), tags: z.array(z.string()).optional(), scores: z.array(z.number()).optional() }).strict()
     const build = (extra: Partial<RecordTypeDefinition>) => () => createRecordTypeRegistry([{ ...TEST_PERSON_TYPE, fields, ...extra }])
 
     expect(build({ sortableDateFields: ['role'] })).toThrow(InvalidRecordTypeError)
     expect(build({ sortableDateFields: ['missing'] })).toThrow(InvalidRecordTypeError)
     expect(build({ sortableDateFields: ['due', 'due'] })).toThrow(InvalidRecordTypeError)
     expect(build({ defaultSort: 'field:due' })).toThrow(InvalidRecordTypeError)
-    expect(build({ listColumns: ['tags'] })).toThrow(InvalidRecordTypeError)
+    expect(build({ listColumns: ['scores'] })).toThrow(InvalidRecordTypeError)
     expect(build({ listColumns: ['missing'] })).toThrow(InvalidRecordTypeError)
     expect(build({ listColumns: ['role', 'role'] })).toThrow(InvalidRecordTypeError)
     expect(build({ sortableDateFields: ['due'], defaultSort: 'field:due', listColumns: ['role'] })).not.toThrow()
@@ -174,6 +174,23 @@ describe('the record type registry', () => {
     expect(build(z.object({ chairs: z.array(z.string().meta(PERSON_PICKER)).optional() }).strict())).toThrow(InvalidRecordTypeError)
     expect(build(z.object({ rows: z.array(z.object({ who: z.string().meta(PERSON_PICKER) })).optional() }).strict())).toThrow(InvalidRecordTypeError)
     expect(build(z.object({ chair: z.string() }).strict().meta(PERSON_PICKER))).toThrow(InvalidRecordTypeError)
+  })
+
+  it('refuses the contracting entity picker anywhere but on a top-level text field or the text items of a top-level list (ADR-0025)', () => {
+    const build = (fields: RecordTypeDefinition['fields']) => () => createRecordTypeRegistry([{ ...TEST_PERSON_TYPE, name: 'test_contract', fields }])
+
+    expect(build(z.object({ party: z.string().optional().meta(CONTRACTING_ENTITY_PICKER) }).strict())).not.toThrow()
+    expect(build(z.object({ parties: z.array(z.string().meta(CONTRACTING_ENTITY_PICKER)).optional() }).strict())).not.toThrow()
+    expect(build(z.object({ party: z.number().optional().meta(CONTRACTING_ENTITY_PICKER) }).strict())).toThrow(InvalidRecordTypeError)
+    expect(build(z.object({ parties: z.array(z.string()).optional().meta(CONTRACTING_ENTITY_PICKER) }).strict())).toThrow(InvalidRecordTypeError)
+    expect(build(z.object({ rows: z.array(z.object({ who: z.string().meta(CONTRACTING_ENTITY_PICKER) })).optional() }).strict())).toThrow(InvalidRecordTypeError)
+    expect(build(z.object({ party: z.string() }).strict().meta(CONTRACTING_ENTITY_PICKER))).toThrow(InvalidRecordTypeError)
+  })
+
+  it('names the contracting entity fields of the production types', () => {
+    expect(contractingEntityFields(RECORD_TYPES.find('vendor') ?? TEST_NOTE_TYPE)).toEqual([{ key: 'contractingEntities', list: true }])
+    expect(contractingEntityFields(RECORD_TYPES.find('page') ?? TEST_NOTE_TYPE)).toEqual([{ key: 'appliesTo', list: true }])
+    expect(contractingEntityFields(TEST_NOTE_TYPE)).toEqual([])
   })
 
   it('refuses a fields schema JSON Schema cannot describe', () => {

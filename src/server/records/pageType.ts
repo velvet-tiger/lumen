@@ -1,8 +1,7 @@
 import { z } from 'zod'
 
-import { serverInstance } from '../../instance/server/settings.ts'
+import { contractingEntityKeysSchema } from './contractingEntityKeys.ts'
 import type { RecordTypeDefinition } from './recordTypes.ts'
-import { CONTRACTING_ENTITIES } from './vendorType.ts'
 
 /**
  * Page: a handbook page (plan §5.3). The title and the markdown body are the
@@ -26,20 +25,20 @@ export const PAGE_DRAFT_STATUS = 'draft'
 const pageFieldsSchema = z
   .object({
     kind: z.enum(PAGE_KINDS).optional().meta({ title: 'Kind' }),
-    appliesTo: z
-      .enum(CONTRACTING_ENTITIES)
-      .optional()
-      .meta({ title: 'Applies to', description: serverInstance.contractingEntities.pageFieldDescription }),
+    appliesTo: contractingEntityKeysSchema({
+      title: 'Applies to',
+      description: 'For a policy: the legal entities it binds. Choose each one it does.',
+    }).optional(),
   })
   .strict()
   .superRefine((fields, context) => {
     // A policy binds an entity, so it must say which. Nothing else does, so nothing else may.
     if (fields.kind === 'policy' && fields.appliesTo === undefined) {
-      context.addIssue({ code: 'custom', path: ['appliesTo'], message: 'A policy must say which entity it applies to', input: fields.appliesTo })
+      context.addIssue({ code: 'custom', path: ['appliesTo'], message: 'A policy must say which entities it applies to', input: fields.appliesTo })
     }
 
     if (fields.kind !== 'policy' && fields.appliesTo !== undefined) {
-      context.addIssue({ code: 'custom', path: ['appliesTo'], message: 'Only a policy says which entity it applies to', input: fields.appliesTo })
+      context.addIssue({ code: 'custom', path: ['appliesTo'], message: 'Only a policy says which entities it applies to', input: fields.appliesTo })
     }
   })
 

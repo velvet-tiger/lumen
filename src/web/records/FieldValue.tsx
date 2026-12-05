@@ -1,5 +1,5 @@
 import type { FieldControl, ScalarControl } from './fieldControls.ts'
-import { humanise } from './fieldControls.ts'
+import { contractingEntityName, humanise } from './fieldControls.ts'
 import type { OwnerCandidate } from './recordApi.ts'
 import { ownerName } from './useRecordType.ts'
 import { formatCalendarDate } from './recordLabels.ts'
@@ -106,6 +106,12 @@ export function FieldValue({
 }) {
   if (control.kind === 'unsupported') {
     return <span className="text-danger">Lumen cannot show this field: it is {control.reason}.</span>
+  }
+
+  if (control.kind === 'contractingEntities') {
+    const keys = Array.isArray(value) ? value.filter((item: unknown): item is string => typeof item === 'string') : []
+
+    return keys.length === 0 ? EMPTY : <span>{keys.map((key) => contractingEntityName(control.entities, key)).join(', ')}</span>
   }
 
   if (control.kind === 'list') {

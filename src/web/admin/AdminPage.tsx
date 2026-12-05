@@ -26,12 +26,14 @@ import type { FromState } from '../pages/statusPageState.ts'
 import { useSignedInSession } from '../session/sessionContext.ts'
 import { formatDate } from '../workspace/labels.ts'
 import { adminWorkspacePath } from './adminPaths.ts'
+import { ContractingEntitiesPanel } from './ContractingEntitiesPanel.tsx'
 import { slugFromName } from './slugFromName.ts'
 
 /**
  * `/admin`: the platform admin's screens (ADR-0005). Workspaces: list, create
  * and open one to rename it or set roles. Accounts: list, invite an address
- * to sign in, revoke and reinstate access.
+ * to sign in, revoke and reinstate access. Contracting entities: the
+ * organisation-wide list vendors and policies choose from (ADR-0025).
  *
  * Every read and change goes through `/v1/admin`, the same routes an agent
  * would use. Anyone the server does not treat as a platform admin gets 404
@@ -61,7 +63,7 @@ export function AdminPage() {
             Admin
           </h1>
           <p className="mt-2 text-ink-muted">
-            Workspaces, and who may sign in. This shows each workspace's name, members and invitations, not its content.
+            Workspaces, who may sign in, and the contracting entities. This shows each workspace's name, members and invitations, not its content.
           </p>
         </div>
 
@@ -111,6 +113,8 @@ export function AdminPage() {
             <ReadStatus state={accounts.state} what="the accounts" />
           )}
         </section>
+
+        <ContractingEntitiesPanel onChanged={report.onChanged} onFailed={report.onFailed} />
       </div>
     </AccountScreen>
   )

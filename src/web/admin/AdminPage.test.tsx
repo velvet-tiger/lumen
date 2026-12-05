@@ -13,6 +13,11 @@ const admin: Session = {
   platformAdmin: true,
 }
 
+const contractingEntities = [
+  { id: 'ce-1', key: 'north', name: 'North', archived: false, createdAt: '2026-11-01T00:00:00.000Z', updatedAt: '2026-11-01T00:00:00.000Z' },
+  { id: 'ce-2', key: 'south', name: 'South', archived: true, createdAt: '2026-11-01T00:00:00.000Z', updatedAt: '2026-11-02T00:00:00.000Z' },
+]
+
 const workspaces = [{ id: 'ws-1', slug: 'hub', name: 'Hub', memberCount: 2, createdAt: '2026-11-01T00:00:00.000Z' }]
 
 const accounts = {
@@ -29,6 +34,7 @@ function adminApi() {
     'GET /v1/admin/workspaces': () => Response.json({ workspaces }),
     'GET /v1/admin/accounts': () => Response.json(accounts),
     'GET /v1/invitations': () => Response.json({ invitations: [] }),
+    'GET /v1/contracting-entities': () => Response.json({ contractingEntities }),
   })
 }
 
@@ -60,6 +66,7 @@ describe('the admin page', () => {
     stubApi({
       'GET /v1/admin/workspaces': () => refusal(404, 'not_found'),
       'GET /v1/admin/accounts': () => refusal(404, 'not_found'),
+      'GET /v1/contracting-entities': () => Response.json({ contractingEntities }),
     })
     renderApp(fakeSessionSource({ session: { ...admin, platformAdmin: false } }), '/admin')
 
@@ -112,6 +119,7 @@ describe('the admin page', () => {
       'GET /v1/admin/workspaces': () => Response.json({ workspaces }),
       'GET /v1/admin/accounts': () => Response.json({ error: 'boom' }, { status: 500 }),
       'GET /v1/invitations': () => Response.json({ invitations: [] }),
+      'GET /v1/contracting-entities': () => Response.json({ contractingEntities }),
     })
     renderApp(fakeSessionSource({ session: admin }), '/admin')
 
@@ -165,6 +173,55 @@ describe('the admin page', () => {
     expect(api.sent('POST', '/v1/admin/accounts/invite').map((request) => request.body)).toEqual([{ email: 'new@example.invalid' }])
     expect(api.sent('POST', '/v1/admin/accounts/revoke').map((request) => request.body)).toEqual([{ email: 'sam@example.invalid' }])
     expect(api.sent('POST', '/v1/admin/accounts/reinstate').map((request) => request.body)).toEqual([{ email: 'gone@example.invalid' }])
+  })
+
+  it('lists the contracting entities, archived ones marked, and adds, renames, archives and restores them', async () => {
+    const api = adminApi()
+    api.on('POST', '/v1/admin/contracting-entities', () =>
+      Response.json({ contractingEntity: { ...contractingEntities[0], id: 'ce-3', key: 'east', name: 'East' } }, { status: 201 }),
+    )
+    api.on('PATCH', '/v1/admin/contracting-entities/ce-1', () => Response.json({ contractingEntity: { ...contractingEntities[0], name: 'North Pty' } }))
+    api.on('POST', '/v1/admin/contracting-entities/ce-1/archive', () => Response.json({ contractingEntity: { ...contractingEntities[0], archived: true } }))
+    api.on('POST', '/v1/admin/contracting-entities/ce-2/restore', () => Response.json({ contractingEntity: { ...contractingEntities[1], archived: false } }))
+    const { user } = renderApp(fakeSessionSource({ session: admin }), '/admin')
+
+    const panel = within(await screen.findByRole('region', { name: 'Contracting entities' }))
+    expect(await panel.findByText('north')).toBeInTheDocument()
+    expect(panel.getByText('Archived')).toBeInTheDocument()
+    expect(api.sent('GET', '/v1/contracting-entities').every((request) => request.query === 'includeArchived=true')).toBe(true)
+
+    await user.type(panel.getByRole('textbox', { name: 'Entity name' }), 'East')
+    await user.type(panel.getByRole('textbox', { name: 'Entity key, stored on records' }), 'east')
+    await user.click(panel.getByRole('button', { name: 'Add contracting entity' }))
+    expect(await screen.findByRole('status')).toHaveTextContent('Added the contracting entity East.')
+
+    await user.click(panel.getByRole('button', { name: 'Rename North' }))
+    const renameBox = panel.getByRole('textbox', { name: 'New name for North' })
+    await user.clear(renameBox)
+    await user.type(renameBox, 'North Pty')
+    await user.click(panel.getByRole('button', { name: 'Save' }))
+    expect(await screen.findByText('Renamed North to North Pty.')).toBeInTheDocument()
+
+    await user.click(panel.getByRole('button', { name: 'Archive North' }))
+    expect(await screen.findByText('Archived the contracting entity North.')).toBeInTheDocument()
+    await user.click(panel.getByRole('button', { name: 'Restore South' }))
+    expect(await screen.findByText('Restored the contracting entity South.')).toBeInTheDocument()
+
+    expect(api.sent('POST', '/v1/admin/contracting-entities').map((request) => request.body)).toEqual([{ key: 'east', name: 'East' }])
+    expect(api.sent('PATCH', '/v1/admin/contracting-entities/ce-1').map((request) => request.body)).toEqual([{ name: 'North Pty' }])
+  })
+
+  it('shows a refused contracting entity as a readable message', async () => {
+    const api = adminApi()
+    api.on('POST', '/v1/admin/contracting-entities', () => refusal(409, 'contracting_entity_key_taken'))
+    const { user } = renderApp(fakeSessionSource({ session: admin }), '/admin')
+
+    const panel = within(await screen.findByRole('region', { name: 'Contracting entities' }))
+    await user.type(panel.getByRole('textbox', { name: 'Entity name' }), 'Northern')
+    await user.type(panel.getByRole('textbox', { name: 'Entity key, stored on records' }), 'north')
+    await user.click(panel.getByRole('button', { name: 'Add contracting entity' }))
+
+    expect(await screen.findByRole('alert')).toHaveTextContent('Another contracting entity already uses that key.')
   })
 })
 

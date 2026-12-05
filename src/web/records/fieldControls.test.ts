@@ -1,6 +1,18 @@
 import { describe, expect, it } from 'vitest'
 
-import { emptyRow, fieldControls, fieldsFromValues, filterableControls, formFieldPath, humanise, sentRowIndexes, valuesFromFields } from './fieldControls.ts'
+import {
+  contractingEntityName,
+  emptyRow,
+  fieldControls,
+  fieldsFromValues,
+  filterableControls,
+  formFieldPath,
+  humanise,
+  needsContractingEntities,
+  sentRowIndexes,
+  valuesFromFields,
+  withContractingEntities,
+} from './fieldControls.ts'
 import { supportedPreferences } from './listPreferences.ts'
 import { hiddenStatusesNotice, showHiddenLabel } from './recordLabels.ts'
 
@@ -53,6 +65,45 @@ describe('a list of text values and a Person picker', () => {
     const indexes = sentRowIndexes(controls, { aliases: ['', 'Postgres', 'x'], manager: '' })
 
     expect(formFieldPath('aliases.1', indexes)).toBe('aliases.2')
+  })
+})
+
+describe('a list of contracting entities (ADR-0025)', () => {
+  const entitySchema = {
+    type: 'object',
+    properties: {
+      parties: { type: 'array', title: 'Parties', minItems: 1, items: { type: 'string', pattern: '^[a-z0-9]+$', 'x-lumen-contracting-entity': true } },
+      notes: { type: 'array', items: { type: 'string' } },
+    },
+    required: ['parties'],
+  }
+  const entities = [
+    { key: 'north', name: 'North', archived: false },
+    { key: 'south', name: 'South', archived: true },
+  ]
+
+  it('gives a list whose items carry the marker its own control, empty until the list is read', () => {
+    const controls = fieldControls(entitySchema)
+
+    expect(controls[0]).toEqual({ key: 'parties', label: 'Parties', description: null, required: true, kind: 'contractingEntities', entities: [] })
+    expect(controls[1]?.kind).toBe('list')
+    expect(needsContractingEntities(controls)).toBe(true)
+    expect(needsContractingEntities(fieldControls(schema))).toBe(false)
+    expect(withContractingEntities(controls, entities)[0]).toMatchObject({ kind: 'contractingEntities', entities })
+    expect(withContractingEntities(controls, entities)[1]).toBe(controls[1])
+  })
+
+  it('names a key, falling back to the key itself', () => {
+    expect(contractingEntityName(entities, 'south')).toBe('South')
+    expect(contractingEntityName(entities, 'gone')).toBe('gone')
+  })
+
+  it('round-trips the keys, sending each once, and sends an empty required list so the server names it', () => {
+    const controls = fieldControls(entitySchema)
+
+    expect(valuesFromFields(controls, { parties: ['north', 7] })).toEqual({ parties: ['north'], notes: [] })
+    expect(fieldsFromValues(controls, { parties: ['north', 'south', 'north'], notes: [] })).toEqual({ parties: ['north', 'south'] })
+    expect(fieldsFromValues(controls, { parties: [], notes: [] })).toEqual({ parties: [] })
   })
 })
 

@@ -8,7 +8,7 @@ import { uniqueEmail } from '../testing/auth.ts'
 import { connectTestDatabase } from '../testing/database.ts'
 import type { TestDatabase } from '../testing/database.ts'
 import { silentLogger } from '../testing/logger.ts'
-import { okValue, recordCaller, TEST_CONTRACTING_ENTITY } from '../testing/records.ts'
+import { ensureTestContractingEntity, okValue, recordCaller, TEST_CONTRACTING_ENTITY } from '../testing/records.ts'
 import { addMembership, createTestWorkspace, ensureDirectoryWorkspace } from '../testing/workspaces.ts'
 import type { TestWorkspace } from '../testing/workspaces.ts'
 import type { WorkspaceRole } from '../workspaceRole.ts'
@@ -30,6 +30,7 @@ let database: TestDatabase
 
 beforeAll(async () => {
   database = await connectTestDatabase()
+  await ensureTestContractingEntity(database.db)
 })
 
 afterAll(async () => {
@@ -96,7 +97,7 @@ function vendor(w: SystemWorld, title: string): CreateRecordInput {
     status: 'active',
     ownerId: w.person.id,
     body: '',
-    fields: { contractingEntity: TEST_CONTRACTING_ENTITY, renewalDate: '2027-07-01' },
+    fields: { contractingEntities: [TEST_CONTRACTING_ENTITY], renewalDate: '2027-07-01' },
     classification: 'internal',
   }
 }

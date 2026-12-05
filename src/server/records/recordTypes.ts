@@ -1,7 +1,7 @@
 import { z } from 'zod'
 
 import type { Classification } from './classification.ts'
-import { PERSON_PICKER_KEYWORD } from './fieldWidgets.ts'
+import { CONTRACTING_ENTITY_PICKER_KEYWORD, PERSON_PICKER_KEYWORD } from './fieldWidgets.ts'
 import { fieldSortKey, isBuiltInRecordSort } from './recordSorts.ts'
 import type { RecordSort } from './recordSorts.ts'
 
@@ -92,7 +92,10 @@ export interface RecordTypeDefinition {
   readonly sortableDateFields?: readonly string[]
   /** The order a list of this type opens in. A field sort must name one of `sortableDateFields`. Left out: `updated`. */
   readonly defaultSort?: RecordSort
-  /** Top-level single-value fields a list of this type shows as columns, in this order. Left out: none. */
+  /**
+   * Top-level fields a list of this type shows as columns, in this order: a
+   * single value, or a list of text values. Left out: none.
+   */
   readonly listColumns?: readonly string[]
   /**
    * Statuses a list of this type leaves out unless asked, such as an ended
@@ -187,10 +190,20 @@ function checkLinks(links: readonly RecordLinkDefinition[], problem: (message: s
 }
 
 const fieldsObjectSchema = z.object({ properties: z.record(z.string(), z.unknown()).optional() })
-const fieldPropertySchema = z.object({ type: z.string().optional(), format: z.string().optional() })
+const fieldPropertySchema = z.object({ type: z.string().optional(), format: z.string().optional(), items: z.unknown().optional() })
+const textItemsSchema = z.object({ type: z.literal('string') })
 
 /** JSON Schema types a list column can show as one value. */
 const COLUMN_FIELD_TYPES: ReadonlySet<string> = new Set(['string', 'number', 'integer', 'boolean'])
+
+/** True for a field a list column can show: one value, or a list of text values. */
+function isColumnField(field: z.infer<typeof fieldPropertySchema> | undefined): boolean {
+  if (field?.type === 'array') {
+    return textItemsSchema.safeParse(field.items).success
+  }
+
+  return field?.type !== undefined && COLUMN_FIELD_TYPES.has(field.type)
+}
 
 /** The JSON Schema of each top-level field, by name. */
 function topLevelFields(schema: z.core.JSONSchema.BaseSchema): ReadonlyMap<string, z.infer<typeof fieldPropertySchema>> {
@@ -209,21 +222,81 @@ function topLevelFields(schema: z.core.JSONSchema.BaseSchema): ReadonlyMap<strin
 }
 
 /**
- * The paths in a JSON Schema that carry the Person picker hint, such as
+ * The paths in a JSON Schema that carry a hint keyword, such as
  * `properties.reviewer` or `properties.rows.items.properties.who`. Pure.
  */
-function personPickerPaths(node: unknown, path: string): readonly string[] {
+function keywordPaths(node: unknown, path: string, keyword: string): readonly string[] {
   if (Array.isArray(node)) {
-    return node.flatMap((child, index) => personPickerPaths(child, `${path}.${index}`))
+    return node.flatMap((child, index) => keywordPaths(child, `${path}.${index}`, keyword))
   }
 
   if (typeof node !== 'object' || node === null) {
     return []
   }
 
-  return Object.entries(node).flatMap(([key, child]) =>
-    key === PERSON_PICKER_KEYWORD ? [path] : personPickerPaths(child, path === '' ? key : `${path}.${key}`),
-  )
+  return Object.entries(node).flatMap(([key, child]) => (key === keyword ? [path] : keywordPaths(child, path === '' ? key : `${path}.${key}`, keyword)))
+}
+
+/** A top-level field that holds contracting entity keys (ADR-0025): one key, or a list of them. */
+export interface ContractingEntityField {
+  readonly key: string
+  readonly list: boolean
+}
+
+/**
+ * The top-level fields a fields schema marks as holding contracting entity
+ * keys: a text field with the hint, or a list field whose text items carry
+ * it. A hint anywhere else is left out; the registry refuses it. Pure.
+ */
+export function contractingEntityFieldsOf(schema: z.core.JSONSchema.BaseSchema): readonly ContractingEntityField[] {
+  const fields = topLevelFields(schema)
+
+  return keywordPaths(schema, '', CONTRACTING_ENTITY_PICKER_KEYWORD).flatMap((path): ContractingEntityField[] => {
+    const match = /^properties\.([^.]+)(\.items)?$/u.exec(path)
+    const key = match?.[1]
+
+    if (match === null || key === undefined) {
+      return []
+    }
+
+    const field = fields.get(key)
+    const list = match[2] !== undefined
+
+    if (list ? field?.type !== 'array' || !textItemsSchema.safeParse(field.items).success : field?.type !== 'string') {
+      return []
+    }
+
+    return [{ key, list }]
+  })
+}
+
+/** The contracting entity fields of a type. Definitions are fixed once declared, so each is worked out once. */
+export function contractingEntityFields(definition: RecordTypeDefinition): readonly ContractingEntityField[] {
+  const cached = contractingEntityFieldsByType.get(definition)
+
+  if (cached !== undefined) {
+    return cached
+  }
+
+  const fields = contractingEntityFieldsOf(fieldsJsonSchema(definition))
+
+  contractingEntityFieldsByType.set(definition, fields)
+  return fields
+}
+
+const contractingEntityFieldsByType = new WeakMap<RecordTypeDefinition, readonly ContractingEntityField[]>()
+
+/**
+ * Refuses the contracting entity hint anywhere but on a top-level text field
+ * or the text items of a top-level list field. The service checks only those,
+ * so a hint deeper down would name an entry nothing checks.
+ */
+function checkContractingEntityPickers(schema: z.core.JSONSchema.BaseSchema, problem: (message: string) => InvalidRecordTypeError): void {
+  const paths = keywordPaths(schema, '', CONTRACTING_ENTITY_PICKER_KEYWORD)
+
+  if (paths.length !== contractingEntityFieldsOf(schema).length) {
+    throw problem(`a contracting entity picker must be on a top-level text field or the text items of a top-level list field: found at ${paths.join(', ')}`)
+  }
 }
 
 /**
@@ -234,7 +307,7 @@ function personPickerPaths(node: unknown, path: string): readonly string[] {
 function checkPersonPickers(schema: z.core.JSONSchema.BaseSchema, problem: (message: string) => InvalidRecordTypeError): void {
   const fields = topLevelFields(schema)
 
-  for (const path of personPickerPaths(schema, '')) {
+  for (const path of keywordPaths(schema, '', PERSON_PICKER_KEYWORD)) {
     const key = path.startsWith('properties.') ? path.slice('properties.'.length) : null
 
     if (key === null || key.includes('.') || fields.get(key)?.type !== 'string') {
@@ -266,10 +339,8 @@ function checkListShape(
   }
 
   for (const key of columns) {
-    const field = fields.get(key)
-
-    if (field?.type === undefined || !COLUMN_FIELD_TYPES.has(field.type)) {
-      throw problem(`"${key}" is a list column but is not a top-level field with one value`)
+    if (!isColumnField(fields.get(key))) {
+      throw problem(`"${key}" is a list column but is not a top-level field with one value or a list of text values`)
     }
   }
 
@@ -367,6 +438,7 @@ function checkDefinition(definition: RecordTypeDefinition): void {
 
   checkListShape(definition, schema, problem)
   checkPersonPickers(schema, problem)
+  checkContractingEntityPickers(schema, problem)
 }
 
 /**

@@ -2044,3 +2044,72 @@ describe('attachments (VEL-530)', () => {
   })
 })
 
+
+describe('a field that holds contracting entities (ADR-0025)', () => {
+  const entityType = structuredClone(widgetType)
+  Object.assign(entityType.type, { listColumns: ['parties'] })
+  Object.assign(entityType.type.fieldsSchema.properties, {
+    parties: { type: 'array', title: 'Parties', items: { type: 'string', 'x-lumen-contracting-entity': true } },
+  })
+
+  function entity(id: string, key: string, name: string, archived: boolean) {
+    return { id, key, name, archived, createdAt: '2026-11-01T00:00:00.000Z', updatedAt: '2026-11-01T00:00:00.000Z' }
+  }
+
+  const entities = [entity('ce-1', 'north', 'North', false), entity('ce-2', 'south', 'South', true), entity('ce-3', 'east', 'East', true), entity('ce-4', 'west', 'West', false)]
+  const held = widget({ fields: { colour: 'sea_green', parties: ['north', 'south', 'gone'] } })
+
+  function entityApi(): FakeApi {
+    const api = widgetApi()
+    api.on('GET', '/v1/record-types/test_widget', () => Response.json(entityType))
+    api.on('GET', '/v1/contracting-entities', () => Response.json({ contractingEntities: entities }))
+    api.on('GET', '/v1/workspaces/alpha/records', () => page([held]))
+    api.on('GET', '/v1/workspaces/alpha/records/w-1', () => Response.json({ record: held }))
+    return api
+  }
+
+  it('shows names in the list and on the record, falling back to the key, and reads archived entries too', async () => {
+    const api = entityApi()
+    const { unmount } = renderApp(fakeSessionSource({ session }), '/w/alpha/projects')
+
+    const row = (await screen.findByRole('link', { name: 'First widget' })).closest('tr') as HTMLElement
+    expect(within(row).getByText('North, South, gone')).toBeInTheDocument()
+    expect(api.sent('GET', '/v1/contracting-entities').every((request) => request.query === 'includeArchived=true')).toBe(true)
+    unmount()
+
+    renderApp(fakeSessionSource({ session }), '/w/alpha/projects/w-1')
+    expect(await screen.findByText('North, South, gone')).toBeInTheDocument()
+  })
+
+  it('offers current entries and the archived ones the record holds, keeps an unticked one on offer, and sends the keys', async () => {
+    const api = entityApi()
+    api.on('PATCH', '/v1/workspaces/alpha/records/w-1', () => Response.json({ record: widget({ revision: 4 }) }))
+    const { user } = renderApp(fakeSessionSource({ session }), '/w/alpha/projects/w-1/edit')
+
+    const picker = within(await screen.findByRole('group', { name: 'Parties (optional)' }))
+    expect(picker.getAllByRole('checkbox').map((box) => box.parentElement?.textContent)).toEqual(['North', 'South (archived)', 'West', 'gone (archived)'])
+    expect(picker.getByRole('checkbox', { name: 'North' })).toBeChecked()
+    expect(picker.queryByRole('checkbox', { name: /East/u })).toBeNull()
+
+    await user.click(picker.getByRole('checkbox', { name: 'South (archived)' }))
+    expect(picker.getByRole('checkbox', { name: 'South (archived)' })).not.toBeChecked()
+    await user.click(picker.getByRole('checkbox', { name: 'West' }))
+    await user.click(screen.getByRole('button', { name: 'Save' }))
+
+    await waitFor(() => expect(api.sent('PATCH', '/v1/workspaces/alpha/records/w-1')).toHaveLength(1))
+    expect(api.sent('PATCH', '/v1/workspaces/alpha/records/w-1')[0]?.body).toMatchObject({ fields: { colour: 'sea_green', parties: ['north', 'gone', 'west'] } })
+  })
+
+  it('shows the server’s problem with one entry on the picker', async () => {
+    const api = entityApi()
+    api.on('PATCH', '/v1/workspaces/alpha/records/w-1', () =>
+      Response.json({ error: 'invalid_fields', issues: [{ path: 'fields.parties.2', message: 'Choose a current contracting entity' }] }, { status: 422 }),
+    )
+    const { user } = renderApp(fakeSessionSource({ session }), '/w/alpha/projects/w-1/edit')
+
+    await screen.findByRole('group', { name: 'Parties (optional)' })
+    await user.click(screen.getByRole('button', { name: 'Save' }))
+
+    expect(await within(screen.getByRole('group', { name: 'Parties (optional)' })).findByText('Choose a current contracting entity')).toBeInTheDocument()
+  })
+})
