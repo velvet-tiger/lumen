@@ -91,6 +91,39 @@ export function linkRefusalMessage(code: string): string {
 }
 
 /**
+ * What to tell a person when an external reference route refuses: each key
+ * is an `error` code from `src/server/routes/externalRefs.ts`. A code with
+ * no entry here falls back to the record messages, then the shared ones.
+ * `external_unavailable` comes with the provider's own message, which the
+ * panel shows after this one.
+ */
+const EXTERNAL_REF_MESSAGE_TABLE: Readonly<Record<string, string>> = {
+  not_found: 'Lumen could not find that record or reference. It may have been removed, or you may no longer have access.',
+  forbidden: 'Only an editor or owner of this workspace can change its external references.',
+  invalid_input: 'Lumen could not use that. Choose the kind of item, and paste its id or address.',
+  invalid_address: 'Lumen could not read that. Paste the item’s id, or its address from the outside system.',
+  object_type_not_allowed: 'This kind of record cannot point at that kind of item.',
+  not_connected: 'This workspace is not connected to that system. An owner can connect it in Settings.',
+  external_not_found: 'The outside system has no item with that id.',
+  external_unavailable: 'The outside system did not answer, so nothing changed. Try again later.',
+  duplicate: 'This record already points at that item.',
+  too_many: 'This record has as many external references as it can hold. Remove one first.',
+  archived: 'This record is archived. Restore it before changing its external references.',
+  stale_revision: 'Someone else saved this record first. Nothing of yours was saved.',
+  too_large: 'That is too long. Paste only the item’s id or address.',
+}
+
+const EXTERNAL_REF_MESSAGES: ReadonlyMap<string, string> = new Map(Object.entries(EXTERNAL_REF_MESSAGE_TABLE))
+
+/** Every external reference code with its own message. */
+export const KNOWN_EXTERNAL_REF_REFUSAL_CODES: readonly string[] = [...EXTERNAL_REF_MESSAGES.keys()]
+
+/** A readable message for a refusal from an external reference route. */
+export function externalRefRefusalMessage(code: string): string {
+  return EXTERNAL_REF_MESSAGES.get(code) ?? recordRefusalMessage(code)
+}
+
+/**
  * What to tell a person when loading more of a record's link changes is
  * refused. Only `invalid_input` differs from a link route's wording: here it
  * means the page cursor, not a link the person chose.

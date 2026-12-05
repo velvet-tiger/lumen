@@ -33,6 +33,7 @@ import type { NewRecordRow, RecordChanges, RecordState } from '../db/recordWrite
 import { findRevision } from '../db/revisionReads.ts'
 import type { RevisionRow } from '../db/revisionReads.ts'
 import { insertRevision } from '../db/revisionWrites.ts'
+import { externalRefsForRevision, listExternalRefsOnRecords } from '../db/externalRefReads.ts'
 import {
   findPersonIdByEmail,
   hasAccountWithEmail,
@@ -281,6 +282,20 @@ export interface RecordPage {
   readonly records: readonly RecordView[]
   /** Pass back to get the next page. Null on the last page. */
   readonly nextCursor: string | null
+  /**
+   * The external references on each record whose type declares any, by
+   * record id, from the stored snapshot (ADR-0026). A record of such a type
+   * with none has an empty list. A record of another type is not here.
+   */
+  readonly externalRefs: ReadonlyMap<string, readonly ExternalRefBadge[]>
+}
+
+/** What a list row shows of one external reference: its kind, the item's name, and whether it is gone. */
+export interface ExternalRefBadge {
+  readonly provider: string
+  readonly objectType: string
+  readonly displayName: string
+  readonly gone: boolean
 }
 
 /** `fields` is checked against the type's schema, so its shape is whatever JSON the caller sent. */
@@ -1396,7 +1411,8 @@ async function createRecord(
         await replaceRecordTags(tx, scope, { workspaceId: row.workspaceId, recordId: row.id }, tagIds)
         const view = await toViewOf(tx, registry, scope, row)
 
-        await insertRevision(tx, row, view.tags, revisionProvenance(caller, parsed.value))
+        // A new record has no external references yet.
+        await insertRevision(tx, row, { tags: view.tags, externalRefs: [] }, revisionProvenance(caller, parsed.value))
         await recordAuditEntry(drizzleAuditWriter(tx), auditEntryFor(caller, 'record.created', row))
         throwIfCancelled(options.signal)
         return { kind: 'written', value: view }
@@ -1699,11 +1715,30 @@ async function listRecordPage(
   })
   const page = rows.slice(0, limit)
   const last = page.at(-1)
+  const records = await toViews(db, registry, reached.value.scope, page.map(({ row }) => row))
 
   return ok({
-    records: await toViews(db, registry, reached.value.scope, page.map(({ row }) => row)),
+    records,
     nextCursor: rows.length > limit && last !== undefined ? encodeRecordCursor(last.position) : null,
+    externalRefs: await externalRefBadges(db, registry, reached.value, records),
   })
+}
+
+/** The external references on the records whose type declares any, from the stored snapshot. Never calls a provider. */
+async function externalRefBadges(
+  db: DatabaseExecutor,
+  registry: RecordTypeRegistry,
+  reached: Reached,
+  records: readonly RecordView[],
+): Promise<ReadonlyMap<string, readonly ExternalRefBadge[]>> {
+  const ids = records.filter((view) => (registry.find(view.type)?.externalRefs ?? []).length > 0).map((view) => view.id)
+  const badges = new Map<string, ExternalRefBadge[]>(ids.map((id) => [id, []]))
+
+  for (const row of await listExternalRefsOnRecords(db, reached.scope, reached.workspace.id, ids)) {
+    badges.get(row.recordId)?.push({ provider: row.provider, objectType: row.objectType, displayName: row.displayName, gone: row.goneAt !== null })
+  }
+
+  return badges
 }
 
 /** The tag a list filters on, by id or by name, or null for none. A name must be one of the workspace's tags. */
@@ -1910,7 +1945,10 @@ async function applyChange(
         const view = await toViewOf(tx, registry, reached.scope, updated)
         const revertedFrom = change.action.kind === 'record.reverted' ? change.action.revertedFrom : null
 
-        await insertRevision(tx, updated, view.tags, revisionProvenance(caller, change.provenance, revertedFrom))
+        // External references change only through their own service, so the revision copies them as they are (ADR-0026).
+        const externalRefs = await externalRefsForRevision(tx, updated.id)
+
+        await insertRevision(tx, updated, { tags: view.tags, externalRefs }, revisionProvenance(caller, change.provenance, revertedFrom))
         await recordAuditEntry(
           drizzleAuditWriter(tx),
           change.action.kind === 'record.reverted' ? revertAuditEntryFor(caller, updated, change.action.revertedFrom) : auditEntryFor(caller, change.action.kind, updated),

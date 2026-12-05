@@ -11,6 +11,9 @@ import { z } from 'zod'
  * The key goes only to the origin the owner saved. Redirects are not followed,
  * so the key never reaches a second host. Every failure becomes a value, so the
  * caller can save it as the connection's last error. Nothing here logs the key.
+ *
+ * It also reads one record by id, for an external reference's snapshot
+ * (VEL-557), under the same rules.
  */
 
 /**
@@ -55,9 +58,38 @@ export interface KelpieWorkspace {
 
 export type KelpieCheck = { readonly kind: 'working'; readonly workspace: KelpieWorkspace } | { readonly kind: 'failing'; readonly failure: KelpieFailure }
 
+/**
+ * The Kelpie collections Lumen reads one record from (VEL-557). Each is a REST
+ * path, `GET /v1/<collection>/:id`, and a path in Kelpie's web app,
+ * `/<collection>/:id` (Source: Kelpie's routes and `KelpieApp.tsx`, not seen live).
+ */
+export const KELPIE_COLLECTIONS = ['companies', 'deals', 'opportunities', 'partnerships'] as const
+
+export type KelpieCollection = (typeof KELPIE_COLLECTIONS)[number]
+
+/** The part of a Kelpie record Lumen keeps. Kelpie sends more; nothing else is read. */
+export interface KelpieRecord {
+  readonly id: string
+  readonly name: string
+  /** Null when Kelpie sends none, or an empty one. */
+  readonly summary: string | null
+}
+
+/** What reading one Kelpie record found. A 404 is `not_found`; every other failure is a code. */
+export type KelpieRecordRead =
+  | { readonly kind: 'found'; readonly record: KelpieRecord }
+  | { readonly kind: 'not_found' }
+  | { readonly kind: 'failing'; readonly failure: KelpieFailure }
+
 export interface KelpieClient {
   /** Checks `apiKey` against the Kelpie origin. Returns a value for every answer, including a network fault. */
   check(origin: string, apiKey: string): Promise<KelpieCheck>
+  /**
+   * Reads one record, `GET /v1/<collection>/:id`, with the same rules as a
+   * check: one origin, no redirects, a timeout. The answer must name the id
+   * asked for, or it is an unexpected answer. Returns a value for every answer.
+   */
+  getRecord(origin: string, apiKey: string, collection: KelpieCollection, id: string): Promise<KelpieRecordRead>
 }
 
 export interface KelpieClientOptions {
@@ -80,6 +112,9 @@ const mcpAnswerSchema = z.object({
 })
 
 const workspaceTextSchema = z.object({ id: z.string().min(1), name: z.string().min(1) })
+
+// Kelpie's record answers carry many more fields. Only these are read, so an added field is not a failure.
+const recordAnswerSchema = z.object({ id: z.string().min(1), name: z.string().min(1), summary: z.string().nullable().optional() })
 
 type Sent = { readonly kind: 'answered'; readonly response: Response } | { readonly kind: 'failed'; readonly failure: KelpieFailure }
 
@@ -117,7 +152,50 @@ export function createKelpieClient(options: KelpieClientOptions): KelpieClient {
 
       return companiesFailure === null ? { kind: 'working', workspace: found.workspace } : { kind: 'failing', failure: companiesFailure }
     },
+
+    getRecord: (origin, apiKey, collection, id) => getRecord(options, { origin, apiKey, collection, id }),
   }
+}
+
+async function getRecord(
+  options: KelpieClientOptions,
+  request: { readonly origin: string; readonly apiKey: string; readonly collection: KelpieCollection; readonly id: string },
+): Promise<KelpieRecordRead> {
+  const sent = await send(options, `${request.origin}/v1/${request.collection}/${encodeURIComponent(request.id)}`, bearerGet(request.apiKey))
+
+  if (sent.kind === 'failed') {
+    return { kind: 'failing', failure: sent.failure }
+  }
+
+  // Here a 404 is about the record asked for, not the key's workspace.
+  if (sent.response.status === 404) {
+    await sent.response.body?.cancel()
+    return { kind: 'not_found' }
+  }
+
+  const statusFailure = failureForStatus(sent.response.status)
+
+  if (statusFailure !== null) {
+    await sent.response.body?.cancel()
+    return { kind: 'failing', failure: statusFailure }
+  }
+
+  const body = await readCappedJson(sent.response, ANSWER_MAX_BYTES)
+
+  if (body.kind === 'failed') {
+    return { kind: 'failing', failure: body.failure }
+  }
+
+  const answer = recordAnswerSchema.safeParse(body.value)
+
+  // An answer about another record would put the wrong name on the reference.
+  if (!answer.success || answer.data.id !== request.id) {
+    return { kind: 'failing', failure: 'unexpected_answer' }
+  }
+
+  const summary = answer.data.summary?.trim() ?? ''
+
+  return { kind: 'found', record: { id: answer.data.id, name: answer.data.name, summary: summary === '' ? null : summary } }
 }
 
 function bearerGet(apiKey: string): RequestInit {
@@ -155,7 +233,13 @@ async function workspaceOf(options: KelpieClientOptions, origin: string, apiKey:
     return { kind: 'failing', failure: statusFailure }
   }
 
-  const workspace = workspaceFromMcp(await readJson(sent.response))
+  const body = await readCappedJson(sent.response, ANSWER_MAX_BYTES)
+
+  if (body.kind === 'failed') {
+    return { kind: 'failing', failure: body.failure }
+  }
+
+  const workspace = workspaceFromMcp(body.value)
 
   return workspace === null ? { kind: 'failing', failure: 'unexpected_answer' } : { kind: 'found', workspace }
 }
@@ -226,18 +310,61 @@ function isTimeout(error: unknown): boolean {
   return error instanceof Error && (error.name === 'TimeoutError' || error.name === 'AbortError')
 }
 
-/** The body as JSON, or null when it is not JSON. A failed read of the body itself is thrown. */
-async function readJson(response: Response): Promise<unknown> {
+/**
+ * The most bytes Lumen reads of one Kelpie answer: a record, or the MCP
+ * `workspace_get` answer. Both are far smaller. A longer answer is not one
+ * Lumen can use.
+ */
+export const ANSWER_MAX_BYTES = 1_048_576
+
+type BodyRead = { readonly kind: 'read'; readonly value: unknown } | { readonly kind: 'failed'; readonly failure: KelpieFailure }
+
+/**
+ * The body as JSON, reading at most `maxBytes`. Every outcome is a value:
+ * a body over the cap or not JSON is `unexpected_answer`, a read cut off by
+ * the request's timeout is `timed_out`, and a connection that breaks
+ * mid-body is `unreachable`.
+ */
+async function readCappedJson(response: Response, maxBytes: number): Promise<BodyRead> {
+  const text = await readCappedText(response, maxBytes)
+
+  return text.kind === 'failed' ? text : { kind: 'read', value: text.value === null ? null : parseJsonText(text.value) }
+}
+
+async function readCappedText(response: Response, maxBytes: number): Promise<{ readonly kind: 'read'; readonly value: string | null } | { readonly kind: 'failed'; readonly failure: KelpieFailure }> {
+  if (response.body === null) {
+    return { kind: 'read', value: null }
+  }
+
+  const reader = response.body.getReader()
+  const chunks: Uint8Array[] = []
+  let total = 0
+
   try {
-    return await response.json()
+    for (let chunk = await reader.read(); !chunk.done; chunk = await reader.read()) {
+      total += chunk.value.byteLength
+
+      if (total > maxBytes) {
+        await reader.cancel()
+        return { kind: 'failed', failure: 'unexpected_answer' }
+      }
+
+      chunks.push(chunk.value)
+    }
   } catch (error: unknown) {
-    // Only a body that is not JSON is expected here. Anything else is a fault to surface.
-    if (error instanceof SyntaxError) {
-      return null
+    // The request's timeout signal also ends a slow body. A network fault mid-body is a TypeError in undici.
+    if (isTimeout(error)) {
+      return { kind: 'failed', failure: 'timed_out' }
+    }
+
+    if (error instanceof TypeError) {
+      return { kind: 'failed', failure: 'unreachable' }
     }
 
     throw error
   }
+
+  return { kind: 'read', value: new TextDecoder().decode(Buffer.concat(chunks)) }
 }
 
 function parseJsonText(text: string): unknown {

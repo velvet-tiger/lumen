@@ -1,0 +1,304 @@
+import { useState } from 'react'
+import type { FormEvent } from 'react'
+
+import { messageOf } from '../api/request.ts'
+import { useApiRead } from '../api/useApiRead.ts'
+import { ConfirmDialog } from '../components/ConfirmDialog.tsx'
+import { Notice } from '../components/Notice.tsx'
+import type { NoticeValue } from '../components/Notice.tsx'
+import { ReadStatus } from '../components/ReadStatus.tsx'
+import { Badge } from '../components/ui/badge.tsx'
+import { Button } from '../components/ui/button.tsx'
+import { Input } from '../components/ui/input.tsx'
+import { Label } from '../components/ui/label.tsx'
+import { Select } from '../components/ui/select.tsx'
+import { addExternalRef, fetchExternalRefs, isOpenableUrl, refreshExternalRef, removeExternalRef } from './recordApi.ts'
+import type { ExternalRef, ExternalRefResult, LumenRecord, RecordType } from './recordApi.ts'
+import { formatTime } from './recordLabels.ts'
+import { externalRefRefusalMessage, recordRefusalMessage } from './recordMessages.ts'
+
+type Declared = RecordType['externalRefs']
+
+/** The longest id or address the form sends. The server takes 2,000 characters. */
+const ADDRESS_MAX_CHARACTERS = 2_000
+
+/**
+ * A record's external references (ADR-0026): pointers to items in outside
+ * systems, such as a Vendor's Kelpie company. Grouped by provider. Each shows
+ * the stored snapshot, so the page never waits on the outside system. An item
+ * the outside system no longer has is marked, not removed.
+ *
+ * Editors and owners add, remove and refresh references. Adding and removing
+ * change the record, so the page reads the record again after each. A
+ * refresh changes only the snapshot. Viewers, and anyone on an archived
+ * record, see no add or remove controls.
+ */
+export function ExternalRefsPanel({
+  workspaceSlug,
+  record,
+  declared,
+  writable,
+  onChanged,
+}: {
+  readonly workspaceSlug: string
+  readonly record: LumenRecord
+  /** The kinds of reference the record's type takes, from the types API. */
+  readonly declared: Declared
+  readonly writable: boolean
+  /** Reads the record again, after a change made a new revision. */
+  readonly onChanged: () => void
+}) {
+  const refs = useApiRead((signal) => fetchExternalRefs(workspaceSlug, record.id, signal), `${workspaceSlug}:${record.id}:external-refs:${record.revision}`)
+  const [notice, setNotice] = useState<NoticeValue | null>(null)
+  const canChange = writable && record.archivedAt === null
+
+  /** Shows what a change came to, then reads again what it changed. */
+  const report = (result: ExternalRefResult, messages: ResultMessages, changedRecord: boolean): void => {
+    switch (result.kind) {
+      case 'changed':
+        setNotice({ tone: 'success', text: messages.done })
+        break
+      case 'gone':
+        setNotice({ tone: 'error', text: messages.gone })
+        break
+      case 'stale':
+        setNotice({ tone: 'error', text: `${recordRefusalMessage('stale')} The newer version is shown now.` })
+        break
+      case 'refused':
+        setNotice({ tone: 'error', text: result.detail === null ? externalRefRefusalMessage(result.error) : `${externalRefRefusalMessage(result.error)} ${result.detail}` })
+        break
+    }
+
+    if (changedRecord || result.kind === 'stale') {
+      onChanged()
+    } else {
+      refs.reload()
+    }
+  }
+
+  /** Runs a change and reports it. True when it did what was asked. */
+  const run = async (action: () => Promise<ExternalRefResult>, messages: ResultMessages, changesRecord: boolean): Promise<boolean> => {
+    try {
+      const result = await action()
+      report(result, messages, changesRecord && result.kind === 'changed')
+      return result.kind === 'changed'
+    } catch (error: unknown) {
+      setNotice({ tone: 'error', text: messageOf(error) })
+      return false
+    }
+  }
+
+  return (
+    <section aria-labelledby="external-refs-heading" className="flex flex-col gap-3">
+      <h2 id="external-refs-heading" className="text-sm font-semibold text-ink">
+        External references
+      </h2>
+      <Notice notice={notice} />
+      {refs.state.kind === 'loaded' ? (
+        <RefGroups
+          refs={refs.state.value.refs}
+          canRemove={canChange}
+          canRefresh={writable}
+          onRemove={async (ref) => {
+            await run(() => removeExternalRef(workspaceSlug, record.id, record.revision, ref.id), only(`Removed ${ref.displayName}.`), true)
+          }}
+          onRefresh={async (ref) => {
+            const messages = { done: `Checked ${ref.displayName} again.`, gone: `${ref.providerDisplayName} no longer has ${ref.displayName}. The reference stays, marked gone.` }
+
+            await run(() => refreshExternalRef(workspaceSlug, record.id, ref.id), messages, false)
+          }}
+        />
+      ) : (
+        <ReadStatus state={refs.state} what="the external references" />
+      )}
+      {canChange ? (
+        <AddRefForm
+          declared={declared}
+          onAdd={(draft) => run(() => addExternalRef(workspaceSlug, record.id, record.revision, draft), only('Added the reference.'), true)}
+        />
+      ) : null}
+    </section>
+  )
+}
+
+/** What to say when a change works, and when a refresh finds the item gone. */
+interface ResultMessages {
+  readonly done: string
+  readonly gone: string
+}
+
+/** Messages for a change that cannot find an item gone: only a refresh asks the outside system about a stored item. */
+function only(done: string): ResultMessages {
+  return { done, gone: done }
+}
+
+interface RefGroup {
+  readonly provider: string
+  readonly label: string
+  readonly refs: readonly ExternalRef[]
+}
+
+/** References grouped by provider, in the order the server gave them. Pure. */
+function groupRefs(refs: readonly ExternalRef[]): readonly RefGroup[] {
+  const groups = new Map<string, { label: string; refs: ExternalRef[] }>()
+
+  for (const ref of refs) {
+    const group = groups.get(ref.provider) ?? { label: ref.providerDisplayName, refs: [] }
+
+    group.refs.push(ref)
+    groups.set(ref.provider, group)
+  }
+
+  return [...groups].map(([provider, group]) => ({ provider, label: group.label, refs: group.refs }))
+}
+
+function RefGroups({
+  refs,
+  canRemove,
+  canRefresh,
+  onRemove,
+  onRefresh,
+}: {
+  readonly refs: readonly ExternalRef[]
+  readonly canRemove: boolean
+  readonly canRefresh: boolean
+  readonly onRemove: (ref: ExternalRef) => Promise<void>
+  readonly onRefresh: (ref: ExternalRef) => Promise<void>
+}) {
+  const groups = groupRefs(refs)
+
+  if (groups.length === 0) {
+    return <p className="rounded-lg border border-border bg-surface p-5 text-ink-muted">No external references yet.</p>
+  }
+
+  return (
+    <div className="flex flex-col gap-3">
+      {groups.map((group) => (
+        <div key={group.provider} className="flex flex-col gap-1">
+          <h3 className="text-sm font-medium text-ink-muted">{group.label}</h3>
+          <ul className="flex flex-col divide-y divide-border rounded-lg border border-border bg-surface">
+            {group.refs.map((ref) => (
+              <RefItem key={ref.id} externalRef={ref} canRemove={canRemove} canRefresh={canRefresh} onRemove={onRemove} onRefresh={onRefresh} />
+            ))}
+          </ul>
+        </div>
+      ))}
+    </div>
+  )
+}
+
+function RefItem({
+  externalRef,
+  canRemove,
+  canRefresh,
+  onRemove,
+  onRefresh,
+}: {
+  readonly externalRef: ExternalRef
+  readonly canRemove: boolean
+  readonly canRefresh: boolean
+  readonly onRemove: (ref: ExternalRef) => Promise<void>
+  readonly onRefresh: (ref: ExternalRef) => Promise<void>
+}) {
+  const [busy, setBusy] = useState(false)
+  const refresh = async (): Promise<void> => {
+    setBusy(true)
+
+    try {
+      await onRefresh(externalRef)
+    } finally {
+      setBusy(false)
+    }
+  }
+
+  return (
+    <li className="flex flex-wrap items-start justify-between gap-2 p-3 text-sm">
+      <span className="flex flex-col gap-0.5">
+        <span className="flex flex-wrap items-center gap-2">
+          <span className="font-medium text-ink">{externalRef.displayName}</span>
+          <span className="text-ink-muted">{externalRef.label}</span>
+          {externalRef.goneAt === null ? null : <Badge tone="warning">Gone from {externalRef.providerDisplayName}</Badge>}
+        </span>
+        {externalRef.summary === null ? null : <span className="text-ink-muted">{externalRef.summary}</span>}
+        <span className="text-ink-muted">Snapshot from {formatTime(externalRef.refreshedAt)}</span>
+        {isOpenableUrl(externalRef.url) ? (
+          <a className="text-accent hover:underline" href={externalRef.url} target="_blank" rel="noopener noreferrer">
+            Open in {externalRef.providerDisplayName}
+          </a>
+        ) : null}
+      </span>
+      <span className="flex gap-2">
+        {canRefresh ? (
+          <Button variant="secondary" size="sm" disabled={busy} aria-busy={busy} onClick={() => void refresh()}>
+            {busy ? 'Refreshing…' : 'Refresh'}
+          </Button>
+        ) : null}
+        {canRemove ? (
+          <ConfirmDialog
+            trigger={
+              <Button variant="secondary" size="sm">
+                Remove
+              </Button>
+            }
+            title={`Remove ${externalRef.displayName}?`}
+            description={`This record stops pointing at it. Nothing changes in ${externalRef.providerDisplayName}.`}
+            confirmLabel="Remove"
+            onConfirm={() => onRemove(externalRef)}
+          />
+        ) : null}
+      </span>
+    </li>
+  )
+}
+
+function AddRefForm({ declared, onAdd }: { readonly declared: Declared; readonly onAdd: (draft: { provider: string; objectType: string; address: string }) => Promise<boolean> }) {
+  const [choice, setChoice] = useState(0)
+  const [address, setAddress] = useState('')
+  const [busy, setBusy] = useState(false)
+  const declaration = declared[choice] ?? declared[0]
+
+  if (declaration === undefined) {
+    return null
+  }
+
+  const submit = async (event: FormEvent<HTMLFormElement>): Promise<void> => {
+    event.preventDefault()
+    setBusy(true)
+
+    try {
+      // A refused add keeps what was typed, so a person can fix it.
+      if (await onAdd({ provider: declaration.provider, objectType: declaration.objectType, address: address.trim() })) {
+        setAddress('')
+      }
+    } finally {
+      setBusy(false)
+    }
+  }
+
+  return (
+    <form aria-label="Add an external reference" className="flex flex-col gap-3 rounded-lg border border-border bg-surface p-5" onSubmit={(event) => void submit(event)}>
+      <h3 className="text-sm font-medium text-ink">Add an external reference</h3>
+      <div className="flex flex-col gap-3 sm:flex-row sm:items-end">
+        <Label className="sm:w-56">
+          Kind
+          <Select value={String(choice)} onChange={(event) => setChoice(Number(event.target.value))}>
+            {declared.map((entry, index) => (
+              <option key={`${entry.provider}:${entry.objectType}`} value={String(index)}>
+                {entry.label}
+              </option>
+            ))}
+          </Select>
+        </Label>
+        <Label className="flex-1">
+          Id or address in {declaration.providerDisplayName}
+          <Input value={address} maxLength={ADDRESS_MAX_CHARACTERS} onChange={(event) => setAddress(event.target.value)} />
+        </Label>
+      </div>
+      <div>
+        <Button type="submit" disabled={busy || address.trim() === ''} aria-busy={busy}>
+          {busy ? 'Adding…' : 'Add reference'}
+        </Button>
+      </div>
+    </form>
+  )
+}

@@ -71,6 +71,7 @@ const fullSchema = z.object({
       classification: z.string().nullable(),
       reviewBy: z.string().nullable(),
       tags: z.array(z.object({ id: z.string(), name: z.string() })),
+      externalRefs: z.array(z.object({ provider: z.string(), objectType: z.string(), externalId: z.string(), displayName: z.string() }).strict()),
     })
     .strict(),
 })
@@ -179,7 +180,7 @@ describe('GET .../records/:id/revisions', () => {
     expect(next).toMatchObject({ nextCursor: null, revisions: [{ revision: 1, summary: 'First version', sources: ['https://example.com/backups'] }] })
 
     const one = fullSchema.parse(await (await w.app.request(path('/revisions/1'), as(w.viewer))).json())
-    expect(one.revision).toMatchObject({ revision: 1, body: 'v1', fields: { topic: 'backups' }, tags: [] })
+    expect(one.revision).toMatchObject({ revision: 1, body: 'v1', fields: { topic: 'backups' }, tags: [], externalRefs: [] })
   })
 
   it('answers 400 to a bad query, and 404 to a bad or unknown revision and to someone outside the workspace', async () => {

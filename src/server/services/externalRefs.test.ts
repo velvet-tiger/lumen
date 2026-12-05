@@ -1,0 +1,420 @@
+import { randomUUID } from 'node:crypto'
+
+import { asc, eq } from 'drizzle-orm'
+import { afterAll, beforeAll, describe, expect, it } from 'vitest'
+
+import { createSecretCipher } from '../crypto/secretCipher.ts'
+import { externalRef, recordRevision } from '../db/schema/index.ts'
+import { createKelpieProvider } from '../externalRefs/kelpieProvider.ts'
+import { createExternalRefProviderRegistry } from '../externalRefs/provider.ts'
+import type { ExternalRefProvider } from '../externalRefs/provider.ts'
+import { createKelpieClient } from '../kelpie/kelpieClient.ts'
+import { EXTERNAL_REFS_PER_RECORD_MAX } from '../records/recordTypes.ts'
+import { auditEntriesIn } from '../testing/audit.ts'
+import { connectTestDatabase } from '../testing/database.ts'
+import type { TestDatabase } from '../testing/database.ts'
+import { FAKE_KELPIE_WORKSPACE, fakeKelpie, testExternalRefService, testKelpieService, TEST_SECRET_ENCRYPTION_KEY } from '../testing/kelpie.ts'
+import type { FakeKelpieOptions } from '../testing/kelpie.ts'
+import { silentLogger } from '../testing/logger.ts'
+import { createRecordTeam, okValue, recordCaller, testNote, testRecordService, testRecordTypes } from '../testing/records.ts'
+import type { RecordTeam } from '../testing/records.ts'
+import { createExternalRefService } from './externalRefs.ts'
+import type { ExternalRefService } from './externalRefs.ts'
+import type { RecordView } from './records.ts'
+
+/**
+ * External references (VEL-557, ADR-0026) against real Postgres, with a
+ * fake Kelpie behind the real client. The test note type takes Kelpie
+ * companies and deals.
+ */
+
+let database: TestDatabase
+
+beforeAll(async () => {
+  database = await connectTestDatabase()
+})
+
+afterAll(async () => {
+  await database.close()
+})
+
+const KEY = 'kp_live_reference_key_9876'
+const ADDRESS = 'https://au.kelpiecrm.com'
+const COMPANY = 'com_01J8ZQ3R9V6X'
+const DEAL = 'del_01J8ZQ3R9V6Y'
+
+const KELPIE_RECORDS = {
+  [`companies/${COMPANY}`]: { id: COMPANY, name: 'Acme Hosting', summary: 'Our hosting provider' },
+  [`deals/${DEAL}`]: { id: DEAL, name: 'Acme renewal 2027', summary: null },
+}
+
+function clientFor(options: FakeKelpieOptions) {
+  return createKelpieClient({ fetch: fakeKelpie(options).fetch, timeoutMs: 1_000 })
+}
+
+function serviceWith(options: FakeKelpieOptions = { records: KELPIE_RECORDS }): ExternalRefService {
+  return testExternalRefService(database.db, testRecordTypes, testRecordService(database.db), clientFor(options))
+}
+
+/** A team whose workspace is connected to the fake Kelpie, with one note. */
+async function connectedWorld(label: string): Promise<{ readonly team: RecordTeam; readonly note: RecordView }> {
+  const team = await createRecordTeam(database.db, label)
+  const connected = await testKelpieService(database.db, clientFor({})).connect(team.owner, team.workspace.slug, { baseUrl: ADDRESS, apiKey: KEY })
+
+  expect(connected.kind).toBe('ok')
+
+  const note = okValue(await testRecordService(database.db).create(team.editor, team.workspace.slug, testNote(team, { title: `Note ${randomUUID()}` })))
+
+  return { team, note }
+}
+
+async function revisionsOf(recordId: string) {
+  return database.db.select().from(recordRevision).where(eq(recordRevision.recordId, recordId)).orderBy(asc(recordRevision.revision))
+}
+
+async function refAudit(workspaceId: string) {
+  return (await auditEntriesIn(database.db, workspaceId)).filter((entry) => entry.action.startsWith('external_ref.'))
+}
+
+describe('adding an external reference', () => {
+  it('fetches the snapshot, stores it, makes one revision holding the reference, and writes one audit entry', async () => {
+    const { team, note } = await connectedWorld('xref-add')
+
+    const added = okValue(await serviceWith().add(team.editor, team.workspace.slug, note.id, { expectedRevision: note.revision, provider: 'kelpie', address: COMPANY, objectType: 'company' }))
+
+    expect(added.revision).toBe(note.revision + 1)
+    expect(added.ref).toMatchObject({
+      provider: 'kelpie',
+      providerDisplayName: 'Kelpie',
+      objectType: 'company',
+      label: 'Kelpie company',
+      externalId: COMPANY,
+      displayName: 'Acme Hosting',
+      summary: 'Our hosting provider',
+      url: `${ADDRESS}/companies/${COMPANY}`,
+      goneAt: null,
+    })
+
+    const [stored] = await database.db.select().from(externalRef).where(eq(externalRef.id, added.ref.id))
+    expect(stored?.source).toBe(FAKE_KELPIE_WORKSPACE.id)
+
+    const revisions = await revisionsOf(note.id)
+    expect(revisions).toHaveLength(2)
+    expect(revisions[0]?.externalRefs).toEqual([])
+    expect(revisions[1]?.externalRefs).toEqual([{ provider: 'kelpie', objectType: 'company', externalId: COMPANY, displayName: 'Acme Hosting' }])
+
+    const audit = await refAudit(team.workspace.id)
+    expect(audit).toHaveLength(1)
+    expect(audit[0]).toMatchObject({
+      action: 'external_ref.added',
+      targetId: added.ref.id,
+      details: { recordId: note.id, provider: 'kelpie', objectType: 'company', revision: added.revision },
+    })
+  })
+
+  it('reads the object type from a pasted Kelpie address', async () => {
+    const { team, note } = await connectedWorld('xref-address')
+
+    const added = okValue(await serviceWith().add(team.editor, team.workspace.slug, note.id, { expectedRevision: note.revision, provider: 'kelpie', address: `${ADDRESS}/deals/${DEAL}` }))
+
+    expect(added.ref).toMatchObject({ objectType: 'deal', externalId: DEAL, displayName: 'Acme renewal 2027', summary: null })
+  })
+
+  it('asks for the object type when a bare id could be more than one kind', async () => {
+    const { team, note } = await connectedWorld('xref-ambiguous')
+
+    const outcome = await serviceWith().add(team.editor, team.workspace.slug, note.id, { expectedRevision: note.revision, provider: 'kelpie', address: COMPANY })
+
+    expect(outcome).toMatchObject({ kind: 'refused', refusal: 'invalid_input' })
+  })
+
+  it.each([
+    ['an object type the type does not take', { objectType: 'partnership', address: COMPANY }, 'object_type_not_allowed'],
+    ['a provider that does not exist', { provider: 'salesforce', address: COMPANY }, 'object_type_not_allowed'],
+    ['text that is not an id or an address', { objectType: 'company', address: 'not an id!' }, 'invalid_address'],
+    ['an address for another kind than the one chosen', { objectType: 'company', address: `${ADDRESS}/deals/${DEAL}` }, 'invalid_address'],
+  ])('refuses %s', async (_label, input, refusal) => {
+    const { team, note } = await connectedWorld('xref-refuse')
+
+    const outcome = await serviceWith().add(team.editor, team.workspace.slug, note.id, { expectedRevision: note.revision, provider: 'kelpie', ...input })
+
+    expect(outcome).toMatchObject({ kind: 'refused', refusal })
+    expect(await revisionsOf(note.id)).toHaveLength(1)
+  })
+
+  it('refuses an item Kelpie does not have, and one when Kelpie cannot answer, changing nothing', async () => {
+    const { team, note } = await connectedWorld('xref-missing')
+    const input = { expectedRevision: note.revision, provider: 'kelpie', objectType: 'company', address: 'com_MISSING' }
+
+    expect(await serviceWith().add(team.editor, team.workspace.slug, note.id, input)).toMatchObject({ kind: 'refused', refusal: 'external_not_found' })
+
+    const unavailable = await serviceWith({ recordStatus: 503 }).add(team.editor, team.workspace.slug, note.id, { ...input, address: COMPANY })
+    expect(unavailable).toMatchObject({ kind: 'refused', refusal: 'external_unavailable', unavailable: { reason: 'kelpie_error' } })
+    expect(await revisionsOf(note.id)).toHaveLength(1)
+    expect(await refAudit(team.workspace.id)).toHaveLength(0)
+  })
+
+  it('refuses when the workspace has no Kelpie connection', async () => {
+    const team = await createRecordTeam(database.db, 'xref-unconnected')
+    const note = okValue(await testRecordService(database.db).create(team.editor, team.workspace.slug, testNote(team)))
+
+    const outcome = await serviceWith().add(team.editor, team.workspace.slug, note.id, { expectedRevision: note.revision, provider: 'kelpie', objectType: 'company', address: COMPANY })
+
+    expect(outcome).toMatchObject({ kind: 'refused', refusal: 'not_connected' })
+  })
+
+  it('refuses the same item twice', async () => {
+    const { team, note } = await connectedWorld('xref-duplicate')
+    const first = okValue(await serviceWith().add(team.editor, team.workspace.slug, note.id, { expectedRevision: note.revision, provider: 'kelpie', objectType: 'company', address: COMPANY }))
+
+    const again = await serviceWith().add(team.editor, team.workspace.slug, note.id, { expectedRevision: first.revision, provider: 'kelpie', address: `${ADDRESS}/companies/${COMPANY}` })
+
+    expect(again).toMatchObject({ kind: 'refused', refusal: 'duplicate' })
+  })
+
+  it(`refuses more than ${EXTERNAL_REFS_PER_RECORD_MAX} references on one record`, async () => {
+    const { team, note } = await connectedWorld('xref-limit')
+    const records = Object.fromEntries(Array.from({ length: EXTERNAL_REFS_PER_RECORD_MAX + 1 }, (_, index) => [`companies/com_${index}`, { id: `com_${index}`, name: `Company ${index}` }]))
+    let revision = note.revision
+
+    for (let index = 0; index < EXTERNAL_REFS_PER_RECORD_MAX; index += 1) {
+      revision = okValue(await serviceWith({ records }).add(team.editor, team.workspace.slug, note.id, { expectedRevision: revision, provider: 'kelpie', objectType: 'company', address: `com_${index}` })).revision
+    }
+
+    const over = await serviceWith({ records }).add(team.editor, team.workspace.slug, note.id, { expectedRevision: revision, provider: 'kelpie', objectType: 'company', address: `com_${EXTERNAL_REFS_PER_RECORD_MAX}` })
+
+    expect(over).toMatchObject({ kind: 'refused', refusal: 'too_many' })
+  })
+
+  it('answers stale with the record as it is now when the revision named is old', async () => {
+    const { team, note } = await connectedWorld('xref-stale')
+    const updated = okValue(await testRecordService(database.db).update(team.editor, team.workspace.slug, note.id, { expectedRevision: note.revision, changes: { title: 'Renamed' } }))
+
+    const outcome = await serviceWith().add(team.editor, team.workspace.slug, note.id, { expectedRevision: note.revision, provider: 'kelpie', objectType: 'company', address: COMPANY })
+
+    expect(outcome).toMatchObject({ kind: 'stale', current: { id: note.id, revision: updated.revision, title: 'Renamed' } })
+    expect(await database.db.select().from(externalRef).where(eq(externalRef.recordId, note.id))).toHaveLength(0)
+  })
+
+  it('refuses a viewer, and answers not_found to someone outside the workspace', async () => {
+    const { team, note } = await connectedWorld('xref-reach')
+    const outsider = await recordCaller(database.db, 'xref-outsider')
+    const input = { expectedRevision: note.revision, provider: 'kelpie', objectType: 'company', address: COMPANY }
+
+    expect(await serviceWith().add(team.viewer, team.workspace.slug, note.id, input)).toMatchObject({ kind: 'refused', refusal: 'forbidden' })
+    expect(await serviceWith().add(outsider, team.workspace.slug, note.id, input)).toMatchObject({ kind: 'refused', refusal: 'not_found' })
+    expect(await serviceWith().list(outsider, team.workspace.slug, note.id)).toMatchObject({ kind: 'refused', refusal: 'not_found' })
+  })
+
+  it('refuses an archived record', async () => {
+    const { team, note } = await connectedWorld('xref-archived')
+    const archived = okValue(await testRecordService(database.db).archive(team.editor, team.workspace.slug, note.id, { expectedRevision: note.revision }))
+
+    const outcome = await serviceWith().add(team.editor, team.workspace.slug, note.id, { expectedRevision: archived.revision, provider: 'kelpie', objectType: 'company', address: COMPANY })
+
+    expect(outcome).toMatchObject({ kind: 'refused', refusal: 'archived' })
+  })
+
+  it('refuses every address through a provider that cannot read one, without calling it', async () => {
+    const { team, note } = await connectedWorld('xref-no-parse')
+    const fake = fakeKelpie({ records: KELPIE_RECORDS })
+    const kelpie = createKelpieProvider({
+      db: database.db,
+      cipher: createSecretCipher(TEST_SECRET_ENCRYPTION_KEY),
+      client: createKelpieClient({ fetch: fake.fetch, timeoutMs: 1_000 }),
+      logger: silentLogger,
+    })
+    const withoutParser: ExternalRefProvider = { name: kelpie.name, displayName: kelpie.displayName, objectTypes: kelpie.objectTypes, fetch: kelpie.fetch }
+    const service = createExternalRefService({
+      db: database.db,
+      registry: testRecordTypes,
+      providers: createExternalRefProviderRegistry([withoutParser]),
+      records: testRecordService(database.db),
+      logger: silentLogger,
+      now: () => new Date(),
+    })
+
+    const outcome = await service.add(team.editor, team.workspace.slug, note.id, { expectedRevision: note.revision, provider: 'kelpie', objectType: 'company', address: COMPANY })
+
+    expect(outcome).toMatchObject({ kind: 'refused', refusal: 'invalid_address' })
+    expect(fake.calls).toHaveLength(0)
+  })
+
+  it('needs a summary and sources from MCP', async () => {
+    const { team, note } = await connectedWorld('xref-mcp')
+    const agent = { ...team.editor, surface: 'mcp' as const }
+    const input = { expectedRevision: note.revision, provider: 'kelpie', objectType: 'company', address: COMPANY }
+
+    expect(await serviceWith().add(agent, team.workspace.slug, note.id, input)).toMatchObject({ kind: 'refused', refusal: 'provenance_required' })
+    expect(await serviceWith().add(agent, team.workspace.slug, note.id, { ...input, summary: 'Link the vendor to Kelpie', sources: ['Kelpie'] })).toMatchObject({ kind: 'ok' })
+  })
+})
+
+describe('removing an external reference', () => {
+  it('makes one revision without it and writes one audit entry', async () => {
+    const { team, note } = await connectedWorld('xref-remove')
+    const added = okValue(await serviceWith().add(team.editor, team.workspace.slug, note.id, { expectedRevision: note.revision, provider: 'kelpie', objectType: 'company', address: COMPANY }))
+
+    const removed = okValue(await serviceWith().remove(team.editor, team.workspace.slug, note.id, added.ref.id, { expectedRevision: added.revision }))
+
+    expect(removed.revision).toBe(added.revision + 1)
+    const revisions = await revisionsOf(note.id)
+    expect(revisions).toHaveLength(3)
+    expect(revisions[2]?.externalRefs).toEqual([])
+    expect((await refAudit(team.workspace.id)).map((entry) => [entry.action, entry.targetId])).toEqual([
+      ['external_ref.added', added.ref.id],
+      ['external_ref.removed', added.ref.id],
+    ])
+  })
+
+  it('answers stale on an old revision, and not_found for a reference on another record', async () => {
+    const { team, note } = await connectedWorld('xref-remove-stale')
+    const other = okValue(await testRecordService(database.db).create(team.editor, team.workspace.slug, testNote(team, { title: `Other ${randomUUID()}` })))
+    const added = okValue(await serviceWith().add(team.editor, team.workspace.slug, note.id, { expectedRevision: note.revision, provider: 'kelpie', objectType: 'company', address: COMPANY }))
+
+    expect(await serviceWith().remove(team.editor, team.workspace.slug, note.id, added.ref.id, { expectedRevision: note.revision })).toMatchObject({ kind: 'stale' })
+    expect(await serviceWith().remove(team.editor, team.workspace.slug, other.id, added.ref.id, { expectedRevision: other.revision })).toMatchObject({
+      kind: 'refused',
+      refusal: 'not_found',
+    })
+    expect(await serviceWith().remove(team.viewer, team.workspace.slug, note.id, added.ref.id, { expectedRevision: added.revision })).toMatchObject({
+      kind: 'refused',
+      refusal: 'forbidden',
+    })
+  })
+})
+
+describe('removing an external reference from an archived record', () => {
+  it('refuses, and keeps the reference', async () => {
+    const { team, note } = await connectedWorld('xref-remove-archived')
+    const added = okValue(await serviceWith().add(team.editor, team.workspace.slug, note.id, { expectedRevision: note.revision, provider: 'kelpie', objectType: 'company', address: COMPANY }))
+    const archived = okValue(await testRecordService(database.db).archive(team.editor, team.workspace.slug, note.id, { expectedRevision: added.revision }))
+
+    const outcome = await serviceWith().remove(team.editor, team.workspace.slug, note.id, added.ref.id, { expectedRevision: archived.revision })
+
+    expect(outcome).toMatchObject({ kind: 'refused', refusal: 'archived' })
+    expect(await database.db.select().from(externalRef).where(eq(externalRef.id, added.ref.id))).toHaveLength(1)
+  })
+})
+
+describe('refreshing an external reference', () => {
+  it('updates the snapshot with no revision and no audit entry', async () => {
+    const { team, note } = await connectedWorld('xref-refresh')
+    const added = okValue(await serviceWith().add(team.editor, team.workspace.slug, note.id, { expectedRevision: note.revision, provider: 'kelpie', objectType: 'company', address: COMPANY }))
+    const renamed = { records: { [`companies/${COMPANY}`]: { id: COMPANY, name: 'Acme Cloud', summary: 'Renamed' } } }
+
+    const refreshed = okValue(await serviceWith(renamed).refresh(team.editor, team.workspace.slug, note.id, added.ref.id))
+
+    expect(refreshed).toMatchObject({ result: 'refreshed', ref: { displayName: 'Acme Cloud', summary: 'Renamed', goneAt: null } })
+    const [stored] = await database.db.select().from(externalRef).where(eq(externalRef.id, added.ref.id))
+    expect(stored?.source).toBe(FAKE_KELPIE_WORKSPACE.id)
+    expect(await revisionsOf(note.id)).toHaveLength(2)
+    expect(await refAudit(team.workspace.id)).toHaveLength(1)
+  })
+
+  it('marks an item Kelpie no longer has as gone, keeps it, and clears the mark when it comes back', async () => {
+    const { team, note } = await connectedWorld('xref-gone')
+    const added = okValue(await serviceWith().add(team.editor, team.workspace.slug, note.id, { expectedRevision: note.revision, provider: 'kelpie', objectType: 'company', address: COMPANY }))
+
+    const gone = okValue(await serviceWith({ records: {} }).refresh(team.editor, team.workspace.slug, note.id, added.ref.id))
+
+    expect(gone.result).toBe('gone')
+    expect(gone.ref.goneAt).not.toBeNull()
+    expect(gone.ref.displayName).toBe('Acme Hosting')
+    expect(await revisionsOf(note.id)).toHaveLength(2)
+
+    const later = testExternalRefService(database.db, testRecordTypes, testRecordService(database.db), clientFor({ records: {} }), () => new Date(Date.now() + 86_400_000))
+    const stillGone = okValue(await later.refresh(team.editor, team.workspace.slug, note.id, added.ref.id))
+    expect(stillGone).toMatchObject({ result: 'gone', ref: { goneAt: gone.ref.goneAt } })
+
+    const back = okValue(await serviceWith().refresh(team.editor, team.workspace.slug, note.id, added.ref.id))
+    expect(back).toMatchObject({ result: 'refreshed', ref: { goneAt: null } })
+  })
+
+  it('changes nothing when Kelpie cannot answer', async () => {
+    const { team, note } = await connectedWorld('xref-refresh-down')
+    const added = okValue(await serviceWith().add(team.editor, team.workspace.slug, note.id, { expectedRevision: note.revision, provider: 'kelpie', objectType: 'company', address: COMPANY }))
+    const [before] = await database.db.select().from(externalRef).where(eq(externalRef.id, added.ref.id))
+
+    const outcome = await serviceWith({ recordStatus: 429 }).refresh(team.editor, team.workspace.slug, note.id, added.ref.id)
+
+    expect(outcome).toMatchObject({ kind: 'refused', refusal: 'external_unavailable', unavailable: { reason: 'rate_limited' } })
+    const [after] = await database.db.select().from(externalRef).where(eq(externalRef.id, added.ref.id))
+    expect(after).toEqual(before)
+  })
+
+  it('refuses a viewer', async () => {
+    const { team, note } = await connectedWorld('xref-refresh-viewer')
+    const added = okValue(await serviceWith().add(team.editor, team.workspace.slug, note.id, { expectedRevision: note.revision, provider: 'kelpie', objectType: 'company', address: COMPANY }))
+
+    expect(await serviceWith().refresh(team.viewer, team.workspace.slug, note.id, added.ref.id)).toMatchObject({ kind: 'refused', refusal: 'forbidden' })
+  })
+})
+
+describe('reading external references', () => {
+  it('reads the stored snapshot without calling Kelpie, in the list, on the record and in the record list', async () => {
+    const { team, note } = await connectedWorld('xref-offline')
+    okValue(await serviceWith().add(team.editor, team.workspace.slug, note.id, { expectedRevision: note.revision, provider: 'kelpie', objectType: 'company', address: COMPANY }))
+    const unreachable = createKelpieClient({ fetch: () => Promise.reject(new TypeError('fetch failed')), timeoutMs: 1_000 })
+    const offline = testExternalRefService(database.db, testRecordTypes, testRecordService(database.db), unreachable)
+
+    const listed = okValue(await offline.list(team.viewer, team.workspace.slug, note.id))
+
+    expect(listed.refs).toMatchObject([{ displayName: 'Acme Hosting', goneAt: null }])
+    expect(listed.declared.map((declared) => declared.objectType)).toEqual(['company', 'deal'])
+
+    const page = okValue(await testRecordService(database.db).list(team.viewer, team.workspace.slug, { type: 'test_note' }))
+    expect(page.externalRefs.get(note.id)).toEqual([{ provider: 'kelpie', objectType: 'company', displayName: 'Acme Hosting', gone: false }])
+  })
+
+  it('never puts the key in any answer', async () => {
+    const { team, note } = await connectedWorld('xref-key')
+    const answers = [
+      await serviceWith().add(team.editor, team.workspace.slug, note.id, { expectedRevision: note.revision, provider: 'kelpie', objectType: 'company', address: COMPANY }),
+      await serviceWith({ recordStatus: 401 }).add(team.editor, team.workspace.slug, note.id, { expectedRevision: note.revision + 1, provider: 'kelpie', objectType: 'deal', address: DEAL }),
+      await serviceWith().list(team.editor, team.workspace.slug, note.id),
+    ]
+
+    for (const answer of answers) {
+      expect(JSON.stringify(answer)).not.toContain(KEY)
+    }
+
+    const stored = await database.db.select().from(externalRef).where(eq(externalRef.recordId, note.id))
+    expect(JSON.stringify(stored)).not.toContain(KEY)
+  })
+})
+
+describe('reverting a record with external references', () => {
+  it('leaves the references as they are, and the new revision holds them', async () => {
+    const { team, note } = await connectedWorld('xref-revert')
+    const added = okValue(await serviceWith().add(team.editor, team.workspace.slug, note.id, { expectedRevision: note.revision, provider: 'kelpie', objectType: 'company', address: COMPANY }))
+
+    const reverted = okValue(await testRecordService(database.db).revert(team.editor, team.workspace.slug, note.id, { expectedRevision: added.revision, toRevision: 1 }))
+
+    expect(okValue(await serviceWith().list(team.editor, team.workspace.slug, note.id)).refs.map((ref) => ref.id)).toEqual([added.ref.id])
+    const revisions = await revisionsOf(note.id)
+    expect(revisions.at(-1)?.revision).toBe(reverted.revision)
+    expect(revisions.at(-1)?.externalRefs).toEqual([{ provider: 'kelpie', objectType: 'company', externalId: COMPANY, displayName: 'Acme Hosting' }])
+  })
+})
+
+describe('other record writes with external references', () => {
+  const HELD = [{ provider: 'kelpie', objectType: 'company', externalId: COMPANY, displayName: 'Acme Hosting' }]
+
+  it('carries the references into the revision an update, an archive and a restore each make', async () => {
+    const { team, note } = await connectedWorld('xref-carry')
+    const records = testRecordService(database.db)
+    const added = okValue(await serviceWith().add(team.editor, team.workspace.slug, note.id, { expectedRevision: note.revision, provider: 'kelpie', objectType: 'company', address: COMPANY }))
+
+    const updated = okValue(await records.update(team.editor, team.workspace.slug, note.id, { expectedRevision: added.revision, changes: { body: 'Changed' } }))
+    const archived = okValue(await records.archive(team.editor, team.workspace.slug, note.id, { expectedRevision: updated.revision }))
+    const restored = okValue(await records.restore(team.editor, team.workspace.slug, note.id, { expectedRevision: archived.revision }))
+
+    const revisions = await revisionsOf(note.id)
+    expect(revisions.map((revision) => revision.revision)).toEqual([1, added.revision, updated.revision, archived.revision, restored.revision])
+
+    for (const revision of revisions.slice(2)) {
+      expect(revision.externalRefs).toEqual(HELD)
+    }
+  })
+})

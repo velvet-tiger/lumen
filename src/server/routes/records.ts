@@ -218,7 +218,7 @@ const FIELD_PARAMETER_PREFIX = 'field.'
 /** A strong ETag holding a revision: `"3"`. */
 const IF_MATCH_PATTERN = /^"([1-9][0-9]{0,9})"$/u
 
-function etag(revision: number): string {
+export function etag(revision: number): string {
   return `"${revision}"`
 }
 
@@ -285,6 +285,12 @@ function revisionJson(view: RevisionView) {
     classification: view.classification,
     reviewBy: view.reviewBy,
     tags: view.tags.map((tag) => ({ id: tag.id, name: tag.name })),
+    externalRefs: view.externalRefs.map((reference) => ({
+      provider: reference.provider,
+      objectType: reference.objectType,
+      externalId: reference.externalId,
+      displayName: reference.displayName,
+    })),
   }
 }
 
@@ -495,7 +501,13 @@ export function recordRoutes(dependencies: RecordRouteDependencies): Hono<Env> {
       return refusal(c, outcome.refusal, outcome.issues)
     }
 
-    return c.json({ records: outcome.value.records.map(recordJson), nextCursor: outcome.value.nextCursor }, 200)
+    const { externalRefs } = outcome.value
+    const rows = outcome.value.records.map((view) => {
+      const badges = externalRefs.get(view.id)
+      return badges === undefined ? recordJson(view) : { ...recordJson(view), externalRefs: badges }
+    })
+
+    return c.json({ records: rows, nextCursor: outcome.value.nextCursor }, 200)
   })
 
   routes.post(RECORDS_PATH, async (c) => {

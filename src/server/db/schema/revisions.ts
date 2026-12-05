@@ -29,6 +29,11 @@ import { record } from './records.ts'
  *
  * Migration 0029 lets one function remove a revision's content, and only
  * that. It sets `redacted_at` and `redacted_by_account_id` (ADR-0021).
+ *
+ * Migration 0034 adds `external_refs` (ADR-0026): the record's external
+ * references at that revision, by the name each had, as tags are kept.
+ * Revisions made before it hold none. Removing a revision's content keeps
+ * them, as it keeps the tags.
  */
 
 /**
@@ -70,6 +75,8 @@ export const recordRevision = pgTable(
     archived: boolean().notNull(),
     // An array of { id, name }, the record's tags after the change, by name.
     tags: jsonb().notNull(),
+    // An array of { provider, objectType, externalId, displayName }: the record's external references after the change (ADR-0026).
+    externalRefs: jsonb().notNull().default(sql`'[]'::jsonb`),
     actorKind: text().notNull(),
     actorAccountId: text(),
     // An API key or OAuth client id, once those exist (VEL-542, L2).
@@ -99,6 +106,7 @@ export const recordRevision = pgTable(
     check('record_revision_summary_check', sql.raw(`summary is null or length(summary) between 1 and ${REVISION_SUMMARY_MAX_CHARACTERS}`)),
     check('record_revision_sources_check', sql`jsonb_typeof(sources) = 'array'`),
     check('record_revision_tags_check', sql`jsonb_typeof(tags) = 'array'`),
+    check('record_revision_external_refs_check', sql`jsonb_typeof(external_refs) = 'array'`),
     check('record_revision_fields_check', sql`jsonb_typeof(fields) = 'object'`),
     check('record_revision_reverted_from_check', sql`reverted_from is null or (reverted_from >= 1 and reverted_from < revision)`),
     check('record_revision_redacted_check', sql`(redacted_at is null) = (redacted_by_account_id is null)`),

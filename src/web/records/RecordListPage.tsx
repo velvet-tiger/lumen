@@ -22,7 +22,7 @@ import { FieldValue } from './FieldValue.tsx'
 import { clearListPreferences, defaultListPreferences, loadListPreferences, saveListPreferences, supportedPreferences } from './listPreferences.ts'
 import type { ListPreferences } from './listPreferences.ts'
 import { fieldSortKey, listRecords, sortsFor } from './recordApi.ts'
-import type { LumenRecord, OwnerCandidate, RecordListQuery, RecordSort } from './recordApi.ts'
+import type { ExternalRefBadge, ListedRecord, OwnerCandidate, RecordListQuery, RecordSort } from './recordApi.ts'
 import { formatCalendarDate, formatTime, HIDDEN_STATUS_FILTERED_HINT, hiddenStatusesNotice, showHiddenLabel, statusLabel } from './recordLabels.ts'
 import { recordRefusalMessage } from './recordMessages.ts'
 import { newRecordPath, recordPath } from './recordSections.ts'
@@ -114,7 +114,7 @@ interface ListProps {
 /** Pages loaded after the first, for the query they were loaded for. */
 interface MorePages {
   readonly key: string
-  readonly records: readonly LumenRecord[]
+  readonly records: readonly ListedRecord[]
   readonly nextCursor: string | null
 }
 
@@ -204,7 +204,14 @@ function RecordList({ workspace, section, type, candidates, tags }: ListProps) {
           {hidesRecords ? ` ${hiddenStatusesNotice(type.described.type.hiddenStatuses)}` : null}
         </p>
       ) : (
-        <RecordTable workspace={workspace} section={section} records={records} candidates={candidates} columns={columnControls(type)} />
+        <RecordTable
+          workspace={workspace}
+          section={section}
+          records={records}
+          candidates={candidates}
+          columns={columnControls(type)}
+          showsExternalRefs={type.described.type.externalRefs.length > 0}
+        />
       )}
       {nextCursor === null ? null : (
         <div>
@@ -223,13 +230,16 @@ function RecordTable({
   records,
   candidates,
   columns,
+  showsExternalRefs,
 }: {
   readonly workspace: Workspace
   readonly section: Section
-  readonly records: readonly LumenRecord[]
+  readonly records: readonly ListedRecord[]
   readonly candidates: readonly OwnerCandidate[]
   /** The type's own columns, shown after the owner. */
   readonly columns: readonly FieldControl[]
+  /** The type takes external references, so each row shows its own. */
+  readonly showsExternalRefs: boolean
 }) {
   return (
     <Table>
@@ -241,6 +251,7 @@ function RecordTable({
           {columns.map((control) => (
             <TableHead key={control.key}>{control.label}</TableHead>
           ))}
+          {showsExternalRefs ? <TableHead>External references</TableHead> : null}
           <TableHead>Tags</TableHead>
           <TableHead>Review by</TableHead>
           <TableHead>Updated</TableHead>
@@ -264,6 +275,11 @@ function RecordTable({
                 <FieldValue control={control} value={Object.hasOwn(record.fields, control.key) ? record.fields[control.key] : undefined} candidates={candidates} />
               </TableCell>
             ))}
+            {showsExternalRefs ? (
+              <TableCell className="text-ink-muted">
+                <ExternalRefNames refs={record.externalRefs ?? []} />
+              </TableCell>
+            ) : null}
             <TableCell className="text-ink-muted">{record.tags.length === 0 ? 'None' : record.tags.map((tag) => tag.name).join(', ')}</TableCell>
             <TableCell className="text-ink-muted">{record.reviewBy === null ? 'None' : formatCalendarDate(record.reviewBy)}</TableCell>
             <TableCell className="text-ink-muted">{formatTime(record.updatedAt)}</TableCell>
@@ -271,6 +287,30 @@ function RecordTable({
         ))}
       </TableBody>
     </Table>
+  )
+}
+
+/** A row's external references by name, from the stored snapshot. One the outside system no longer has says so. */
+function ExternalRefNames({ refs }: { readonly refs: readonly ExternalRefBadge[] }) {
+  if (refs.length === 0) {
+    return <>None</>
+  }
+
+  return (
+    <ul className="flex flex-col gap-0.5">
+      {/* Two items can share a name, and a row's list never reorders, so the place keys it. */}
+      {refs.map((ref, index) => (
+        <li key={`${index}:${ref.provider}:${ref.objectType}`}>
+          {ref.displayName}
+          {ref.gone ? (
+            <>
+              {' '}
+              <Badge tone="warning">Gone</Badge>
+            </>
+          ) : null}
+        </li>
+      ))}
+    </ul>
   )
 }
 

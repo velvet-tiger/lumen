@@ -20,6 +20,9 @@ import { createApiKeyService } from './services/apiKeys.ts'
 import { createAttachmentService } from './services/attachments.ts'
 import { createAuditService } from './services/audit.ts'
 import { createContractingEntityService } from './services/contractingEntities.ts'
+import { createExternalRefService } from './services/externalRefs.ts'
+import { createExternalRefProviderRegistry } from './externalRefs/provider.ts'
+import { createKelpieProvider } from './externalRefs/kelpieProvider.ts'
 import { createPlatformAdminService } from './services/platformAdmin.ts'
 import { createHandbookService } from './services/handbook.ts'
 import { COVERAGE_LIMITS, createCoverageService } from './services/coverage.ts'
@@ -63,6 +66,9 @@ function main(): void {
   const auth = createAuth({ config: config.auth, db: connection.db, logger, invitations, now })
   const sessionAccess = { allowedDomains: config.auth.allowedDomains, isInvited: invitations.isInvited }
   const records = createRecordService({ db: connection.db, registry: RECORD_TYPES, logger, now })
+  const cipher = createSecretCipher(config.secretEncryptionKey)
+  const kelpieClient = createKelpieClient({ fetch, timeoutMs: KELPIE_CHECK_TIMEOUT_MS })
+  const providers = createExternalRefProviderRegistry([createKelpieProvider({ db: connection.db, cipher, client: kelpieClient, logger })])
   const app = createApp({
     logger,
     probe: createDatabaseProbe(connection.db),
@@ -89,6 +95,7 @@ function main(): void {
     search: createSearchService({ db: connection.db, registry: RECORD_TYPES, index: postgresSearchIndex(connection.db), records }),
     links: createLinkService({ db: connection.db, registry: RECORD_TYPES, logger, now }),
     coverage: createCoverageService({ db: connection.db, registry: RECORD_TYPES, now, limits: COVERAGE_LIMITS }),
+    externalRefs: createExternalRefService({ db: connection.db, registry: RECORD_TYPES, providers, records, logger, now }),
     apiKeys: createApiKeyService({ db: connection.db, auth, access: sessionAccess, now }),
     oauthConnections: createOAuthConnectionService({
       db: connection.db,
@@ -110,8 +117,8 @@ function main(): void {
     tags: createTagService({ db: connection.db, registry: RECORD_TYPES, logger, now }),
     kelpie: createKelpieConnectionService({
       db: connection.db,
-      cipher: createSecretCipher(config.secretEncryptionKey),
-      client: createKelpieClient({ fetch, timeoutMs: KELPIE_CHECK_TIMEOUT_MS }),
+      cipher,
+      client: kelpieClient,
       logger,
       now,
     }),

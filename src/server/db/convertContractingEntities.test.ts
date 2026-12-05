@@ -18,6 +18,7 @@ import {
   MissingContractingEntityError,
   UnmappedContractingEntityError,
 } from './convertContractingEntities.ts'
+import { insertExternalRef } from './externalRefWrites.ts'
 import { contractingEntity, record, recordRevision, tag } from './schema/index.ts'
 import { describeContractingEntitySeedOutcome, seedContractingEntities } from './seedContractingEntities.ts'
 
@@ -147,6 +148,23 @@ describe('convertLegacyContractingEntities', () => {
     // An archived entry still names its key, so a record may be converted to it.
     await addEntries([two], true)
     const { vendorId, pageId } = await legacyRecords(team, `both_${one}`, `old_${one}`)
+    const now = new Date()
+    await insertExternalRef(database.db, {
+      id: randomUUID(),
+      recordId: vendorId,
+      workspaceId: team.workspace.id,
+      provider: 'kelpie',
+      objectType: 'company',
+      externalId: 'com_CONVERT',
+      source: 'kelpie-ws-convert',
+      displayName: 'Acme Hosting',
+      summary: null,
+      url: 'https://au.kelpiecrm.com/companies/com_CONVERT',
+      goneAt: null,
+      refreshedAt: now,
+      createdAt: now,
+      createdBy: null,
+    })
 
     const outcome = await convertLegacyContractingEntities(database.db, legacy)
 
@@ -163,6 +181,8 @@ describe('convertLegacyContractingEntities', () => {
     expect(revision?.tags).toEqual(created?.tags)
     expect(revision).toMatchObject({ actorKind: 'operator', actorAccountId: null, surface: 'cli', fields: { contractingEntities: [one, two], renewalDate: '2027-07-01' } })
     expect(revision?.summary).toContain('ADR-0025')
+    // The conversion keeps the vendor's references, so its history shows none removed.
+    expect(revision?.externalRefs).toEqual([{ provider: 'kelpie', objectType: 'company', externalId: 'com_CONVERT', displayName: 'Acme Hosting' }])
     expect((await auditEntriesAbout(database.db, vendorId)).filter((entry) => entry.surface === 'cli')).toMatchObject([
       { action: 'record.updated', actorKind: 'operator', details: { revision: 2 } },
     ])

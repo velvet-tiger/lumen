@@ -5,7 +5,7 @@ import type { DatabaseExecutor } from '../db/connection.ts'
 import { listDirectoryPersonNamesById } from '../db/personReads.ts'
 import { countHiddenRevisions, findRevision, listRevisions } from '../db/revisionReads.ts'
 import type { RevisionWithActorRow } from '../db/revisionReads.ts'
-import type { RevisionActorKind, RevisionProvenance, RevisionSurface, RevisionTag } from '../db/revisionWrites.ts'
+import type { RevisionActorKind, RevisionExternalRef, RevisionProvenance, RevisionSurface, RevisionTag } from '../db/revisionWrites.ts'
 import { REVISION_ACTOR_KINDS, REVISION_SURFACES } from '../db/schema/index.ts'
 import type { WorkspaceScope } from '../db/workspaceScope.ts'
 import type { Provenance } from '../records/provenance.ts'
@@ -65,6 +65,8 @@ export interface RevisionView extends RevisionSummaryView {
   readonly reviewBy: string | null
   /** With the names they had at the time. */
   readonly tags: readonly RevisionTag[]
+  /** The record's external references at the time, with the names their snapshots had (ADR-0026). Revisions made before VEL-557 hold none. */
+  readonly externalRefs: readonly RevisionExternalRef[]
 }
 
 /** The owner a revision names. `name` is the Person's name now when they are a current Person, which every member may see (decision 22), else null. */
@@ -120,6 +122,9 @@ export function revisionProvenance(caller: RecordCaller, provenance: Provenance,
 
 const storedTagsSchema = z.array(z.object({ id: z.string().min(1), name: z.string().min(1) }).strict())
 const storedSourcesSchema = z.array(z.string().min(1))
+const storedExternalRefsSchema = z.array(
+  z.object({ provider: z.string().min(1), objectType: z.string().min(1), externalId: z.string().min(1), displayName: z.string().min(1) }).strict(),
+)
 const storedFieldsSchema = z.record(z.string(), z.unknown())
 const actorKindSchema = z.enum(REVISION_ACTOR_KINDS)
 const surfaceSchema = z.enum(REVISION_SURFACES)
@@ -181,6 +186,7 @@ function toView(row: RevisionWithActorRow, ownerName: string | null): RevisionVi
     classification: stored.classification,
     reviewBy: stored.reviewBy,
     tags: parseStored(storedTagsSchema, stored.tags, row, 'tags'),
+    externalRefs: parseStored(storedExternalRefsSchema, stored.externalRefs, row, 'external references'),
   }
 }
 

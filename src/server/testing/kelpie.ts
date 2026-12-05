@@ -1,8 +1,14 @@
 import { createSecretCipher } from '../crypto/secretCipher.ts'
 import type { Database } from '../db/connection.ts'
+import { createKelpieProvider } from '../externalRefs/kelpieProvider.ts'
+import { createExternalRefProviderRegistry } from '../externalRefs/provider.ts'
 import type { KelpieClient } from '../kelpie/kelpieClient.ts'
+import type { RecordTypeRegistry } from '../records/recordTypes.ts'
+import { createExternalRefService } from '../services/externalRefs.ts'
+import type { ExternalRefService } from '../services/externalRefs.ts'
 import { createKelpieConnectionService } from '../services/kelpieConnections.ts'
 import type { KelpieConnectionService } from '../services/kelpieConnections.ts'
+import type { RecordService } from '../services/records.ts'
 import { silentLogger } from './logger.ts'
 
 /**
@@ -18,6 +24,7 @@ export const FAKE_KELPIE_WORKSPACE = { id: 'kelpie-ws-test-1', name: 'Fake Kelpi
 /** A Kelpie client for a test that never checks a key. A check here is a test bug, so it rejects. */
 export const refusingKelpieClient: KelpieClient = {
   check: () => Promise.reject(new Error('refusingKelpieClient: a test checked a Kelpie key without passing a client for it')),
+  getRecord: () => Promise.reject(new Error('refusingKelpieClient: a test read a Kelpie record without passing a client for it')),
 }
 
 /** The connection service over a test database, sealing with the test key and checking with `client`. */
@@ -31,6 +38,23 @@ export function testKelpieService(db: Database, client: KelpieClient = refusingK
   })
 }
 
+/**
+ * The external reference service over a test database, with the Kelpie
+ * provider reading through `client` and opening keys with the test key.
+ * `now` is the service's clock.
+ */
+export function testExternalRefService(
+  db: Database,
+  registry: RecordTypeRegistry,
+  records: Pick<RecordService, 'get'>,
+  client: KelpieClient = refusingKelpieClient,
+  now: () => Date = () => new Date(),
+): ExternalRefService {
+  const provider = createKelpieProvider({ db, cipher: createSecretCipher(TEST_SECRET_ENCRYPTION_KEY), client, logger: silentLogger })
+
+  return createExternalRefService({ db, registry, providers: createExternalRefProviderRegistry([provider]), records, logger: silentLogger, now })
+}
+
 /** What a fake Kelpie answers. Each part answers 200 unless a test changes it. */
 export interface FakeKelpieOptions {
   /** The workspace `workspace_get` reports. Defaults to FAKE_KELPIE_WORKSPACE. */
@@ -40,6 +64,13 @@ export interface FakeKelpieOptions {
   readonly mcpStatus?: number
   readonly membersStatus?: number
   readonly companiesStatus?: number
+  /**
+   * The records `GET /v1/<collection>/:id` finds, by `<collection>/<id>`, as
+   * Kelpie's body for each. A record not here answers 404.
+   */
+  readonly records?: Readonly<Record<string, unknown>>
+  /** Answers every record read with this status and an error body, whatever `records` holds. */
+  readonly recordStatus?: number
 }
 
 /** One request a fake Kelpie received. */
@@ -54,9 +85,11 @@ export interface FakeKelpie {
   readonly calls: readonly KelpieCall[]
 }
 
+const RECORD_PATH = /^\/v1\/(companies|deals|opportunities|partnerships)\/([^/]+)$/u
+
 /**
- * A stand-in for Kelpie Cloud's three checked endpoints. Any other request
- * rejects, so a check that strays off its path fails the test.
+ * A stand-in for Kelpie Cloud's three checked endpoints, and its record reads.
+ * Any other request rejects, so a call that strays off its path fails the test.
  */
 export function fakeKelpie(options: FakeKelpieOptions = {}): FakeKelpie {
   const calls: KelpieCall[] = []
@@ -82,8 +115,24 @@ export function fakeKelpie(options: FakeKelpieOptions = {}): FakeKelpie {
       return Promise.resolve(Response.json({ data: [] }, { status: options.companiesStatus ?? 200 }))
     }
 
+    const recordPath = RECORD_PATH.exec(pathname)
+
+    if (recordPath !== null) {
+      return Promise.resolve(recordAnswer(options, `${recordPath[1] ?? ''}/${decodeURIComponent(recordPath[2] ?? '')}`))
+    }
+
     return Promise.reject(new Error(`fakeKelpie: no answer for ${method} ${url}`))
   }
 
   return { fetch: answer, calls }
+}
+
+function recordAnswer(options: FakeKelpieOptions, key: string): Response {
+  if (options.recordStatus !== undefined) {
+    return Response.json({ error: { code: 'fake', message: 'Fake Kelpie error' } }, { status: options.recordStatus })
+  }
+
+  const body = options.records?.[key]
+
+  return body === undefined ? Response.json({ error: { code: 'not_found', message: 'Not found' } }, { status: 404 }) : Response.json(body)
 }

@@ -50,6 +50,7 @@ const pageType = {
     editorOnlyStatuses: ['draft'],
     bodyRequired: true,
     acceptsAttachments: true,
+    externalRefs: [],
     fieldsSchema: {
       type: 'object',
       properties: { kind: { type: 'string', enum: ['policy', 'guide'], title: 'Kind' } },

@@ -12,6 +12,7 @@ import {
   attachment,
   auditEntry,
   apiKeyTable,
+  externalRef,
   idempotencyKey,
   kelpieConnection,
   oauthConnection,
@@ -96,6 +97,8 @@ export const WORKSPACE_OWNED_TABLES = [
   oauthConnectionWorkspace,
   // One Kelpie connection per workspace (VEL-556). Only owners reach it, through the service.
   kelpieConnection,
+  // A record's external references (VEL-557, ADR-0026). Read after the record itself, through the scope.
+  externalRef,
 ] as const
 
 export type WorkspaceOwnedTable = (typeof WORKSPACE_OWNED_TABLES)[number]

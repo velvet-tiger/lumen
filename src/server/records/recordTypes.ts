@@ -1,5 +1,6 @@
 import { z } from 'zod'
 
+import type { ExternalRefProviderDeclaration } from '../externalRefs/provider.ts'
 import type { Classification } from './classification.ts'
 import { CONTRACTING_ENTITY_PICKER_KEYWORD, PERSON_PICKER_KEYWORD } from './fieldWidgets.ts'
 import type { RecordIssue } from './recordRules.ts'
@@ -47,6 +48,29 @@ export interface RecordLinkDefinition {
   /** What the target record shows, such as "People on it". */
   readonly inverseLabel: string
 }
+
+/**
+ * An external reference a type allows (VEL-557, ADR-0026): a record of this
+ * type may point at items of `objectType` in the outside system `provider`.
+ * The registry checks both against the providers it is built with.
+ */
+export interface RecordExternalRefDefinition {
+  /** A provider's name, such as `kelpie`. */
+  readonly provider: string
+  /** One of the provider's object types, such as `company`. */
+  readonly objectType: string
+  /** What the record shows for references of this kind, such as "Kelpie company". */
+  readonly label: string
+}
+
+/** An external reference a type allows, as the types API shows it: with its provider's and object type's names. */
+export interface RecordExternalRefSummary extends RecordExternalRefDefinition {
+  readonly providerDisplayName: string
+  readonly objectTypeDisplayName: string
+}
+
+/** The most external references one record may carry. */
+export const EXTERNAL_REFS_PER_RECORD_MAX = 20
 
 /**
  * The kind of the owner link. Owners are stored in `record.owner_id` and
@@ -141,6 +165,11 @@ export interface RecordTypeDefinition {
    * invite HR data, which Lumen never holds. Left out: they take attachments.
    */
   readonly acceptsAttachments?: boolean
+  /**
+   * The kinds of outside item a record of this type may point at (VEL-557,
+   * ADR-0026), such as a Kelpie company. Left out: none.
+   */
+  readonly externalRefs?: readonly RecordExternalRefDefinition[]
 }
 
 /** What `checkRecord` sees of a record: its status and its fields, as they will be after the change. */
@@ -169,6 +198,7 @@ export interface RecordTypeSummary {
   readonly editorOnlyStatuses: readonly string[]
   readonly bodyRequired: boolean
   readonly acceptsAttachments: boolean
+  readonly externalRefs: readonly RecordExternalRefSummary[]
 }
 
 /** What `type_describe` shows: the summary, and the JSON Schema of the fields a write must send. */
@@ -181,6 +211,8 @@ export interface RecordTypeRegistry {
   readonly types: readonly RecordTypeDefinition[]
   /** The type with this name, or null for a type the registry does not know. */
   readonly find: (name: string) => RecordTypeDefinition | null
+  /** The external reference providers the types were checked against (ADR-0026). */
+  readonly providers: readonly ExternalRefProviderDeclaration[]
 }
 
 /** Thrown when a definition is malformed: a bug in the code that declares it. */
@@ -397,6 +429,38 @@ function checkReviewIntervalField(
   }
 }
 
+/**
+ * Each declared external reference must name a provider the registry was
+ * built with and one of its object types, once, with a label a person reads.
+ */
+function checkExternalRefs(
+  definition: RecordTypeDefinition,
+  providers: readonly ExternalRefProviderDeclaration[],
+  problem: (message: string) => InvalidRecordTypeError,
+): void {
+  const declared = definition.externalRefs ?? []
+
+  for (const reference of declared) {
+    const provider = providers.find((candidate) => candidate.name === reference.provider)
+
+    if (provider === undefined) {
+      throw problem(`the external reference provider "${reference.provider}" is not registered`)
+    }
+
+    if (!provider.objectTypes.some((objectType) => objectType.name === reference.objectType)) {
+      throw problem(`the provider "${reference.provider}" has no object type "${reference.objectType}"`)
+    }
+
+    if (!isLinkLabel(reference.label)) {
+      throw problem(`each external reference needs a label of 1 to ${LINK_LABEL_MAX_CHARACTERS} characters, with no space at either end`)
+    }
+  }
+
+  if (new Set(declared.map((reference) => `${reference.provider} ${reference.objectType}`)).size !== declared.length) {
+    throw problem('each provider and object type may be declared once')
+  }
+}
+
 /** Each hidden status must be one of the type's, once, and at least one status must stay in the list. */
 function checkHiddenStatuses(definition: RecordTypeDefinition, problem: (message: string) => InvalidRecordTypeError): void {
   const hidden = definition.hiddenStatuses ?? []
@@ -431,7 +495,7 @@ function checkEditorOnlyStatuses(definition: RecordTypeDefinition, problem: (mes
   }
 }
 
-function checkDefinition(definition: RecordTypeDefinition): void {
+function checkDefinition(definition: RecordTypeDefinition, providers: readonly ExternalRefProviderDeclaration[]): void {
   const problem = (message: string) => new InvalidRecordTypeError(`Record type "${definition.name}": ${message}`)
 
   if (!TYPE_NAME.test(definition.name)) {
@@ -461,6 +525,7 @@ function checkDefinition(definition: RecordTypeDefinition): void {
   }
 
   checkLinks(definition.links, problem)
+  checkExternalRefs(definition, providers, problem)
   checkHiddenStatuses(definition, problem)
   checkEditorOnlyStatuses(definition, problem)
 
@@ -485,15 +550,18 @@ function checkDefinition(definition: RecordTypeDefinition): void {
 }
 
 /**
- * Builds a registry from definitions, checking each one. Throws for a
- * malformed definition or a repeated name, so a bad type fails at start-up,
- * not on the first write.
+ * Builds a registry from definitions, checking each one against the
+ * external reference providers given. Throws for a malformed definition or a
+ * repeated name, so a bad type fails at start-up, not on the first write.
  */
-export function createRecordTypeRegistry(definitions: readonly RecordTypeDefinition[]): RecordTypeRegistry {
+export function createRecordTypeRegistry(
+  definitions: readonly RecordTypeDefinition[],
+  providers: readonly ExternalRefProviderDeclaration[] = [],
+): RecordTypeRegistry {
   const byName = new Map<string, RecordTypeDefinition>()
 
   for (const definition of definitions) {
-    checkDefinition(definition)
+    checkDefinition(definition, providers)
 
     if (byName.has(definition.name)) {
       throw new InvalidRecordTypeError(`Record type "${definition.name}" is declared twice`)
@@ -502,7 +570,7 @@ export function createRecordTypeRegistry(definitions: readonly RecordTypeDefinit
     byName.set(definition.name, definition)
   }
 
-  return { types: [...definitions], find: (name) => byName.get(name) ?? null }
+  return { types: [...definitions], find: (name) => byName.get(name) ?? null, providers: [...providers] }
 }
 
 /** True when records of the type take attachments: unless the type says they do not. Pure. */
@@ -510,7 +578,21 @@ export function acceptsAttachments(definition: RecordTypeDefinition): boolean {
   return definition.acceptsAttachments !== false
 }
 
-function summarise(definition: RecordTypeDefinition): RecordTypeSummary {
+/** A type's declared external references, with their provider's and object type's names. The registry checked both exist. Pure. */
+export function externalRefSummaries(registry: RecordTypeRegistry, definition: RecordTypeDefinition): readonly RecordExternalRefSummary[] {
+  return (definition.externalRefs ?? []).map((reference) => {
+    const provider = registry.providers.find((candidate) => candidate.name === reference.provider)
+    const objectType = provider?.objectTypes.find((candidate) => candidate.name === reference.objectType)
+
+    if (provider === undefined || objectType === undefined) {
+      throw new InvalidRecordTypeError(`Record type "${definition.name}": the external reference ${reference.provider} ${reference.objectType} is not registered`)
+    }
+
+    return { ...reference, providerDisplayName: provider.displayName, objectTypeDisplayName: objectType.displayName }
+  })
+}
+
+function summarise(registry: RecordTypeRegistry, definition: RecordTypeDefinition): RecordTypeSummary {
   return {
     name: definition.name,
     description: definition.description,
@@ -528,6 +610,7 @@ function summarise(definition: RecordTypeDefinition): RecordTypeSummary {
     editorOnlyStatuses: [...(definition.editorOnlyStatuses ?? [])],
     bodyRequired: definition.bodyRequired ?? false,
     acceptsAttachments: acceptsAttachments(definition),
+    externalRefs: externalRefSummaries(registry, definition),
   }
 }
 
@@ -544,12 +627,12 @@ export function editorOnlyStatusesOf(registry: RecordTypeRegistry): readonly Edi
 
 /** Every type, for `types_list`. Pure. */
 export function listRecordTypes(registry: RecordTypeRegistry): readonly RecordTypeSummary[] {
-  return registry.types.map(summarise)
+  return registry.types.map((definition) => summarise(registry, definition))
 }
 
 /** One type, with the JSON Schema of its fields, for `type_describe`. Null for a type the registry does not know. */
 export function describeRecordType(registry: RecordTypeRegistry, name: string): RecordTypeDescription | null {
   const definition = registry.find(name)
 
-  return definition === null ? null : { ...summarise(definition), fieldsSchema: fieldsJsonSchema(definition) }
+  return definition === null ? null : { ...summarise(registry, definition), fieldsSchema: fieldsJsonSchema(definition) }
 }

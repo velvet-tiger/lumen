@@ -135,6 +135,7 @@ describe('removing a revision’s content (ADR-0021, migration 0029)', () => {
       status: before?.status,
       ownerId: before?.ownerId,
       tags: before?.tags,
+      externalRefs: before?.externalRefs,
       classification: before?.classification,
       reviewBy: before?.reviewBy,
       archived: before?.archived,
@@ -162,7 +163,17 @@ describe('removing a revision’s content (ADR-0021, migration 0029)', () => {
     const { recordId } = await recordWithSecret('rev-locked')
     const key = `${recordId}:1`
 
-    for (const change of [{ status: 'published' }, { ownerId: null }, { archived: true }, { surface: 'ui' as const }, { revision: 9 }]) {
+    // `externalRefs` joined the held columns in migration 0034 (VEL-557).
+    const changes = [
+      { status: 'published' },
+      { ownerId: null },
+      { archived: true },
+      { surface: 'ui' as const },
+      { revision: 9 },
+      { externalRefs: [{ provider: 'kelpie', objectType: 'company', externalId: 'com_1', displayName: 'Added later' }] },
+    ]
+
+    for (const change of changes) {
       const refusal = await underKey(key, (tx) =>
         tx.update(recordRevision).set({ ...change, redactedAt: new Date(), redactedByAccountId: 'someone' }).where(eq(recordRevision.recordId, recordId)),
       )

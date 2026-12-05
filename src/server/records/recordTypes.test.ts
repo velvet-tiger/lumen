@@ -295,3 +295,22 @@ describe('slugs from titles', () => {
     expect(slugFromTitle(`${'a'.repeat(99)} b`)).toBe('a'.repeat(99))
   })
 })
+
+describe('external reference declarations', () => {
+  const KELPIE = { name: 'kelpie', displayName: 'Kelpie', objectTypes: [{ name: 'company', displayName: 'Company' }] }
+  const company = { provider: 'kelpie', objectType: 'company', label: 'Kelpie company' }
+  const build = (externalRefs: NonNullable<RecordTypeDefinition['externalRefs']> | null, providers = [KELPIE]) => () =>
+    createRecordTypeRegistry([externalRefs === null ? TEST_PERSON_TYPE : { ...TEST_PERSON_TYPE, externalRefs }], providers)
+
+  it('accepts a declaration naming a registered provider and object type, and describes it', () => {
+    expect(listRecordTypes(build([company])())[0]?.externalRefs).toEqual([{ ...company, providerDisplayName: 'Kelpie', objectTypeDisplayName: 'Company' }])
+    expect(listRecordTypes(build(null)())[0]?.externalRefs).toEqual([])
+  })
+
+  it('refuses an unknown provider, an unknown object type, a bad label and a repeat', () => {
+    expect(build([company], [])).toThrow(InvalidRecordTypeError)
+    expect(build([{ ...company, objectType: 'deal' }])).toThrow(InvalidRecordTypeError)
+    expect(build([{ ...company, label: '' }])).toThrow(InvalidRecordTypeError)
+    expect(build([company, company])).toThrow(InvalidRecordTypeError)
+  })
+})

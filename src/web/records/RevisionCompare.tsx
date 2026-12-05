@@ -82,6 +82,14 @@ function ownerText(revision: Revision): string {
   return revision.owner.name ?? 'A person who is no longer current'
 }
 
+function externalRefKey(ref: Revision['externalRefs'][number]): string {
+  return `${ref.provider}:${ref.objectType}:${ref.externalId}`
+}
+
+function externalRefsText(revision: Revision): string {
+  return revision.externalRefs.length === 0 ? 'None' : revision.externalRefs.map((ref) => ref.displayName).join(', ')
+}
+
 /** The envelope values that differ. Compared as stored, shown as words. Pure. */
 function changedEnvelope(older: Revision, newer: Revision): readonly ChangedValue[] {
   const values: readonly (readonly [string, unknown, unknown, (revision: Revision) => string])[] = [
@@ -90,6 +98,7 @@ function changedEnvelope(older: Revision, newer: Revision): readonly ChangedValu
     ['Status', older.status, newer.status, (revision) => statusLabel(revision.status)],
     ['Owner', older.owner?.id ?? null, newer.owner?.id ?? null, ownerText],
     ['Tags', older.tags.map((tag) => tag.id), newer.tags.map((tag) => tag.id), (revision) => (revision.tags.length === 0 ? 'None' : revision.tags.map((tag) => tag.name).join(', '))],
+    ['External references', older.externalRefs.map(externalRefKey), newer.externalRefs.map(externalRefKey), externalRefsText],
     ['Review by', older.reviewBy, newer.reviewBy, (revision) => (revision.reviewBy === null ? 'None' : formatCalendarDate(revision.reviewBy))],
     ['Classification', older.classification, newer.classification, (revision) => (revision.classification === null ? 'None' : classificationLabel(revision.classification))],
     ['Archived', older.archived, newer.archived, (revision) => (revision.archived ? 'Yes' : 'No')],

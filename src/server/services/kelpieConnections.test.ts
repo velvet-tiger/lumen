@@ -214,6 +214,7 @@ describe('testing a saved key', () => {
 
         return { kind: 'working', workspace: FAKE_KELPIE_WORKSPACE }
       },
+      getRecord: () => Promise.reject(new Error('This test reads no Kelpie record')),
     }
     const view = valueOf(await testKelpieService(database.db, replacingKeyMidCheck).test(team.owner, team.workspace.slug))
 

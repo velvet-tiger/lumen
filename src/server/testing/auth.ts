@@ -34,6 +34,7 @@ import type { ContractingEntityService } from '../services/contractingEntities.t
 import { createPlatformAdminService } from '../services/platformAdmin.ts'
 import type { PlatformAdminService } from '../services/platformAdmin.ts'
 import type { KelpieConnectionService } from '../services/kelpieConnections.ts'
+import type { ExternalRefService } from '../services/externalRefs.ts'
 import { createHandbookService } from '../services/handbook.ts'
 import type { HandbookService } from '../services/handbook.ts'
 import { COVERAGE_LIMITS, createCoverageService } from '../services/coverage.ts'
@@ -55,7 +56,7 @@ import type { WorkspaceService } from '../services/workspaces.ts'
 import { createMemoryObjectStore } from '../storage/memoryObjectStore.ts'
 import type { ObjectStore } from '../storage/objectStore.ts'
 import type { KelpieClient } from '../kelpie/kelpieClient.ts'
-import { refusingKelpieClient, testKelpieService } from './kelpie.ts'
+import { refusingKelpieClient, testExternalRefService, testKelpieService } from './kelpie.ts'
 import { silentLogger } from './logger.ts'
 
 /**
@@ -248,7 +249,7 @@ export function createTestApp(
   /** The link service's clock, for a test of the order of link changes. */
   linkClock: () => Date = () => new Date(),
   attachmentOptions: TestAppAttachments = {},
-  /** The client Kelpie keys are checked with. Left out: one that fails any check, so no test reaches Kelpie. */
+  /** The client Kelpie keys are checked and records read with. Left out: one that fails any call, so no test reaches Kelpie. */
   kelpieClient: KelpieClient = refusingKelpieClient,
 ): Hono {
   const auth = createTestAuth(db, logger, config)
@@ -275,6 +276,7 @@ export function createTestApp(
     search: createSearchService({ db, registry: recordTypes, index: postgresSearchIndex(db), records }),
     links: createLinkService({ db, registry: recordTypes, logger, now: linkClock }),
     coverage: createCoverageService({ db, registry: recordTypes, now: () => new Date(), limits: COVERAGE_LIMITS }),
+    externalRefs: testExternalRefService(db, recordTypes, records, kelpieClient),
     apiKeys: createApiKeyService({ db, auth, access: testSessionAccess(db, config), now: () => new Date() }),
     oauthConnections: testOAuthConnectionService(db, config, auth),
     tags: createTagService({ db, registry: recordTypes, logger, now: () => new Date() }),
@@ -482,6 +484,16 @@ export const noLinks: LinkService = {
 /** A coverage service for tests that never reach a record: every call is not_found. */
 export const noCoverage: CoverageService = {
   forFramework: () => Promise.resolve(notFound),
+}
+
+/** An external reference service for tests that never reach a record: every call is not_found. */
+const externalRefNotFound = { kind: 'refused', refusal: 'not_found', issues: [], unavailable: null } as const
+
+export const noExternalRefs: ExternalRefService = {
+  list: () => Promise.resolve(externalRefNotFound),
+  add: () => Promise.resolve(externalRefNotFound),
+  remove: () => Promise.resolve(externalRefNotFound),
+  refresh: () => Promise.resolve(externalRefNotFound),
 }
 
 /** A contracting entity service for tests that never reach one: every call answers not found. */
