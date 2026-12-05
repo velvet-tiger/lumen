@@ -2,6 +2,7 @@ import { z } from 'zod'
 
 import type { Classification } from './classification.ts'
 import { CONTRACTING_ENTITY_PICKER_KEYWORD, PERSON_PICKER_KEYWORD } from './fieldWidgets.ts'
+import type { RecordIssue } from './recordRules.ts'
 import { fieldSortKey, isBuiltInRecordSort } from './recordSorts.ts'
 import type { RecordSort } from './recordSorts.ts'
 
@@ -72,8 +73,30 @@ export interface RecordTypeDefinition {
   readonly fields: z.ZodType<RecordFields>
   /** Every status a record of this type may have. The caller always names one; there is no default. */
   readonly statuses: readonly [string, ...string[]]
-  /** A new record's review date is this many calendar months after it is created. */
+  /**
+   * A new record's review date is this many calendar months after it is
+   * created, unless `reviewIntervalField` gives the record its own interval.
+   */
   readonly reviewIntervalMonths: number
+  /**
+   * A top-level whole-number field that holds a record's own review
+   * interval in months, such as a Control's "review every" (decision 127).
+   * When a record sets it, a new record's review date is that many months
+   * after it is created; when it does not, `reviewIntervalMonths`. Changing
+   * the field later does not move the review date. Left out: every record
+   * uses `reviewIntervalMonths`.
+   */
+  readonly reviewIntervalField?: string
+  /**
+   * A rule that needs the status and the fields together, such as a reason
+   * required for one status (decision 129). It runs on every create, update
+   * and revert, after the fields pass the schema, against the status and
+   * fields the record will have after the change. `today` is the service's
+   * UTC calendar date, `YYYY-MM-DD`. Each issue refuses the write as
+   * `invalid_fields`; give paths such as `fields.reason`. Pure. Left out: no
+   * such rule.
+   */
+  readonly checkRecord?: (record: RecordUnderCheck, today: string) => readonly RecordIssue[]
   /** True: every record of this type has a classification, given on create. False: it never has one. */
   readonly hasClassification: boolean
   /**
@@ -120,12 +143,20 @@ export interface RecordTypeDefinition {
   readonly acceptsAttachments?: boolean
 }
 
+/** What `checkRecord` sees of a record: its status and its fields, as they will be after the change. */
+export interface RecordUnderCheck {
+  readonly status: string
+  readonly fields: RecordFields
+}
+
 /** What `types_list` shows for a type, without its fields. */
 export interface RecordTypeSummary {
   readonly name: string
   readonly description: string
   readonly statuses: readonly string[]
   readonly reviewIntervalMonths: number
+  /** The field that holds a record's own review interval in months, or null when every record uses `reviewIntervalMonths`. */
+  readonly reviewIntervalField: string | null
   readonly hasClassification: boolean
   /** The classification every record carries, or null when the caller chooses (or the type has none). */
   readonly fixedClassification: Classification | null
@@ -353,6 +384,19 @@ function checkListShape(
   }
 }
 
+/** The review interval field, when given, must be a top-level whole-number field of the type. */
+function checkReviewIntervalField(
+  definition: RecordTypeDefinition,
+  schema: z.core.JSONSchema.BaseSchema,
+  problem: (message: string) => InvalidRecordTypeError,
+): void {
+  const key = definition.reviewIntervalField
+
+  if (key !== undefined && topLevelFields(schema).get(key)?.type !== 'integer') {
+    throw problem(`the review interval field "${key}" is not a top-level whole-number field`)
+  }
+}
+
 /** Each hidden status must be one of the type's, once, and at least one status must stay in the list. */
 function checkHiddenStatuses(definition: RecordTypeDefinition, problem: (message: string) => InvalidRecordTypeError): void {
   const hidden = definition.hiddenStatuses ?? []
@@ -435,6 +479,7 @@ function checkDefinition(definition: RecordTypeDefinition): void {
   }
 
   checkListShape(definition, schema, problem)
+  checkReviewIntervalField(definition, schema, problem)
   checkPersonPickers(schema, problem)
   checkContractingEntityPickers(schema, problem)
 }
@@ -471,6 +516,7 @@ function summarise(definition: RecordTypeDefinition): RecordTypeSummary {
     description: definition.description,
     statuses: [...definition.statuses],
     reviewIntervalMonths: definition.reviewIntervalMonths,
+    reviewIntervalField: definition.reviewIntervalField ?? null,
     hasClassification: definition.hasClassification,
     fixedClassification: definition.fixedClassification ?? null,
     ownerRequired: definition.ownerRequired,

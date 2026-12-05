@@ -78,6 +78,8 @@ export function typeDescribeTool(registry: RecordTypeRegistry): McpTool {
           owner_required: described.ownerRequired,
           classification: classificationAnswer(described),
           review_interval_months: described.reviewIntervalMonths,
+          // A field that holds a record's own interval, used in place of review_interval_months when set (decision 127).
+          review_interval_field: described.reviewIntervalField,
           body_required: described.bodyRequired,
           sorts: [...RECORD_SORTS, ...described.sortableDateFields.map(fieldSort)],
           default_sort: described.defaultSort,

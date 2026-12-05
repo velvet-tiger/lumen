@@ -5,6 +5,7 @@ import { AdminPage } from './admin/AdminPage.tsx'
 import { ADMIN_PAGE_PATH } from './admin/adminPaths.ts'
 import { AdminWorkspacePage } from './admin/AdminWorkspacePage.tsx'
 import { AuditLogPage } from './audit/AuditLogPage.tsx'
+import { COVERAGE_SEGMENT } from './compliance/coveragePaths.ts'
 import { ConnectedAppsPage } from './connect/ConnectedAppsPage.tsx'
 import { ConnectPage } from './connect/ConnectPage.tsx'
 import { CONNECT_PAGE_PATH, CONNECTED_APPS_PAGE_PATH } from './connect/connectPaths.ts'
@@ -52,6 +53,7 @@ export function createRoutes(): RouteObject[] {
             { path: `w/:workspaceSlug/:sectionSlug/${NEW_RECORD_SEGMENT}`, element: <WorkspaceRecordScreen mode="create" /> },
             { path: 'w/:workspaceSlug/:sectionSlug/:recordId', element: <WorkspaceRecordScreen mode="view" /> },
             { path: 'w/:workspaceSlug/:sectionSlug/:recordId/edit', element: <WorkspaceRecordScreen mode="edit" /> },
+            { path: `w/:workspaceSlug/:sectionSlug/:recordId/${COVERAGE_SEGMENT}`, element: <WorkspaceRecordScreen mode="coverage" /> },
           ],
         },
       ],

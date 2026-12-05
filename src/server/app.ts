@@ -15,6 +15,7 @@ import { apiKeyRoutes } from './routes/apiKeys.ts'
 import { attachmentRoutes } from './routes/attachments.ts'
 import { auditRoutes } from './routes/audit.ts'
 import { contractingEntityRoutes } from './routes/contractingEntities.ts'
+import { coverageRoutes } from './routes/coverage.ts'
 import { handbookRoutes } from './routes/handbook.ts'
 import { healthRoutes } from './routes/health.ts'
 import { kelpieRoutes } from './routes/kelpieConnections.ts'
@@ -32,6 +33,7 @@ import type { ApiKeyService } from './services/apiKeys.ts'
 import type { AttachmentService } from './services/attachments.ts'
 import type { AuditService } from './services/audit.ts'
 import type { ContractingEntityService } from './services/contractingEntities.ts'
+import type { CoverageService } from './services/coverage.ts'
 import type { HandbookService } from './services/handbook.ts'
 import type { DatabaseProbe } from './services/health.ts'
 import type { KelpieConnectionService } from './services/kelpieConnections.ts'
@@ -73,6 +75,8 @@ export interface AppDependencies {
   readonly recordTypes: RecordTypeRegistry
   /** Links between records, checked against `recordTypes`. */
   readonly links: LinkService
+  /** How ready a Framework's obligations are, from its records and links (VEL-567, decision 131). */
+  readonly coverage: CoverageService
   /** Full-text search and title suggestions over every record the caller can read (VEL-538). */
   readonly search: SearchService
   /** Files on records, stored in object storage and served through Lumen (VEL-530, ADR-0023). */
@@ -170,6 +174,7 @@ export function createApp(dependencies: AppDependencies): Hono {
   )
   app.route('/', searchRoutes({ ...sessionChecks, search: dependencies.search, publicOrigin: dependencies.publicOrigin }))
   app.route('/', linkRoutes({ ...sessionChecks, links: dependencies.links, publicOrigin: dependencies.publicOrigin }))
+  app.route('/', coverageRoutes({ ...sessionChecks, coverage: dependencies.coverage, publicOrigin: dependencies.publicOrigin }))
   app.route('/', tagRoutes({ ...sessionChecks, tags: dependencies.tags, publicOrigin: dependencies.publicOrigin }))
   app.route('/', kelpieRoutes({ ...sessionChecks, kelpie: dependencies.kelpie, publicOrigin: dependencies.publicOrigin }))
   app.route('/', handbookRoutes({ ...sessionChecks, handbook: dependencies.handbook, publicOrigin: dependencies.publicOrigin }))
@@ -186,6 +191,7 @@ export function createApp(dependencies: AppDependencies): Hono {
         registry: dependencies.recordTypes,
         records: dependencies.records,
         links: dependencies.links,
+        coverage: dependencies.coverage,
         search: dependencies.search,
         attachments: dependencies.attachments,
         contractingEntities: dependencies.contractingEntities,

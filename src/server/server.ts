@@ -22,6 +22,7 @@ import { createAuditService } from './services/audit.ts'
 import { createContractingEntityService } from './services/contractingEntities.ts'
 import { createPlatformAdminService } from './services/platformAdmin.ts'
 import { createHandbookService } from './services/handbook.ts'
+import { COVERAGE_LIMITS, createCoverageService } from './services/coverage.ts'
 import { createLinkService } from './services/links.ts'
 import { createOAuthConnectionService } from './services/oauthConnections.ts'
 import { createRecordService } from './services/records.ts'
@@ -87,6 +88,7 @@ function main(): void {
     recordTypes: RECORD_TYPES,
     search: createSearchService({ db: connection.db, registry: RECORD_TYPES, index: postgresSearchIndex(connection.db), records }),
     links: createLinkService({ db: connection.db, registry: RECORD_TYPES, logger, now }),
+    coverage: createCoverageService({ db: connection.db, registry: RECORD_TYPES, now, limits: COVERAGE_LIMITS }),
     apiKeys: createApiKeyService({ db: connection.db, auth, access: sessionAccess, now }),
     oauthConnections: createOAuthConnectionService({
       db: connection.db,

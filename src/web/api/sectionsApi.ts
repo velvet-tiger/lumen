@@ -18,7 +18,19 @@ export const SECTIONS_URL = '/v1/sections'
  * new name must be added here and in `shell/sectionIcons.ts` too. Until then
  * an answer naming it is refused.
  */
-export const SECTION_ICON_NAMES = ['book-open', 'boxes', 'folder-kanban', 'server', 'users', 'search', 'settings'] as const
+export const SECTION_ICON_NAMES = [
+  'book-open',
+  'boxes',
+  'folder-kanban',
+  'server',
+  'users',
+  'search',
+  'settings',
+  'scale',
+  'list-checks',
+  'shield-check',
+  'file-check',
+] as const
 
 export type SectionIconName = (typeof SECTION_ICON_NAMES)[number]
 

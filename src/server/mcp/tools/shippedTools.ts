@@ -1,12 +1,14 @@
 import type { RecordTypeRegistry } from '../../records/recordTypes.ts'
 import type { AttachmentService } from '../../services/attachments.ts'
 import type { ContractingEntityService } from '../../services/contractingEntities.ts'
+import type { CoverageService } from '../../services/coverage.ts'
 import type { LinkService } from '../../services/links.ts'
 import type { RecordService } from '../../services/records.ts'
 import type { SearchService } from '../../services/search.ts'
 import type { WorkspaceService } from '../../services/workspaces.ts'
 import type { McpTool } from '../mcpServer.ts'
 import { contractingEntitiesListTool } from './contractingEntitiesList.ts'
+import { frameworkCoverageTool } from './frameworkCoverage.ts'
 import { linkCreateTool } from './linkCreate.ts'
 import { linkDeleteTool } from './linkDelete.ts'
 import { recordArchiveTool } from './recordArchive.ts'
@@ -27,6 +29,7 @@ export interface ShippedToolServices {
   readonly registry: RecordTypeRegistry
   readonly records: Pick<RecordService, 'get' | 'list' | 'ownerNames' | 'listRevisions' | 'createIdempotent' | 'update' | 'archive'>
   readonly links: Pick<LinkService, 'listForRecord' | 'create' | 'remove' | 'listChanges'>
+  readonly coverage: Pick<CoverageService, 'forFramework'>
   readonly search: Pick<SearchService, 'search'>
   readonly attachments: Pick<AttachmentService, 'list'>
   readonly contractingEntities: Pick<ContractingEntityService, 'list'>
@@ -43,6 +46,7 @@ export function shippedMcpTools(services: ShippedToolServices): readonly McpTool
     recordGetTool(services.records, services.links, services.attachments),
     recordHistoryTool(services.records),
     recordLinkHistoryTool(services.links),
+    frameworkCoverageTool(services.coverage),
     searchTool(services.registry, services.search, services.workspaces),
     // Write tools (VEL-545). Each is not read-only, so each call counts against the write limit (VEL-549).
     recordCreateTool(services.registry, services.records, services.links),

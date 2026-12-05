@@ -10,7 +10,7 @@ import type { Logger } from '../logger.ts'
 import { RECORD_TYPES } from '../records/registry.ts'
 import type { WorkspaceView } from '../services/workspaces.ts'
 import { createWorkspaceService } from '../services/workspaces.ts'
-import { createTestApp, createTestAuth, FROM_COMMAND_LINE, testApiKeyService, testAuthConfig, testOAuthConnectionService, noAttachments, noContractingEntities, noRateLimits, noSearch } from '../testing/auth.ts'
+import { createTestApp, createTestAuth, FROM_COMMAND_LINE, testApiKeyService, testAuthConfig, testOAuthConnectionService, noAttachments, noContractingEntities, noCoverage, noRateLimits, noSearch } from '../testing/auth.ts'
 import { connectTestDatabase } from '../testing/database.ts'
 import type { TestDatabase } from '../testing/database.ts'
 import { createRecordingLogger, silentLogger } from '../testing/logger.ts'
@@ -452,7 +452,7 @@ describe('the tool runner (VEL-543)', () => {
     expect(toolCallLines(recording.lines)).toMatchObject([{ tool: 'slow', outcome: 'timeout' }])
   })
 
-  it('ships the workspace, read, contracting entity, search and write tools', () => {
+  it('ships the workspace, read, contracting entity, coverage, search and write tools', () => {
     const services = {
       workspaces: { listForActor: () => Promise.resolve([]) },
       registry: RECORD_TYPES,
@@ -461,6 +461,7 @@ describe('the tool runner (VEL-543)', () => {
       search: noSearch,
       attachments: noAttachments,
       contractingEntities: noContractingEntities,
+      coverage: noCoverage,
     }
 
     expect(shippedMcpTools(services).map((tool) => tool.name)).toEqual([
@@ -472,6 +473,7 @@ describe('the tool runner (VEL-543)', () => {
       'record_get',
       'record_history',
       'record_link_history',
+      'framework_coverage',
       'search',
       'record_create',
       'record_update',

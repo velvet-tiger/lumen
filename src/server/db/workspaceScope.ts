@@ -43,9 +43,9 @@ import type { ApiKeyRole, OAuthAccessLevel } from './schema/index.ts'
  * out for a caller whose role in its workspace is viewer.
  *
  * Each exception to that rule is here too, named for what it lets through:
- * Person names for choosing an owner, the ends of a visible record's links,
- * the link changes touching a visible record, and invitations addressed to
- * the caller.
+ * Person names for choosing an owner, the ends of a visible record's links
+ * (one record's, or the links into several for the coverage view), the link
+ * changes touching a visible record, and invitations addressed to the caller.
  *
  * Two kinds of read sit outside `withinScope` elsewhere.
  *
@@ -384,6 +384,23 @@ export function linksTouching(scope: WorkspaceScope, seen: VisibleRecord): SQL {
 }
 
 /**
+ * The links into any of several visible records, on `record_link`: the
+ * same exception as `linksTouching`, read in one statement for the coverage
+ * view (VEL-567, decision 131). A query under this condition may read the
+ * link row and its source's id, type and workspace, nothing else. The
+ * source's title, status and fields are read with `withinScope`, so a source
+ * outside the scope is counted as a restricted reference.
+ *
+ * Only records in the caller's scope count as `seen`: the rest are dropped,
+ * so a record the caller never read through `withinScope` opens nothing.
+ */
+export function linksIntoAny(scope: WorkspaceScope, seen: readonly VisibleRecord[]): SQL {
+  const ids = seen.filter((candidate) => isInScope(scope, candidate.workspaceId)).map((candidate) => candidate.id)
+
+  return ids.length === 0 ? sql`false` : inArray(recordLink.targetId, ids)
+}
+
+/**
  * The link changes touching a visible record (VEL-581, ADR-0018), on
  * `record_link_change`: the same exception as `linksTouching`, for links
  * that were made or removed. A row for a link from another record is in that
@@ -418,6 +435,20 @@ export function farEndNotHiddenInScope(scope: WorkspaceScope): SQL {
   }
 
   return or(withinScope(scope, record), not(inArray(record.workspaceId, reachable))) ?? sql`true`
+}
+
+/**
+ * For a far end read under the exceptions above: only a record in a
+ * workspace the caller cannot reach, which shows as a restricted reference.
+ * A record hidden in a workspace they reach, such as a draft a viewer cannot
+ * see, is left out too, as `farEndNotHiddenInScope` does, so its existence is
+ * never told (ADR-0011). Lets the coverage view count restricted references
+ * apart from the records it reads (VEL-567).
+ */
+export function farEndOutsideScope(scope: WorkspaceScope): SQL {
+  const reachable = scope.workspaces.map((candidate) => candidate.id)
+
+  return reachable.length === 0 ? sql`true` : not(inArray(record.workspaceId, reachable))
 }
 
 /**
