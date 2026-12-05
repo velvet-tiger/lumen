@@ -1,4 +1,16 @@
-import { BookOpenIcon, BoxesIcon, FolderKanbanIcon, SearchIcon, ServerIcon, SettingsIcon, UsersIcon } from 'lucide-react'
+import {
+  BookOpenIcon,
+  BoxesIcon,
+  FileCheckIcon,
+  FolderKanbanIcon,
+  ListChecksIcon,
+  ScaleIcon,
+  SearchIcon,
+  ServerIcon,
+  SettingsIcon,
+  ShieldCheckIcon,
+  UsersIcon,
+} from 'lucide-react'
 import type { LucideIcon } from 'lucide-react'
 
 import type { SectionIconName } from '../api/sectionsApi.ts'
@@ -16,4 +28,8 @@ export const SECTION_ICONS: Readonly<Record<SectionIconName, LucideIcon>> = {
   users: UsersIcon,
   search: SearchIcon,
   settings: SettingsIcon,
+  scale: ScaleIcon,
+  'list-checks': ListChecksIcon,
+  'shield-check': ShieldCheckIcon,
+  'file-check': FileCheckIcon,
 }

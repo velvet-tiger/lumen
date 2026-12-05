@@ -13,6 +13,8 @@ const recordTypeSchema = z.object({
   name: z.string().min(1),
   statuses: z.array(z.string().min(1)).min(1).readonly(),
   reviewIntervalMonths: z.number().int().positive(),
+  // An integer field whose months, when set, replace `reviewIntervalMonths` for a new record, such as a Control's "Review every".
+  reviewIntervalField: z.string().min(1).nullable(),
   hasClassification: z.boolean(),
   // Every record of the type carries this one, such as a Person's personal information.
   fixedClassification: z.string().min(1).nullable(),

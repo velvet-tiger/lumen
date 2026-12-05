@@ -14,7 +14,19 @@ import { firstRepeated, notSet, slugSchema, visibleName } from './schemaRules.ts
  * `src/web/shell/sectionIcons.ts`, and its own copy of this list is in
  * `src/web/api/sectionsApi.ts`. A section naming any other icon is refused.
  */
-export const SECTION_ICON_NAMES = ['book-open', 'boxes', 'folder-kanban', 'server', 'users', 'search', 'settings'] as const
+export const SECTION_ICON_NAMES = [
+  'book-open',
+  'boxes',
+  'folder-kanban',
+  'server',
+  'users',
+  'search',
+  'settings',
+  'scale',
+  'list-checks',
+  'shield-check',
+  'file-check',
+] as const
 
 export type SectionIconName = (typeof SECTION_ICON_NAMES)[number]
 

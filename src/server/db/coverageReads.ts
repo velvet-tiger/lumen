@@ -1,40 +1,45 @@
-import { and, asc, eq, inArray } from 'drizzle-orm'
+import { and, asc, count, eq, inArray, isNull } from 'drizzle-orm'
 
 import type { DatabaseExecutor } from './connection.ts'
-import { recordColumns } from './recordReads.ts'
-import type { RecordRow } from './recordReads.ts'
 import { record, recordLink } from './schema/index.ts'
-import { farEndNotHiddenInScope, linksIntoAny, withinScope } from './workspaceScope.ts'
+import { farEndOutsideScope, linksIntoAny, withinScope } from './workspaceScope.ts'
 import type { VisibleRecord, WorkspaceScope } from './workspaceScope.ts'
 
 /**
  * Reads for the coverage view (VEL-567, decision 131): the links of one kind
- * into several visible records, and the records at their sources. Links are
- * read under the scope module's `linksIntoAny` exception, so a source the
- * caller cannot reach gives its id, type and workspace only, and the service
- * counts it as a restricted reference. Records are read with `withinScope`.
+ * into several visible records, split into those from records the caller can
+ * read and a count of those from records they cannot, and the readable
+ * records at their sources. Archived sources never count, so they are left
+ * out in SQL. Links are read under the scope module's `linksIntoAny`
+ * exception; a source the caller cannot reach gives nothing but a count.
  * Changes nothing.
  */
 
-/** A link into a visible record, with its source's id and workspace. Never the source's title, status or fields. */
+/** A link into a visible record from a record the caller can read. */
 export interface LinkIntoRow {
   readonly sourceId: string
-  readonly sourceWorkspaceId: string
   readonly targetId: string
 }
 
+export interface LinkKind {
+  readonly kind: string
+  readonly sourceType: string
+}
+
+function linkConditions(scope: WorkspaceScope, targets: readonly VisibleRecord[], link: LinkKind) {
+  return and(linksIntoAny(scope, targets), eq(recordLink.kind, link.kind), eq(record.type, link.sourceType), isNull(record.archivedAt))
+}
+
 /**
- * The links of `kind` from records of `sourceType` into any of `targets`,
- * oldest first. A source hidden from the caller in a workspace they reach,
- * such as a draft a viewer cannot see, is left out (ADR-0011). At most
- * `limit` rows: the caller asks for one more than it allows, to tell a full
- * answer from a cut one.
+ * The links of `kind` from current records of `sourceType` the caller can
+ * read into any of `targets`, oldest first. At most `limit` rows: the caller
+ * asks for one more than it allows, to tell a full answer from a cut one.
  */
-export async function listLinksInto(
+export async function listReadableLinksInto(
   db: DatabaseExecutor,
   scope: WorkspaceScope,
   targets: readonly VisibleRecord[],
-  link: { readonly kind: string; readonly sourceType: string },
+  link: LinkKind,
   limit: number,
 ): Promise<readonly LinkIntoRow[]> {
   if (targets.length === 0) {
@@ -42,22 +47,61 @@ export async function listLinksInto(
   }
 
   return db
-    .select({ sourceId: recordLink.sourceId, sourceWorkspaceId: record.workspaceId, targetId: recordLink.targetId })
+    .select({ sourceId: recordLink.sourceId, targetId: recordLink.targetId })
     .from(recordLink)
     .innerJoin(record, eq(record.id, recordLink.sourceId))
-    .where(and(linksIntoAny(scope, targets), eq(recordLink.kind, link.kind), eq(record.type, link.sourceType), farEndNotHiddenInScope(scope)))
+    .where(and(linkConditions(scope, targets, link), withinScope(scope, record)))
     .orderBy(asc(recordLink.createdAt), asc(recordLink.id))
     .limit(limit)
 }
 
-/** The records with these ids the caller's scope reaches, archived ones included. Any other id is left out. */
-export async function listRecordsInScope(db: DatabaseExecutor, scope: WorkspaceScope, recordIds: readonly string[]): Promise<readonly RecordRow[]> {
-  if (recordIds.length === 0) {
-    return []
+/**
+ * How many links of `kind` from current records of `sourceType` in
+ * workspaces the caller cannot reach point at each of `targets`. A target
+ * with none is left out. One row per target, so the answer is bounded by
+ * the targets, not by what another workspace links.
+ */
+export async function countRestrictedLinksInto(
+  db: DatabaseExecutor,
+  scope: WorkspaceScope,
+  targets: readonly VisibleRecord[],
+  link: LinkKind,
+): Promise<ReadonlyMap<string, number>> {
+  if (targets.length === 0) {
+    return new Map()
   }
 
+  const rows = await db
+    .select({ targetId: recordLink.targetId, links: count() })
+    .from(recordLink)
+    .innerJoin(record, eq(record.id, recordLink.sourceId))
+    .where(and(linkConditions(scope, targets, link), farEndOutsideScope(scope)))
+    .groupBy(recordLink.targetId)
+
+  return new Map(rows.map((row) => [row.targetId, row.links]))
+}
+
+/** The columns coverage reads of a record. Never the body, which may be large. */
+const coverageColumns = {
+  id: record.id,
+  workspaceId: record.workspaceId,
+  ownerId: record.ownerId,
+  type: record.type,
+  title: record.title,
+  status: record.status,
+  fields: record.fields,
+}
+
+export type CoverageRecordRow = Readonly<Awaited<ReturnType<typeof selectCoverageRecords>>[number]>
+
+function selectCoverageRecords(db: DatabaseExecutor, scope: WorkspaceScope, ids: readonly string[]) {
   return db
-    .select(recordColumns)
+    .select(coverageColumns)
     .from(record)
-    .where(and(withinScope(scope, record), inArray(record.id, [...new Set(recordIds)])))
+    .where(and(withinScope(scope, record), isNull(record.archivedAt), inArray(record.id, ids)))
+}
+
+/** The current records with these ids the caller's scope reaches. Any other id is left out. */
+export async function listCoverageRecords(db: DatabaseExecutor, scope: WorkspaceScope, recordIds: readonly string[]): Promise<readonly CoverageRecordRow[]> {
+  return recordIds.length === 0 ? [] : selectCoverageRecords(db, scope, [...new Set(recordIds)])
 }

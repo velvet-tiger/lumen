@@ -147,6 +147,19 @@ function formFrom(type: LoadedType, record: LumenRecord | null, parentId = ''): 
 }
 
 /** The sources a form holds, one per line, without blank lines. Pure. */
+/**
+ * The months a new record is reviewed in when its review date is left empty:
+ * the type's own field, such as a Control's "Review every", when it holds a
+ * whole number of at least one, or else the type's interval. The server
+ * applies the same rule. Pure.
+ */
+function reviewMonthsFor(type: LoadedType, values: FieldValues): number {
+  const { reviewIntervalField, reviewIntervalMonths } = type.described.type
+  const value = reviewIntervalField === null ? undefined : values[reviewIntervalField]
+
+  return typeof value === 'string' && /^[1-9]\d*$/u.test(value.trim()) ? Number(value.trim()) : reviewIntervalMonths
+}
+
 function sourcesFrom(text: string): readonly string[] {
   return text
     .split('\n')
@@ -362,7 +375,7 @@ function RecordForm({ workspace, section, type, candidates, tags, base: initialB
   const [issues, setIssues] = useState<readonly RecordIssue[]>([])
   const [conflict, setConflict] = useState<LumenRecord | null>(null)
   const [kept, setKept] = useState<KeptWork | null>(null)
-  const { statuses, hasClassification, fixedClassification, ownerRequired, reviewIntervalMonths, editorOnlyStatuses, bodyRequired } = type.described.type
+  const { statuses, hasClassification, fixedClassification, ownerRequired, editorOnlyStatuses, bodyRequired } = type.described.type
   const blocked = type.controls.some((control) => control.kind === 'unsupported')
   const creating = base === null
   const set = (changes: Partial<FormState>): void => setForm((previous) => ({ ...previous, ...changes }))
@@ -474,7 +487,7 @@ function RecordForm({ workspace, section, type, candidates, tags, base: initialB
         <Label>
           Review by (optional)
           <Input type="date" value={form.reviewBy} onChange={(event) => set({ reviewBy: event.target.value })} />
-          {creating ? <span className="text-sm font-normal text-ink-muted">Leave empty to review in {reviewIntervalMonths} months.</span> : null}
+          {creating ? <span className="text-sm font-normal text-ink-muted">Leave empty to review in {reviewMonthsFor(type, form.values)} months.</span> : null}
         </Label>
         {fixedClassification !== null ? (
           <div className="flex flex-col gap-1 text-sm">

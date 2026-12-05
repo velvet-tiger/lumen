@@ -48,6 +48,7 @@ const widgetType = {
     name: 'test_widget',
     statuses: ['open', 'closed'],
     reviewIntervalMonths: 3,
+    reviewIntervalField: null,
     hasClassification: true,
     fixedClassification: null,
     ownerRequired: true,
@@ -850,6 +851,23 @@ describe('creating and editing', () => {
     expect(screen.getByRole('button', { name: 'Save' })).toBeDisabled()
   })
 
+  it('tells a new record its review interval from the type’s own field when it is set (VEL-567)', async () => {
+    const api = widgetApi()
+    const every = structuredClone(widgetType)
+    Object.assign(every.type, { reviewIntervalField: 'reviewEvery' })
+    Object.assign(every.type.fieldsSchema.properties, { reviewEvery: { type: 'integer', minimum: 1, maximum: 60, title: 'Review every' } })
+    api.on('GET', '/v1/record-types/test_widget', () => Response.json(every))
+    const { user } = renderApp(fakeSessionSource({ session }), '/w/alpha/projects/new')
+
+    expect(await screen.findByText('Leave empty to review in 3 months.')).toBeInTheDocument()
+
+    await user.type(screen.getByRole('spinbutton', { name: /Review every/u }), '6')
+    expect(screen.getByText('Leave empty to review in 6 months.')).toBeInTheDocument()
+
+    await user.clear(screen.getByRole('spinbutton', { name: /Review every/u }))
+    expect(screen.getByText('Leave empty to review in 3 months.')).toBeInTheDocument()
+  })
+
   it('shows a refusal as a readable message', async () => {
     const api = widgetApi()
     api.on('POST', '/v1/workspaces/alpha/records', () => refusal(403, 'forbidden'))
@@ -1356,6 +1374,7 @@ describe('the people directory', () => {
       name: 'person',
       statuses: ['active', 'left'],
       reviewIntervalMonths: 12,
+      reviewIntervalField: null,
       hasClassification: true,
       fixedClassification: 'personal_information',
       ownerRequired: false,

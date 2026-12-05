@@ -27,7 +27,8 @@ import { webAddressSchema } from './webAddress.ts'
 
 export const OBLIGATION_RECORD_TYPE = 'obligation'
 export const OBLIGATION_NOT_APPLICABLE_STATUS = 'not_applicable'
-export const OBLIGATION_STATUSES = ['under_assessment', 'applies', OBLIGATION_NOT_APPLICABLE_STATUS] as const
+export const OBLIGATION_APPLIES_STATUS = 'applies'
+export const OBLIGATION_STATUSES = ['under_assessment', OBLIGATION_APPLIES_STATUS, OBLIGATION_NOT_APPLICABLE_STATUS] as const
 
 /** The link an Obligation makes to its Framework. */
 export const PART_OF_LINK_KIND = 'part_of'

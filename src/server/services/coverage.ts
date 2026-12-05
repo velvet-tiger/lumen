@@ -4,8 +4,8 @@ import { computeCoverage } from '../compliance/coverage.ts'
 import type { Coverage, CoverageControlInput, CoverageEvidenceInput, CoverageObligationInput } from '../compliance/coverage.ts'
 import type { Database } from '../db/connection.ts'
 import { findContractingEntitiesByKey, listContractingEntities } from '../db/contractingEntityReads.ts'
-import { listLinksInto, listRecordsInScope } from '../db/coverageReads.ts'
-import type { LinkIntoRow } from '../db/coverageReads.ts'
+import { countRestrictedLinksInto, listCoverageRecords, listReadableLinksInto } from '../db/coverageReads.ts'
+import type { CoverageRecordRow, LinkIntoRow, LinkKind } from '../db/coverageReads.ts'
 import { findRecord } from '../db/recordReads.ts'
 import type { RecordRow } from '../db/recordReads.ts'
 import { findReachableWorkspace, loadWorkspaceScope } from '../db/workspaceScope.ts'
@@ -18,6 +18,7 @@ import type { RecordIssue } from '../records/recordRules.ts'
 import { editorOnlyStatusesOf } from '../records/recordTypes.ts'
 import type { RecordTypeRegistry } from '../records/recordTypes.ts'
 import { calendarDate } from '../records/reviewDate.ts'
+import { contractingEntityKeySchema } from '../records/contractingEntityKeys.ts'
 import { isStorableId, storableDateSchema } from '../records/textRules.ts'
 import type { RecordCaller } from './records.ts'
 
@@ -37,12 +38,21 @@ import type { RecordCaller } from './records.ts'
  * coverage, which would show a false verdict.
  */
 
-/** The most obligations one framework may have for its coverage to be worked out. */
-export const COVERAGE_OBLIGATIONS_MAX = 2_000
-/** The most "Addresses" links into those obligations. */
-export const COVERAGE_CONTROL_LINKS_MAX = 10_000
-/** The most "Supports" links into those controls. */
-export const COVERAGE_EVIDENCE_LINKS_MAX = 20_000
+/**
+ * How much coverage reads. Only links from records the caller can read count
+ * towards a bound: restricted references are counted per obligation in SQL,
+ * so another workspace cannot push a framework past a bound.
+ */
+export interface CoverageLimits {
+  /** The most obligations one framework may have for its coverage to be worked out. */
+  readonly obligations: number
+  /** The most "Addresses" links into those obligations. */
+  readonly controlLinks: number
+  /** The most "Supports" links into those controls. */
+  readonly evidenceLinks: number
+}
+
+export const COVERAGE_LIMITS: CoverageLimits = { obligations: 2_000, controlLinks: 10_000, evidenceLinks: 20_000 }
 
 export type CoverageRefusal =
   /** No such workspace or record, one the caller cannot reach, a record that is not a Framework, or an instance without the compliance types. */
@@ -91,6 +101,8 @@ export interface CoverageServiceDependencies {
   readonly db: Database
   readonly registry: RecordTypeRegistry
   readonly now: () => Date
+  /** Tests pass small bounds to reach them. */
+  readonly limits: CoverageLimits
 }
 
 export interface CoverageService {
@@ -108,7 +120,7 @@ function refused(refusal: CoverageRefusal, issues: readonly RecordIssue[] = []):
 
 const inputSchema = z
   .object({
-    contractingEntity: z.string().min(1).max(100).optional(),
+    contractingEntity: contractingEntityKeySchema.optional(),
     asAt: storableDateSchema.optional(),
   })
   .strict()
@@ -134,7 +146,7 @@ const evidenceFieldsSchema = z.object({
   periodEnd: z.string().optional(),
 })
 
-function storedFields<Output>(schema: z.ZodType<Output>, row: RecordRow): Output {
+function storedFields<Output>(schema: z.ZodType<Output>, row: CoverageRecordRow): Output {
   const parsed = schema.safeParse(row.fields)
 
   if (!parsed.success) {
@@ -144,7 +156,7 @@ function storedFields<Output>(schema: z.ZodType<Output>, row: RecordRow): Output
   return parsed.data
 }
 
-function obligationInput(row: RecordRow, restrictedControls: number): CoverageObligationInput {
+function obligationInput(row: CoverageRecordRow, restrictedControls: number): CoverageObligationInput {
   const fields = storedFields(obligationFieldsSchema, row)
 
   return {
@@ -152,7 +164,8 @@ function obligationInput(row: RecordRow, restrictedControls: number): CoverageOb
     workspaceId: row.workspaceId,
     title: row.title,
     status: row.status,
-    archived: row.archivedAt !== null,
+    // Coverage reads current records only.
+    archived: false,
     reference: fields.reference ?? null,
     group: fields.group ?? null,
     appliesTo: fields.appliesTo,
@@ -161,7 +174,7 @@ function obligationInput(row: RecordRow, restrictedControls: number): CoverageOb
   }
 }
 
-function controlInput(row: RecordRow): CoverageControlInput {
+function controlInput(row: CoverageRecordRow): CoverageControlInput {
   const fields = storedFields(controlFieldsSchema, row)
 
   return {
@@ -169,14 +182,15 @@ function controlInput(row: RecordRow): CoverageControlInput {
     workspaceId: row.workspaceId,
     title: row.title,
     status: row.status,
-    archived: row.archivedAt !== null,
+    // Coverage reads current records only.
+    archived: false,
     appliesTo: fields.appliesTo,
     warnBeforeDays: fields.warnBeforeDays ?? null,
     evidenceEveryMonths: fields.evidenceEveryMonths ?? null,
   }
 }
 
-function evidenceInput(row: RecordRow): CoverageEvidenceInput {
+function evidenceInput(row: CoverageRecordRow): CoverageEvidenceInput {
   const fields = storedFields(evidenceFieldsSchema, row)
 
   return {
@@ -184,7 +198,8 @@ function evidenceInput(row: RecordRow): CoverageEvidenceInput {
     workspaceId: row.workspaceId,
     title: row.title,
     status: row.status,
-    archived: row.archivedAt !== null,
+    // Coverage reads current records only.
+    archived: false,
     collectedOn: fields.collectedOn,
     expiresOn: fields.expiresOn,
     periodStart: fields.periodStart ?? null,
@@ -227,27 +242,29 @@ async function boundedLinks(
   return rows.length > max ? refused('too_large', [{ path: 'framework', message: `Coverage reads at most ${max} ${what}` }]) : { kind: 'ok', value: rows }
 }
 
-/** The visible, current records at the links' sources, and how many sources the caller cannot see, by target. */
-async function sourcesOf(
+/** The links of one kind into `targets` from records the caller can read, within `max`, and those records. */
+async function readableSources(
   db: Database,
   scope: WorkspaceScope,
-  links: readonly LinkIntoRow[],
-): Promise<{ readonly visible: readonly RecordRow[]; readonly restrictedByTarget: ReadonlyMap<string, number> }> {
-  const rows = await listRecordsInScope(
-    db,
-    scope,
-    links.map((link) => link.sourceId),
-  )
-  const seen = new Set(rows.map((row) => row.id))
-  const restrictedByTarget = new Map<string, number>()
+  targets: readonly { readonly id: string; readonly workspaceId: string; readonly ownerId: string | null }[],
+  link: LinkKind,
+  bound: { readonly max: number; readonly what: string },
+): Promise<CoverageOutcome<{ readonly links: readonly LinkIntoRow[]; readonly records: readonly CoverageRecordRow[] }>> {
+  const links = await boundedLinks((limit) => listReadableLinksInto(db, scope, targets, link, limit), bound.max, bound.what)
 
-  for (const link of links) {
-    if (!seen.has(link.sourceId)) {
-      restrictedByTarget.set(link.targetId, (restrictedByTarget.get(link.targetId) ?? 0) + 1)
-    }
+  if (links.kind === 'refused') {
+    return links
   }
 
-  return { visible: rows.filter((row) => row.archivedAt === null), restrictedByTarget }
+  const records = await listCoverageRecords(
+    db,
+    scope,
+    links.value.map((row) => row.sourceId),
+  )
+  // A source archived between the two reads drops out of both.
+  const ids = new Set(records.map((row) => row.id))
+
+  return { kind: 'ok', value: { links: links.value.filter((row) => ids.has(row.sourceId)), records } }
 }
 
 /** The Framework itself, reached through the caller's scope, or why its coverage is refused. */
@@ -306,56 +323,49 @@ async function forFramework(
     return entity
   }
 
-  const partOf = await boundedLinks(
-    (limit) => listLinksInto(db, scope, [framework.value], { kind: PART_OF_LINK_KIND, sourceType: OBLIGATION_RECORD_TYPE }, limit),
-    COVERAGE_OBLIGATIONS_MAX,
-    'obligations',
-  )
+  const { limits } = dependencies
+  const partOfLink = { kind: PART_OF_LINK_KIND, sourceType: OBLIGATION_RECORD_TYPE }
+  const addressesLink = { kind: ADDRESSES_LINK_KIND, sourceType: CONTROL_RECORD_TYPE }
+  const obligations = await readableSources(db, scope, [framework.value], partOfLink, { max: limits.obligations, what: 'obligations' })
 
-  if (partOf.kind === 'refused') {
-    return partOf
+  if (obligations.kind === 'refused') {
+    return obligations
   }
 
-  const obligations = await sourcesOf(db, scope, partOf.value)
-  const addresses = await boundedLinks(
-    (limit) => listLinksInto(db, scope, obligations.visible, { kind: ADDRESSES_LINK_KIND, sourceType: CONTROL_RECORD_TYPE }, limit),
-    COVERAGE_CONTROL_LINKS_MAX,
-    'links from controls',
-  )
+  const controls = await readableSources(db, scope, obligations.value.records, addressesLink, { max: limits.controlLinks, what: 'links from controls' })
 
-  if (addresses.kind === 'refused') {
-    return addresses
+  if (controls.kind === 'refused') {
+    return controls
   }
 
-  const controls = await sourcesOf(db, scope, addresses.value)
-  const supports = await boundedLinks(
-    (limit) => listLinksInto(db, scope, controls.visible, { kind: SUPPORTS_LINK_KIND, sourceType: EVIDENCE_RECORD_TYPE }, limit),
-    COVERAGE_EVIDENCE_LINKS_MAX,
-    'links from evidence',
+  // Restricted evidence is never read and never counts, so only readable evidence is read.
+  const evidence = await readableSources(
+    db,
+    scope,
+    controls.value.records,
+    { kind: SUPPORTS_LINK_KIND, sourceType: EVIDENCE_RECORD_TYPE },
+    { max: limits.evidenceLinks, what: 'links from evidence' },
   )
 
-  if (supports.kind === 'refused') {
-    return supports
+  if (evidence.kind === 'refused') {
+    return evidence
   }
 
-  // Restricted evidence is never read and never counts, so only the visible evidence matters.
-  const evidence = await sourcesOf(db, scope, supports.value)
-  const visibleIds = (rows: readonly RecordRow[]) => new Set(rows.map((row) => row.id))
-  const controlIds = visibleIds(controls.visible)
-  const evidenceIds = visibleIds(evidence.visible)
+  const restrictedObligations = await countRestrictedLinksInto(db, scope, [framework.value], partOfLink)
+  const restrictedControls = await countRestrictedLinksInto(db, scope, obligations.value.records, addressesLink)
 
   const coverage = computeCoverage({
     contractingEntity: entity.value.chosen.key,
     asAt: parsed.data.asAt ?? calendarDate(dependencies.now()),
-    obligations: obligations.visible.map((row) => obligationInput(row, controls.restrictedByTarget.get(row.id) ?? 0)),
-    controls: controls.visible.map(controlInput),
-    evidence: evidence.visible.map(evidenceInput),
-    addresses: addresses.value.filter((link) => controlIds.has(link.sourceId)).map((link) => ({ controlId: link.sourceId, obligationId: link.targetId })),
-    supports: supports.value.filter((link) => evidenceIds.has(link.sourceId)).map((link) => ({ evidenceId: link.sourceId, controlId: link.targetId })),
-    restrictedObligations: obligations.restrictedByTarget.get(framework.value.id) ?? 0,
+    obligations: obligations.value.records.map((row) => obligationInput(row, restrictedControls.get(row.id) ?? 0)),
+    controls: controls.value.records.map(controlInput),
+    evidence: evidence.value.records.map(evidenceInput),
+    addresses: controls.value.links.map((link) => ({ controlId: link.sourceId, obligationId: link.targetId })),
+    supports: evidence.value.links.map((link) => ({ evidenceId: link.sourceId, controlId: link.targetId })),
+    restrictedObligations: restrictedObligations.get(framework.value.id) ?? 0,
   })
 
-  const workspaceIds = new Set([framework.value, ...obligations.visible, ...controls.visible, ...evidence.visible].map((row) => row.workspaceId))
+  const workspaceIds = new Set([framework.value, ...obligations.value.records, ...controls.value.records, ...evidence.value.records].map((row) => row.workspaceId))
 
   return {
     kind: 'ok',

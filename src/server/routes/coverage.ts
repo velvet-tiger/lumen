@@ -2,6 +2,7 @@ import type { Context } from 'hono'
 import { Hono } from 'hono'
 import { z } from 'zod'
 
+import { CONTRACTING_ENTITY_KEY_MAX_CHARACTERS } from '../db/schema/contractingEntities.ts'
 import type { Coverage, ObligationCoverage } from '../compliance/coverage.ts'
 import type { RecordIssue } from '../records/recordRules.ts'
 import type { CoverageRefusal, CoverageService, FrameworkCoverage } from '../services/coverage.ts'
@@ -49,7 +50,8 @@ export const COVERAGE_ROUTE_ERRORS = ['invalid_request'] as const
 
 const querySchema = z
   .object({
-    contractingEntity: z.string().min(1).max(100).optional(),
+    // The service checks the key's shape and refuses a bad one as `invalid_input`.
+    contractingEntity: z.string().min(1).max(CONTRACTING_ENTITY_KEY_MAX_CHARACTERS).optional(),
     asAt: z.string().min(1).max(20).optional(),
   })
   .strict()

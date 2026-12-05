@@ -1,6 +1,6 @@
 import { CONTROL_IN_PLACE_STATUS, CONTROL_NEEDS_WORK_STATUS, CONTROL_RETIRED_STATUS, CONTROL_WARN_BEFORE_DAYS_DEFAULT } from '../records/controlType.ts'
 import { EVIDENCE_CURRENT_STATUS } from '../records/evidenceType.ts'
-import { OBLIGATION_NOT_APPLICABLE_STATUS } from '../records/obligationType.ts'
+import { OBLIGATION_APPLIES_STATUS, OBLIGATION_NOT_APPLICABLE_STATUS } from '../records/obligationType.ts'
 import { addMonths } from '../records/reviewDate.ts'
 
 /**
@@ -257,7 +257,7 @@ function applicabilityState(obligation: CoverageObligationInput, contractingEnti
     return 'not_for_entity'
   }
 
-  return obligation.status === 'applies' ? null : 'under_assessment'
+  return obligation.status === OBLIGATION_APPLIES_STATUS ? null : 'under_assessment'
 }
 
 interface ControlEvidenceIndex {

@@ -18,9 +18,9 @@ const complianceRail: ServedSections = {
   ...testRail,
   sections: [
     ...testRail.sections.slice(0, 4),
-    { slug: 'frameworks', label: 'Frameworks', icon: 'book-open', shows: { kind: 'records', recordType: 'framework', homeWorkspace: null } },
-    { slug: 'obligations', label: 'Obligations', icon: 'folder-kanban', shows: { kind: 'records', recordType: 'obligation', homeWorkspace: null } },
-    { slug: 'controls', label: 'Controls', icon: 'settings', shows: { kind: 'records', recordType: 'control', homeWorkspace: null } },
+    { slug: 'frameworks', label: 'Frameworks', icon: 'scale', shows: { kind: 'records', recordType: 'framework', homeWorkspace: null } },
+    { slug: 'obligations', label: 'Obligations', icon: 'list-checks', shows: { kind: 'records', recordType: 'obligation', homeWorkspace: null } },
+    { slug: 'controls', label: 'Controls', icon: 'shield-check', shows: { kind: 'records', recordType: 'control', homeWorkspace: null } },
     ...testRail.sections.slice(4),
   ],
 }
@@ -134,6 +134,7 @@ describe('the Coverage link (VEL-567)', () => {
       name: 'framework',
       statuses: ['considering', 'in_scope', 'retired'],
       reviewIntervalMonths: 12,
+      reviewIntervalField: null,
       hasClassification: false,
       fixedClassification: null,
       ownerRequired: true,
@@ -174,15 +175,33 @@ describe('the Coverage link (VEL-567)', () => {
     tags: [],
   }
 
-  it('shows on a Framework, to a viewer too, and opens its coverage view', async () => {
-    const api = stubApi({
+  function detailHandlers(record: Record<string, unknown>): Record<string, ApiHandler> {
+    return {
       'GET /v1/record-types/framework': () => Response.json(frameworkType),
       'GET /v1/owner-candidates': () => Response.json({ candidates: [] }),
-      'GET /v1/workspaces/alpha/records/f-1': () => Response.json({ record: framework }),
+      'GET /v1/workspaces/alpha/records/f-1': () => Response.json({ record }),
       'GET /v1/workspaces/alpha/records/f-1/links': () => Response.json({ outgoing: [], incoming: [], truncated: false }),
       'GET /v1/workspaces/alpha/records/f-1/revisions': () => Response.json({ revisions: [], nextCursor: null, hiddenCount: 0 }),
       'GET /v1/workspaces/alpha/records/f-1/link-changes': () => Response.json({ changes: [], nextCursor: null }),
       'GET /v1/workspaces/alpha/records/f-1/attachments': () => Response.json({ attachments: [], truncated: false, maxBytes: 26_214_400 }),
+    }
+  }
+
+  it('is not on a retired or an archived Framework, which have no coverage', async () => {
+    for (const record of [{ ...framework, status: 'retired' }, { ...framework, archivedAt: '2026-12-01T00:00:00.000Z' }]) {
+      stubApi(detailHandlers(record))
+      const { unmount } = render('/w/alpha/frameworks/f-1')
+
+      await screen.findByText('Kind')
+      expect(screen.queryByRole('link', { name: 'Coverage' })).not.toBeInTheDocument()
+      unmount()
+      vi.unstubAllGlobals()
+    }
+  })
+
+  it('shows on a Framework, to a viewer too, and opens its coverage view', async () => {
+    const api = stubApi({
+      ...detailHandlers(framework),
       'GET /v1/contracting-entities': () => Response.json({ contractingEntities: [entity('literad', 'Literad')] }),
       [`GET ${COVERAGE_PATH}`]: () => Response.json(coverageAnswer()),
     })
@@ -285,6 +304,14 @@ describe('the coverage view (VEL-567)', () => {
     expect(new URLSearchParams(api.sent('GET', COVERAGE_PATH).at(-1)?.query).get('contractingEntity')).toBe('nextrad')
   })
 
+  it('says there is nothing to judge when there are no contracting entities, and asks for no coverage', async () => {
+    const api = coverageApi([])
+    render('/w/alpha/frameworks/f-1/coverage')
+
+    expect(await screen.findByText(/There are no current contracting entities/u)).toBeInTheDocument()
+    expect(api.sent('GET', COVERAGE_PATH)).toEqual([])
+  })
+
   it('says why when the route refuses', async () => {
     coverageApi([entity('literad', 'Literad')], () => refusal(409, 'framework_retired'))
     render('/w/alpha/frameworks/f-1/coverage')
@@ -309,9 +336,11 @@ describe('the coverage view (VEL-567)', () => {
       throw new Error('No CSV was made.')
     }
 
+    // Blob.text() drops a byte order mark, so the bytes are checked.
+    expect([...new Uint8Array(await blob.arrayBuffer()).slice(0, 3)]).toEqual([0xef, 0xbb, 0xbf])
     const lines = (await blob.text()).split('\r\n')
     expect(lines[0]).toMatch(/^Group,Reference,Obligation,State,/u)
-    expect(lines).toContain('Annex A.5,A.5.9,Keep an asset list,Met,Yes,,0,Asset register,in_place,Q3 review,2026-10-01,2027-10-01,,')
+    expect(lines).toContain('Annex A.5,A.5.9,Keep an asset list,Met,Yes,,0,Asset register,In place,Q3 review,2026-10-01,2027-10-01,,')
     expect(lines).toContain('Annex A.5,A.5.10,Use assets acceptably,Cannot confirm,No,,1,,,,,,,')
   })
 })

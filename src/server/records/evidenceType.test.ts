@@ -45,11 +45,16 @@ describe('the Evidence type', () => {
     expect(issuesOf({ ...minimal, periodStart: '2026-07-01', periodEnd: '2026-07-01' })).toBe('valid')
   })
 
-  it('refuses a collection date after today (decision 129)', () => {
-    expect(recordCheckIssues(EVIDENCE_TYPE, { status: 'current', fields: { collectedOn: '2026-12-07', expiresOn: '2027-01-01' } }, '2026-12-06')).toEqual([
-      { path: 'fields.collectedOn', message: 'The collection date cannot be in the future' },
-    ])
-    expect(recordCheckIssues(EVIDENCE_TYPE, { status: 'current', fields: { collectedOn: '2026-12-06', expiresOn: '2027-01-01' } }, '2026-12-06')).toEqual([])
+  it('refuses a collection date after today (decision 129), with one day of slack for time zones ahead of UTC', () => {
+    const issues = (collectedOn: string, today: string) => recordCheckIssues(EVIDENCE_TYPE, { status: 'current', fields: { collectedOn, expiresOn: '2027-12-31' } }, today)
+
+    expect(issues('2026-12-08', '2026-12-06')).toEqual([{ path: 'fields.collectedOn', message: 'The collection date cannot be in the future' }])
+    expect(issues('2026-12-06', '2026-12-06')).toEqual([])
+    // At 09:00 in Sydney on 7 December it is still 6 December in UTC.
+    expect(issues('2026-12-07', '2026-12-06')).toEqual([])
+    // Across a month and a year end.
+    expect(issues('2027-01-01', '2026-12-31')).toEqual([])
+    expect(issues('2027-01-02', '2026-12-31')).toHaveLength(1)
   })
 
   it('opens soonest expiry first, shows both dates, hides superseded evidence, and links to Controls and sources', () => {

@@ -1,4 +1,5 @@
 import type { CoverageControl, CoverageObligation, FrameworkCoverage } from '../api/coverageApi.ts'
+import { statusLabel } from '../records/recordLabels.ts'
 import { COVERAGE_STATE_LABELS } from './coverageLabels.ts'
 
 /**
@@ -55,7 +56,7 @@ function obligationCells(group: string | null, obligation: CoverageObligation): 
 }
 
 function controlRows(control: CoverageControl): readonly (readonly string[])[] {
-  const head = [control.title, control.status]
+  const head = [control.title, statusLabel(control.status)]
 
   if (control.evidence.length === 0) {
     return [[...head, '', '', '', '', '']]
@@ -74,11 +75,14 @@ function obligationRows(group: string | null, obligation: CoverageObligation): r
   return obligation.controls.flatMap((control) => controlRows(control).map((row) => [...cells, ...row]))
 }
 
-/** The whole CSV, lines ending CRLF as RFC 4180 asks. Pure. */
+/** Tells a spreadsheet such as Excel the file is UTF-8, so a title such as "Māori data" opens as written. */
+const UTF8_BYTE_ORDER_MARK = '\uFEFF'
+
+/** The whole CSV: a byte order mark, then lines ending CRLF as RFC 4180 asks. Pure. */
 export function coverageCsv(value: FrameworkCoverage): string {
   const rows = [HEADER, ...value.coverage.groups.flatMap((group) => group.obligations.flatMap((obligation) => obligationRows(group.name, obligation)))]
 
-  return rows.map((row) => row.map(csvCell).join(',')).join('\r\n') + '\r\n'
+  return UTF8_BYTE_ORDER_MARK + rows.map((row) => row.map(csvCell).join(',')).join('\r\n') + '\r\n'
 }
 
 /** A file name for the download, from the framework, the contracting entity and the date. Pure. */

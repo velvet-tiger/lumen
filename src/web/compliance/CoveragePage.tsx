@@ -68,6 +68,8 @@ export function CoveragePage({ workspace, section, frameworkId }: CoverageProps)
       </div>
       {entities.state.kind !== 'loaded' ? (
         <EntitiesStatus state={entities.state} />
+      ) : entities.state.value.length === 0 ? (
+        <p className="text-ink-muted">There are no current contracting entities, so there is nothing to judge coverage for. A platform admin adds them on the admin page.</p>
       ) : (
         <CoverageBody
           workspace={workspace}

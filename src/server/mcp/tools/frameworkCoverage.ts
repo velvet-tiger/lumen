@@ -1,5 +1,6 @@
 import { z } from 'zod'
 
+import { CONTRACTING_ENTITY_KEY_MAX_CHARACTERS } from '../../db/schema/contractingEntities.ts'
 import { COVERAGE_STATES } from '../../compliance/coverage.ts'
 import type { ObligationCoverage } from '../../compliance/coverage.ts'
 import type { RecordIssue } from '../../records/recordRules.ts'
@@ -99,7 +100,7 @@ export function frameworkCoverageTool(coverage: Pick<CoverageService, 'forFramew
       contracting_entity: z
         .string()
         .min(1)
-        .max(100)
+        .max(CONTRACTING_ENTITY_KEY_MAX_CHARACTERS)
         .optional()
         .describe('A contracting entity’s key, from contracting_entities_list. May be left out when there is only one.'),
       as_at: z

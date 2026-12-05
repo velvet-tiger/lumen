@@ -324,8 +324,10 @@ This instance:
 
 VEL-567 built the engine additions, the four types and the coverage view. The rules are in `src/server/compliance/coverage.ts` and the screen in `src/web/compliance/`. These points differ from, or add to, the design above:
 
-- §7.5 expected no new routes. The view has its own read, `GET /v1/workspaces/:slug/records/:id/coverage`, and the `framework_coverage` MCP tool, so the UI and agents share one answer.
+- The issue text expected no new routes; §7.5 records why the view needs one. It is `GET /v1/workspaces/:slug/records/:id/coverage`, with the `framework_coverage` MCP tool over the same service.
 - An obligation of the framework that the reader cannot reach is counted on the framework, and it stops "Ready".
-- A restricted control counts towards "Cannot confirm" even when it is archived. A restricted reference carries no archive state.
+- Archived records never count, restricted ones included: the read leaves out an archived source in SQL, and only its count reaches the caller.
+- The read bounds count only links from records the caller can read. Restricted references are counted per obligation, so another workspace cannot push a framework past a bound.
+- Evidence may carry a collection date one day after the UTC date. Lumen has no time zone setting, and Australia is ahead of UTC.
 - A visible control that addresses the obligation but is not relevant, with no restricted control, gives "Gap".
 - An archived Framework, like a retired one, has no coverage view.

@@ -438,6 +438,20 @@ export function farEndNotHiddenInScope(scope: WorkspaceScope): SQL {
 }
 
 /**
+ * For a far end read under the exceptions above: only a record in a
+ * workspace the caller cannot reach, which shows as a restricted reference.
+ * A record hidden in a workspace they reach, such as a draft a viewer cannot
+ * see, is left out too, as `farEndNotHiddenInScope` does, so its existence is
+ * never told (ADR-0011). Lets the coverage view count restricted references
+ * apart from the records it reads (VEL-567).
+ */
+export function farEndOutsideScope(scope: WorkspaceScope): SQL {
+  const reachable = scope.workspaces.map((candidate) => candidate.id)
+
+  return reachable.length === 0 ? sql`true` : not(inArray(record.workspaceId, reachable))
+}
+
+/**
  * For a link change's far end, joined with a left join so a far end that no
  * longer exists comes back with a null id (VEL-581). Leaves out a far end
  * hidden in the caller's own workspace, as `farEndNotHiddenInScope` does.

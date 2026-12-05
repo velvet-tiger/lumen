@@ -36,7 +36,7 @@ import type { PlatformAdminService } from '../services/platformAdmin.ts'
 import type { KelpieConnectionService } from '../services/kelpieConnections.ts'
 import { createHandbookService } from '../services/handbook.ts'
 import type { HandbookService } from '../services/handbook.ts'
-import { createCoverageService } from '../services/coverage.ts'
+import { COVERAGE_LIMITS, createCoverageService } from '../services/coverage.ts'
 import type { CoverageService } from '../services/coverage.ts'
 import { createLinkService } from '../services/links.ts'
 import type { LinkService } from '../services/links.ts'
@@ -274,7 +274,7 @@ export function createTestApp(
     recordTypes,
     search: createSearchService({ db, registry: recordTypes, index: postgresSearchIndex(db), records }),
     links: createLinkService({ db, registry: recordTypes, logger, now: linkClock }),
-    coverage: createCoverageService({ db, registry: recordTypes, now: () => new Date() }),
+    coverage: createCoverageService({ db, registry: recordTypes, now: () => new Date(), limits: COVERAGE_LIMITS }),
     apiKeys: createApiKeyService({ db, auth, access: testSessionAccess(db, config), now: () => new Date() }),
     oauthConnections: testOAuthConnectionService(db, config, auth),
     tags: createTagService({ db, registry: recordTypes, logger, now: () => new Date() }),

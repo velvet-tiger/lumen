@@ -38,6 +38,7 @@ const pageType = {
     name: 'page',
     statuses: ['draft', 'published'],
     reviewIntervalMonths: 12,
+    reviewIntervalField: null,
     hasClassification: true,
     fixedClassification: null,
     ownerRequired: true,

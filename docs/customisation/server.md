@@ -39,7 +39,7 @@ The rail's check, `parseInstanceSections`, applies these rules to `instanceSecti
 
 - A section's slug is a workspace slug of at most 100 characters. It is not `new`, which is reserved. No slug appears twice.
 - A section's label is a visible name of at most 40 characters.
-- A section's icon is one of `book-open`, `boxes`, `folder-kanban`, `server`, `users`, `search` or `settings`.
+- A section's icon is one of `book-open`, `boxes`, `folder-kanban`, `server`, `users`, `search`, `settings`, `scale`, `list-checks`, `shield-check` or `file-check`.
 - A section's `shows` is `records` with a `recordType`, `search` or `settings`.
 - A `records` section names a record type the instance registers. No type appears in two sections.
 - Exactly one section shows `settings`, where members and invitations are managed. At most one shows `search`.

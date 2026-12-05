@@ -9,6 +9,14 @@ export const CONTROL_TYPE_NAME = 'control'
 
 export const COVERAGE_SEGMENT = 'coverage'
 
+/** A retired Framework has no coverage view (compliance design §7). */
+export const FRAMEWORK_RETIRED_STATUS = 'retired'
+
+/** Whether a record has a coverage view: a Framework that is neither archived nor retired. Pure. */
+export function hasCoverage(record: { readonly type: string; readonly status: string; readonly archivedAt: string | null }): boolean {
+  return record.type === FRAMEWORK_TYPE_NAME && record.status !== FRAMEWORK_RETIRED_STATUS && record.archivedAt === null
+}
+
 /** The coverage view of one Framework, under the section that lists it. */
 export function coveragePath(workspaceSlug: string, sectionSlug: string, frameworkId: string): string {
   return `${recordPath(workspaceSlug, sectionSlug, frameworkId)}/${COVERAGE_SEGMENT}`

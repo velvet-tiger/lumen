@@ -2,6 +2,7 @@ import { z } from 'zod'
 
 import { CONTROL_RECORD_TYPE } from './controlType.ts'
 import { fieldSort } from './recordSorts.ts'
+import { addDays } from './reviewDate.ts'
 import type { RecordIssue } from './recordRules.ts'
 import type { RecordTypeDefinition, RecordUnderCheck } from './recordTypes.ts'
 import { storableDateSchema } from './textRules.ts'
@@ -37,6 +38,9 @@ export const EVIDENCE_EXPIRES_ON_FIELD = 'expiresOn'
 
 const ADDRESS_MAX_CHARACTERS = 2_000
 
+/** How far past the UTC date a collection date may be: one day, for time zones ahead of UTC. */
+const COLLECTED_ON_SLACK_DAYS = 1
+
 const evidenceFieldsSchema = z
   .object({
     kind: z.enum(EVIDENCE_KINDS).optional().meta({ title: 'Kind' }),
@@ -61,11 +65,16 @@ const evidenceFieldsSchema = z
     }
   })
 
-/** Evidence cannot have been collected after today. Pure. */
+/**
+ * Evidence cannot have been collected after today. `today` is the UTC date,
+ * and Lumen has no time zone setting, so a person east of UTC is a day ahead
+ * of it for part of each day. One day of slack lets them record today's
+ * evidence in their morning. Pure.
+ */
 function evidenceIssues(record: RecordUnderCheck, today: string): readonly RecordIssue[] {
   const collectedOn = record.fields[EVIDENCE_COLLECTED_ON_FIELD]
 
-  if (typeof collectedOn === 'string' && collectedOn > today) {
+  if (typeof collectedOn === 'string' && collectedOn > addDays(today, COLLECTED_ON_SLACK_DAYS)) {
     return [{ path: `fields.${EVIDENCE_COLLECTED_ON_FIELD}`, message: 'The collection date cannot be in the future' }]
   }
 

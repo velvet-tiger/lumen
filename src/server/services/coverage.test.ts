@@ -13,8 +13,8 @@ import type { AccountRecordCaller } from '../testing/records.ts'
 import { addMembership, createTestWorkspace, ensureDirectoryWorkspace } from '../testing/workspaces.ts'
 import type { TestWorkspace } from '../testing/workspaces.ts'
 import type { WorkspaceRole } from '../workspaceRole.ts'
-import { createCoverageService } from './coverage.ts'
-import type { CoverageService, FrameworkCoverage } from './coverage.ts'
+import { COVERAGE_LIMITS, createCoverageService } from './coverage.ts'
+import type { CoverageLimits, CoverageService, FrameworkCoverage } from './coverage.ts'
 import { createLinkService } from './links.ts'
 import type { LinkService } from './links.ts'
 import { createRecordService } from './records.ts'
@@ -59,8 +59,8 @@ function links(): LinkService {
   return createLinkService({ db: database.db, registry: RECORD_TYPES, logger: silentLogger, now: () => new Date() })
 }
 
-function coverage(): CoverageService {
-  return createCoverageService({ db: database.db, registry: RECORD_TYPES, now: () => new Date(`${AS_AT}T10:00:00Z`) })
+function coverage(limits: CoverageLimits = COVERAGE_LIMITS): CoverageService {
+  return createCoverageService({ db: database.db, registry: RECORD_TYPES, now: () => new Date(`${AS_AT}T10:00:00Z`), limits })
 }
 
 async function member(workspace: TestWorkspace, label: string, role: WorkspaceRole): Promise<AccountRecordCaller> {
@@ -215,6 +215,15 @@ describe('the coverage of a framework', () => {
     expect(rows(okValue(await coverage().forFramework(w.editor, w.compliance.slug, r.f.id, { contractingEntity: TEST_CONTRACTING_ENTITY })))).toEqual([['A.5.10', 'no_evidence', 0]])
   })
 
+  it('never counts an archived control the caller cannot reach', async () => {
+    const w = await world('cov-archived-restricted')
+    const r = await framework(w)
+
+    okValue(await records().archive(w.hiddenEditor, w.hidden.slug, r.hiddenControl.id, { expectedRevision: 1 }))
+
+    expect(rows(okValue(await coverage().forFramework(w.editor, w.compliance.slug, r.f.id, { contractingEntity: TEST_CONTRACTING_ENTITY })))[0]).toEqual(['A.5.9', 'gap', 0])
+  })
+
   it('lists an obligation under each framework it is part of', async () => {
     const w = await world('cov-two')
     const r = await framework(w)
@@ -263,6 +272,44 @@ describe('refusing a coverage', () => {
     expect(await coverage().forFramework(w.editor, w.compliance.slug, r.f.id, { contractingEntity: 'no_such_entity' })).toMatchObject({ refusal: 'unknown_contracting_entity' })
     expect(await coverage().forFramework(w.editor, w.compliance.slug, r.f.id, { contractingEntity: GONE_ENTITY })).toMatchObject({ refusal: 'unknown_contracting_entity' })
     expect(await coverage().forFramework(w.editor, w.compliance.slug, r.f.id)).toMatchObject({ refusal: 'contracting_entity_required' })
+  })
+
+  it('refuses a malformed contracting entity key, such as one holding NUL, as invalid input', async () => {
+    const w = await world('cov-refuse-key')
+    const r = await framework(w)
+
+    for (const key of ['a\u0000b', 'Upper', '', 'x'.repeat(101)]) {
+      const outcome = await coverage().forFramework(w.editor, w.compliance.slug, r.f.id, { contractingEntity: key })
+
+      expect(outcome).toMatchObject({ refusal: 'invalid_input' })
+      expect(outcome.kind === 'refused' ? outcome.issues.map((issue) => issue.path) : []).toContain('contractingEntity')
+    }
+  })
+
+  it('reads up to each bound and refuses one more as too large', async () => {
+    const w = await world('cov-refuse-large')
+    const r = await framework(w)
+    const ask = (limits: CoverageLimits) => coverage(limits).forFramework(w.editor, w.compliance.slug, r.f.id, { contractingEntity: TEST_CONTRACTING_ENTITY })
+
+    // Two obligations, one readable "Addresses" link (the other is from a restricted control) and one "Supports" link.
+    expect((await ask({ obligations: 2, controlLinks: 1, evidenceLinks: 1 })).kind).toBe('ok')
+    expect(await ask({ obligations: 1, controlLinks: 1, evidenceLinks: 1 })).toMatchObject({ refusal: 'too_large' })
+    expect(await ask({ obligations: 2, controlLinks: 0, evidenceLinks: 1 })).toMatchObject({ refusal: 'too_large' })
+    expect(await ask({ obligations: 2, controlLinks: 1, evidenceLinks: 0 })).toMatchObject({ refusal: 'too_large' })
+  })
+
+  it('counts restricted references apart from the bounds, so another workspace cannot push a framework past one', async () => {
+    const w = await world('cov-refuse-flood')
+    const r = await framework(w)
+
+    for (const title of ['Hidden two', 'Hidden three']) {
+      const control = await create(w.hiddenEditor, w.hidden, input(w, 'control', title, 'in_place', { appliesTo: [TEST_CONTRACTING_ENTITY] }))
+      await link(w.hiddenEditor, w.hidden, control.id, 'addresses', r.early.id)
+    }
+
+    const value = okValue(await coverage({ obligations: 2, controlLinks: 1, evidenceLinks: 1 }).forFramework(w.editor, w.compliance.slug, r.f.id, { contractingEntity: TEST_CONTRACTING_ENTITY }))
+
+    expect(rows(value)[0]).toEqual(['A.5.9', 'cannot_confirm', 3])
   })
 
   it('refuses a malformed as-at date', async () => {

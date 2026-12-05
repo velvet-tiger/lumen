@@ -13,11 +13,13 @@ import { CONTRACTING_ENTITY_PICKER } from './fieldWidgets.ts'
 /** More than any real company has. It stops a runaway write. */
 const CONTRACTING_ENTITIES_PER_FIELD_MAX = 50
 
-const keySchema = z
+/** One contracting entity's key, such as a reader names in a query. Checks the shape only. */
+export const contractingEntityKeySchema = z
   .string()
   .max(CONTRACTING_ENTITY_KEY_MAX_CHARACTERS)
   .regex(new RegExp(CONTRACTING_ENTITY_KEY_PATTERN, 'u'), { message: 'Choose a contracting entity from the list' })
-  .meta(CONTRACTING_ENTITY_PICKER)
+
+const keySchema = contractingEntityKeySchema.meta(CONTRACTING_ENTITY_PICKER)
 
 /** A required list of contracting entity keys, with the field's title and help text. */
 export function contractingEntityKeysSchema(meta: { readonly title: string; readonly description: string }) {

@@ -272,6 +272,7 @@ describe('the search results page (VEL-538)', () => {
             name: 'vendor',
             statuses: ['active', 'ended'],
             reviewIntervalMonths: 12,
+            reviewIntervalField: null,
             hasClassification: true,
             fixedClassification: null,
             ownerRequired: true,

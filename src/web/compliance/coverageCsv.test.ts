@@ -82,9 +82,16 @@ describe('csvCell', () => {
 })
 
 describe('coverageCsv', () => {
+  it('starts with a UTF-8 byte order mark, so a spreadsheet keeps non-ASCII titles', () => {
+    const csv = coverageCsv(coverage([{ name: 'Tikanga Māori', obligations: [obligation({ title: 'Kaitiakitanga – data' })] }]))
+
+    expect(csv.charCodeAt(0)).toBe(0xfeff)
+    expect(csv).toContain('Tikanga Māori,A.5.9,Kaitiakitanga – data,')
+  })
+
   it('writes the header and one row for an obligation with no control, ending each line with CRLF', () => {
     expect(coverageCsv(coverage([{ name: 'Annex A.5', obligations: [obligation()] }]))).toBe(
-      `${HEADER}\r\nAnnex A.5,A.5.9,Keep an asset list,Gap,No,,0,,,,,,,\r\n`,
+      `\uFEFF${HEADER}\r\nAnnex A.5,A.5.9,Keep an asset list,Gap,No,,0,,,,,,,\r\n`,
     )
   })
 
@@ -103,13 +110,13 @@ describe('coverageCsv', () => {
         control({ id: 'c-2', title: 'Old spreadsheet', status: 'needs_work' }),
       ],
     })
-    const lines = coverageCsv(coverage([{ name: null, obligations: [met] }])).split('\r\n')
+    const lines = coverageCsv(coverage([{ name: null, obligations: [met] }])).slice(1).split('\r\n')
 
     expect(lines).toEqual([
       HEADER,
-      ',A.5.9,Keep an asset list,Met,Yes,,2,Asset register,in_place,Q3 review,2026-10-01,2027-10-01,2026-07-01,2026-09-30',
-      ',A.5.9,Keep an asset list,Met,Yes,,2,Asset register,in_place,Export,2026-11-01,2027-11-01,,',
-      ',A.5.9,Keep an asset list,Met,Yes,,2,Old spreadsheet,needs_work,,,,,',
+      ',A.5.9,Keep an asset list,Met,Yes,,2,Asset register,In place,Q3 review,2026-10-01,2027-10-01,2026-07-01,2026-09-30',
+      ',A.5.9,Keep an asset list,Met,Yes,,2,Asset register,In place,Export,2026-11-01,2027-11-01,,',
+      ',A.5.9,Keep an asset list,Met,Yes,,2,Old spreadsheet,Needs work,,,,,',
       '',
     ])
   })

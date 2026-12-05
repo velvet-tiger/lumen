@@ -199,6 +199,11 @@ describe('GET a framework’s coverage', () => {
     expect(unknown.status).toBe(422)
     expect(await unknown.json()).toMatchObject({ error: 'unknown_contracting_entity' })
 
+    // A NUL would reach Postgres and fail there, so the service refuses the key's shape first.
+    const nul = await get(path('?contractingEntity=a%00b'), w.editorKey)
+    expect(nul.status).toBe(400)
+    expect(await nul.json()).toMatchObject({ error: 'invalid_input' })
+
     const badDate = await get(path(`${ENTITY_QUERY}&asAt=tomorrow`), w.editorKey)
     expect(badDate.status).toBe(400)
     expect(await badDate.json()).toMatchObject({ error: 'invalid_input' })
