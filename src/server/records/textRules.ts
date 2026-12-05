@@ -171,6 +171,21 @@ export function hasInvisibleCharacter(text: string): boolean {
 
 const LINE_FEED_AND_TAB = /[\n\t]/gu
 
+const INVISIBLE_OR_CONTROL_ALL = new RegExp(INVISIBLE_OR_CONTROL.source, 'gu')
+
+/**
+ * `text` with every character `hasInvisibleCharacter` finds removed. For
+ * text Lumen keeps from an outside system, which it cannot refuse. Pure.
+ */
+export function stripHiddenCharacters(text: string): string {
+  return text.replace(INVISIBLE_OR_CONTROL_ALL, '')
+}
+
+/** As `stripHiddenCharacters`, keeping line feeds and tabs (see `hasHiddenMultilineCharacter`). Pure. */
+export function stripHiddenMultilineCharacters(text: string): string {
+  return text.replace(/[^\n\t]+/gu, (run) => stripHiddenCharacters(run))
+}
+
 /**
  * The same check for a multiline field: a line feed and a tab are kept, and
  * every other character in `hasInvisibleCharacter` is still refused. A

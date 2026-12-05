@@ -7,6 +7,7 @@ import { kelpieConnection } from '../db/schema/index.ts'
 import { KELPIE_FAILURE_MESSAGES } from '../kelpie/kelpieClient.ts'
 import type { KelpieClient, KelpieCollection } from '../kelpie/kelpieClient.ts'
 import type { Logger } from '../logger.ts'
+import { stripHiddenCharacters, stripHiddenMultilineCharacters } from '../records/textRules.ts'
 import {
   EXTERNAL_REF_DISPLAY_NAME_MAX_CHARACTERS,
   EXTERNAL_REF_ID_MAX_CHARACTERS,
@@ -30,6 +31,14 @@ import type { ExternalAddress, ExternalFetchRequest, ExternalFetchResult, Extern
  * The reference's source is the Kelpie workspace the connection last
  * reached. When the connection reaches another Kelpie workspace now, a
  * refresh of an older reference answers `unavailable` rather than `not_found`.
+ * A connection whose Kelpie workspace is not known, such as one whose key
+ * was replaced and not yet checked, answers `unavailable` before the key is
+ * sent anywhere. So every stored reference has a source, and the guard
+ * always applies.
+ *
+ * Kelpie's name and summary are cleaned before they are kept: control,
+ * format and other invisible characters are removed, so a NUL cannot fail
+ * the write and a text-direction override cannot reach a page.
  */
 
 export const KELPIE_PROVIDER_NAME = 'kelpie'
@@ -59,6 +68,8 @@ const KELPIE_ID_PATTERN = new RegExp(`^[A-Za-z0-9_-]{1,${EXTERNAL_REF_ID_MAX_CHA
 /** Why a fetch could not use the connection, besides Kelpie's own failures. */
 const SOURCE_CHANGED = 'source_changed'
 const SOURCE_CHANGED_MESSAGE = 'The workspace’s Kelpie connection now reaches another Kelpie workspace, so Lumen cannot check this reference.'
+const NOT_CHECKED = 'not_checked'
+const NOT_CHECKED_MESSAGE = 'Lumen does not know which Kelpie workspace this connection reaches. An owner can test the connection in Settings, then try again.'
 
 export interface KelpieProviderDependencies {
   readonly db: DatabaseExecutor
@@ -152,7 +163,13 @@ async function fetchKelpieRecord(dependencies: KelpieProviderDependencies, reque
     return { kind: 'not_connected' }
   }
 
-  if (request.expectedSource !== null && connection.kelpieWorkspaceId !== null && connection.kelpieWorkspaceId !== request.expectedSource) {
+  if (connection.kelpieWorkspaceId === null) {
+    return { kind: 'unavailable', reason: NOT_CHECKED, message: NOT_CHECKED_MESSAGE }
+  }
+
+  const source = connection.kelpieWorkspaceId
+
+  if (request.expectedSource !== null && source !== request.expectedSource) {
     return { kind: 'unavailable', reason: SOURCE_CHANGED, message: SOURCE_CHANGED_MESSAGE }
   }
 
@@ -179,14 +196,40 @@ async function fetchKelpieRecord(dependencies: KelpieProviderDependencies, reque
     case 'failing':
       return { kind: 'unavailable', reason: read.failure, message: KELPIE_FAILURE_MESSAGES[read.failure] }
     case 'found':
-      return {
-        kind: 'found',
-        snapshot: {
-          displayName: truncateText(read.record.name, EXTERNAL_REF_DISPLAY_NAME_MAX_CHARACTERS),
-          summary: read.record.summary === null ? null : truncateText(read.record.summary, EXTERNAL_REF_SUMMARY_MAX_CHARACTERS),
-          url: `${connection.baseUrl}/${collection}/${encodeURIComponent(read.record.id)}`,
-          source: connection.kelpieWorkspaceId,
-        },
-      }
+      return foundSnapshot(read.record, { baseUrl: connection.baseUrl, collection, source })
   }
+}
+
+/** Kelpie's record as a snapshot, with its text cleaned and cut to the stored limits. A name with nothing visible left is an answer Lumen cannot use. Pure. */
+function foundSnapshot(
+  record: { readonly id: string; readonly name: string; readonly summary: string | null },
+  where: { readonly baseUrl: string; readonly collection: KelpieCollection; readonly source: string },
+): ExternalFetchResult {
+  const displayName = truncateText(cleanName(record.name), EXTERNAL_REF_DISPLAY_NAME_MAX_CHARACTERS)
+  const summary = record.summary === null ? '' : truncateText(cleanMultiline(record.summary), EXTERNAL_REF_SUMMARY_MAX_CHARACTERS)
+
+  if (displayName === '') {
+    return { kind: 'unavailable', reason: 'unexpected_answer', message: KELPIE_FAILURE_MESSAGES.unexpected_answer }
+  }
+
+  return {
+    kind: 'found',
+    snapshot: {
+      displayName,
+      summary: summary === '' ? null : summary,
+      url: `${where.baseUrl}/${where.collection}/${encodeURIComponent(record.id)}`,
+      source: where.source,
+    },
+  }
+}
+
+/** A name on one line, with hidden characters removed and spaces collapsed. Pure. */
+function cleanName(text: string): string {
+  // Line breaks and tabs become spaces first, so stripping them does not join two words.
+  return stripHiddenCharacters(text.replace(/\s+/gu, ' ')).replace(/ {2,}/gu, ' ').trim()
+}
+
+/** A summary that may span lines, with hidden characters other than line feeds and tabs removed. Pure. */
+function cleanMultiline(text: string): string {
+  return stripHiddenMultilineCharacters(text.replace(/\r\n?/gu, '\n')).trim()
 }

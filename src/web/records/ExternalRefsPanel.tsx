@@ -53,10 +53,13 @@ export function ExternalRefsPanel({
   const canChange = writable && record.archivedAt === null
 
   /** Shows what a change came to, then reads again what it changed. */
-  const report = (result: ExternalRefResult, done: string, changedRecord: boolean): void => {
+  const report = (result: ExternalRefResult, messages: ResultMessages, changedRecord: boolean): void => {
     switch (result.kind) {
       case 'changed':
-        setNotice({ tone: 'success', text: done })
+        setNotice({ tone: 'success', text: messages.done })
+        break
+      case 'gone':
+        setNotice({ tone: 'error', text: messages.gone })
         break
       case 'stale':
         setNotice({ tone: 'error', text: `${recordRefusalMessage('stale')} The newer version is shown now.` })
@@ -73,12 +76,15 @@ export function ExternalRefsPanel({
     }
   }
 
-  const run = async (action: () => Promise<ExternalRefResult>, done: string, changesRecord: boolean): Promise<void> => {
+  /** Runs a change and reports it. True when it did what was asked. */
+  const run = async (action: () => Promise<ExternalRefResult>, messages: ResultMessages, changesRecord: boolean): Promise<boolean> => {
     try {
       const result = await action()
-      report(result, done, changesRecord && result.kind === 'changed')
+      report(result, messages, changesRecord && result.kind === 'changed')
+      return result.kind === 'changed'
     } catch (error: unknown) {
       setNotice({ tone: 'error', text: messageOf(error) })
+      return false
     }
   }
 
@@ -93,8 +99,14 @@ export function ExternalRefsPanel({
           refs={refs.state.value.refs}
           canRemove={canChange}
           canRefresh={writable}
-          onRemove={(ref) => run(() => removeExternalRef(workspaceSlug, record.id, record.revision, ref.id), `Removed ${ref.displayName}.`, true)}
-          onRefresh={(ref) => run(() => refreshExternalRef(workspaceSlug, record.id, ref.id), `Checked ${ref.displayName} again.`, false)}
+          onRemove={async (ref) => {
+            await run(() => removeExternalRef(workspaceSlug, record.id, record.revision, ref.id), only(`Removed ${ref.displayName}.`), true)
+          }}
+          onRefresh={async (ref) => {
+            const messages = { done: `Checked ${ref.displayName} again.`, gone: `${ref.providerDisplayName} no longer has ${ref.displayName}. The reference stays, marked gone.` }
+
+            await run(() => refreshExternalRef(workspaceSlug, record.id, ref.id), messages, false)
+          }}
         />
       ) : (
         <ReadStatus state={refs.state} what="the external references" />
@@ -102,11 +114,22 @@ export function ExternalRefsPanel({
       {canChange ? (
         <AddRefForm
           declared={declared}
-          onAdd={(draft) => run(() => addExternalRef(workspaceSlug, record.id, record.revision, draft), 'Added the reference.', true)}
+          onAdd={(draft) => run(() => addExternalRef(workspaceSlug, record.id, record.revision, draft), only('Added the reference.'), true)}
         />
       ) : null}
     </section>
   )
+}
+
+/** What to say when a change works, and when a refresh finds the item gone. */
+interface ResultMessages {
+  readonly done: string
+  readonly gone: string
+}
+
+/** Messages for a change that cannot find an item gone: only a refresh asks the outside system about a stored item. */
+function only(done: string): ResultMessages {
+  return { done, gone: done }
 }
 
 interface RefGroup {
@@ -197,7 +220,7 @@ function RefItem({
           {externalRef.goneAt === null ? null : <Badge tone="warning">Gone from {externalRef.providerDisplayName}</Badge>}
         </span>
         {externalRef.summary === null ? null : <span className="text-ink-muted">{externalRef.summary}</span>}
-        <span className="text-ink-muted">Checked {formatTime(externalRef.refreshedAt)}</span>
+        <span className="text-ink-muted">Snapshot from {formatTime(externalRef.refreshedAt)}</span>
         {isOpenableUrl(externalRef.url) ? (
           <a className="text-accent hover:underline" href={externalRef.url} target="_blank" rel="noopener noreferrer">
             Open in {externalRef.providerDisplayName}
@@ -228,7 +251,7 @@ function RefItem({
   )
 }
 
-function AddRefForm({ declared, onAdd }: { readonly declared: Declared; readonly onAdd: (draft: { provider: string; objectType: string; address: string }) => Promise<void> }) {
+function AddRefForm({ declared, onAdd }: { readonly declared: Declared; readonly onAdd: (draft: { provider: string; objectType: string; address: string }) => Promise<boolean> }) {
   const [choice, setChoice] = useState(0)
   const [address, setAddress] = useState('')
   const [busy, setBusy] = useState(false)
@@ -243,8 +266,10 @@ function AddRefForm({ declared, onAdd }: { readonly declared: Declared; readonly
     setBusy(true)
 
     try {
-      await onAdd({ provider: declaration.provider, objectType: declaration.objectType, address: address.trim() })
-      setAddress('')
+      // A refused add keeps what was typed, so a person can fix it.
+      if (await onAdd({ provider: declaration.provider, objectType: declaration.objectType, address: address.trim() })) {
+        setAddress('')
+      }
     } finally {
       setBusy(false)
     }

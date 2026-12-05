@@ -566,6 +566,8 @@ export type RecordExternalRefs = Readonly<z.infer<typeof externalRefsSchema>>
 /** What an add, a removal or a refresh came to. */
 export type ExternalRefResult =
   | { readonly kind: 'changed' }
+  /** A refresh found the item no longer in the outside system. The reference is kept, and marked gone. */
+  | { readonly kind: 'gone' }
   /** Someone else saved the record first. Nothing was changed; this is the record as it is now. */
   | { readonly kind: 'stale'; readonly current: LumenRecord }
   /** `detail` is the outside system's own explanation, when it could not answer. */
@@ -626,9 +628,9 @@ export async function removeExternalRef(workspaceSlug: string, recordId: string,
 
 /** Asks the outside system for the item again. Changes no revision. */
 export async function refreshExternalRef(workspaceSlug: string, recordId: string, refId: string): Promise<ExternalRefResult> {
-  return externalRefResult(
-    await callApiFor({ method: 'POST', url: `${externalRefsPath(workspaceSlug, recordId)}/${encodeURIComponent(refId)}/refresh` }, externalRefRefreshSchema),
-  )
+  const answer = await callApiFor({ method: 'POST', url: `${externalRefsPath(workspaceSlug, recordId)}/${encodeURIComponent(refId)}/refresh` }, externalRefRefreshSchema)
+
+  return answer.kind === 'ok' && answer.value.result === 'gone' ? { kind: 'gone' } : externalRefResult(answer)
 }
 
 /** True for a link the UI may open: http or https only. Pure. */

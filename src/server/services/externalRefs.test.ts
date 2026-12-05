@@ -3,16 +3,22 @@ import { randomUUID } from 'node:crypto'
 import { asc, eq } from 'drizzle-orm'
 import { afterAll, beforeAll, describe, expect, it } from 'vitest'
 
+import { createSecretCipher } from '../crypto/secretCipher.ts'
 import { externalRef, recordRevision } from '../db/schema/index.ts'
+import { createKelpieProvider } from '../externalRefs/kelpieProvider.ts'
+import { createExternalRefProviderRegistry } from '../externalRefs/provider.ts'
+import type { ExternalRefProvider } from '../externalRefs/provider.ts'
 import { createKelpieClient } from '../kelpie/kelpieClient.ts'
 import { EXTERNAL_REFS_PER_RECORD_MAX } from '../records/recordTypes.ts'
 import { auditEntriesIn } from '../testing/audit.ts'
 import { connectTestDatabase } from '../testing/database.ts'
 import type { TestDatabase } from '../testing/database.ts'
-import { FAKE_KELPIE_WORKSPACE, fakeKelpie, testExternalRefService, testKelpieService } from '../testing/kelpie.ts'
+import { FAKE_KELPIE_WORKSPACE, fakeKelpie, testExternalRefService, testKelpieService, TEST_SECRET_ENCRYPTION_KEY } from '../testing/kelpie.ts'
 import type { FakeKelpieOptions } from '../testing/kelpie.ts'
+import { silentLogger } from '../testing/logger.ts'
 import { createRecordTeam, okValue, recordCaller, testNote, testRecordService, testRecordTypes } from '../testing/records.ts'
 import type { RecordTeam } from '../testing/records.ts'
+import { createExternalRefService } from './externalRefs.ts'
 import type { ExternalRefService } from './externalRefs.ts'
 import type { RecordView } from './records.ts'
 
@@ -209,6 +215,31 @@ describe('adding an external reference', () => {
     expect(outcome).toMatchObject({ kind: 'refused', refusal: 'archived' })
   })
 
+  it('refuses every address through a provider that cannot read one, without calling it', async () => {
+    const { team, note } = await connectedWorld('xref-no-parse')
+    const fake = fakeKelpie({ records: KELPIE_RECORDS })
+    const kelpie = createKelpieProvider({
+      db: database.db,
+      cipher: createSecretCipher(TEST_SECRET_ENCRYPTION_KEY),
+      client: createKelpieClient({ fetch: fake.fetch, timeoutMs: 1_000 }),
+      logger: silentLogger,
+    })
+    const withoutParser: ExternalRefProvider = { name: kelpie.name, displayName: kelpie.displayName, objectTypes: kelpie.objectTypes, fetch: kelpie.fetch }
+    const service = createExternalRefService({
+      db: database.db,
+      registry: testRecordTypes,
+      providers: createExternalRefProviderRegistry([withoutParser]),
+      records: testRecordService(database.db),
+      logger: silentLogger,
+      now: () => new Date(),
+    })
+
+    const outcome = await service.add(team.editor, team.workspace.slug, note.id, { expectedRevision: note.revision, provider: 'kelpie', objectType: 'company', address: COMPANY })
+
+    expect(outcome).toMatchObject({ kind: 'refused', refusal: 'invalid_address' })
+    expect(fake.calls).toHaveLength(0)
+  })
+
   it('needs a summary and sources from MCP', async () => {
     const { team, note } = await connectedWorld('xref-mcp')
     const agent = { ...team.editor, surface: 'mcp' as const }
@@ -253,6 +284,19 @@ describe('removing an external reference', () => {
   })
 })
 
+describe('removing an external reference from an archived record', () => {
+  it('refuses, and keeps the reference', async () => {
+    const { team, note } = await connectedWorld('xref-remove-archived')
+    const added = okValue(await serviceWith().add(team.editor, team.workspace.slug, note.id, { expectedRevision: note.revision, provider: 'kelpie', objectType: 'company', address: COMPANY }))
+    const archived = okValue(await testRecordService(database.db).archive(team.editor, team.workspace.slug, note.id, { expectedRevision: added.revision }))
+
+    const outcome = await serviceWith().remove(team.editor, team.workspace.slug, note.id, added.ref.id, { expectedRevision: archived.revision })
+
+    expect(outcome).toMatchObject({ kind: 'refused', refusal: 'archived' })
+    expect(await database.db.select().from(externalRef).where(eq(externalRef.id, added.ref.id))).toHaveLength(1)
+  })
+})
+
 describe('refreshing an external reference', () => {
   it('updates the snapshot with no revision and no audit entry', async () => {
     const { team, note } = await connectedWorld('xref-refresh')
@@ -262,6 +306,8 @@ describe('refreshing an external reference', () => {
     const refreshed = okValue(await serviceWith(renamed).refresh(team.editor, team.workspace.slug, note.id, added.ref.id))
 
     expect(refreshed).toMatchObject({ result: 'refreshed', ref: { displayName: 'Acme Cloud', summary: 'Renamed', goneAt: null } })
+    const [stored] = await database.db.select().from(externalRef).where(eq(externalRef.id, added.ref.id))
+    expect(stored?.source).toBe(FAKE_KELPIE_WORKSPACE.id)
     expect(await revisionsOf(note.id)).toHaveLength(2)
     expect(await refAudit(team.workspace.id)).toHaveLength(1)
   })
@@ -276,6 +322,10 @@ describe('refreshing an external reference', () => {
     expect(gone.ref.goneAt).not.toBeNull()
     expect(gone.ref.displayName).toBe('Acme Hosting')
     expect(await revisionsOf(note.id)).toHaveLength(2)
+
+    const later = testExternalRefService(database.db, testRecordTypes, testRecordService(database.db), clientFor({ records: {} }), () => new Date(Date.now() + 86_400_000))
+    const stillGone = okValue(await later.refresh(team.editor, team.workspace.slug, note.id, added.ref.id))
+    expect(stillGone).toMatchObject({ result: 'gone', ref: { goneAt: gone.ref.goneAt } })
 
     const back = okValue(await serviceWith().refresh(team.editor, team.workspace.slug, note.id, added.ref.id))
     expect(back).toMatchObject({ result: 'refreshed', ref: { goneAt: null } })
@@ -345,5 +395,26 @@ describe('reverting a record with external references', () => {
     const revisions = await revisionsOf(note.id)
     expect(revisions.at(-1)?.revision).toBe(reverted.revision)
     expect(revisions.at(-1)?.externalRefs).toEqual([{ provider: 'kelpie', objectType: 'company', externalId: COMPANY, displayName: 'Acme Hosting' }])
+  })
+})
+
+describe('other record writes with external references', () => {
+  const HELD = [{ provider: 'kelpie', objectType: 'company', externalId: COMPANY, displayName: 'Acme Hosting' }]
+
+  it('carries the references into the revision an update, an archive and a restore each make', async () => {
+    const { team, note } = await connectedWorld('xref-carry')
+    const records = testRecordService(database.db)
+    const added = okValue(await serviceWith().add(team.editor, team.workspace.slug, note.id, { expectedRevision: note.revision, provider: 'kelpie', objectType: 'company', address: COMPANY }))
+
+    const updated = okValue(await records.update(team.editor, team.workspace.slug, note.id, { expectedRevision: added.revision, changes: { body: 'Changed' } }))
+    const archived = okValue(await records.archive(team.editor, team.workspace.slug, note.id, { expectedRevision: updated.revision }))
+    const restored = okValue(await records.restore(team.editor, team.workspace.slug, note.id, { expectedRevision: archived.revision }))
+
+    const revisions = await revisionsOf(note.id)
+    expect(revisions.map((revision) => revision.revision)).toEqual([1, added.revision, updated.revision, archived.revision, restored.revision])
+
+    for (const revision of revisions.slice(2)) {
+      expect(revision.externalRefs).toEqual(HELD)
+    }
   })
 })

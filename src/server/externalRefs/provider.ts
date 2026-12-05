@@ -83,8 +83,12 @@ export interface ExternalAddress {
 export interface ExternalRefProvider extends ExternalRefProviderDeclaration {
   /** Fetches one item. Every answer is a value, a network fault included. Never holds a database transaction. */
   readonly fetch: (request: ExternalFetchRequest) => Promise<ExternalFetchResult>
-  /** Reads a pasted id or address. Null when it is neither. Pure. */
-  readonly parseAddress: (input: string) => ExternalAddress | null
+  /**
+   * Reads a pasted id or address. Null when it is neither. Pure. Left out by
+   * a provider that cannot read one; the service then refuses every add
+   * through it as `invalid_address`.
+   */
+  readonly parseAddress?: (input: string) => ExternalAddress | null
 }
 
 /** The providers a service may call, by name. */

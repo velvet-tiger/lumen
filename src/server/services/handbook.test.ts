@@ -4,7 +4,8 @@ import { asc, eq, sql } from 'drizzle-orm'
 import { afterAll, beforeAll, describe, expect, it } from 'vitest'
 
 import { grantPlatformAdmin } from '../auth/platformAdmins.ts'
-import { pageTree } from '../db/schema/index.ts'
+import { insertExternalRef } from '../db/externalRefWrites.ts'
+import { pageTree, recordRevision } from '../db/schema/index.ts'
 import { RECORD_TYPES } from '../records/registry.ts'
 import { SORT_KEY_MAX_CHARACTERS } from '../records/sortKeys.ts'
 import { auditEntriesAbout, failAuditEntries } from '../testing/audit.ts'
@@ -257,6 +258,34 @@ describe('moving a page', () => {
 
     okValue(await move(w, a.id, null, c.id))
     expect((await shape(w)).map(([title]) => title)).toEqual(['A', 'C', 'B'])
+  })
+
+  it('carries the page’s external references into the revision the move makes', async () => {
+    const w = await world('hb-move-refs')
+    const a = await createPage(w, 'A')
+    const b = await createPage(w, 'B')
+    const now = new Date()
+    await insertExternalRef(database.db, {
+      id: randomUUID(),
+      recordId: b.id,
+      workspaceId: w.workspace.id,
+      provider: 'kelpie',
+      objectType: 'company',
+      externalId: 'com_HANDBOOK',
+      source: 'kelpie-ws-handbook',
+      displayName: 'Acme Hosting',
+      summary: null,
+      url: 'https://au.kelpiecrm.com/companies/com_HANDBOOK',
+      goneAt: null,
+      refreshedAt: now,
+      createdAt: now,
+      createdBy: null,
+    })
+
+    const moved = okValue(await move(w, b.id, a.id))
+
+    const [revision] = await database.db.select().from(recordRevision).where(sql`${recordRevision.recordId} = ${b.id} and ${recordRevision.revision} = ${moved.revision}`)
+    expect(revision?.externalRefs).toEqual([{ provider: 'kelpie', objectType: 'company', externalId: 'com_HANDBOOK', displayName: 'Acme Hosting' }])
   })
 
   it('records the move with ids only, in the same transaction', async () => {

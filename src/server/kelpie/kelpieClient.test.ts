@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest'
 
 import { FAKE_KELPIE_WORKSPACE, fakeKelpie } from '../testing/kelpie.ts'
 import type { FakeKelpieOptions } from '../testing/kelpie.ts'
-import { createKelpieClient } from './kelpieClient.ts'
+import { ANSWER_MAX_BYTES, createKelpieClient } from './kelpieClient.ts'
 import type { KelpieFailure } from './kelpieClient.ts'
 
 const ORIGIN = 'https://au.kelpiecrm.com'
@@ -191,6 +191,57 @@ describe('reading one Kelpie record', () => {
     const text = (): Promise<Response> => Promise.resolve(new Response('<html>hello</html>', { status: 200, headers: { 'content-type': 'text/html' } }))
 
     expect(await createKelpieClient({ fetch: text, timeoutMs: 1_000 }).getRecord(ORIGIN, KEY, 'companies', ID)).toEqual({ kind: 'failing', failure: 'unexpected_answer' })
+  })
+
+  it('refuses a body longer than the cap, without reading the rest', async () => {
+    let pulled = 0
+    const chunk = new Uint8Array(64 * 1024).fill(0x20)
+    const endless = (): Promise<Response> =>
+      Promise.resolve(
+        new Response(
+          new ReadableStream<Uint8Array>({
+            pull(controller) {
+              pulled += chunk.byteLength
+              controller.enqueue(chunk)
+            },
+          }),
+          { status: 200, headers: { 'content-type': 'application/json' } },
+        ),
+      )
+
+    expect(await createKelpieClient({ fetch: endless, timeoutMs: 1_000 }).getRecord(ORIGIN, KEY, 'companies', ID)).toEqual({ kind: 'failing', failure: 'unexpected_answer' })
+    expect(pulled).toBeLessThan(ANSWER_MAX_BYTES + 4 * chunk.byteLength)
+  })
+
+  it('reports a body that stops arriving before the timeout as timed out', async () => {
+    const stalling = (_input: string | URL | Request, init?: RequestInit): Promise<Response> => {
+      const signal = init?.signal
+      const body = new ReadableStream<Uint8Array>({
+        start(controller) {
+          controller.enqueue(new TextEncoder().encode('{"id":'))
+          signal?.addEventListener('abort', () => controller.error(signal.reason))
+        },
+      })
+
+      return Promise.resolve(new Response(body, { status: 200, headers: { 'content-type': 'application/json' } }))
+    }
+
+    expect(await createKelpieClient({ fetch: stalling, timeoutMs: 20 }).getRecord(ORIGIN, KEY, 'companies', ID)).toEqual({ kind: 'failing', failure: 'timed_out' })
+  })
+
+  it('reports a connection that breaks mid-body as unreachable', async () => {
+    const breaking = (): Promise<Response> => {
+      const body = new ReadableStream<Uint8Array>({
+        start(controller) {
+          controller.enqueue(new TextEncoder().encode('{"id":'))
+          controller.error(new TypeError('terminated'))
+        },
+      })
+
+      return Promise.resolve(new Response(body, { status: 200, headers: { 'content-type': 'application/json' } }))
+    }
+
+    expect(await createKelpieClient({ fetch: breaking, timeoutMs: 1_000 }).getRecord(ORIGIN, KEY, 'companies', ID)).toEqual({ kind: 'failing', failure: 'unreachable' })
   })
 
   it('never returns the key in any result', async () => {

@@ -960,6 +960,25 @@ describe('the history', () => {
     expect(body.querySelector('ins')).toHaveTextContent('Line 2')
   })
 
+  it('lists the external references when they differ between the two revisions', async () => {
+    const api = widgetApi()
+    const acme = { provider: 'kelpie', objectType: 'company', externalId: 'com_1', displayName: 'Acme Hosting' }
+    const renewal = { provider: 'kelpie', objectType: 'deal', externalId: 'del_1', displayName: 'Renewal' }
+    api.on('GET', '/v1/workspaces/alpha/records/w-1/revisions/1', () => Response.json({ revision: fullRevision(1, { externalRefs: [acme] }) }))
+    api.on('GET', '/v1/workspaces/alpha/records/w-1/revisions/3', () => Response.json({ revision: fullRevision(3, { externalRefs: [acme, renewal] }) }))
+    const { user } = renderApp(fakeSessionSource({ session }), '/w/alpha/projects/w-1')
+
+    const history = within(await screen.findByRole('region', { name: 'History' }))
+    await user.click(within(await history.findByRole('listitem', { name: 'Revision 3' })).getByRole('checkbox', { name: 'Compare' }))
+    await user.click(within(history.getByRole('listitem', { name: 'Revision 1' })).getByRole('checkbox', { name: 'Compare' }))
+
+    const compare = within(await screen.findByRole('region', { name: 'Changes from revision 1 to revision 3' }))
+    const row = (await compare.findByRole('rowheader', { name: 'External references' })).closest('tr') as HTMLElement
+    expect(within(row).getByText('Acme Hosting')).toBeInTheDocument()
+    expect(within(row).getByText('Acme Hosting, Renewal')).toBeInTheDocument()
+    expect(compare.queryByText('These revisions have the same content.')).toBeNull()
+  })
+
   it('says when a platform admin removed a revision’s content, with no name, and offers no revert to it', async () => {
     const api = widgetApi()
     api.on('GET', '/v1/workspaces/alpha/records/w-1/revisions', () =>
@@ -2205,6 +2224,7 @@ describe('external references (VEL-557)', () => {
     await user.click(form.getByRole('button', { name: 'Add reference' }))
 
     expect(await screen.findByText('Added the reference.')).toBeInTheDocument()
+    expect(form.getByRole('textbox', { name: 'Id or address in Kelpie' })).toHaveValue('')
     const [sent] = api.sent('POST', refsPath)
     expect(sent?.body).toEqual({ provider: 'kelpie', objectType: 'deal', address: 'del_1' })
     expect(sent?.headers['if-match']).toBe('"3"')
@@ -2223,6 +2243,8 @@ describe('external references (VEL-557)', () => {
     await user.click(form.getByRole('button', { name: 'Add reference' }))
 
     expect(await screen.findByText(/did not answer, so nothing changed.*Kelpie is limiting requests/u)).toBeInTheDocument()
+    // A refused add keeps what was typed, so it can be tried again.
+    expect(form.getByRole('textbox', { name: 'Id or address in Kelpie' })).toHaveValue('com_1')
   })
 
   it('refreshes a reference without reading the record again, and removes one with the record’s revision', async () => {
@@ -2245,6 +2267,19 @@ describe('external references (VEL-557)', () => {
     await user.click(await screen.findByRole('button', { name: 'Remove' }))
     expect(await screen.findByText('Removed Acme Hosting.')).toBeInTheDocument()
     expect(api.sent('DELETE', `${refsPath}/ref-1`)[0]?.headers['if-match']).toBe('"3"')
+  })
+
+  it('says when a refresh finds the item gone, and shows when the snapshot was read', async () => {
+    const api = refsApi([externalRef('ref-1')])
+    api.on('POST', `${refsPath}/ref-1/refresh`, () => Response.json({ ref: externalRef('ref-1', { goneAt: '2026-11-22T00:00:00.000Z' }), result: 'gone' }))
+    const { user } = renderApp(fakeSessionSource({ session }), '/w/alpha/projects/w-1')
+
+    const panel = within(await screen.findByRole('region', { name: 'External references' }))
+    expect(await panel.findByText(/^Snapshot from /u)).toBeInTheDocument()
+    await user.click(await panel.findByRole('button', { name: 'Refresh' }))
+
+    expect(await screen.findByText('Kelpie no longer has Acme Hosting. The reference stays, marked gone.')).toBeInTheDocument()
+    expect(screen.queryByText('Checked Acme Hosting again.')).toBeNull()
   })
 
   it('gives a viewer the references but no controls', async () => {

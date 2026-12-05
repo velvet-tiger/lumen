@@ -155,4 +155,35 @@ describe('fetching a Kelpie record', () => {
     expect(result).toMatchObject({ kind: 'unavailable', reason: 'key_refused' })
     expect(JSON.stringify(result)).not.toContain(KEY)
   })
+
+  it('answers unavailable, without calling Kelpie, while Lumen does not know which Kelpie workspace the connection reaches', async () => {
+    const workspaceId = await connectedWorkspace('kprov-unchecked')
+    await database.db.update(kelpieConnection).set({ kelpieWorkspaceId: null, kelpieWorkspaceName: null }).where(eq(kelpieConnection.workspaceId, workspaceId))
+    const { fake, provider } = providerWith({ records: { [`companies/${COMPANY}`]: { id: COMPANY, name: 'Acme' } } })
+
+    for (const expectedSource of [null, FAKE_KELPIE_WORKSPACE.id]) {
+      expect(await provider.fetch({ workspaceId, objectType: 'company', externalId: COMPANY, expectedSource })).toMatchObject({ kind: 'unavailable', reason: 'not_checked' })
+    }
+
+    expect(fake.calls).toHaveLength(0)
+  })
+
+  it('removes hidden and control characters from the name and summary Kelpie sends', async () => {
+    const workspaceId = await connectedWorkspace('kprov-hidden')
+    const name = 'Ac\u0000me\u202E\u200B  Pty\nLtd\u0007'
+    const summary = 'First\r\nSecond\u0000\tline\u2066'
+    const { provider } = providerWith({ records: { [`companies/${COMPANY}`]: { id: COMPANY, name, summary } } })
+
+    expect(await provider.fetch({ workspaceId, objectType: 'company', externalId: COMPANY, expectedSource: null })).toMatchObject({
+      kind: 'found',
+      snapshot: { displayName: 'Acme Pty Ltd', summary: 'First\nSecond\tline' },
+    })
+  })
+
+  it('answers unavailable when the name Kelpie sends has no visible characters', async () => {
+    const workspaceId = await connectedWorkspace('kprov-blank')
+    const { provider } = providerWith({ records: { [`companies/${COMPANY}`]: { id: COMPANY, name: '\u200B\u0000\u202E' } } })
+
+    expect(await provider.fetch({ workspaceId, objectType: 'company', externalId: COMPANY, expectedSource: null })).toMatchObject({ kind: 'unavailable', reason: 'unexpected_answer' })
+  })
 })

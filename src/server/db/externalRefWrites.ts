@@ -46,7 +46,6 @@ export type ExternalRefRefresh =
       readonly displayName: string
       readonly summary: string | null
       readonly url: string
-      readonly source: string | null
       readonly at: Date
     }
   /** The provider says the item is gone. The first time sets `gone_at`; a later one keeps it. */
@@ -72,9 +71,10 @@ export async function refreshExternalRef(
   }
 
   // The item is there now, so it is no longer gone, even if an earlier refresh found it missing.
+  // The source stays as stored: the provider checked it matches before reading.
   const [row] = await db
     .update(externalRef)
-    .set({ displayName: refresh.displayName, summary: refresh.summary, url: refresh.url, source: refresh.source, refreshedAt: refresh.at, goneAt: null })
+    .set({ displayName: refresh.displayName, summary: refresh.summary, url: refresh.url, refreshedAt: refresh.at, goneAt: null })
     .where(where)
     .returning()
 

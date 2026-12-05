@@ -10,6 +10,7 @@ import type { Database, DatabaseExecutor } from '../db/connection.ts'
 import { countExternalRefs, externalRefsForRevision, findExternalRef, listExternalRefs } from '../db/externalRefReads.ts'
 import type { ExternalRefRow } from '../db/externalRefReads.ts'
 import { deleteExternalRef, insertExternalRef, refreshExternalRef } from '../db/externalRefWrites.ts'
+import type { NewExternalRefRow } from '../db/externalRefWrites.ts'
 import { findRecord } from '../db/recordReads.ts'
 import type { RecordRow } from '../db/recordReads.ts'
 import { updateRecordAtRevision } from '../db/recordWrites.ts'
@@ -351,7 +352,7 @@ function addTarget(
     return refused('object_type_not_allowed', [{ path: 'provider', message: 'This kind of record takes no references from that provider' }])
   }
 
-  const address = provider.parseAddress(input.address)
+  const address = provider.parseAddress === undefined ? null : provider.parseAddress(input.address)
 
   if (address === null) {
     return refused('invalid_address', [{ path: 'address', message: `Paste an id or an address from ${provider.displayName}` }])
@@ -540,15 +541,12 @@ async function addRef(
   }
 
   const { provider, declaration, externalId } = item.value
-  const existing = await listExternalRefs(dependencies.db, scope, workspace.id, row.id)
 
   // Checked before the fetch so a repeat costs no outside call. Checked again under the record's lock below.
-  if (existing.some((stored) => stored.provider === provider.name && stored.objectType === declaration.objectType && stored.externalId === externalId)) {
-    return refused('duplicate')
-  }
+  const crowded = addRefusalFor(await listExternalRefs(dependencies.db, scope, workspace.id, row.id), item.value)
 
-  if (existing.length >= EXTERNAL_REFS_PER_RECORD_MAX) {
-    return refused('too_many')
+  if (crowded !== null) {
+    return crowded
   }
 
   const snapshot = snapshotOf(await provider.fetch({ workspaceId: workspace.id, objectType: declaration.objectType, externalId, expectedSource: null }))
@@ -557,7 +555,7 @@ async function addRef(
     return snapshot
   }
 
-  const now = dependencies.now()
+  const newRow = newRefRow({ caller, workspaceId: workspace.id, recordId: row.id, item: item.value, snapshot: snapshot.value, now: dependencies.now() })
   const written = await writeInTransaction(dependencies, caller, reached.value, {
     expectedRevision: parsed.value.expectedRevision,
     provenance: parsed.value,
@@ -567,22 +565,7 @@ async function addRef(
         throw new RefusedInTransaction('too_many')
       }
 
-      const inserted = await insertExternalRef(tx, {
-        id: randomUUID(),
-        recordId: row.id,
-        workspaceId: workspace.id,
-        provider: provider.name,
-        objectType: declaration.objectType,
-        externalId,
-        source: snapshot.value.source,
-        displayName: snapshot.value.displayName,
-        summary: snapshot.value.summary,
-        url: snapshot.value.url,
-        goneAt: null,
-        refreshedAt: now,
-        createdAt: now,
-        createdBy: accountIdOf(caller.actor),
-      })
+      const inserted = await insertExternalRef(tx, newRow)
 
       if (inserted === null) {
         throw new RefusedInTransaction('duplicate')
@@ -593,6 +576,42 @@ async function addRef(
   })
 
   return answerWrite(dependencies, caller, target, written, 'added')
+}
+
+/** `duplicate` when the record already points at the item, `too_many` when it is at its limit, or null. Pure. */
+function addRefusalFor(existing: readonly ExternalRefRow[], item: AddTarget): Refused | null {
+  if (existing.some((stored) => stored.provider === item.provider.name && stored.objectType === item.declaration.objectType && stored.externalId === item.externalId)) {
+    return refused('duplicate')
+  }
+
+  return existing.length >= EXTERNAL_REFS_PER_RECORD_MAX ? refused('too_many') : null
+}
+
+/** The row a new reference is stored as, with a fresh id. Pure apart from the id. */
+function newRefRow(parts: {
+  readonly caller: Caller
+  readonly workspaceId: string
+  readonly recordId: string
+  readonly item: AddTarget
+  readonly snapshot: ExternalSnapshot
+  readonly now: Date
+}): NewExternalRefRow {
+  return {
+    id: randomUUID(),
+    recordId: parts.recordId,
+    workspaceId: parts.workspaceId,
+    provider: parts.item.provider.name,
+    objectType: parts.item.declaration.objectType,
+    externalId: parts.item.externalId,
+    source: parts.snapshot.source,
+    displayName: parts.snapshot.displayName,
+    summary: parts.snapshot.summary,
+    url: parts.snapshot.url,
+    goneAt: null,
+    refreshedAt: parts.now,
+    createdAt: parts.now,
+    createdBy: accountIdOf(parts.caller.actor),
+  }
 }
 
 async function removeRef(
@@ -721,7 +740,9 @@ async function refreshRef(
     dependencies.db,
     scope,
     located,
-    fetched.kind === 'found' ? { kind: 'found', ...fetched.snapshot, at: now } : { kind: 'gone', at: now },
+    fetched.kind === 'found'
+      ? { kind: 'found', displayName: fetched.snapshot.displayName, summary: fetched.snapshot.summary, url: fetched.snapshot.url, at: now }
+      : { kind: 'gone', at: now },
   )
 
   // Removed while the provider answered.
