@@ -18,6 +18,8 @@ related:
 
 Proposed. Nothing here is decided or built. The owner asked on 2026-12-02 for this option to be written up. Its work is VEL-584 to VEL-591.
 
+Note: [ADR-0025](0025-contracting-entities-as-a-managed-list.md) moved contracting entities from the instance settings to data. The instance now holds only the starter entries and a map from old values.
+
 ## Context
 
 Lumen was built as Literad's internal context layer. The owner wants others to be able to build on it and still take Lumen's updates.

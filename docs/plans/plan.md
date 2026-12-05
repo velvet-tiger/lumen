@@ -78,10 +78,11 @@ Records can link across workspaces (decided, §5.4).
 
 Literad and Nextrad are **separate legal entities** (decided). Each is its own APP entity under the Privacy Act, with its own privacy policy and its own vendor contracts. Proposals that follow:
 
-- Every Vendor records its **contracting entity** (Literad, Nextrad, or both), whichever workspace it sits in. A shared vendor in Company can have a contract with each.
+- Every Vendor records its **contracting entities**, one or more of Literad and Nextrad, whichever workspace it sits in. A shared vendor in Company can have a contract with each.
 - Policies record which entity or entities they apply to.
+- The entities are a managed list that a platform admin keeps on `/admin`, not values fixed in code (decision 120, ADR-0025).
 - The APP 8 and breach views in §5.6 can be filtered by entity.
-- The Company workspace is not a legal entity. It is a shared space. There is no parent or holding entity (decided), so every shared contract (Google Workspace, Xero and so on) is held by Literad, Nextrad or both, and the contracting entity field says which.
+- The Company workspace is not a legal entity. It is a shared space. There is no parent or holding entity (decided), so every shared contract (Google Workspace, Xero and so on) is held by Literad, Nextrad or both, and the contracting entities field names each.
 
 ### Roles
 
@@ -165,7 +166,7 @@ Fields marked * are required. "Person" means a link to a Person record.
 | review by | Date. Drives the review queue (§9.1). 12 months by default, a proposal to confirm |
 | classification* | The shared scale (§5.6), chosen by the caller |
 | kind | Optional: policy, procedure, guide, reference. Policies may need approval for agent edits (§9.1) |
-| applies to | Literad, Nextrad or both. Required for a policy, refused for any other kind |
+| applies to | One or more contracting entities from the managed list, none twice (ADR-0025). Required for a policy, refused for any other kind |
 
 A Page links to other Pages ("Related pages" both ways) and is "About" Projects, Systems and Vendors, which show it as "Handbook pages" (decision 54). A System's "Runbooks" links point at Pages. Links in the markdown body work as on any record.
 
@@ -177,7 +178,7 @@ The Handbook section opens on the tree. Editors and owners move a page by draggi
 |---|---|
 | name*, url | |
 | owner* | Person who manages the relationship |
-| contracting entity* | Literad, Nextrad, or both. Each is a separate legal entity |
+| contracting entities* | One or more from the managed list, none twice, such as Literad and Nextrad. Each is a separate legal entity (ADR-0025) |
 | tags | Which areas use it |
 | category | SaaS, infrastructure, professional services, clinical software, … |
 | what we use it for | Short text |
@@ -473,7 +474,7 @@ L1 and L2 can overlap: an early read-only MCP server helps seed content.
 | 11 | Literad and Nextrad are **separate legal entities**, each its own APP entity (§3) |
 | 12 | The platform admin has a **break-glass passkey** sign-in, logged on every use (§3) |
 | 13 | The audit log is kept for **7 years** (§5.6) |
-| 14 | There is **no parent entity**. Contracting entity is Literad, Nextrad or both (§3) |
+| 14 | There is **no parent entity**. Contracting entity is Literad, Nextrad or both (§3). Decision 120 makes the entities a managed list |
 | 15 | The code lives in the private GitHub repository **`literad/lumen`** (https://github.com/literad/lumen), cloned locally at `projects/lumen/lumen` in the Literad working folder. Default branch `main` |
 | 16 | The audit log is written in the **same transaction** as each change, and the database keeps it append-only (§5.6, ADR-0004) |
 | 17 | Changes made with `make` commands are recorded with surface **`cli`** and actor **`operator`**, alongside UI, API and MCP (§5.6) |
@@ -504,7 +505,7 @@ L1 and L2 can overlap: an early read-only MCP server helps seed content.
 | 42 | A Vendor's **renewal date is required** on every vendor, an evaluated one included: it is then the date a decision is due. The term is in whole months and the notice period in whole days (VEL-534, §5.3) |
 | 43 | A Vendor's **next due-diligence review is the record's review date**, with a 12-month interval to confirm. There is no separate field (VEL-534, §5.3, §5.6) |
 | 44 | **Record types declare their list sorts and columns**: date fields a list may sort on, a default sort, and fields shown as columns. The vendor list opens soonest renewal first (VEL-534, §5.1, ADR-0010) |
-| 45 | **Vendors can be in any workspace.** The contracting entity, Literad, Nextrad or both, is a required field (VEL-534, §3, §5.3) |
+| 45 | **Vendors can be in any workspace.** The contracting entity, Literad, Nextrad or both, is a required field (VEL-534, §3, §5.3). Decision 120 makes it a list from the managed list |
 | 46 | **A type can hide statuses from its list.** A list of one type leaves them out unless asked: `includeHidden=true`, or a filter on the status. Vendor hides `ended`, so an ended vendor's old renewal date does not put it first (VEL-534, §5.3, ADR-0010) |
 | 47 | A **System's Projects are "Belongs to" links**, not a field. They are not enforced on create, because a link needs the record to exist first. The needs-attention view (VEL-539) flags a System with none (VEL-536, §5.3, §5.4) |
 | 48 | A **System's hosting provider is a "Hosted on" link to a Vendor**, with the environment or environments in the link's note, such as "prod, staging". One link per Vendor, since two records have at most one link of each kind. A location row holds the environment, region and addresses only (VEL-536, §5.3) |
@@ -579,6 +580,7 @@ L1 and L2 can overlap: an early read-only MCP server helps seed content.
 | 117 | **The record body loads only images attached to the record being shown**, at that record's own attachment path in Lumen. Every other image, another record's included, stays text naming its address. Pasting or dropping an image uploads it only on a saved record; the create form says to save first (VEL-530, ADR-0023) |
 | 118 | **MCP shows attachment metadata in `record_get` only**: id, file name, content type, size and upload time. No MCP tool reads or adds a file yet (VEL-530, decision 86, ADR-0023) |
 | 119 | **A type can refuse attachments** (`acceptsAttachments: false` in the type registry). Person does, so no file about a person, such as HR material, lands in Lumen. An upload there is refused `attachments_not_accepted`, and the UI shows no upload control (VEL-530, ADR-0023) |
+| 120 | **Contracting entities are a managed list**, in an organisation-wide `contracting_entity` table. An entry has a key that never changes and a name. A platform admin adds, renames, archives and restores entries; there is no delete. A Vendor's `contractingEntities` and a policy Page's `appliesTo` are lists of keys. A key new to a record must name a current entry; a key the record already holds may name an archived one. "Both" is now two keys. The instance seeds the starter entries and maps old values, and `make seed` converts old records with an operator revision (VEL-601, §3, §5.3, ADR-0025) |
 
 ### To decide
 
