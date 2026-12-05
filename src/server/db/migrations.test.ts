@@ -250,3 +250,54 @@ describe('OAuth connection data fixes (migrations 0026 and 0027, VEL-550)', () =
     }
   })
 })
+
+describe('the search vector (migration 0030, VEL-538)', () => {
+  /** `count` made-up words of six lower-case letters, distinct enough that few repeat. */
+  function distinctWords(count: number): string {
+    const letters = 'abcdefghijklmnopqrstuvwxyz'
+
+    return Array.from({ length: count }, (_, index) => {
+      let word = ''
+      let rest = index + 1_000_000
+
+      for (let place = 0; place < 6; place += 1) {
+        word += letters[rest % letters.length]
+        rest = Math.floor(rest / letters.length)
+      }
+
+      return word
+    }).join(' ')
+  }
+
+  async function insertRecord(workspaceId: string, values: { readonly title: string; readonly body: string; readonly fields: Record<string, unknown> }): Promise<string> {
+    const id = randomUUID()
+    await database.db.insert(record).values({ id, workspaceId, type: 'page', slug: `search-${id}`, status: 'published', revision: 1, ...values })
+
+    return id
+  }
+
+  it('indexes the title at weight A, string fields at B and the body at C, with a GIN index', async () => {
+    const workspace = await createTestWorkspace(database.db, 'migration-search-weights')
+    const id = await insertRecord(workspace.id, { title: 'Alpha', body: 'Gamma', fields: { note: 'Beta', count: 7, nested: { deep: 'Delta' } } })
+
+    const [row] = await database.db.execute<{ vector: string }>(sql`select search_vector::text as vector from record where id = ${id}`)
+    expect(row?.vector).toBe(`'alpha':1A 'beta':2B 'delta':4B 'gamma':5C`)
+
+    const indexes = await database.db.execute<{ indexdef: string }>(sql`select indexdef from pg_indexes where indexname = 'record_search_vector_idx'`)
+    expect(indexes[0]?.indexdef).toContain('USING gin (search_vector)')
+  })
+
+  it('stores a record with the largest fields and body allowed, all distinct words, under the 1 MiB tsvector cap', async () => {
+    const workspace = await createTestWorkspace(database.db, 'migration-search-cap')
+    // Fields up to 256 KiB as JSON (RECORD_FIELDS_MAX_BYTES), and a body of 1,000,000 characters (RECORD_BODY_MAX_CHARACTERS).
+    const fields = { note: distinctWords(37_000) }
+    const body = distinctWords(142_000)
+    expect(Buffer.byteLength(JSON.stringify(fields))).toBeLessThanOrEqual(262_144)
+    expect(body.length).toBeLessThanOrEqual(1_000_000)
+
+    const id = await insertRecord(workspace.id, { title: 'Largest record', body, fields })
+
+    const [row] = await database.db.execute<{ size: number }>(sql`select pg_column_size(search_vector) as size from record where id = ${id}`)
+    expect(row?.size).toBeLessThan(1_048_576)
+  })
+})

@@ -25,7 +25,7 @@ export {
 } from './oauth.ts'
 export type { OAuthAccessLevel } from './oauth.ts'
 export { pageTree } from './pageTree.ts'
-export { RECORD_CLASSIFICATIONS, RECORD_SLUG_PATTERN, record } from './records.ts'
+export { RECORD_CLASSIFICATIONS, RECORD_SEARCH_BODY_CHARACTERS, RECORD_SLUG_PATTERN, record } from './records.ts'
 export {
   recordRevision,
   REVISION_ACTOR_KINDS,

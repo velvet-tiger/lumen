@@ -10,7 +10,7 @@ import type { Logger } from '../logger.ts'
 import { RECORD_TYPES } from '../records/registry.ts'
 import type { WorkspaceView } from '../services/workspaces.ts'
 import { createWorkspaceService } from '../services/workspaces.ts'
-import { createTestApp, createTestAuth, FROM_COMMAND_LINE, testApiKeyService, testAuthConfig, testOAuthConnectionService, noRateLimits } from '../testing/auth.ts'
+import { createTestApp, createTestAuth, FROM_COMMAND_LINE, testApiKeyService, testAuthConfig, testOAuthConnectionService, noRateLimits, noSearch } from '../testing/auth.ts'
 import { connectTestDatabase } from '../testing/database.ts'
 import type { TestDatabase } from '../testing/database.ts'
 import { createRecordingLogger, silentLogger } from '../testing/logger.ts'
@@ -452,12 +452,13 @@ describe('the tool runner (VEL-543)', () => {
     expect(toolCallLines(recording.lines)).toMatchObject([{ tool: 'slow', outcome: 'timeout' }])
   })
 
-  it('ships the workspace, read and write tools, and no search until VEL-538', () => {
+  it('ships the workspace, read, search and write tools', () => {
     const services = {
       workspaces: { listForActor: () => Promise.resolve([]) },
       registry: RECORD_TYPES,
       records: testRecordService(database.db),
       links: testLinkService(database.db),
+      search: noSearch,
     }
 
     expect(shippedMcpTools(services).map((tool) => tool.name)).toEqual([
@@ -468,6 +469,7 @@ describe('the tool runner (VEL-543)', () => {
       'record_get',
       'record_history',
       'record_link_history',
+      'search',
       'record_create',
       'record_update',
       'record_archive',

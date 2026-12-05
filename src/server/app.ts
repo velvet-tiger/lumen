@@ -18,6 +18,7 @@ import { healthRoutes } from './routes/health.ts'
 import { linkRoutes } from './routes/links.ts'
 import { oauthRoutes } from './routes/oauth.ts'
 import { recordRoutes } from './routes/records.ts'
+import { searchRoutes } from './routes/search.ts'
 import { guardAuthEndpoints } from './routes/requireSession.ts'
 import { sectionRoutes } from './routes/sections.ts'
 import { sessionRoutes } from './routes/session.ts'
@@ -32,6 +33,7 @@ import type { LinkService } from './services/links.ts'
 import type { OAuthConnectionService } from './services/oauthConnections.ts'
 import type { PlatformAdminService } from './services/platformAdmin.ts'
 import type { RecordService } from './services/records.ts'
+import type { SearchService } from './services/search.ts'
 import type { SessionAccessRules } from './services/session.ts'
 import type { TagService } from './services/tags.ts'
 import type { WorkspaceService } from './services/workspaces.ts'
@@ -63,6 +65,8 @@ export interface AppDependencies {
   readonly recordTypes: RecordTypeRegistry
   /** Links between records, checked against `recordTypes`. */
   readonly links: LinkService
+  /** Full-text search and title suggestions over every record the caller can read (VEL-538). */
+  readonly search: SearchService
   /** Each workspace's tags. A record's tags change through `records`. */
   readonly tags: TagService
   /** Each workspace's handbook tree. A Page's content changes through `records`. */
@@ -132,6 +136,7 @@ export function createApp(dependencies: AppDependencies): Hono {
       publicOrigin: dependencies.publicOrigin,
     }),
   )
+  app.route('/', searchRoutes({ ...sessionChecks, search: dependencies.search, publicOrigin: dependencies.publicOrigin }))
   app.route('/', linkRoutes({ ...sessionChecks, links: dependencies.links, publicOrigin: dependencies.publicOrigin }))
   app.route('/', tagRoutes({ ...sessionChecks, tags: dependencies.tags, publicOrigin: dependencies.publicOrigin }))
   app.route('/', handbookRoutes({ ...sessionChecks, handbook: dependencies.handbook, publicOrigin: dependencies.publicOrigin }))
@@ -148,6 +153,7 @@ export function createApp(dependencies: AppDependencies): Hono {
         registry: dependencies.recordTypes,
         records: dependencies.records,
         links: dependencies.links,
+        search: dependencies.search,
       }),
       publicOrigin: dependencies.publicOrigin,
       requestTimeoutMs: MCP_REQUEST_TIMEOUT_MS,

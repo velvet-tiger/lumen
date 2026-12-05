@@ -269,8 +269,7 @@ describe('the read tools describe themselves from the registry (VEL-544)', () =>
     const typeNames = RECORD_TYPES.types.map((type) => type.name)
 
     // The write tools (VEL-545) follow the read tools.
-    expect([...byName.keys()].slice(0, 7)).toEqual(['workspaces_list', 'types_list', 'type_describe', 'records_list', 'record_get', 'record_history', 'record_link_history'])
-    expect(byName.has('search')).toBe(false)
+    expect([...byName.keys()].slice(0, 8)).toEqual(['workspaces_list', 'types_list', 'type_describe', 'records_list', 'record_get', 'record_history', 'record_link_history', 'search'])
 
     for (const tool of listed.tools) {
       expect(tool.description.length, tool.name).toBeGreaterThan(40)

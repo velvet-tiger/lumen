@@ -23,6 +23,8 @@ import { createHandbookService } from './services/handbook.ts'
 import { createLinkService } from './services/links.ts'
 import { createOAuthConnectionService } from './services/oauthConnections.ts'
 import { createRecordService } from './services/records.ts'
+import { createSearchService } from './services/search.ts'
+import { postgresSearchIndex } from './search/postgresSearchIndex.ts'
 import { createTagService } from './services/tags.ts'
 import { createWorkspaceService } from './services/workspaces.ts'
 import { onShutdown } from './shutdown.ts'
@@ -53,6 +55,7 @@ function main(): void {
   const now = () => new Date()
   const auth = createAuth({ config: config.auth, db: connection.db, logger, invitations, now })
   const sessionAccess = { allowedDomains: config.auth.allowedDomains, isInvited: invitations.isInvited }
+  const records = createRecordService({ db: connection.db, registry: RECORD_TYPES, logger, now })
   const app = createApp({
     logger,
     probe: createDatabaseProbe(connection.db),
@@ -73,8 +76,9 @@ function main(): void {
       allowedDomains: config.auth.allowedDomains,
       now,
     }),
-    records: createRecordService({ db: connection.db, registry: RECORD_TYPES, logger, now }),
+    records,
     recordTypes: RECORD_TYPES,
+    search: createSearchService({ db: connection.db, registry: RECORD_TYPES, index: postgresSearchIndex(connection.db), records }),
     links: createLinkService({ db: connection.db, registry: RECORD_TYPES, logger, now }),
     apiKeys: createApiKeyService({ db: connection.db, auth, access: sessionAccess, now }),
     oauthConnections: createOAuthConnectionService({
