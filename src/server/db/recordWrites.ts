@@ -1,6 +1,7 @@
 import { and, eq, isNotNull, isNull, sql } from 'drizzle-orm'
 
 import type { DatabaseExecutor } from './connection.ts'
+import { recordColumns } from './recordReads.ts'
 import type { RecordRow } from './recordReads.ts'
 import { record } from './schema/index.ts'
 import { withinScope } from './workspaceScope.ts'
@@ -19,7 +20,7 @@ export type NewRecordRow = typeof record.$inferInsert
 
 /** Inserts a record and gives back the row stored. A slug clash throws (`db/recordConstraints.ts`). */
 export async function insertRecord(tx: DatabaseExecutor, values: NewRecordRow): Promise<RecordRow> {
-  const [row] = await tx.insert(record).values(values).returning()
+  const [row] = await tx.insert(record).values(values).returning(recordColumns)
 
   if (row === undefined) {
     throw new Error(`Inserting record ${values.id} returned no row`)
@@ -67,7 +68,7 @@ export async function updateRecordAtRevision(
         target.state === 'active' ? isNull(record.archivedAt) : isNotNull(record.archivedAt),
       ),
     )
-    .returning()
+    .returning(recordColumns)
 
   return row ?? null
 }
@@ -94,7 +95,7 @@ export async function deleteArchivedRecordAtRevision(tx: DatabaseExecutor, recor
   const [row] = await tx
     .delete(record)
     .where(and(eq(record.id, recordId), eq(record.revision, revision), isNotNull(record.archivedAt)))
-    .returning()
+    .returning(recordColumns)
 
   return row ?? null
 }

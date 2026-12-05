@@ -291,7 +291,7 @@ Lumen is itself an in-scope System. Its own record should cover hosting region, 
 
 ## 6. Search
 
-- **v1:** Postgres full-text search over title, body and selected fields, filtered by workspace, type, tag, owner and status. Typeahead in the UI. A `search` MCP tool.
+- **v1:** Postgres full-text search over the title, the body and every string field, filtered by workspace, type, tag, owner and status. Typeahead in the UI. A `search` MCP tool. Built (VEL-538, decisions 103 to 110, ADR-0022).
 - **Later:** semantic search with pgvector (Render Postgres supports it, to confirm on the chosen plan). Needs an embedding provider, so it is a cost and a vendor decision.
 
 ## 7. Surfaces
@@ -325,7 +325,7 @@ Proposed tools:
 | `lumen_guide` | Returns how to use Lumen: types, conventions, what not to store, how to cite sources. Also exposed as an MCP resource |
 | `workspaces_list` | Workspaces this credential can reach |
 | `types_list`, `type_describe` | Record types, what each is for, and their field schemas. Built (VEL-544) |
-| `search` | Full-text search with filters. Waits for VEL-538 (decision 85) |
+| `search` | Full-text search with filters, across every workspace the credential reaches or one. Built (VEL-538, decisions 103 to 110) |
 | `records_list` | Filtered list of one type, including by part of the title and by tag name. Built (VEL-544) |
 | `record_get` | One record, with links and Kelpie refs. Built with links (VEL-544); Kelpie refs come with VEL-564 |
 | `record_create`, `record_update` | Update needs `expected_revision`. Both take `change_summary` and `sources` |
@@ -542,7 +542,7 @@ L1 and L2 can overlap: an early read-only MCP server helps seed content.
 | 82 | **Rate limits are constants in code**, not configuration (VEL-549, ADR-0017) |
 | 83 | **Every record type declares a short description in the registry**, and the registry refuses a blank one. `types_list`, the MCP tool descriptions and the types API show it (VEL-544, §5, §7.3) |
 | 84 | **A record list filters by part of the title**, ignoring case, with `%`, `_` and `\` matching themselves. `title` in the service and on `records_list`, `title=` on the REST list (VEL-544, §7.3) |
-| 85 | **The MCP `search` tool waits for full-text search (VEL-538).** Until then `records_list` with `title` finds a record by name (VEL-544, §6, §7.3) |
+| 85 | **The MCP `search` tool waited for full-text search (VEL-538), and is now built (decision 110).** Before it, `records_list` with `title` found a record by name, and still does (VEL-544, VEL-538, §6, §7.3) |
 | 86 | **MCP tools answer with compact JSON as text only**, with no `structuredContent` and no `outputSchema`, since agents pay for every token. Keys are short and in snake_case (VEL-544, §7.3) |
 | 87 | **A record list filters by a tag's name** as well as its id: ignoring case, archived tags included. A name the workspace has no tag for is refused as `tag_invalid`, so an agent learns it guessed wrong. An unknown tag id still gives an empty page. `tag` on `records_list`, `tagName=` on the REST list (VEL-544, §5.2, §7.3) |
 | 88 | **MCP `record_create` requires an idempotency key**, kept per credential for 24 hours (the window is the owner's decision). The same key with the same arguments answers with the record it made and writes nothing; with other arguments it is refused as `idempotency_key_reused`. The key commits with the create, in `idempotency_key` (VEL-545, §9.1, ADR-0018) |
@@ -560,6 +560,14 @@ L1 and L2 can overlap: an early read-only MCP server helps seed content.
 | 100 | **A step-up keeps the earlier connection.** The consent page lists the person's live connections to the same app (the same client registration: an app that registers again is a new client, listed separately), with access, workspaces and times, says approving adds a connection, and links to Connected apps to revoke an earlier one. It offers no revoke itself (VEL-550, owner decision 2026-12-01, ADR-0019) |
 | 101 | **Reusing a refresh token ends only that token's connection.** Reuse of a rotated refresh token after the 30-second window, or revoking an already-rotated or already-revoked one, ends that connection's refresh tokens and their access tokens, and leaves the person's other connections to the same client working. Done with a `patch-package` patch to the pinned OAuth plugin, applied on install and failing the install if it no longer applies; an upstream change is to follow (VEL-582, owner decision 2026-12-02, ADR-0019) |
 | 102 | **A platform admin can remove the content of one revision, in place.** The title, short name, body, fields, summary and sources are cleared for every reader, the history included. The number, time, actor, surface, status, owner, tags, classification and review date stay. The current revision and an already removed one are refused. A revert to a removed revision is refused. The reason is `secret`, `patient_information` or `other`. The audit entry `record.revision_redacted` holds ids and the reason, never the content, and commits with the removal. Members see "Content removed on" the date, with no name. The admin sees no content. The guard is a trigger, so until the role split (VEL-511) the application role can set its key itself (VEL-578, ADR-0021; amends ADR-0013) |
+| 103 | **Search reads one generated, stored tsvector on `record`**, with a GIN index: the title at weight A, every string value in the typed fields at weight B, and the body at weight C, with the `english` configuration. No trigger, and no per-type list of searchable fields (VEL-538, §6, ADR-0022) |
+| 104 | **Only the first 50,000 characters of a body are searchable.** A tsvector cannot exceed 1 MiB, and a full-length body of distinct words would make the save fail (VEL-538, ADR-0022) |
+| 105 | **Search sits behind a `SearchIndex` interface**, with Postgres as its one implementation, so semantic search can be added later without changing the routes, the MCP tool or the UI (VEL-538, §6, ADR-0022) |
+| 106 | **Search covers every workspace the caller reaches**, or one they name. A workspace they cannot reach answers `not_found`. Statuses a list hides, such as an ended vendor, are included; an editor-only status follows the scope; archived records only on request. Only types the registry holds are searched. A tag filter is a tag's name and needs a workspace (VEL-538, ADR-0022) |
+| 107 | **The search text takes quoted phrases, `or` and a leading `-`** (`websearch_to_tsquery`), 1 to 200 characters. Text with no word to look for matches nothing: only stopwords, or terms that can all be satisfied by absence, that is negated words alone (`-draft`) or a word joined with `or -word` (`acme or -vendor`). Suggestions match titles, the last word as a prefix, at most 8 (VEL-538, ADR-0022) |
+| 108 | **Results rank by relevance, then the latest update, then id**, with an opaque cursor that is refused for another search (`invalid_cursor`). Pages are 20 by default on REST, 10 on MCP, and at most 50 (VEL-538, ADR-0022) |
+| 109 | **A snippet is plain-text segments, never HTML.** REST sends `{ text, match }` segments and the UI marks matches itself. MCP sends one string with each match in `**` (VEL-538, decision 86, ADR-0022) |
+| 110 | **The MCP `search` tool is global** and takes a workspace id as `workspace`, since `workspace_id` belongs to workspace-scoped tools. `GET /v1/search` and `GET /v1/search/suggest` take a session or an API key; an OAuth token gets 401 there (decision 92) (VEL-538, §7.2, §7.3, ADR-0022) |
 
 ### To decide
 

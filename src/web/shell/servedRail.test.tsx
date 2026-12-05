@@ -74,13 +74,13 @@ describe('the served rail', () => {
   it('opens the served landing section from the root and from a workspace', async () => {
     const fromRoot = render('/')
 
-    expect(await screen.findByRole('heading', { level: 1, name: 'Find in Alpha' })).toBeInTheDocument()
+    expect(await screen.findByRole('heading', { level: 1, name: 'Find' })).toBeInTheDocument()
     expect(fromRoot.router.state.location.pathname).toBe('/w/alpha/find')
     fromRoot.unmount()
 
     const fromWorkspace = render('/w/head-office')
 
-    expect(await screen.findByRole('heading', { level: 1, name: 'Find in Head Office' })).toBeInTheDocument()
+    expect(await screen.findByRole('heading', { level: 1, name: 'Find' })).toBeInTheDocument()
     expect(fromWorkspace.router.state.location.pathname).toBe('/w/head-office/find')
   })
 
@@ -90,15 +90,20 @@ describe('the served rail', () => {
     expect(await screen.findByRole('heading', { level: 1, name: 'Settings for Alpha' })).toBeInTheDocument()
   })
 
-  it('links the search box to the served search section', async () => {
-    render('/w/alpha/admin')
+  it('sends a search from the search box to the served search section', async () => {
+    const { user, router } = render('/w/alpha/admin')
 
     await screen.findByRole('navigation', { name: 'Alpha sections' })
+    const [box] = screen.getAllByRole('combobox', { name: 'Search' })
 
-    for (const link of screen.getAllByRole('link', { name: 'Search Alpha' })) {
-      expect(link).toHaveAttribute('href', '/w/alpha/find')
+    if (box === undefined) {
+      throw new Error('The rail has no search box.')
     }
-    expect(screen.getAllByRole('link', { name: 'Search Alpha' }).length).toBeGreaterThan(0)
+
+    await user.type(box, 'travel{Enter}')
+
+    expect(router.state.location.pathname).toBe('/w/alpha/find')
+    expect(router.state.location.search).toBe('?q=travel')
   })
 
   it('hides the search box when the instance has no search section', async () => {
@@ -106,7 +111,7 @@ describe('the served rail', () => {
 
     await screen.findByRole('navigation', { name: 'Alpha sections' })
 
-    expect(screen.queryByRole('link', { name: 'Search Alpha' })).not.toBeInTheDocument()
+    expect(screen.queryByRole('combobox', { name: 'Search' })).not.toBeInTheDocument()
   })
 
   it('opens the section that lists Pages on the handbook tree', async () => {
@@ -154,7 +159,7 @@ describe('loading the rail', () => {
     await user.click(screen.getByRole('button', { name: 'Try again' }))
 
     expect(await screen.findByRole('navigation', { name: 'Alpha sections' })).toBeInTheDocument()
-    expect(screen.getByRole('heading', { level: 1, name: 'Find in Alpha' })).toBeInTheDocument()
+    expect(screen.getByRole('heading', { level: 1, name: 'Find' })).toBeInTheDocument()
   })
 
   it('shows a refusal in words a person reads, with a way to sign out', async () => {

@@ -11,10 +11,12 @@ import {
   KNOWN_TAG_REFUSAL_CODES,
   linkRefusalMessage,
 } from '../../web/records/recordMessages.ts'
+import { KNOWN_SEARCH_REFUSAL_CODES, searchRefusalMessage } from '../../web/search/searchMessages.ts'
 import { ADMIN_REFUSAL_STATUSES } from './admin.ts'
 import { HANDBOOK_REFUSAL_STATUSES, HANDBOOK_ROUTE_ERRORS } from './handbook.ts'
 import { LINK_REFUSAL_STATUSES, LINK_ROUTE_ERRORS } from './links.ts'
 import { RECORD_REFUSAL_STATUSES, RECORD_ROUTE_ERRORS } from './records.ts'
+import { SEARCH_REFUSAL_STATUSES, SEARCH_ROUTE_ERRORS } from './search.ts'
 import { TAG_REFUSAL_STATUSES, TAG_ROUTE_ERRORS } from './tags.ts'
 import { WORKSPACE_REFUSAL_STATUSES } from './workspaces.ts'
 
@@ -63,5 +65,11 @@ describe('refusal messages in the UI', () => {
 
     expect([...KNOWN_HANDBOOK_REFUSAL_CODES, ...KNOWN_RECORD_REFUSAL_CODES]).toEqual(expect.arrayContaining(codes))
     expect(codes.filter((code) => handbookRefusalMessage(code).includes('(Code:'))).toEqual([])
+  })
+
+  it('cover every refusal the search routes answer with, each in its own words', () => {
+    // A search's `not_found` is a workspace, and `invalid_cursor` a search, not a record list.
+    expect(KNOWN_SEARCH_REFUSAL_CODES).toEqual(expect.arrayContaining([...Object.keys(SEARCH_REFUSAL_STATUSES), ...SEARCH_ROUTE_ERRORS]))
+    expect(searchRefusalMessage('rate_limited')).toBe(refusalMessage('rate_limited'))
   })
 })

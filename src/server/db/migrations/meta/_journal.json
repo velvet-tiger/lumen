@@ -211,6 +211,13 @@
       "when": 1796450348531,
       "tag": "0029_record_revision_redaction",
       "breakpoints": true
+    },
+    {
+      "idx": 30,
+      "version": "7",
+      "when": 1796453188374,
+      "tag": "0030_record_search_vector",
+      "breakpoints": true
     }
   ]
 }

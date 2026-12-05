@@ -36,6 +36,9 @@ import type { LinkService } from '../services/links.ts'
 import { createOAuthConnectionService } from '../services/oauthConnections.ts'
 import type { OAuthConnectionService } from '../services/oauthConnections.ts'
 import { createRecordService } from '../services/records.ts'
+import { createSearchService } from '../services/search.ts'
+import type { SearchService } from '../services/search.ts'
+import { postgresSearchIndex } from '../search/postgresSearchIndex.ts'
 import type { RecordService } from '../services/records.ts'
 import type { SessionAccessRules } from '../services/session.ts'
 import { createTagService } from '../services/tags.ts'
@@ -235,6 +238,7 @@ export function createTestApp(
   linkClock: () => Date = () => new Date(),
 ): Hono {
   const auth = createTestAuth(db, logger, config)
+  const records = createRecordService({ db, registry: recordTypes, logger, now: () => new Date() })
 
   return createApp({
     logger,
@@ -250,8 +254,9 @@ export function createTestApp(
     }),
     audit: createAuditService({ db }),
     admin: createPlatformAdminService({ db, changes: auth.workspaces, logger, allowedDomains: config.allowedDomains, now: () => new Date() }),
-    records: createRecordService({ db, registry: recordTypes, logger, now: () => new Date() }),
+    records,
     recordTypes,
+    search: createSearchService({ db, registry: recordTypes, index: postgresSearchIndex(db), records }),
     links: createLinkService({ db, registry: recordTypes, logger, now: linkClock }),
     apiKeys: createApiKeyService({ db, auth, access: testSessionAccess(db, config), now: () => new Date() }),
     oauthConnections: testOAuthConnectionService(db, config, auth),
@@ -430,6 +435,12 @@ export const noRecords: RecordService = {
   listRevisions: () => Promise.resolve(notFound),
   getRevision: () => Promise.resolve(notFound),
   hardDelete: () => Promise.resolve(notFound),
+}
+
+/** A search service for tests that never search: every call is not_found. */
+export const noSearch: SearchService = {
+  search: () => Promise.resolve(notFound),
+  suggest: () => Promise.resolve(notFound),
 }
 
 /** A link service for tests that never reach a record: every call is not_found. */

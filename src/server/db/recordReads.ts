@@ -1,4 +1,4 @@
-import { and, asc, desc, eq, inArray, isNull, ne, notInArray, sql } from 'drizzle-orm'
+import { and, asc, desc, eq, getTableColumns, inArray, isNull, ne, notInArray, sql } from 'drizzle-orm'
 import type { SQL } from 'drizzle-orm'
 import { z } from 'zod'
 
@@ -19,7 +19,20 @@ import type { WorkspaceScope } from './workspaceScope.ts'
  * against the type registry.
  */
 
-export type RecordRow = typeof record.$inferSelect
+/**
+ * A stored record, as every read but search gives it back: without the
+ * generated `search_vector` (ADR-0022), which only the search index reads.
+ */
+export type RecordRow = Omit<typeof record.$inferSelect, 'searchVector'>
+
+function withoutSearchVector<Columns extends { readonly searchVector: unknown }>(columns: Columns): Omit<Columns, 'searchVector'> {
+  const { searchVector: _searchVector, ...rest } = columns
+
+  return rest
+}
+
+/** Every column of `record` but `search_vector`. Select and return these, never the whole table. */
+export const recordColumns = withoutSearchVector(getTableColumns(record))
 
 // The built-in sorts, and the type of every sort, field sorts included (`records/recordSorts.ts`).
 export { RECORD_SORTS } from '../records/recordSorts.ts'
@@ -94,7 +107,7 @@ export async function findRecord(
   recordId: string,
 ): Promise<RecordRow | null> {
   const [row] = await db
-    .select()
+    .select(recordColumns)
     .from(record)
     .where(and(withinScope(scope, record, workspaceId), eq(record.id, recordId)))
     .limit(1)
@@ -105,7 +118,7 @@ export async function findRecord(
 /** The record with this id in any workspace the caller's scope reaches, or null. For a link's target, which may be in another workspace. Changes nothing. */
 export async function findRecordInScope(db: DatabaseExecutor, scope: WorkspaceScope, recordId: string): Promise<RecordRow | null> {
   const [row] = await db
-    .select()
+    .select(recordColumns)
     .from(record)
     .where(and(withinScope(scope, record), eq(record.id, recordId)))
     .limit(1)
@@ -324,7 +337,7 @@ export async function listRecords(
 
   const rows = await db
     .select({
-      row: record,
+      row: recordColumns,
       positionTime: sql<string>`to_char(${record.updatedAt} at time zone 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.US"Z"')`,
     })
     .from(record)
@@ -341,7 +354,7 @@ export async function listRecords(
  * (ADR-0005). Changes nothing.
  */
 export async function findRecordForPlatformAdmin(db: DatabaseExecutor, recordId: string): Promise<RecordRow | null> {
-  const [row] = await db.select().from(record).where(eq(record.id, recordId)).limit(1)
+  const [row] = await db.select(recordColumns).from(record).where(eq(record.id, recordId)).limit(1)
 
   return row ?? null
 }

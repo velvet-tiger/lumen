@@ -1,17 +1,17 @@
-import { MenuIcon, SearchIcon } from 'lucide-react'
+import { MenuIcon } from 'lucide-react'
 import { useCallback, useEffect, useRef, useState } from 'react'
 import type { ReactNode } from 'react'
-import { Link } from 'react-router'
 
 import { brand } from '../../instance/brand.ts'
 import { Button } from '../components/ui/button.tsx'
 import { Sheet, SheetContent, SheetTrigger } from '../components/ui/sheet.tsx'
+import { SearchBox } from '../search/SearchBox.tsx'
 import type { Workspace } from '../session/session.ts'
 import { useSignedInSession } from '../session/sessionContext.ts'
 import { ProductMark } from './ProductMark.tsx'
 import { Rail } from './Rail.tsx'
 import type { Section } from './sections.ts'
-import { sectionPath, useRail } from './sections.ts'
+import { useRail } from './sections.ts'
 
 export type AppShellProps = {
   readonly workspace: Workspace
@@ -53,6 +53,11 @@ function useCloseWhenRailFixed(close: () => void): void {
 
     return () => query.removeEventListener('change', onChange)
   }, [close])
+}
+
+/** Whether `target` is a combobox showing its list, such as the search box with suggestions open. */
+function isOpenCombobox(target: EventTarget | null): boolean {
+  return target instanceof HTMLElement && target.getAttribute('role') === 'combobox' && target.getAttribute('aria-expanded') === 'true'
 }
 
 /**
@@ -111,6 +116,13 @@ export function AppShell({ workspace, section, children }: AppShellProps) {
               closeLabel="Close navigation"
               className="bg-sidebar text-sidebar-ink"
               titleClassName="px-5 pt-5 pb-2 text-sm"
+              onEscapeKeyDown={(event) => {
+                // Radix hears Escape on the document before the search box does. With the
+                // box's suggestions open, Escape closes those, and the drawer stays.
+                if (isOpenCombobox(event.target)) {
+                  event.preventDefault()
+                }
+              }}
               onCloseAutoFocus={(event) => {
                 if (navigatedFromDrawer.current) {
                   navigatedFromDrawer.current = false
@@ -125,15 +137,7 @@ export function AppShell({ workspace, section, children }: AppShellProps) {
             <ProductMark />
             {workspace.name}
           </span>
-          {search === null ? null : (
-            <Link
-              to={sectionPath(workspace.slug, search.slug)}
-              aria-label={`Search ${workspace.name}`}
-              className="flex size-11 items-center justify-center rounded-md text-ink-muted hover:bg-sidebar-hover hover:text-ink focus-visible:outline-2 focus-visible:outline-ring"
-            >
-              <SearchIcon className="size-4" aria-hidden="true" />
-            </Link>
-          )}
+          {search === null ? null : <SearchBox workspaceSlug={workspace.slug} searchSlug={search.slug} className="w-40 shrink-0 sm:w-64" />}
         </header>
 
         <main

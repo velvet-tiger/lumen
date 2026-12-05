@@ -1,5 +1,5 @@
 import { sql } from 'drizzle-orm'
-import { check, date, index, integer, jsonb, pgTable, text, timestamp, unique, uniqueIndex } from 'drizzle-orm/pg-core'
+import { check, customType, date, index, integer, jsonb, pgTable, text, timestamp, unique, uniqueIndex } from 'drizzle-orm/pg-core'
 import type { AnyPgColumn } from 'drizzle-orm/pg-core'
 
 import { WORKSPACE_SLUG_PATTERN, workspace } from './workspaces.ts'
@@ -30,6 +30,20 @@ export const RECORD_CLASSIFICATIONS = ['none', 'internal', 'personal_information
  */
 export const RECORD_SLUG_PATTERN = WORKSPACE_SLUG_PATTERN
 
+/**
+ * How much of a record's body the search index reads (ADR-0022). A tsvector
+ * holds at most 1 MiB. A body of up to 1,000,000 characters of distinct words
+ * would pass that and make the write fail, so only the start of the body is
+ * indexed. With fields at their 256 KiB limit, this keeps the worst case under
+ * the cap. `db/migrations.test.ts` writes that worst case.
+ */
+export const RECORD_SEARCH_BODY_CHARACTERS = 50_000
+
+/** Postgres's `tsvector`, for the generated search column. Only the search index reads it. */
+const tsvector = customType<{ data: string }>({
+  dataType: () => 'tsvector',
+})
+
 export const record = pgTable(
   'record',
   {
@@ -59,6 +73,17 @@ export const record = pgTable(
     archivedAt: timestamp({ withTimezone: true }),
     createdAt: timestamp({ withTimezone: true }).defaultNow().notNull(),
     updatedAt: timestamp({ withTimezone: true }).defaultNow().notNull(),
+    // Generated and stored by Postgres (ADR-0022): the title weighs most, then
+    // every string value in the fields, then the start of the body. Never
+    // written, and left out of `recordColumns` (db/recordReads.ts), so no
+    // ordinary read carries it.
+    searchVector: tsvector()
+      .notNull()
+      .generatedAlwaysAs(
+        sql.raw(
+          `setweight(to_tsvector('english'::regconfig, title), 'A') || setweight(jsonb_to_tsvector('english'::regconfig, fields, '["string"]'::jsonb), 'B') || setweight(to_tsvector('english'::regconfig, left(body, ${RECORD_SEARCH_BODY_CHARACTERS})), 'C')`,
+        ),
+      ),
   },
   (table) => [
     // The service maps a clash on this to `slug_taken` (db/recordConstraints.ts).
@@ -69,6 +94,7 @@ export const record = pgTable(
     index('record_owner_id_idx').on(table.ownerId),
     index('record_review_by_idx').on(table.reviewBy),
     index('record_status_idx').on(table.status),
+    index('record_search_vector_idx').using('gin', table.searchVector),
     // One work email, one Person (plan §5.3). Only Persons: other types may repeat an address.
     uniqueIndex('record_person_email_unique').on(sql`lower(${table.fields} ->> 'email')`).where(sql`${table.type} = 'person'`),
     check('record_title_check', sql`length(btrim(title)) > 0`),

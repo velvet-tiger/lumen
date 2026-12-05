@@ -7,7 +7,9 @@ import { account, invitation, user } from '../db/schema/index.ts'
 import {
   createTestApp,
   noAuditLog,
-  noLinks, noPlatformAdmins, noHandbook, instanceRail, noTags, noRecords, noRecordTypes,
+  noLinks,
+  noSearch,
+  noPlatformAdmins, noHandbook, instanceRail, noTags, noRecords, noRecordTypes,
   noSessionAccess,
   noWorkspaces,
   signInWithGoogle,
@@ -326,7 +328,7 @@ describe('Google sign-in', () => {
         },
         now: () => new Date(),
       }),
-      sessionAccess: noSessionAccess, workspaces: noWorkspaces, audit: noAuditLog, admin: noPlatformAdmins, records: noRecords, recordTypes: noRecordTypes, links: noLinks, tags: noTags, handbook: noHandbook, ...instanceRail, apiKeys: noApiKeys, oauthConnections: noOAuthConnections, rateLimits: noRateLimits, publicOrigin: testAuthConfig.url,
+      sessionAccess: noSessionAccess, workspaces: noWorkspaces, audit: noAuditLog, admin: noPlatformAdmins, records: noRecords, recordTypes: noRecordTypes, links: noLinks, search: noSearch, tags: noTags, handbook: noHandbook, ...instanceRail, apiKeys: noApiKeys, oauthConnections: noOAuthConnections, rateLimits: noRateLimits, publicOrigin: testAuthConfig.url,
       webDirectory: null,
     })
 

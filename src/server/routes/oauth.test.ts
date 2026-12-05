@@ -1852,3 +1852,58 @@ describe('more refresh logging and body caps (VEL-550)', () => {
   })
 })
 
+
+describe('search with an OAuth token (VEL-538)', () => {
+  /** A Person in the person directory, to own the pages. */
+  async function pageOwner(label: string) {
+    const directory = await ensureDirectoryWorkspace(database.db)
+    const directoryOwner = await recordCaller(database.db, `${label}-directory-owner`)
+    await addMembership(database.db, directory.id, directoryOwner.actor.account.id, 'owner')
+
+    return okValue(
+      await createRecordService({ db: database.db, registry: RECORD_TYPES, logger: silentLogger, now: () => new Date() }).create(directoryOwner, directory.slug, {
+        type: 'person',
+        title: `Owner ${label}`,
+        slug: `person-${randomUUID()}`,
+        status: 'active',
+        body: '',
+        fields: { email: uniqueEmail(`${label}-owner`) },
+        classification: 'personal_information',
+      }),
+    )
+  }
+
+  async function createPage(person: SignedInPerson, workspace: TestWorkspace, ownerId: string, title: string): Promise<string> {
+    const response = await app.request(
+      `/v1/workspaces/${workspace.slug}/records`,
+      as(person, { method: 'POST', body: { type: 'page', title, status: 'published', ownerId, body: `About ${title}`, fields: {}, classification: 'internal' } }),
+    )
+    expect(response.status).toBe(201)
+
+    return z.object({ record: z.object({ id: z.string() }) }).parse(await response.json()).record.id
+  }
+
+  it('searches only the workspaces ticked on the connection, over MCP', async () => {
+    const { person, first, second } = await personInTwo('oauth-search', ['editor', 'editor'])
+    const owner = await pageOwner('oauth-search')
+    const word = `zqoauth${randomUUID().replace(/[^a-f]/gu, '')}`
+    const ticked = await createPage(person, first, owner.id, `${word} Ticked`)
+    await createPage(person, second, owner.id, `${word} Unticked`)
+    const { tokens } = await connectClient(app, person, { workspaceIds: [first.id], access: 'read' })
+
+    const response = await callTool(app, tokens.access_token, 'search', { query: word })
+    const text = z.object({ result: z.object({ content: z.tuple([z.object({ text: z.string() })]) }) }).parse(await response.json()).result.content[0].text
+
+    expect(text).not.toContain('Unticked')
+    expect(text).not.toContain(second.id)
+    expect(z.object({ results: z.array(z.object({ id: z.string() })) }).parse(JSON.parse(text)).results.map((result) => result.id)).toEqual([ticked])
+  })
+
+  it('refuses an OAuth token on /v1/search: it works on /mcp only', async () => {
+    const { person, first } = await personInTwo('oauth-not-search', ['editor', 'viewer'])
+    const { tokens } = await connectClient(app, person, { workspaceIds: [first.id], access: 'read' })
+
+    expect((await app.request('/v1/search?q=anything', { headers: { authorization: `Bearer ${tokens.access_token}` } })).status).toBe(401)
+    expect((await app.request('/v1/search/suggest?q=anything', { headers: { authorization: `Bearer ${tokens.access_token}` } })).status).toBe(401)
+  })
+})

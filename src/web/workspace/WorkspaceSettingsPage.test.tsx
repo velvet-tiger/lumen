@@ -244,7 +244,8 @@ describe('workspace settings, for a viewer', () => {
 
     expect(await screen.findByText('Editor Person')).toBeInTheDocument()
     expect(screen.getByText('Only an owner of this workspace can change who is in it.')).toBeInTheDocument()
-    expect(screen.queryByRole('combobox')).not.toBeInTheDocument()
+    // The page offers no role pickers. The shell's search box is a combobox too, so look in the page only.
+    expect(within(screen.getByRole('main')).queryByRole('combobox')).not.toBeInTheDocument()
     expect(screen.queryByRole('button', { name: /Remove/u })).not.toBeInTheDocument()
     expect(screen.queryByRole('heading', { name: 'Invite someone' })).not.toBeInTheDocument()
     expect(api.sent('GET', '/v1/workspaces/beta/invitations')).toHaveLength(0)
