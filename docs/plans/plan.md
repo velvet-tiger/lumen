@@ -524,7 +524,7 @@ L1 and L2 can overlap: an early read-only MCP server helps seed content.
 | 64 | ~~**Workspace API keys belong to a workspace and act with an editor or viewer role there.** Owners create, list and revoke them. A key cannot manage keys (VEL-542, ADR-0014)~~ Superseded by 71 to 74 |
 | 65 | **Revoking a key disables it and keeps its row, last use and audit trail.** A disabled key is refused on its next request. The access review (VEL-552) reads it (VEL-542, ADR-0014) |
 | 66 | **A key's rights are its role's rights in its workspace.** Scopes, which plan §3 mentions, are not built (VEL-542, ADR-0014) |
-| 67 | **Keys reach the record, link, tag and handbook routes, and the type list, owner candidates and link targets those routes need.** Every other route keeps the session cookie (VEL-542, ADR-0014) |
+| 67 | **Keys reach the record, link, tag and handbook routes, and the type list, owner candidates and link targets those routes need.** Every other route keeps the session cookie (VEL-542, ADR-0014). Link targets were removed in VEL-600 |
 | 68 | **A key's secret is stored as a hash only.** Lumen keeps the last four characters for lists. A hash is not the credential, so AGENTS.md's rule against holding credentials allows it (VEL-542, ADR-0014) |
 | 69 | **No per-key request limit until VEL-549.** The plugin's default limit of 10 requests a day is off (VEL-542, ADR-0014). Lumen's own per-credential limits replace this (decision 80) |
 | 70 | **VEL-513 and VEL-531 do not block VEL-542.** The API key part of VEL-513 is covered by the spike, and keys need neither the OpenAPI document nor idempotency keys (VEL-542) |

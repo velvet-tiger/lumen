@@ -355,13 +355,6 @@ export type LinkEnd = Readonly<z.infer<typeof linkEndSchema>>
 export type RecordLink = Readonly<z.infer<typeof linkSchema>>
 export type RecordLinks = Readonly<z.infer<typeof recordLinksSchema>>
 
-const linkTargetsSchema = z.object({
-  targets: z.array(z.object({ id: z.string().min(1), title: z.string(), workspace: linkWorkspaceSchema })).readonly(),
-  truncated: z.boolean(),
-})
-
-export type LinkTargets = Readonly<z.infer<typeof linkTargetsSchema>>
-
 function linksPath(workspaceSlug: string, recordId: string): string {
   return `${recordPath(workspaceSlug, recordId)}/links`
 }
@@ -369,11 +362,6 @@ function linksPath(workspaceSlug: string, recordId: string): string {
 /** Every link touching a record, both ways, with its owner. */
 export async function fetchRecordLinks(workspaceSlug: string, recordId: string, signal: AbortSignal): Promise<ApiResult<RecordLinks>> {
   return callApiFor({ method: 'GET', url: linksPath(workspaceSlug, recordId), signal }, recordLinksSchema)
-}
-
-/** Current records of a type that a link could point at, in every workspace the person reaches. */
-export async function fetchLinkTargets(type: string, signal: AbortSignal): Promise<ApiResult<LinkTargets>> {
-  return callApiFor({ method: 'GET', url: `/v1/link-targets?${new URLSearchParams({ type }).toString()}`, signal }, linkTargetsSchema)
 }
 
 export interface LinkDraft {

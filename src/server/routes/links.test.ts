@@ -144,7 +144,6 @@ describe('link routes without a session', () => {
       { path: linksPath(w.workspace.slug, w.noteA), method: 'GET' },
       { path: linksPath(w.workspace.slug, w.noteA), method: 'POST' },
       { path: linksPath(w.workspace.slug, w.noteA, `/${randomUUID()}`), method: 'DELETE' },
-      { path: '/v1/link-targets?type=test_note', method: 'GET' },
       { path: recordsPath(w.workspace.slug, `/${w.noteA}/link-changes`), method: 'GET' },
     ]
 
@@ -325,37 +324,6 @@ describe('a far end the caller cannot see, through the API', () => {
     // A link from a source the caller cannot see has no id; one from a source they can see keeps it.
     expect(parsed.incoming.map((link) => link.id)).toEqual([null])
     expect(parsed.outgoing.find((link) => !link.derived)?.id).toEqual(expect.any(String))
-  })
-})
-
-describe('link targets', () => {
-  it('lists current records of a type in the workspaces the caller reaches', async () => {
-    const w = await world('link-targets')
-    const targetsSchema = z.object({ targets: z.array(z.object({ id: z.string(), title: z.string(), workspace: z.object({ slug: z.string() }) })), truncated: z.boolean() })
-
-    const forCross = await w.app.request('/v1/link-targets?type=test_note', as(w.cross))
-    expect(forCross.status).toBe(200)
-    expect(forCross.headers.get('cache-control')).toBe('no-store')
-    expect(targetsSchema.parse(await forCross.json()).targets.map((target) => target.id)).toEqual(expect.arrayContaining([w.noteA, w.secondA, w.noteB]))
-
-    const forViewer = await w.app.request('/v1/link-targets?type=test_note', as(w.viewer))
-    const viewerText = await forViewer.text()
-    expect(viewerText).not.toContain(w.noteB)
-    expect(viewerText).not.toContain(SECRET_TITLE)
-  })
-
-  it('refuses an unknown type with 422, and a missing, repeated or unexpected parameter with 400', async () => {
-    const w = await world('link-targets-refused')
-
-    const unknown = await w.app.request('/v1/link-targets?type=no_such_type', as(w.viewer))
-    expect(unknown.status).toBe(422)
-    expect(await unknown.json()).toEqual({ error: 'unknown_type' })
-
-    for (const query of ['', '?type=test_note&type=person', '?type=test_note&colour=red', '?__proto__=x&type=test_note']) {
-      const response = await w.app.request(`/v1/link-targets${query}`, as(w.viewer))
-      expect(response.status, query).toBe(400)
-      expect(await response.json()).toEqual({ error: 'invalid_request' })
-    }
   })
 })
 

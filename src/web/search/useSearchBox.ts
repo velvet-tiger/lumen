@@ -1,85 +1,17 @@
-import { useEffect, useState } from 'react'
+import { useState } from 'react'
 import type { KeyboardEvent } from 'react'
 import { useNavigate } from 'react-router'
 
-import { messageOf } from '../api/request.ts'
 import { useRail } from '../shell/sections.ts'
-import { suggestRecords } from './searchApi.ts'
 import type { SearchSuggestion } from './searchApi.ts'
-import { searchRefusalMessage } from './searchMessages.ts'
 import { foundRecordPath, searchResultsPath } from './searchPaths.ts'
+import { nextActive, useSuggestions } from './useSuggestions.ts'
+import type { Suggestions } from './useSuggestions.ts'
 
 /**
- * The search box's behaviour (VEL-538): suggestions as the person types, and
- * what each key and choice does. `SearchBox.tsx` only draws it.
+ * The search box's behaviour (VEL-538): what each key and choice does, over
+ * the suggestions from `useSuggestions.ts`. `SearchBox.tsx` only draws it.
  */
-
-/** How long typing must pause before suggestions are asked for. */
-const SUGGEST_DELAY_MS = 200
-
-/** Where the suggestions for the current text have got to. */
-export type Suggestions =
-  | { readonly kind: 'idle' }
-  | { readonly kind: 'loaded'; readonly text: string; readonly items: readonly SearchSuggestion[] }
-  | { readonly kind: 'failed'; readonly text: string; readonly message: string }
-
-const IDLE: Suggestions = { kind: 'idle' }
-
-/**
- * Suggestions for `text` after typing pauses, from every workspace the
- * person reaches. A read still in flight when the text changes is aborted,
- * so an old answer never replaces a newer one.
- */
-function useSuggestions(text: string): Suggestions {
-  const [state, setState] = useState<Suggestions>(IDLE)
-  const wanted = text.trim()
-
-  useEffect(() => {
-    if (wanted === '') {
-      return undefined
-    }
-
-    const controller = new AbortController()
-    const timer = setTimeout(() => {
-      suggestRecords(wanted, controller.signal).then(
-        (result) => {
-          if (!controller.signal.aborted) {
-            setState(
-              result.kind === 'ok'
-                ? { kind: 'loaded', text: wanted, items: result.value }
-                : { kind: 'failed', text: wanted, message: searchRefusalMessage(result.error) },
-            )
-          }
-        },
-        (error: unknown) => {
-          if (!controller.signal.aborted) {
-            setState({ kind: 'failed', text: wanted, message: messageOf(error) })
-          }
-        },
-      )
-    }, SUGGEST_DELAY_MS)
-
-    return () => {
-      clearTimeout(timer)
-      controller.abort()
-    }
-  }, [wanted])
-
-  // An answer for other text is never shown.
-  return state.kind !== 'idle' && state.text === wanted ? state : IDLE
-}
-
-/** What the live region says about the list. */
-export function announcement(suggestions: Suggestions): string {
-  switch (suggestions.kind) {
-    case 'idle':
-      return ''
-    case 'failed':
-      return `Could not load suggestions: ${suggestions.message}`
-    case 'loaded':
-      return suggestions.items.length === 1 ? '1 suggestion.' : `${suggestions.items.length} suggestions.`
-  }
-}
 
 /** Where the results page and the record screens are, and who to tell after a navigation. */
 export interface SearchBoxTarget {
@@ -107,14 +39,6 @@ export interface SearchBoxState {
   readonly onFocus: () => void
   readonly onBlur: () => void
   readonly choose: (suggestion: SearchSuggestion) => void
-}
-
-/** The next highlighted index for an arrow key, wrapping at both ends. Pure. */
-function nextActive(key: 'ArrowDown' | 'ArrowUp', count: number, open: boolean, active: number | null): number {
-  const step = key === 'ArrowDown' ? 1 : -1
-  const from = !open || active === null ? (step === 1 ? -1 : count) : active
-
-  return (from + step + count) % count
 }
 
 /**

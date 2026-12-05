@@ -296,22 +296,19 @@ describe('a draft page, read by a viewer of its workspace', () => {
     expect(editorOwns.some((link) => !link.far.restricted && link.far.id === w.draft.id)).toBe(true)
   })
 
-  it('is no link target, and a link to it is refused as not found', async () => {
+  // That a viewer is never offered a draft as a link target is checked on search suggestions, which the Links panel uses (services/search.test.ts).
+  it('cannot be a viewer’s link target: a link to it is refused as not found', async () => {
     const w = await world('draft-targets')
     // An editor in another workspace who is only a viewer here.
     const elsewhere = await createTestWorkspace(database.db, 'draft-targets-elsewhere')
     await addMembership(database.db, elsewhere.id, w.viewer.actor.account.id, 'owner')
     const theirs = okValue(await records().create(w.viewer, elsewhere.slug, page(w, 'Their page')))
 
-    const targets = okValue(await links().listTargets(w.viewer, 'page'))
-    expect(mentionsDraft(w, targets)).toBe(false)
-    expect(targets.targets.map((t) => t.title)).toContain('Published page')
     expect(await links().create(w.viewer, elsewhere.slug, theirs.id, { targetId: w.draft.id, kind: 'related' })).toEqual({
       kind: 'refused',
       refusal: 'not_found',
       issues: [],
     })
-    expect(okValue(await links().listTargets(w.editor, 'page')).targets.map((t) => t.id)).toContain(w.draft.id)
   })
 
   it('is left out of the owner’s Person page', async () => {

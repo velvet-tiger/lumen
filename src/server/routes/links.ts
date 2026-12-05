@@ -21,7 +21,6 @@ import { WORKSPACES_PATH } from './workspaces.ts'
  *   POST   /v1/workspaces/:slug/records/:id/links            link the record to another
  *   DELETE /v1/workspaces/:slug/records/:id/links/:linkId    remove a link the record makes; a body is optional
  *   GET    /v1/workspaces/:slug/records/:id/link-changes     links made and removed from or to it, newest first; `cursor`, `limit`
- *   GET    /v1/link-targets?type=…                            records a link of that type could point at
  *
  * Like the record routes: a live session, no caching, and a change made with
  * the session cookie must come from Lumen's origin. A workspace, record or
@@ -35,7 +34,6 @@ import { WORKSPACES_PATH } from './workspaces.ts'
  * see has no `provenance`.
  */
 
-export const LINK_TARGETS_PATH = '/v1/link-targets'
 const LINKS_PATH = `${WORKSPACES_PATH}/:slug/records/:id/links`
 const LINK_CHANGES_PATH = `${WORKSPACES_PATH}/:slug/records/:id/link-changes`
 
@@ -68,7 +66,6 @@ export const LINK_REFUSAL_STATUSES = {
   link_exists: 409,
   self_link: 422,
   archived: 409,
-  unknown_type: 422,
   provenance_required: 422,
   // Only a write given an abort signal can be cancelled. The routes pass none yet, so this is unused here.
   cancelled: 408,
@@ -96,8 +93,6 @@ const removeBodySchema = z
     sources: z.array(z.string()).exactOptional(),
   })
   .strict()
-
-const targetsQuerySchema = z.object({ type: z.string().max(100) }).strict()
 
 const linkChangesQuerySchema = z
   .object({
@@ -191,21 +186,9 @@ export function linkRoutes(dependencies: LinkRouteDependencies): Hono<Env> {
   const limitBody = bodyLimit({ maxSize: LINK_REQUEST_MAX_BYTES, onError: (c) => c.json({ error: 'too_large' }, 413) })
 
   // `/*` also matches the bare path in Hono. requireCaller runs once per request.
-  for (const path of [`${LINKS_PATH}/*`, `${LINK_CHANGES_PATH}/*`, `${LINK_TARGETS_PATH}/*`]) {
+  for (const path of [`${LINKS_PATH}/*`, `${LINK_CHANGES_PATH}/*`]) {
     routes.use(path, noStore, requireCaller(dependencies), requireSameOriginForCookies(dependencies.publicOrigin), limitBody)
   }
-
-  routes.get(LINK_TARGETS_PATH, async (c) => {
-    const query = targetsQuerySchema.safeParse(Object.fromEntries(new URL(c.req.url).searchParams))
-
-    if (!query.success || new URL(c.req.url).searchParams.getAll('type').length !== 1) {
-      return invalidRequest(c)
-    }
-
-    const outcome = await links.listTargets(caller(c), query.data.type)
-
-    return outcome.kind === 'refused' ? refusal(c, outcome.refusal, outcome.issues) : c.json(outcome.value, 200)
-  })
 
   routes.get(LINKS_PATH, async (c) => {
     const target = recordTarget(c)

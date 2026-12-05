@@ -76,9 +76,15 @@ export async function searchRecords(query: SearchQuery, cursor: string | null, s
   return callApiFor({ method: 'GET', url: `/v1/search?${searchQueryString(query, cursor)}`, ...(signal === undefined ? {} : { signal }) }, pageSchema)
 }
 
-/** Titles that start with what was typed, in every workspace the person reaches. */
-export async function suggestRecords(text: string, signal: AbortSignal): Promise<ApiResult<readonly SearchSuggestion[]>> {
-  const result = await callApiFor({ method: 'GET', url: `/v1/search/suggest?${new URLSearchParams({ q: text }).toString()}`, signal }, suggestionsSchema)
+/** Titles that start with what was typed, in every workspace the person reaches. With `type`, only records of that type. */
+export async function suggestRecords(text: string, signal: AbortSignal, type: string | null = null): Promise<ApiResult<readonly SearchSuggestion[]>> {
+  const params = new URLSearchParams({ q: text })
+
+  if (type !== null) {
+    params.set('type', type)
+  }
+
+  const result = await callApiFor({ method: 'GET', url: `/v1/search/suggest?${params.toString()}`, signal }, suggestionsSchema)
 
   return result.kind === 'ok' ? { ...result, value: result.value.suggestions } : result
 }

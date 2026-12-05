@@ -159,6 +159,23 @@ describe('GET /v1/search (VEL-538)', () => {
     expect(await foreignCursor.json()).toEqual({ error: 'invalid_cursor' })
   })
 
+  it('keeps one record type in suggestions when asked (VEL-600)', async () => {
+    const { w, key } = await routeWorld('search-route-suggest-type')
+    const word = uniqueWord()
+    const page = await createIn(database.db, w.homeOwner, w.home, pageInput(w, `${word} Page`))
+    const vendor = await createIn(database.db, w.homeOwner, w.home, vendorInput(w, `${word} Vendor`))
+
+    const suggested = async (parameters: Readonly<Record<string, string>>): Promise<readonly string[]> => {
+      const response = await app.request(searchUrl(parameters, '/v1/search/suggest'), withKey(key))
+      expect(response.status).toBe(200)
+      return suggestionsSchema.parse(await response.json()).suggestions.map((suggestion) => suggestion.id)
+    }
+
+    expect(await suggested({ q: word, type: 'vendor' })).toEqual([vendor.id])
+    expect(await suggested({ q: word, type: 'page' })).toEqual([page.id])
+    expect([...(await suggested({ q: word }))].sort()).toEqual([page.id, vendor.id].sort())
+  })
+
   it('refuses a malformed query string and filters the service will not use', async () => {
     const { w, key } = await routeWorld('search-route-refusals')
 
@@ -173,7 +190,9 @@ describe('GET /v1/search (VEL-538)', () => {
     expect(await answer('/v1/search?q=a&__proto__=x')).toMatchObject({ status: 400, body: { error: 'invalid_request' } })
     expect(await answer('/v1/search?q=a&limit=many')).toMatchObject({ status: 400, body: { error: 'invalid_request' } })
     expect(await answer('/v1/search?q=a&includeArchived=yes')).toMatchObject({ status: 400, body: { error: 'invalid_request' } })
-    expect(await answer('/v1/search/suggest?q=a&type=page')).toMatchObject({ status: 400, body: { error: 'invalid_request' } })
+    expect(await answer('/v1/search/suggest?q=a&status=active')).toMatchObject({ status: 400, body: { error: 'invalid_request' } })
+    expect(await answer('/v1/search/suggest?q=a&type=page&type=vendor')).toMatchObject({ status: 400, body: { error: 'invalid_request' } })
+    expect(await answer('/v1/search/suggest?q=a&type=spaceship')).toMatchObject({ status: 400, body: { error: 'invalid_input' } })
     expect(await answer('/v1/search?q=%20')).toMatchObject({ status: 400, body: { error: 'invalid_input' } })
     expect(await answer('/v1/search?q=a&tag=Finance')).toMatchObject({ status: 400, body: { error: 'invalid_input', issues: [{ path: 'tag' }] } })
     expect(await answer(searchUrl({ q: 'a', workspace: w.home.slug, tag: 'No such tag' }))).toMatchObject({ status: 422, body: { error: 'tag_invalid' } })

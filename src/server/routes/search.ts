@@ -17,8 +17,9 @@ import { invalidRequest, noStore, requireSameOriginForCookies } from './requestR
  *       a page of matches, the best first; `workspace` is a slug, and with none
  *       every workspace the caller reaches is searched; `tag` is a tag's name
  *       and needs `workspace`
- *   GET /v1/search/suggest?q=&workspace=
- *       at most 8 titles that start with what was typed, for typeahead
+ *   GET /v1/search/suggest?q=&workspace=&type=
+ *       at most 8 titles that start with what was typed, for typeahead;
+ *       `type` keeps one record type, as the Links panel's picker needs (VEL-600)
  *
  * A session and an API key reach them, as they reach the record routes, under
  * the same rate limits. An OAuth access token works on `/mcp` only, so it gets
@@ -64,7 +65,7 @@ const searchQuerySchema = z
   })
   .strict()
 
-const suggestQuerySchema = z.object({ q: z.string().max(1_000), workspace: z.string().max(100).optional() }).strict()
+const suggestQuerySchema = z.object({ q: z.string().max(1_000), workspace: z.string().max(100).optional(), type: z.string().max(100).optional() }).strict()
 
 /**
  * The query string as an object, or null when a parameter is given twice.
@@ -115,7 +116,13 @@ function suggestInputFromQuery(parameters: Readonly<Record<string, string>>): Su
     return null
   }
 
-  return { q: parsed.data.q, ...(parsed.data.workspace === undefined ? {} : { workspace: parsed.data.workspace }) }
+  const query = parsed.data
+
+  return {
+    q: query.q,
+    ...(query.workspace === undefined ? {} : { workspace: query.workspace }),
+    ...(query.type === undefined ? {} : { type: query.type }),
+  }
 }
 
 function refusal(c: Context, reason: SearchRefusal, issues: readonly RecordIssue[]): Response {

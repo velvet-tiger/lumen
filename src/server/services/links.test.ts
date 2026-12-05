@@ -26,7 +26,7 @@ import {
 import type { BlockedTransaction, RecordTeam } from '../testing/records.ts'
 import { addMembership, createTestWorkspace } from '../testing/workspaces.ts'
 import type { TestWorkspace } from '../testing/workspaces.ts'
-import { createLinkService, LINK_TARGETS_MAX, OWNED_BY_LABEL, OWNS_LABEL } from './links.ts'
+import { createLinkService, OWNED_BY_LABEL, OWNS_LABEL } from './links.ts'
 import type { LinkOutcome, LinkView, RecordLinks } from './links.ts'
 import type { RecordView } from './records.ts'
 import type { AccountRecordCaller } from '../testing/records.ts'
@@ -669,36 +669,6 @@ describe('a far end the caller cannot see', () => {
 
     expect(JSON.stringify(value)).toContain(SECRET_TITLE)
     expect(stored(value.incoming)).toMatchObject([{ id: w.incomingId, note: 'Secret note on B', far: { restricted: false, title: SECRET_TITLE, status: 'published' } }])
-  })
-})
-
-describe('link targets', () => {
-  it('lists current records of a type in every workspace the caller reaches, and no other', async () => {
-    const w = await linkWorld('links-targets')
-    okValue(await records().archive(w.t.editor, w.t.workspace.slug, w.secondA.id, { expectedRevision: 1 }))
-
-    const cross = okValue(await links().listTargets(w.crossEditor, 'test_note'))
-    const ids = cross.targets.map((target) => target.id)
-    expect(ids).toEqual(expect.arrayContaining([w.noteA.id, w.noteB.id]))
-    expect(ids).not.toContain(w.secondA.id)
-    expect(cross.targets.find((target) => target.id === w.noteB.id)).toEqual({
-      id: w.noteB.id,
-      title: SECRET_TITLE,
-      workspace: { id: w.other.id, slug: w.other.slug, name: w.other.name },
-    })
-
-    const viewer = okValue(await links().listTargets(w.t.viewer, 'test_note'))
-    expect(viewer.targets.map((target) => target.id)).not.toContain(w.noteB.id)
-    expect(viewer.targets.every((target) => target.workspace.id === w.t.workspace.id)).toBe(true)
-    expect(cross.truncated).toBe(false)
-    expect(LINK_TARGETS_MAX).toBe(1_000)
-  })
-
-  it('refuses a type the registry does not know', async () => {
-    const caller = await recordCaller(database.db, 'links-targets-unknown')
-
-    expect(refusalOf(await links().listTargets(caller, 'no_such_type'))).toBe('unknown_type')
-    expect(refusalOf(await links().listTargets(caller, 'Bad Name'))).toBe('unknown_type')
   })
 })
 

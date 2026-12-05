@@ -37,7 +37,6 @@ const KEY_ROUTE_PREFIXES = [
   '/v1/workspaces/:slug/handbook',
   '/v1/record-types',
   '/v1/owner-candidates',
-  '/v1/link-targets',
   '/v1/sections',
   // Search reaches every workspace the key's person is in, at the key's role (VEL-538).
   '/v1/search',

@@ -77,7 +77,6 @@ const LINK_MESSAGE_TABLE: Readonly<Record<string, string>> = {
   link_exists: 'These records are already linked that way.',
   self_link: 'A record cannot link to itself.',
   archived: 'One of the two records is archived. Restore it before changing its links.',
-  unknown_type: 'Lumen does not know that kind of record.',
   too_large: 'That note is too long. Keep it to 500 characters.',
 }
 

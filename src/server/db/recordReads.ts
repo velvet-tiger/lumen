@@ -148,29 +148,6 @@ export async function listRecordSummaries(db: DatabaseExecutor, scope: Workspace
     .where(and(withinScope(scope, record), inArray(record.id, [...recordIds])))
 }
 
-/** A record a caller may choose as a link's target. */
-export interface LinkTargetRow {
-  readonly id: string
-  readonly title: string
-  readonly workspaceId: string
-  readonly workspaceSlug: string
-  readonly workspaceName: string
-}
-
-/**
- * Current records of one type in every workspace the scope reaches, by
- * workspace name, then title. At most `limit` rows. Changes nothing.
- */
-export async function listLinkTargets(db: DatabaseExecutor, scope: WorkspaceScope, type: string, limit: number): Promise<readonly LinkTargetRow[]> {
-  return db
-    .select({ id: record.id, title: record.title, workspaceId: workspace.id, workspaceSlug: workspace.slug, workspaceName: workspace.name })
-    .from(record)
-    .innerJoin(workspace, eq(workspace.id, record.workspaceId))
-    .where(and(withinScope(scope, record), eq(record.type, type), isNull(record.archivedAt)))
-    .orderBy(asc(workspace.name), asc(record.title), asc(record.id))
-    .limit(limit)
-}
-
 /** The field a field sort names. Throws for any other sort: the caller has checked it is one. */
 function sortedField(sort: RecordSort): string {
   const key = fieldSortKey(sort)
