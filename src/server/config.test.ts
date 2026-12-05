@@ -1,6 +1,15 @@
 import { describe, expect, it } from 'vitest'
 
-import { ConfigError, parseDatabaseConfig, parseInvitationConfig, parseServerConfig, parseTestConfig } from './config.ts'
+import {
+  ATTACHMENT_MAX_BYTES_DEFAULT,
+  ConfigError,
+  parseDatabaseConfig,
+  parseInvitationConfig,
+  parseServerConfig,
+  parseTestConfig,
+  parseTestStorageConfig,
+  parseWorkerConfig,
+} from './config.ts'
 
 // Made-up values. None of them work against Google.
 const valid = {
@@ -12,6 +21,21 @@ const valid = {
   GOOGLE_CLIENT_ID: 'config-test-client-id.example.invalid',
   GOOGLE_CLIENT_SECRET: 'config-test-client-secret',
   AUTH_ALLOWED_DOMAINS: 'example.com',
+  S3_ENDPOINT: 'http://localhost:8333',
+  S3_REGION: 'us-east-1',
+  S3_BUCKET: 'lumen-attachments',
+  S3_ACCESS_KEY_ID: 'config-test-access-key',
+  S3_SECRET_ACCESS_KEY: 'config-test-secret-key',
+  S3_FORCE_PATH_STYLE: 'true',
+}
+
+const storage = {
+  endpoint: 'http://localhost:8333',
+  region: 'us-east-1',
+  bucket: 'lumen-attachments',
+  accessKeyId: 'config-test-access-key',
+  secretAccessKey: 'config-test-secret-key',
+  forcePathStyle: true,
 }
 
 describe('parseServerConfig', () => {
@@ -27,7 +51,18 @@ describe('parseServerConfig', () => {
         googleClientSecret: valid.GOOGLE_CLIENT_SECRET,
         allowedDomains: ['example.com'],
       },
+      storage,
+      attachments: { maxBytes: ATTACHMENT_MAX_BYTES_DEFAULT },
     })
+  })
+
+  it('reads ATTACHMENT_MAX_BYTES, and uses 25 MiB when it is not set', () => {
+    expect(ATTACHMENT_MAX_BYTES_DEFAULT).toBe(25 * 1024 * 1024)
+    expect(parseServerConfig({ ...valid, ATTACHMENT_MAX_BYTES: '1048576' }).attachments.maxBytes).toBe(1_048_576)
+  })
+
+  it('reads S3_FORCE_PATH_STYLE=false', () => {
+    expect(parseServerConfig({ ...valid, S3_FORCE_PATH_STYLE: 'false' }).storage.forcePathStyle).toBe(false)
   })
 
   it.each(['http://localhost:5173', 'http://127.0.0.1:3000', 'https://lumen.example.com', 'https://lumen.example.com/'])(
@@ -83,6 +118,20 @@ describe('parseServerConfig', () => {
     ['AUTH_ALLOWED_DOMAINS holds a wildcard', { ...valid, AUTH_ALLOWED_DOMAINS: '*.example.com' }],
     ['AUTH_ALLOWED_DOMAINS holds a URL', { ...valid, AUTH_ALLOWED_DOMAINS: 'https://example.com' }],
     ['AUTH_ALLOWED_DOMAINS lists a domain twice', { ...valid, AUTH_ALLOWED_DOMAINS: 'example.com,example.com' }],
+    ['S3_ENDPOINT is missing', { ...valid, S3_ENDPOINT: undefined }],
+    ['S3_ENDPOINT is plain http on a real host', { ...valid, S3_ENDPOINT: 'http://storage.example.com' }],
+    ['S3_ENDPOINT has credentials', { ...valid, S3_ENDPOINT: 'https://key:secret@storage.example.com' }],
+    ['S3_REGION is missing', { ...valid, S3_REGION: undefined }],
+    ['S3_BUCKET is missing', { ...valid, S3_BUCKET: undefined }],
+    ['S3_BUCKET is not a bucket name', { ...valid, S3_BUCKET: 'Lumen_Files' }],
+    ['S3_ACCESS_KEY_ID is missing', { ...valid, S3_ACCESS_KEY_ID: undefined }],
+    ['S3_SECRET_ACCESS_KEY is empty', { ...valid, S3_SECRET_ACCESS_KEY: '' }],
+    ['S3_FORCE_PATH_STYLE is missing', { ...valid, S3_FORCE_PATH_STYLE: undefined }],
+    ['S3_FORCE_PATH_STYLE is not true or false', { ...valid, S3_FORCE_PATH_STYLE: 'yes' }],
+    ['ATTACHMENT_MAX_BYTES is not a number', { ...valid, ATTACHMENT_MAX_BYTES: '25MB' }],
+    ['ATTACHMENT_MAX_BYTES is empty', { ...valid, ATTACHMENT_MAX_BYTES: '' }],
+    ['ATTACHMENT_MAX_BYTES is zero', { ...valid, ATTACHMENT_MAX_BYTES: '0' }],
+    ['ATTACHMENT_MAX_BYTES is over 1 GiB', { ...valid, ATTACHMENT_MAX_BYTES: '2000000000' }],
   ])('rejects the environment when %s', (_, source) => {
     expect(() => parseServerConfig(source)).toThrow(ConfigError)
   })
@@ -102,6 +151,32 @@ describe('parseDatabaseConfig', () => {
       databaseUrl: valid.DATABASE_URL,
       logLevel: 'warn',
     })
+  })
+})
+
+describe('parseWorkerConfig', () => {
+  it('needs the database and the bucket, and nothing about sign-in', () => {
+    const { DATABASE_URL, LOG_LEVEL, S3_ENDPOINT, S3_REGION, S3_BUCKET, S3_ACCESS_KEY_ID, S3_SECRET_ACCESS_KEY, S3_FORCE_PATH_STYLE } = valid
+
+    expect(parseWorkerConfig({ DATABASE_URL, LOG_LEVEL, S3_ENDPOINT, S3_REGION, S3_BUCKET, S3_ACCESS_KEY_ID, S3_SECRET_ACCESS_KEY, S3_FORCE_PATH_STYLE })).toEqual({
+      databaseUrl: DATABASE_URL,
+      logLevel: 'info',
+      storage,
+    })
+  })
+
+  it('refuses to start without the bucket settings', () => {
+    expect(() => parseWorkerConfig({ DATABASE_URL: valid.DATABASE_URL, LOG_LEVEL: 'info' })).toThrow(/S3_ENDPOINT: is not set/u)
+  })
+})
+
+describe('parseTestStorageConfig', () => {
+  it('uses S3_TEST_BUCKET, never the development bucket', () => {
+    expect(parseTestStorageConfig({ ...valid, S3_TEST_BUCKET: 'lumen-test' }).bucket).toBe('lumen-test')
+  })
+
+  it('fails, rather than skipping, without S3_TEST_BUCKET', () => {
+    expect(() => parseTestStorageConfig(valid)).toThrow(/S3_TEST_BUCKET/u)
   })
 })
 
