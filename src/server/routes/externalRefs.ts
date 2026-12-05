@@ -12,6 +12,7 @@ import type {
   ExternalRefService,
   ExternalRefView,
   ExternalRefWriteOutcome,
+  ExternalSearchResults,
   RecordExternalRefs,
 } from '../services/externalRefs.ts'
 import type { RecordCaller } from '../services/records.ts'
@@ -29,6 +30,8 @@ import { WORKSPACES_PATH } from './workspaces.ts'
  *   POST   /v1/workspaces/:slug/records/:id/external-refs                 add one, with `If-Match`
  *   DELETE /v1/workspaces/:slug/records/:id/external-refs/:refId          remove one, with `If-Match`; a body is optional
  *   POST   /v1/workspaces/:slug/records/:id/external-refs/:refId/refresh  update one's snapshot from its provider
+ *   GET    /v1/workspaces/:slug/records/:id/external-refs/search          search a provider for items to add (VEL-558),
+ *                                                                          with `provider`, `objectType` and `q`
  *
  * Like the record routes: a live session or an API key, no caching, and a
  * change made with the session cookie must come from Lumen's origin. A
@@ -37,7 +40,8 @@ import { WORKSPACES_PATH } from './workspaces.ts'
  * Adding and removing change the record: each names its revision in
  * `If-Match` and answers with the new one as the ETag. A stale revision
  * answers 409 `stale_revision` with the record as it is now. A refresh is a
- * cache update and takes no `If-Match`.
+ * cache update and takes no `If-Match`. A search changes nothing and stores
+ * nothing; it needs editor or owner, like an add.
  *
  * When the provider cannot answer, the answer is 424 with the provider's
  * reason and a message for a person. Never 5xx: the outside system failed,
@@ -79,6 +83,7 @@ export const EXTERNAL_REF_REFUSAL_STATUSES = {
   too_many: 409,
   archived: 409,
   provenance_required: 422,
+  search_not_supported: 422,
 } as const satisfies Record<ExternalRefRefusal, number>
 
 /** Codes these routes answer with besides the service's refusals. Exported for the UI messages test. */
@@ -94,6 +99,9 @@ const addBodySchema = z
     sources: z.array(z.string()).exactOptional(),
   })
   .strict()
+
+/** The query string of a search. The service checks the values. */
+const searchQuerySchema = z.object({ provider: z.string(), objectType: z.string(), q: z.string() })
 
 /** The shape of a removal body, which may be left out. */
 const removeBodySchema = z
@@ -155,7 +163,22 @@ function refsJson(refs: RecordExternalRefs) {
       objectType: declaration.objectType,
       objectTypeDisplayName: declaration.objectTypeDisplayName,
       label: declaration.label,
+      searchable: declaration.searchable,
     })),
+  }
+}
+
+/** Search results as JSON. Built field by field, so nothing else can reach an answer. */
+function searchJson(results: ExternalSearchResults) {
+  return {
+    items: results.items.map((item) => ({
+      externalId: item.externalId,
+      displayName: item.displayName,
+      description: item.description,
+      detail: item.detail,
+      alreadyLinked: item.alreadyLinked,
+    })),
+    createUrl: results.createUrl,
   }
 }
 
@@ -201,6 +224,25 @@ export function externalRefRoutes(dependencies: ExternalRefRouteDependencies): H
     const outcome = await externalRefs.list(caller(c), target.slug, target.id)
 
     return outcome.kind === 'refused' ? refusal(c, outcome) : c.json(refsJson(outcome.value), 200)
+  })
+
+  // Registered before the routes under `/:refId`, though only those with other methods share its shape.
+  routes.get(`${EXTERNAL_REFS_PATH}/search`, async (c) => {
+    const target = recordTarget(c)
+
+    if (target.kind === 'response') {
+      return target.response
+    }
+
+    const query = searchQuerySchema.safeParse({ provider: c.req.query('provider'), objectType: c.req.query('objectType'), q: c.req.query('q') })
+
+    if (!query.success) {
+      return invalidRequest(c)
+    }
+
+    const outcome = await externalRefs.search(caller(c), target.slug, target.id, { provider: query.data.provider, objectType: query.data.objectType, query: query.data.q })
+
+    return outcome.kind === 'refused' ? refusal(c, outcome) : c.json(searchJson(outcome.value), 200)
   })
 
   routes.post(EXTERNAL_REFS_PATH, async (c) => {

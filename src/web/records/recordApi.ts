@@ -35,7 +35,17 @@ const recordTypeSchema = z.object({
   acceptsAttachments: z.boolean(),
   // The kinds of outside item the type points at, such as a Kelpie company (ADR-0026).
   externalRefs: z
-    .array(z.object({ provider: z.string().min(1), providerDisplayName: z.string().min(1), objectType: z.string().min(1), objectTypeDisplayName: z.string().min(1), label: z.string().min(1) }))
+    .array(
+      z.object({
+        provider: z.string().min(1),
+        providerDisplayName: z.string().min(1),
+        objectType: z.string().min(1),
+        objectTypeDisplayName: z.string().min(1),
+        label: z.string().min(1),
+        // The provider can search for items, so the panel offers a picker (VEL-558).
+        searchable: z.boolean(),
+      }),
+    )
     .readonly(),
   // Read into controls by fieldControls.ts, which refuses what it cannot show.
   fieldsSchema: z.record(z.string(), z.unknown()),
@@ -633,6 +643,55 @@ export async function refreshExternalRef(workspaceSlug: string, recordId: string
   const answer = await callApiFor({ method: 'POST', url: `${externalRefsPath(workspaceSlug, recordId)}/${encodeURIComponent(refId)}/refresh` }, externalRefRefreshSchema)
 
   return answer.kind === 'ok' && answer.value.result === 'gone' ? { kind: 'gone' } : externalRefResult(answer)
+}
+
+/**
+ * Items an outside system holds, found by name for the picker
+ * (`.../external-refs/search`, VEL-558). Nothing is stored; picking one adds
+ * it with `addExternalRef`.
+ */
+const externalSearchSchema = z.object({
+  items: z
+    .array(
+      z.object({
+        externalId: z.string().min(1),
+        displayName: z.string().min(1),
+        description: z.string().nullable(),
+        detail: z.string().nullable(),
+        alreadyLinked: z.boolean(),
+      }),
+    )
+    .readonly(),
+  // Where a missing item can be created in the outside system.
+  createUrl: z.string().nullable(),
+})
+
+export type ExternalSearchResults = Readonly<z.infer<typeof externalSearchSchema>>
+export type ExternalSearchItem = ExternalSearchResults['items'][number]
+
+/** What a search came to. `detail` is the outside system's own explanation, when it could not answer. */
+export type ExternalSearchAnswer =
+  | { readonly kind: 'ok'; readonly value: ExternalSearchResults }
+  | { readonly kind: 'refused'; readonly error: string; readonly detail: string | null }
+
+export interface ExternalSearchRequest {
+  readonly provider: string
+  readonly objectType: string
+  readonly query: string
+}
+
+/** Searches a provider for items the record may point at. */
+export async function searchExternalRefs(workspaceSlug: string, recordId: string, request: ExternalSearchRequest, signal: AbortSignal): Promise<ExternalSearchAnswer> {
+  const query = new URLSearchParams({ provider: request.provider, objectType: request.objectType, q: request.query })
+  const answer = await callApiFor({ method: 'GET', url: `${externalRefsPath(workspaceSlug, recordId)}/search?${query.toString()}`, signal }, externalSearchSchema)
+
+  if (answer.kind === 'ok') {
+    return { kind: 'ok', value: answer.value }
+  }
+
+  const unavailable = externalUnavailableSchema.safeParse(answer.body)
+
+  return { kind: 'refused', error: answer.error, detail: unavailable.success ? unavailable.data.message : null }
 }
 
 /** True for a link the UI may open: http or https only. Pure. */

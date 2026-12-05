@@ -6,14 +6,17 @@ import { afterAll, beforeAll, describe, expect, it } from 'vitest'
 import { createSecretCipher } from '../crypto/secretCipher.ts'
 import { kelpieConnection } from '../db/schema/index.ts'
 import { createKelpieClient } from '../kelpie/kelpieClient.ts'
+import { createSearchBudget } from '../kelpie/searchBudget.ts'
+import type { SearchBudget } from '../kelpie/searchBudget.ts'
 import { connectTestDatabase } from '../testing/database.ts'
 import type { TestDatabase } from '../testing/database.ts'
-import { FAKE_KELPIE_WORKSPACE, fakeKelpie, testKelpieService, TEST_SECRET_ENCRYPTION_KEY } from '../testing/kelpie.ts'
+import { FAKE_KELPIE_WORKSPACE, fakeKelpie, generousSearchBudget, testKelpieService, TEST_SECRET_ENCRYPTION_KEY } from '../testing/kelpie.ts'
 import type { FakeKelpieOptions } from '../testing/kelpie.ts'
 import { silentLogger } from '../testing/logger.ts'
 import { createRecordTeam } from '../testing/records.ts'
-import { createKelpieProvider, parseKelpieAddress } from './kelpieProvider.ts'
+import { createKelpieProvider, KELPIE_PROVIDER_DECLARATION, parseKelpieAddress } from './kelpieProvider.ts'
 import { createExternalRefProviderRegistry, InvalidExternalRefProviderError, truncateText } from './provider.ts'
+import type { ExternalRefProvider } from './provider.ts'
 
 let database: TestDatabase
 
@@ -59,7 +62,7 @@ describe('reading a pasted Kelpie id or address', () => {
 
 describe('the provider registry', () => {
   it('refuses two providers with one name', () => {
-    const provider = createKelpieProvider({ db: database.db, cipher: createSecretCipher(TEST_SECRET_ENCRYPTION_KEY), client: createKelpieClient({ fetch, timeoutMs: 1 }), logger: silentLogger })
+    const provider = createKelpieProvider({ db: database.db, cipher: createSecretCipher(TEST_SECRET_ENCRYPTION_KEY), client: createKelpieClient({ fetch, timeoutMs: 1 }), logger: silentLogger, searchBudget: generousSearchBudget() })
 
     expect(createExternalRefProviderRegistry([provider]).find('kelpie')).toBe(provider)
     expect(createExternalRefProviderRegistry([provider]).find('other')).toBeNull()
@@ -75,7 +78,7 @@ describe('the provider registry', () => {
 describe('fetching a Kelpie record', () => {
   function providerWith(options: FakeKelpieOptions, key = TEST_SECRET_ENCRYPTION_KEY) {
     const fake = fakeKelpie(options)
-    const provider = createKelpieProvider({ db: database.db, cipher: createSecretCipher(key), client: createKelpieClient({ fetch: fake.fetch, timeoutMs: 1_000 }), logger: silentLogger })
+    const provider = createKelpieProvider({ db: database.db, cipher: createSecretCipher(key), client: createKelpieClient({ fetch: fake.fetch, timeoutMs: 1_000 }), logger: silentLogger, searchBudget: generousSearchBudget() })
 
     return { fake, provider }
   }
@@ -185,5 +188,144 @@ describe('fetching a Kelpie record', () => {
     const { provider } = providerWith({ records: { [`companies/${COMPANY}`]: { id: COMPANY, name: '\u200B\u0000\u202E' } } })
 
     expect(await provider.fetch({ workspaceId, objectType: 'company', externalId: COMPANY, expectedSource: null })).toMatchObject({ kind: 'unavailable', reason: 'unexpected_answer' })
+  })
+})
+
+describe('searching Kelpie (VEL-558)', () => {
+  const ACME = { id: COMPANY, title: 'Acme Hosting', subtitle: 'acme.example', snippet: 'Our hosting provider' }
+
+  function searchingProvider(options: FakeKelpieOptions, budget: SearchBudget = generousSearchBudget(), key = TEST_SECRET_ENCRYPTION_KEY) {
+    const fake = fakeKelpie(options)
+    const provider = createKelpieProvider({
+      db: database.db,
+      cipher: createSecretCipher(key),
+      client: createKelpieClient({ fetch: fake.fetch, timeoutMs: 1_000 }),
+      logger: silentLogger,
+      searchBudget: budget,
+    })
+
+    return { fake, provider }
+  }
+
+  async function connectedWorkspace(label: string): Promise<string> {
+    const team = await createRecordTeam(database.db, label)
+    const connected = await testKelpieService(database.db, createKelpieClient({ fetch: fakeKelpie().fetch, timeoutMs: 1_000 })).connect(team.owner, team.workspace.slug, {
+      baseUrl: ADDRESS,
+      apiKey: KEY,
+    })
+
+    expect(connected.kind).toBe('ok')
+    return team.workspace.id
+  }
+
+  function search(provider: ExternalRefProvider, workspaceId: string, objectType = 'company') {
+    if (provider.search === undefined) {
+      throw new Error('The Kelpie provider has no search')
+    }
+
+    return provider.search({ workspaceId, objectType, query: 'acme', limit: 10 })
+  }
+
+  it('declares that it searches, and the registry refuses a provider whose search does not match', () => {
+    const { provider } = searchingProvider({})
+    const { search: _search, ...withoutSearch } = provider
+
+    expect(KELPIE_PROVIDER_DECLARATION.searchable).toBe(true)
+    expect(() => createExternalRefProviderRegistry([withoutSearch])).toThrow(InvalidExternalRefProviderError)
+    expect(() => createExternalRefProviderRegistry([{ ...provider, searchable: false }])).toThrow(InvalidExternalRefProviderError)
+  })
+
+  it('searches the collection with the connection’s key, and links to the collection list for creating an item', async () => {
+    const workspaceId = await connectedWorkspace('ksearch-found')
+    const { fake, provider } = searchingProvider({ searchItems: { company: [ACME] } })
+
+    expect(await search(provider, workspaceId)).toEqual({
+      kind: 'found',
+      items: [{ externalId: COMPANY, displayName: 'Acme Hosting', description: 'acme.example', detail: 'Our hosting provider' }],
+      createUrl: `${ADDRESS}/companies`,
+    })
+    expect(fake.calls).toHaveLength(1)
+    expect(fake.calls[0]?.url).toBe(`${ADDRESS}/v1/search?q=acme&type=company&limit=10`)
+    expect(fake.calls[0]?.authorization).toBe(`Bearer ${KEY}`)
+  })
+
+  it('cleans the text Kelpie sends, cuts it to the stored limits, and drops results it could never add', async () => {
+    const workspaceId = await connectedWorkspace('ksearch-clean')
+    const items = [
+      { id: COMPANY, title: 'Ac\u0000me‮  Pty\nLtd', subtitle: '​', snippet: 'First\r\nSecond\u0000' },
+      { id: 'com_long', title: 'n'.repeat(250), subtitle: null, snippet: 's'.repeat(600) },
+      { id: '../admin', title: 'Unsafe id' },
+      { id: 'com_blank', title: '​\u0000' },
+    ]
+    const { provider } = searchingProvider({ searchItems: { company: items } })
+
+    expect(await search(provider, workspaceId)).toEqual({
+      kind: 'found',
+      items: [
+        { externalId: COMPANY, displayName: 'Acme Pty Ltd', description: null, detail: 'First\nSecond' },
+        { externalId: 'com_long', displayName: 'n'.repeat(200), description: null, detail: 's'.repeat(500) },
+      ],
+      createUrl: `${ADDRESS}/companies`,
+    })
+  })
+
+  it('answers not_connected, or not_checked, without calling Kelpie or using the budget', async () => {
+    const team = await createRecordTeam(database.db, 'ksearch-none')
+    const unchecked = await connectedWorkspace('ksearch-unchecked')
+    await database.db.update(kelpieConnection).set({ kelpieWorkspaceId: null, kelpieWorkspaceName: null }).where(eq(kelpieConnection.workspaceId, unchecked))
+    const budget = createSearchBudget({ perWindow: 1, now: () => 0 })
+    const { fake, provider } = searchingProvider({ searchItems: { company: [ACME] } }, budget)
+
+    expect(await search(provider, team.workspace.id)).toEqual({ kind: 'not_connected' })
+    expect(await search(provider, unchecked)).toMatchObject({ kind: 'unavailable', reason: 'not_checked' })
+    expect(fake.calls).toHaveLength(0)
+    expect(budget.take(team.workspace.id)).toBe(true)
+    expect(budget.take(unchecked)).toBe(true)
+  })
+
+  it('answers rate_limited without calling Kelpie once the workspace has used its budget, and maps Kelpie’s own 429 the same way', async () => {
+    const workspaceId = await connectedWorkspace('ksearch-budget')
+    const other = await connectedWorkspace('ksearch-budget-other')
+    const { fake, provider } = searchingProvider({ searchItems: { company: [ACME] } }, createSearchBudget({ perWindow: 2, now: () => 0 }))
+
+    expect((await search(provider, workspaceId)).kind).toBe('found')
+    expect((await search(provider, workspaceId)).kind).toBe('found')
+    const refused = await search(provider, workspaceId)
+    expect(refused).toMatchObject({ kind: 'unavailable', reason: 'rate_limited', message: expect.stringMatching(/searches/u) })
+    expect(fake.calls).toHaveLength(2)
+    expect((await search(provider, other)).kind).toBe('found')
+
+    const limited = searchingProvider({ searchStatus: 429 }).provider
+    expect(await search(limited, workspaceId)).toEqual(refused)
+  })
+
+  it('maps Kelpie failures to unavailable with a message, and never shows the key', async () => {
+    const workspaceId = await connectedWorkspace('ksearch-failing')
+    const { provider } = searchingProvider({ searchStatus: 401 })
+
+    const result = await search(provider, workspaceId)
+
+    expect(result).toMatchObject({ kind: 'unavailable', reason: 'key_refused' })
+    expect(JSON.stringify(result)).not.toContain(KEY)
+  })
+
+  it('answers unavailable when the saved key will not open', async () => {
+    const workspaceId = await connectedWorkspace('ksearch-unreadable')
+    const { fake, provider } = searchingProvider({}, generousSearchBudget(), Buffer.alloc(32, 0x24))
+
+    expect(await search(provider, workspaceId)).toMatchObject({ kind: 'unavailable', reason: 'key_unreadable' })
+    expect(fake.calls).toHaveLength(0)
+  })
+
+  it('searches each object type in its own collection', async () => {
+    const workspaceId = await connectedWorkspace('ksearch-deal')
+    const { fake, provider } = searchingProvider({ searchItems: { deal: [{ id: 'del_1', title: 'Renewal' }] } })
+
+    expect(await search(provider, workspaceId, 'deal')).toEqual({
+      kind: 'found',
+      items: [{ externalId: 'del_1', displayName: 'Renewal', description: null, detail: null }],
+      createUrl: `${ADDRESS}/deals`,
+    })
+    expect(new URL(fake.calls[0]?.url ?? '').searchParams.get('type')).toBe('deal')
   })
 })

@@ -111,6 +111,7 @@ const EXTERNAL_REF_MESSAGE_TABLE: Readonly<Record<string, string>> = {
   archived: 'This record is archived. Restore it before changing its external references.',
   stale_revision: 'Someone else saved this record first. Nothing of yours was saved.',
   too_large: 'That is too long. Paste only the item’s id or address.',
+  search_not_supported: 'Lumen cannot search that system. Paste the item’s id or address instead.',
 }
 
 const EXTERNAL_REF_MESSAGES: ReadonlyMap<string, string> = new Map(Object.entries(EXTERNAL_REF_MESSAGE_TABLE))

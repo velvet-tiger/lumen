@@ -256,3 +256,148 @@ describe('reading one Kelpie record', () => {
     }
   })
 })
+
+describe('searching one Kelpie collection (VEL-558)', () => {
+  const ACME = { id: 'com_1', title: 'Acme Hosting', subtitle: 'acme.example', snippet: 'Our hosting provider', target_type: null, target_id: null }
+
+  it('sends the query, the type and the limit in the query string, with the key as a bearer token', async () => {
+    const fake = fakeKelpie({ searchItems: { company: [ACME] } })
+
+    const result = await createKelpieClient({ fetch: fake.fetch, timeoutMs: 1_000 }).search(ORIGIN, KEY, 'companies', 'acme & co?', 10)
+
+    expect(result).toEqual({ kind: 'found', items: [{ id: 'com_1', title: 'Acme Hosting', subtitle: 'acme.example', snippet: 'Our hosting provider' }] })
+    expect(fake.calls).toHaveLength(1)
+    const url = new URL(fake.calls[0]?.url ?? '')
+    expect(`${url.origin}${url.pathname}`).toBe(`${ORIGIN}/v1/search`)
+    expect([...url.searchParams]).toEqual([
+      ['q', 'acme & co?'],
+      ['type', 'company'],
+      ['limit', '10'],
+    ])
+    expect(fake.calls[0]?.authorization).toBe(`Bearer ${KEY}`)
+  })
+
+  it.each([
+    ['deals', 'deal'],
+    ['opportunities', 'opportunity'],
+    ['partnerships', 'partnership'],
+  ] as const)('asks for %s by the type %s, and reads only that group', async (collection, type) => {
+    const fake = fakeKelpie({ searchBody: { groups: [{ type: 'company', items: [ACME] }, { type, items: [{ ...ACME, id: 'x_1' }] }] } })
+
+    const result = await createKelpieClient({ fetch: fake.fetch, timeoutMs: 1_000 }).search(ORIGIN, KEY, collection, 'acme', 5)
+
+    expect(new URL(fake.calls[0]?.url ?? '').searchParams.get('type')).toBe(type)
+    expect(result).toEqual({ kind: 'found', items: [{ id: 'x_1', title: 'Acme Hosting', subtitle: 'acme.example', snippet: 'Our hosting provider' }] })
+  })
+
+  it('reads a missing subtitle or snippet as null, and a missing group as no items', async () => {
+    const bare = { id: 'com_2', title: 'Bare' }
+    const client = createKelpieClient({ fetch: fakeKelpie({ searchItems: { company: [bare, { ...bare, id: 'com_3', subtitle: null, snippet: null }] } }).fetch, timeoutMs: 1_000 })
+
+    expect(await client.search(ORIGIN, KEY, 'companies', 'bare', 10)).toEqual({
+      kind: 'found',
+      items: [
+        { id: 'com_2', title: 'Bare', subtitle: null, snippet: null },
+        { id: 'com_3', title: 'Bare', subtitle: null, snippet: null },
+      ],
+    })
+
+    const empty = createKelpieClient({ fetch: fakeKelpie({ searchBody: { groups: [] } }).fetch, timeoutMs: 1_000 })
+    expect(await empty.search(ORIGIN, KEY, 'companies', 'x', 10)).toEqual({ kind: 'found', items: [] })
+  })
+
+  it('keeps at most the limit, whatever Kelpie sends', async () => {
+    const many = Array.from({ length: 5 }, (_unused, index) => ({ ...ACME, id: `com_${index}` }))
+    const client = createKelpieClient({ fetch: fakeKelpie({ searchBody: { groups: [{ type: 'company', items: many }] } }).fetch, timeoutMs: 1_000 })
+
+    const result = await client.search(ORIGIN, KEY, 'companies', 'acme', 2)
+
+    expect(result.kind === 'found' ? result.items.map((item) => item.id) : result).toEqual(['com_0', 'com_1'])
+  })
+
+  it.each<[number, KelpieFailure]>([
+    [401, 'key_refused'],
+    [403, 'missing_scope'],
+    [404, 'workspace_not_found'],
+    [429, 'rate_limited'],
+    [503, 'kelpie_error'],
+    [422, 'unexpected_answer'],
+  ])('maps a %i to %s', async (status, failure) => {
+    const client = createKelpieClient({ fetch: fakeKelpie({ searchStatus: status }).fetch, timeoutMs: 1_000 })
+
+    expect(await client.search(ORIGIN, KEY, 'companies', 'acme', 10)).toEqual({ kind: 'failing', failure })
+  })
+
+  it.each([
+    [{ groups: [{ type: 'company', items: [{ id: 'com_1' }] }] }],
+    [{ groups: [{ type: 'company', items: [{ id: '', title: 'x' }] }] }],
+    [{ items: [] }],
+    ['not an object'],
+  ])('refuses a body of %j', async (body) => {
+    const client = createKelpieClient({ fetch: fakeKelpie({ searchBody: body }).fetch, timeoutMs: 1_000 })
+
+    expect(await client.search(ORIGIN, KEY, 'companies', 'acme', 10)).toEqual({ kind: 'failing', failure: 'unexpected_answer' })
+  })
+
+  it('treats a redirect as a failure, and asks fetch not to follow it', async () => {
+    const seen: (RequestInit | undefined)[] = []
+    const redirecting = (_input: string | URL | Request, init?: RequestInit): Promise<Response> => {
+      seen.push(init)
+      return Promise.resolve(new Response(null, { status: 302, headers: { location: 'https://evil.example/' } }))
+    }
+
+    expect(await createKelpieClient({ fetch: redirecting, timeoutMs: 1_000 }).search(ORIGIN, KEY, 'companies', 'acme', 10)).toEqual({ kind: 'failing', failure: 'redirected' })
+    expect(seen[0]?.redirect).toBe('manual')
+  })
+
+  it('reports a request that does not answer in time as timed out, and a network fault as unreachable', async () => {
+    const hanging = (_input: string | URL | Request, init?: RequestInit): Promise<Response> =>
+      new Promise<Response>((_resolve, reject) => {
+        const signal = init?.signal
+
+        signal?.addEventListener('abort', () => reject(signal.reason))
+      })
+    const unreachable = (): Promise<Response> => Promise.reject(new TypeError('fetch failed'))
+
+    expect(await createKelpieClient({ fetch: hanging, timeoutMs: 20 }).search(ORIGIN, KEY, 'companies', 'acme', 10)).toEqual({ kind: 'failing', failure: 'timed_out' })
+    expect(await createKelpieClient({ fetch: unreachable, timeoutMs: 1_000 }).search(ORIGIN, KEY, 'companies', 'acme', 10)).toEqual({ kind: 'failing', failure: 'unreachable' })
+  })
+
+  it('refuses a body longer than the cap, without reading the rest', async () => {
+    let pulled = 0
+    const chunk = new Uint8Array(64 * 1024).fill(0x20)
+    const endless = (): Promise<Response> =>
+      Promise.resolve(
+        new Response(
+          new ReadableStream<Uint8Array>({
+            pull(controller) {
+              pulled += chunk.byteLength
+              controller.enqueue(chunk)
+            },
+          }),
+          { status: 200, headers: { 'content-type': 'application/json' } },
+        ),
+      )
+
+    expect(await createKelpieClient({ fetch: endless, timeoutMs: 1_000 }).search(ORIGIN, KEY, 'companies', 'acme', 10)).toEqual({ kind: 'failing', failure: 'unexpected_answer' })
+    expect(pulled).toBeLessThan(ANSWER_MAX_BYTES + 4 * chunk.byteLength)
+  })
+
+  it.each([0, 201, 1.5])('throws for a limit of %d, which only a bug could send', async (limit) => {
+    const fake = fakeKelpie()
+
+    await expect(createKelpieClient({ fetch: fake.fetch, timeoutMs: 1_000 }).search(ORIGIN, KEY, 'companies', 'acme', limit)).rejects.toThrow(/limit/u)
+    expect(fake.calls).toHaveLength(0)
+  })
+
+  it('never returns the key in any result', async () => {
+    const results = await Promise.all([
+      createKelpieClient({ fetch: fakeKelpie({ searchItems: { company: [ACME] } }).fetch, timeoutMs: 1_000 }).search(ORIGIN, KEY, 'companies', 'acme', 10),
+      createKelpieClient({ fetch: fakeKelpie({ searchStatus: 401 }).fetch, timeoutMs: 1_000 }).search(ORIGIN, KEY, 'companies', 'acme', 10),
+    ])
+
+    for (const result of results) {
+      expect(JSON.stringify(result)).not.toContain(KEY)
+    }
+  })
+})

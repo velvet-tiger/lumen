@@ -3,6 +3,8 @@ import type { Database } from '../db/connection.ts'
 import { createKelpieProvider } from '../externalRefs/kelpieProvider.ts'
 import { createExternalRefProviderRegistry } from '../externalRefs/provider.ts'
 import type { KelpieClient } from '../kelpie/kelpieClient.ts'
+import { createSearchBudget } from '../kelpie/searchBudget.ts'
+import type { SearchBudget } from '../kelpie/searchBudget.ts'
 import type { RecordTypeRegistry } from '../records/recordTypes.ts'
 import { createExternalRefService } from '../services/externalRefs.ts'
 import type { ExternalRefService } from '../services/externalRefs.ts'
@@ -25,6 +27,12 @@ export const FAKE_KELPIE_WORKSPACE = { id: 'kelpie-ws-test-1', name: 'Fake Kelpi
 export const refusingKelpieClient: KelpieClient = {
   check: () => Promise.reject(new Error('refusingKelpieClient: a test checked a Kelpie key without passing a client for it')),
   getRecord: () => Promise.reject(new Error('refusingKelpieClient: a test read a Kelpie record without passing a client for it')),
+  search: () => Promise.reject(new Error('refusingKelpieClient: a test searched Kelpie without passing a client for it')),
+}
+
+/** A search budget no test reaches, for tests that are not about the budget. */
+export function generousSearchBudget(): SearchBudget {
+  return createSearchBudget({ perWindow: 1_000_000, now: () => Date.now() })
 }
 
 /** The connection service over a test database, sealing with the test key and checking with `client`. */
@@ -41,7 +49,7 @@ export function testKelpieService(db: Database, client: KelpieClient = refusingK
 /**
  * The external reference service over a test database, with the Kelpie
  * provider reading through `client` and opening keys with the test key.
- * `now` is the service's clock.
+ * `now` is the service's clock, and `searchBudget` limits Kelpie searches.
  */
 export function testExternalRefService(
   db: Database,
@@ -49,8 +57,9 @@ export function testExternalRefService(
   records: Pick<RecordService, 'get'>,
   client: KelpieClient = refusingKelpieClient,
   now: () => Date = () => new Date(),
+  searchBudget: SearchBudget = generousSearchBudget(),
 ): ExternalRefService {
-  const provider = createKelpieProvider({ db, cipher: createSecretCipher(TEST_SECRET_ENCRYPTION_KEY), client, logger: silentLogger })
+  const provider = createKelpieProvider({ db, cipher: createSecretCipher(TEST_SECRET_ENCRYPTION_KEY), client, logger: silentLogger, searchBudget })
 
   return createExternalRefService({ db, registry, providers: createExternalRefProviderRegistry([provider]), records, logger: silentLogger, now })
 }
@@ -71,6 +80,16 @@ export interface FakeKelpieOptions {
   readonly records?: Readonly<Record<string, unknown>>
   /** Answers every record read with this status and an error body, whatever `records` holds. */
   readonly recordStatus?: number
+  /**
+   * The items `GET /v1/search` finds, by Kelpie search type (`company`,
+   * `deal` and so on), whatever the query. A type asked for and not here
+   * answers an empty group.
+   */
+  readonly searchItems?: Readonly<Record<string, readonly unknown[]>>
+  /** The whole search answer, when a test needs one Kelpie would not send. Overrides `searchItems`. */
+  readonly searchBody?: unknown
+  /** Answers every search with this status and an error body. */
+  readonly searchStatus?: number
 }
 
 /** One request a fake Kelpie received. */
@@ -88,7 +107,7 @@ export interface FakeKelpie {
 const RECORD_PATH = /^\/v1\/(companies|deals|opportunities|partnerships)\/([^/]+)$/u
 
 /**
- * A stand-in for Kelpie Cloud's three checked endpoints, and its record reads.
+ * A stand-in for Kelpie Cloud's three checked endpoints, its record reads and its search.
  * Any other request rejects, so a call that strays off its path fails the test.
  */
 export function fakeKelpie(options: FakeKelpieOptions = {}): FakeKelpie {
@@ -111,6 +130,10 @@ export function fakeKelpie(options: FakeKelpieOptions = {}): FakeKelpie {
       return Promise.resolve(Response.json({ data: [] }, { status: options.membersStatus ?? 200 }))
     }
 
+    if (pathname === '/v1/search') {
+      return Promise.resolve(searchAnswer(options, new URL(url).searchParams))
+    }
+
     if (pathname === '/v1/companies') {
       return Promise.resolve(Response.json({ data: [] }, { status: options.companiesStatus ?? 200 }))
     }
@@ -125,6 +148,24 @@ export function fakeKelpie(options: FakeKelpieOptions = {}): FakeKelpie {
   }
 
   return { fetch: answer, calls }
+}
+
+function searchAnswer(options: FakeKelpieOptions, params: URLSearchParams): Response {
+  if (options.searchStatus !== undefined) {
+    return Response.json({ error: { code: 'fake', message: 'Fake Kelpie error' } }, { status: options.searchStatus })
+  }
+
+  if (options.searchBody !== undefined) {
+    return Response.json(options.searchBody)
+  }
+
+  const limit = Number(params.get('limit') ?? '20')
+  const groups = params.getAll('type').map((type) => {
+    const items = options.searchItems?.[type] ?? []
+    return { type, total: items.length, items: items.slice(0, limit) }
+  })
+
+  return Response.json({ query: params.get('q'), limit, total: groups.reduce((sum, group) => sum + group.total, 0), groups })
 }
 
 function recordAnswer(options: FakeKelpieOptions, key: string): Response {

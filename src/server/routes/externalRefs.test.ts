@@ -5,13 +5,13 @@ import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from 'vitest
 import { z } from 'zod'
 
 import { createKelpieClient } from '../kelpie/kelpieClient.ts'
-import { createTestApp, testAuthConfig } from '../testing/auth.ts'
+import { createTestApp, testApiKeyService, testAuthConfig } from '../testing/auth.ts'
 import { connectTestDatabase } from '../testing/database.ts'
 import type { TestDatabase } from '../testing/database.ts'
 import { fakeKelpie } from '../testing/kelpie.ts'
 import type { FakeKelpieOptions } from '../testing/kelpie.ts'
 import { silentLogger } from '../testing/logger.ts'
-import { testRecordTypes } from '../testing/records.ts'
+import { recordCaller, testRecordTypes } from '../testing/records.ts'
 import { addMembership, as, createTestWorkspace, ensureDirectoryWorkspace, signInPerson } from '../testing/workspaces.ts'
 import type { SignedInPerson, TestWorkspace } from '../testing/workspaces.ts'
 
@@ -52,7 +52,7 @@ const refSchema = z
 const listSchema = z
   .object({
     refs: z.array(refSchema),
-    declared: z.array(z.object({ provider: z.string(), providerDisplayName: z.string(), objectType: z.string(), objectTypeDisplayName: z.string(), label: z.string() }).strict()),
+    declared: z.array(z.object({ provider: z.string(), providerDisplayName: z.string(), objectType: z.string(), objectTypeDisplayName: z.string(), label: z.string(), searchable: z.boolean() }).strict()),
   })
   .strict()
 const changedSchema = z.object({ ref: refSchema, revision: z.number() }).strict()
@@ -213,5 +213,93 @@ describe('external reference routes', () => {
     )
 
     expect(response.status).toBe(400)
+  })
+})
+
+describe('the external reference search route (VEL-558)', () => {
+  const searchItems = { company: [{ id: COMPANY, title: 'Acme Hosting', subtitle: 'acme.example', snippet: 'Our hosting provider' }] }
+  const searchSchema = z
+    .object({
+      items: z.array(z.object({ externalId: z.string(), displayName: z.string(), description: z.string().nullable(), detail: z.string().nullable(), alreadyLinked: z.boolean() }).strict()),
+      createUrl: z.string().nullable(),
+    })
+    .strict()
+
+  function searchPath(w: World, query: Record<string, string>): string {
+    return `${refsPath(w.workspace.slug, w.noteId, '/search')}?${new URLSearchParams(query).toString()}`
+  }
+
+  const acme = { provider: 'kelpie', objectType: 'company', q: 'acme' }
+
+  it('answers 401 without a session', async () => {
+    const w = await world('xsearch-route-signed-out', { records, searchItems })
+
+    expect((await w.app.request(searchPath(w, acme))).status).toBe(401)
+  })
+
+  it('answers 200 with the results, uncached, marking an item already linked, and never with the key', async () => {
+    const w = await world('xsearch-route-found', { records, searchItems })
+    expect((await addCompany(w)).status).toBe(201)
+
+    const response = await w.app.request(searchPath(w, acme), as(w.editor))
+    const text = await response.text()
+
+    expect(response.status, text).toBe(200)
+    expect(response.headers.get('cache-control')).toBe('no-store')
+    expect(text).not.toContain(KEY)
+    expect(searchSchema.parse(JSON.parse(text))).toEqual({
+      items: [{ externalId: COMPANY, displayName: 'Acme Hosting', description: 'acme.example', detail: 'Our hosting provider', alreadyLinked: true }],
+      createUrl: `${ADDRESS}/companies`,
+    })
+  })
+
+  it('is not taken for a reference id by the routes under it', async () => {
+    const w = await world('xsearch-route-path', { records, searchItems })
+
+    expect((await w.app.request(refsPath(w.workspace.slug, w.noteId, '/search'), as(w.editor, { method: 'DELETE', headers: { 'if-match': '"1"' } }))).status).toBe(404)
+    expect((await w.app.request(searchPath(w, acme), as(w.editor))).status).toBe(200)
+  })
+
+  it('answers 400 for a missing parameter, a short query, or one Kelpie would not take', async () => {
+    const w = await world('xsearch-route-input', { records, searchItems })
+
+    expect((await w.app.request(searchPath(w, { provider: 'kelpie', objectType: 'company' }), as(w.editor))).status).toBe(400)
+    expect(await (await w.app.request(searchPath(w, { ...acme, q: 'a' }), as(w.editor))).json()).toMatchObject({ error: 'invalid_input' })
+    expect((await w.app.request(searchPath(w, { ...acme, q: 'a'.repeat(201) }), as(w.editor))).status).toBe(400)
+  })
+
+  it('answers 422 for a kind the record’s type does not take, 403 to a viewer and 404 to someone outside the workspace', async () => {
+    const w = await world('xsearch-route-reach', { records, searchItems })
+
+    expect(await (await w.app.request(searchPath(w, { ...acme, objectType: 'partnership' }), as(w.editor))).json()).toMatchObject({ error: 'object_type_not_allowed' })
+    expect((await w.app.request(searchPath(w, acme), as(w.viewer))).status).toBe(403)
+    expect((await w.app.request(searchPath(w, acme), as(w.outsider))).status).toBe(404)
+  })
+
+  it('answers 424 with the reason and a message when Kelpie cannot answer', async () => {
+    const w = await world('xsearch-route-down', { records, searchStatus: 429 })
+
+    const response = await w.app.request(searchPath(w, acme), as(w.editor))
+    const text = await response.text()
+
+    expect(response.status).toBe(424)
+    expect(JSON.parse(text)).toMatchObject({ error: 'external_unavailable', reason: 'rate_limited', message: expect.any(String) })
+    expect(text).not.toContain(KEY)
+  })
+
+  it('takes an API key, acting for its person', async () => {
+    const w = await world('xsearch-route-key', { records, searchItems })
+    const owner = await recordCaller(database.db, 'xsearch-route-key-owner')
+    await addMembership(database.db, w.workspace.id, owner.actor.account.id, 'editor')
+    const created = await testApiKeyService(database.db).createMine(owner, { name: 'Picker', role: 'editor' })
+
+    if (created.kind !== 'ok') {
+      throw new Error('The key was not created')
+    }
+
+    const response = await w.app.request(searchPath(w, acme), { headers: { authorization: `Bearer ${created.value.secret}` } })
+
+    expect(response.status, await response.clone().text()).toBe(200)
+    expect(searchSchema.parse(await response.json()).items).toHaveLength(1)
   })
 })
