@@ -4,6 +4,7 @@ import { SIGN_IN_REFUSALS } from '../auth/signInPolicy.ts'
 import { API_KEY_ROLES } from '../db/schema/apiKeys.ts'
 import { AUDIT_ACTOR_KINDS, AUDIT_SURFACES } from '../db/schema/audit.ts'
 import { OAUTH_ACCESS_LEVELS } from '../db/schema/oauth.ts'
+import { revisionRedactionReasonSchema } from '../records/revisionRedaction.ts'
 import { workspaceRoleSchema } from '../workspaceRole.ts'
 
 const apiKeyRoleSchema = z.enum(API_KEY_ROLES)
@@ -130,6 +131,15 @@ export const AUDIT_EVENTS = {
   'record.reverted': { target: 'record', details: recordDetails.extend({ revertedFrom: z.number().int().positive() }).strict() },
   // `links`: how many links touching the record the delete removed (ADR-0008).
   'record.deleted': { target: 'record', details: recordDetails.extend({ links: z.number().int().nonnegative() }).strict() },
+
+  // A platform admin removed one revision's content (VEL-578, ADR-0021). The
+  // target id names the record, and `revision` is the revision whose content
+  // went. Never the content, nor its title or slug. The reason is one of a
+  // fixed list.
+  'record.revision_redacted': {
+    target: 'record',
+    details: z.object({ revision: z.number().int().positive(), reason: revisionRedactionReasonSchema }).strict(),
+  },
 
   // A handbook Page moved in its workspace's tree (VEL-533, ADR-0012): the
   // revision the move made and the parent before and after, as ids, null

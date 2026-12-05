@@ -8,6 +8,7 @@ import { bodyLineDiff } from './bodyDiff.ts'
 import type { FieldControl } from './fieldControls.ts'
 import { humanise } from './fieldControls.ts'
 import { FieldValue } from './FieldValue.tsx'
+import { REMOVED_CONTENT_COMPARE_NOTE } from './historyLabels.ts'
 import { fetchRevision } from './recordApi.ts'
 import type { OwnerCandidate, Revision } from './recordApi.ts'
 import { classificationLabel, formatCalendarDate, statusLabel } from './recordLabels.ts'
@@ -55,7 +56,10 @@ export function RevisionCompare({ workspaceSlug, recordId, revisions, controls, 
         Revision {pair[0]} compared with revision {pair[1]}
       </h3>
       {read.state.kind === 'loaded' ? (
-        <Comparison older={read.state.value[0]} newer={read.state.value[1]} controls={controls} candidates={candidates} />
+        <>
+          {read.state.value.some((revision) => revision.redactedAt !== null) ? <p className="text-sm text-ink-muted">{REMOVED_CONTENT_COMPARE_NOTE}</p> : null}
+          <Comparison older={read.state.value[0]} newer={read.state.value[1]} controls={controls} candidates={candidates} />
+        </>
       ) : (
         <ReadStatus state={read.state} what="the revisions" />
       )}

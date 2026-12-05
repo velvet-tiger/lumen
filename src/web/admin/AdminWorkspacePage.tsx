@@ -2,8 +2,8 @@ import { useState } from 'react'
 import type { FormEvent } from 'react'
 import { Link, useLocation, useParams } from 'react-router'
 
-import { fetchAdminAccounts, fetchAdminWorkspace, renameWorkspace, setMemberRole } from '../api/adminApi.ts'
-import type { AdminAccount, AdminAccounts, AdminWorkspaceDetail } from '../api/adminApi.ts'
+import { fetchAdminAccounts, fetchAdminWorkspace, REDACTION_REASONS, removeRevisionContent, renameWorkspace, setMemberRole } from '../api/adminApi.ts'
+import type { AdminAccount, AdminAccounts, AdminWorkspaceDetail, RedactionReason } from '../api/adminApi.ts'
 import { applyChange } from '../api/applyChange.ts'
 import { messageOf } from '../api/request.ts'
 import { useApiRead } from '../api/useApiRead.ts'
@@ -11,6 +11,7 @@ import type { ReadState } from '../api/useApiRead.ts'
 import { useInFlight } from '../api/useInFlight.ts'
 import { ROLES } from '../api/workspaceApi.ts'
 import type { Role } from '../api/workspaceApi.ts'
+import { ConfirmDialog } from '../components/ConfirmDialog.tsx'
 import { Notice } from '../components/Notice.tsx'
 import type { NoticeValue } from '../components/Notice.tsx'
 import { ReadStatus } from '../components/ReadStatus.tsx'
@@ -106,6 +107,7 @@ export function AdminWorkspacePage() {
             />
             <MembersSection detail={detail.state.value} accounts={accounts.state} busy={busy} onSetRole={setRole} />
             <InvitationsSection detail={detail.state.value} now={now} />
+            <RemoveContentSection slug={workspaceSlug} onRemoved={(text) => setNotice({ tone: 'success', text })} onFailed={failed} />
           </>
         ) : (
           <ReadStatus state={detail.state} what="the workspace" />
@@ -319,6 +321,112 @@ function InvitationsSection({ detail, now }: { readonly detail: AdminWorkspaceDe
           </TableBody>
         </Table>
       )}
+    </section>
+  )
+}
+
+/** Each reason in words, for the form. */
+const REASON_LABELS: Readonly<Record<RedactionReason, string>> = {
+  secret: 'A secret, such as a password or key',
+  patient_information: 'Patient information',
+  other: 'Something else',
+}
+
+function reasonFrom(value: string): RedactionReason | '' {
+  return REDACTION_REASONS.find((candidate) => candidate === value) ?? ''
+}
+
+/** A whole number of 1 or more, or null while the field holds anything else. */
+function revisionNumberFrom(text: string): number | null {
+  const trimmed = text.trim()
+
+  return /^\d+$/u.test(trimmed) && Number(trimmed) >= 1 ? Number(trimmed) : null
+}
+
+/**
+ * Removes one revision's content (VEL-578, ADR-0021). The admin names the
+ * record and the revision. The page shows no content, and the answer names
+ * only the revision.
+ */
+function RemoveContentSection({
+  slug,
+  onRemoved,
+  onFailed,
+}: {
+  readonly slug: string
+  readonly onRemoved: (message: string) => void
+  readonly onFailed: (message: string) => void
+}) {
+  const [recordId, setRecordId] = useState('')
+  const [revisionText, setRevisionText] = useState('')
+  const [reason, setReason] = useState<RedactionReason | ''>('')
+  const [busy, setBusy] = useState(false)
+  const id = recordId.trim()
+  const revision = revisionNumberFrom(revisionText)
+  const ready = id !== '' && revision !== null && reason !== ''
+
+  const remove = async (): Promise<void> => {
+    if (revision === null || reason === '') {
+      onFailed('Enter a record id, a revision number of 1 or more, and a reason.')
+      return
+    }
+
+    setBusy(true)
+    const outcome = await applyChange(() => removeRevisionContent(slug, id, revision, reason))
+    setBusy(false)
+
+    if (outcome.kind === 'failed') {
+      onFailed(outcome.message)
+      return
+    }
+
+    onRemoved(`Removed the content of revision ${outcome.value.revision}. Its history now shows it as removed.`)
+  }
+
+  return (
+    <section aria-labelledby="remove-content-heading" className="flex flex-col gap-3">
+      <h2 id="remove-content-heading" className="text-sm font-semibold text-ink">
+        Remove a revision’s content
+      </h2>
+      <p className="text-sm text-ink-muted">
+        Use this when a revision holds a secret or patient information. Its title, short name, body, fields, summary and sources are cleared for everyone, in the history too. The revision keeps its number, time, who made it, status, owner, tags, classification and review date. You see no content here.
+      </p>
+      <div className="grid gap-3 sm:grid-cols-3 sm:items-end">
+        <Label>
+          Record id
+          <Input value={recordId} onChange={(event) => setRecordId(event.target.value)} />
+        </Label>
+        <Label>
+          Revision number
+          <Input type="number" min={1} step={1} value={revisionText} onChange={(event) => setRevisionText(event.target.value)} />
+        </Label>
+        <Label>
+          Reason
+          <Select required value={reason} onChange={(event) => setReason(reasonFrom(event.target.value))}>
+            <option value="" disabled>
+              Choose a reason
+            </option>
+            {REDACTION_REASONS.map((option) => (
+              <option key={option} value={option}>
+                {REASON_LABELS[option]}
+              </option>
+            ))}
+          </Select>
+        </Label>
+      </div>
+      <div>
+        <ConfirmDialog
+          trigger={
+            <Button variant="secondary" disabled={!ready || busy} aria-busy={busy}>
+              Remove content…
+            </Button>
+          }
+          title="Remove this revision’s content?"
+          description="Its title, short name, body, fields, summary and sources are cleared for everyone, in the history too. This cannot be undone. The audit log keeps who removed it, when, the record, the revision and the reason, and no content."
+          confirmLabel="Remove content"
+          onConfirm={remove}
+        />
+      </div>
     </section>
   )
 }

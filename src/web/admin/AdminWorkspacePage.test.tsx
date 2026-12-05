@@ -145,4 +145,34 @@ describe('one workspace, for a platform admin', () => {
 
     expect(await screen.findByRole('heading', { level: 1, name: 'Page not found' })).toBeInTheDocument()
   })
+
+  it('removes one revision’s content after confirming, and shows the answer with no content', async () => {
+    const api = workspaceApi()
+    api.on('POST', '/v1/admin/workspaces/westfield/records/rec-1/revisions/2/redact', () => Response.json({ revision: 2, redactedAt: '2026-12-05T10:00:00.000Z' }))
+    const { user } = renderApp(fakeSessionSource({ session: admin }), '/admin/workspaces/westfield')
+
+    await user.type(await screen.findByRole('textbox', { name: 'Record id' }), 'rec-1')
+    await user.type(screen.getByRole('spinbutton', { name: 'Revision number' }), '2')
+    expect(screen.getByRole('button', { name: 'Remove content…' })).toBeDisabled()
+    await user.selectOptions(screen.getByRole('combobox', { name: 'Reason' }), 'patient_information')
+    await user.click(screen.getByRole('button', { name: 'Remove content…' }))
+    await user.click(within(await screen.findByRole('dialog', { name: 'Remove this revision’s content?' })).getByRole('button', { name: 'Remove content' }))
+
+    expect(await screen.findByRole('status')).toHaveTextContent('Removed the content of revision 2. Its history now shows it as removed.')
+    expect(api.sent('POST', '/v1/admin/workspaces/westfield/records/rec-1/revisions/2/redact').map((request) => request.body)).toEqual([{ reason: 'patient_information' }])
+  })
+
+  it('shows a refused removal as a readable message', async () => {
+    const api = workspaceApi()
+    api.on('POST', '/v1/admin/workspaces/westfield/records/rec-1/revisions/3/redact', () => refusal(409, 'current_revision'))
+    const { user } = renderApp(fakeSessionSource({ session: admin }), '/admin/workspaces/westfield')
+
+    await user.type(await screen.findByRole('textbox', { name: 'Record id' }), 'rec-1')
+    await user.type(screen.getByRole('spinbutton', { name: 'Revision number' }), '3')
+    await user.selectOptions(screen.getByRole('combobox', { name: 'Reason' }), 'secret')
+    await user.click(screen.getByRole('button', { name: 'Remove content…' }))
+    await user.click(within(await screen.findByRole('dialog', { name: 'Remove this revision’s content?' })).getByRole('button', { name: 'Remove content' }))
+
+    expect(await screen.findByRole('alert')).toHaveTextContent('Save a change to the record first, then remove this revision.')
+  })
 })

@@ -109,3 +109,22 @@ export function revokeAccess(email: string): Promise<ApiResult<{ readonly change
 export function reinstateAccess(email: string): Promise<ApiResult<{ readonly changed: boolean }>> {
   return callApiFor({ method: 'POST', url: `${ADMIN_API_URL}/accounts/reinstate`, body: { email } }, z.object({ changed: z.boolean(), email: z.string() }))
 }
+
+/** The reasons a revision's content can be removed, as the server accepts them (ADR-0021). */
+export const REDACTION_REASONS = ['secret', 'patient_information', 'other'] as const
+export type RedactionReason = (typeof REDACTION_REASONS)[number]
+
+const removedRevisionSchema = z.object({ revision: z.number().int().positive(), redactedAt: z.iso.datetime() })
+
+/** Removes one revision's content (VEL-578, ADR-0021). The answer names the revision and the time, never the content. */
+export function removeRevisionContent(
+  slug: string,
+  recordId: string,
+  revision: number,
+  reason: RedactionReason,
+): Promise<ApiResult<z.infer<typeof removedRevisionSchema>>> {
+  return callApiFor(
+    { method: 'POST', url: `${workspacePath(slug)}/records/${encodeURIComponent(recordId)}/revisions/${revision}/redact`, body: { reason } },
+    removedRevisionSchema,
+  )
+}

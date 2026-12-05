@@ -50,6 +50,8 @@ export interface RevisionSummaryView {
   readonly title: string
   readonly status: string
   readonly archived: boolean
+  /** Set when a platform admin removed this revision's content (VEL-578, ADR-0021). The content then reads as placeholders. */
+  readonly redactedAt: Date | null
 }
 
 /** One revision in full: the record as that revision left it. */
@@ -162,6 +164,7 @@ function toSummaryView(row: RevisionWithActorRow): RevisionSummaryView {
     title: stored.title,
     status: stored.status,
     archived: stored.archived,
+    redactedAt: stored.redactedAt,
   }
 }
 

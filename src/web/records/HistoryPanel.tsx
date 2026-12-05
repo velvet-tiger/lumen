@@ -12,6 +12,7 @@ import { Button } from '../components/ui/button.tsx'
 import type { FieldControl } from './fieldControls.ts'
 import {
   actorLabel,
+  contentRemovedLabel,
   DELETED_FAR_END_LABEL,
   HIDDEN_LINK_PROVENANCE_LABEL,
   hiddenRevisionsLabel,
@@ -216,7 +217,7 @@ function RevisionItem({
             <input type="checkbox" className="size-4 accent-accent" checked={selected} onChange={(event) => onToggle(event.target.checked)} />
             Compare
           </label>
-          {canRevert && !current ? (
+          {canRevert && !current && revision.redactedAt === null ? (
             <ConfirmDialog
               trigger={
                 <Button size="sm" variant="secondary">
@@ -232,6 +233,7 @@ function RevisionItem({
         </div>
       </div>
       {revision.revertedFrom === null ? null : <p className="text-ink-muted">Reverted to revision {revision.revertedFrom}.</p>}
+      {revision.redactedAt === null ? null : <p className="text-ink-muted">{contentRemovedLabel(revision.redactedAt)}</p>}
       {revision.summary === null ? null : <p className="text-ink">{revision.summary}</p>}
       {revision.sources.length === 0 ? null : <Sources sources={revision.sources} />}
     </li>

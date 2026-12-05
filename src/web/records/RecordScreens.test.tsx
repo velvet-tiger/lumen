@@ -8,6 +8,7 @@ import type { FakeApi } from '../testing/fakeApi.ts'
 import { fakeSessionSource, renderApp as renderAppWithRail } from '../testing/renderApp.tsx'
 import type { RenderedApp } from '../testing/renderApp.tsx'
 import { fakeSectionsSource, testRail } from '../testing/sections.ts'
+import { REMOVED_CONTENT_COMPARE_NOTE } from './historyLabels.ts'
 import { formatCalendarDate } from './recordLabels.ts'
 
 /**
@@ -138,6 +139,7 @@ function revisionSummary(revision: number, overrides: Record<string, unknown> = 
     title: 'First widget',
     status: 'open',
     archived: false,
+    redactedAt: null,
     ...overrides,
   }
 }
@@ -909,6 +911,41 @@ describe('the history', () => {
     const body = compare.getByLabelText('Body changes')
     expect(body.querySelector('del')).toHaveTextContent('Line two')
     expect(body.querySelector('ins')).toHaveTextContent('Line 2')
+  })
+
+  it('says when a platform admin removed a revision’s content, with no name, and offers no revert to it', async () => {
+    const api = widgetApi()
+    api.on('GET', '/v1/workspaces/alpha/records/w-1/revisions', () =>
+      Response.json({
+        revisions: [revisionSummary(3), revisionSummary(2), revisionSummary(1, { redactedAt: '2026-12-05T10:00:00.000Z' })],
+        nextCursor: null,
+        hiddenCount: 0,
+      }),
+    )
+    renderApp(fakeSessionSource({ session }), '/w/alpha/projects/w-1')
+
+    const history = within(await screen.findByRole('region', { name: 'History' }))
+    const removed = within(await history.findByRole('listitem', { name: 'Revision 1' }))
+    expect(removed.getByText(/^Content removed on .+ by a platform admin\.$/u)).toBeInTheDocument()
+    expect(removed.queryByRole('button', { name: 'Revert to this revision' })).toBeNull()
+    expect(within(history.getByRole('listitem', { name: 'Revision 2' })).getByRole('button', { name: 'Revert to this revision' })).toBeInTheDocument()
+  })
+
+  it('notes in a comparison that one of the revisions had its content removed', async () => {
+    const api = widgetApi()
+    api.on('GET', '/v1/workspaces/alpha/records/w-1/revisions/1', () =>
+      Response.json({
+        revision: fullRevision(1, { redactedAt: '2026-12-05T10:00:00.000Z', title: 'Removed', body: '', summary: null, sources: [], fields: {}, tags: [] }),
+      }),
+    )
+    api.on('GET', '/v1/workspaces/alpha/records/w-1/revisions/3', () => Response.json({ revision: fullRevision(3) }))
+    const { user } = renderApp(fakeSessionSource({ session }), '/w/alpha/projects/w-1')
+
+    const history = within(await screen.findByRole('region', { name: 'History' }))
+    await user.click(within(await history.findByRole('listitem', { name: 'Revision 1' })).getByRole('checkbox', { name: 'Compare' }))
+    await user.click(within(history.getByRole('listitem', { name: 'Revision 3' })).getByRole('checkbox', { name: 'Compare' }))
+
+    expect(await history.findByText(REMOVED_CONTENT_COMPARE_NOTE)).toBeInTheDocument()
   })
 
   it('reverts after confirming, sending the current revision, and reloads the record', async () => {

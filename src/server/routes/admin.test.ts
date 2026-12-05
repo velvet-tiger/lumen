@@ -105,6 +105,7 @@ function everyAdminRoute(w: World) {
     { path: '/v1/admin/accounts/invite', method: 'POST', body: { email: uniqueEmail('route') } },
     { path: '/v1/admin/accounts/revoke', method: 'POST', body: { email: w.loner.email } },
     { path: '/v1/admin/accounts/reinstate', method: 'POST', body: { email: w.loner.email } },
+    { path: `/v1/admin/workspaces/${w.workspace.slug}/records/no-such-record/revisions/1/redact`, method: 'POST', body: { reason: 'secret' } },
   ] as const
 }
 

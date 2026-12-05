@@ -169,6 +169,8 @@ export type RecordRefusal =
   | 'forbidden'
   /** The input has the wrong shape. `issues` says where. */
   | 'invalid_input'
+  /** A revert to a revision whose content a platform admin removed (VEL-578). */
+  | 'revision_redacted'
   /** The registry has no such type. */
   | 'unknown_type'
   | 'invalid_title'
@@ -2164,6 +2166,11 @@ async function revertRecord(
 
   if (old === null) {
     return refused('not_found', [{ path: 'toRevision', message: `This record has no revision ${toRevision}` }])
+  }
+
+  // A removed revision has placeholders for its content, which a revert would copy into the record.
+  if (old.revision.redactedAt !== null) {
+    return refused('revision_redacted', [{ path: 'toRevision', message: `Revision ${toRevision} had its content removed, so it cannot be restored` }])
   }
 
   const oldChanges = revertChanges(old.revision)

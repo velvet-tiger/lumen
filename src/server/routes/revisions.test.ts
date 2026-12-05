@@ -55,6 +55,7 @@ const summarySchema = z
     title: z.string(),
     status: z.string(),
     archived: z.boolean(),
+    redactedAt: z.iso.datetime().nullable(),
   })
   .strict()
 
