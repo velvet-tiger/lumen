@@ -97,7 +97,7 @@ describe('parseInstanceSections', () => {
 
 describe("Literad's rail", () => {
   it('lists the sections in rail order and lands on the handbook', () => {
-    expect(instanceSections.sections.map((section) => section.slug)).toEqual(['handbook', 'vendors', 'projects', 'systems', 'people', 'search', 'settings'])
+    expect(instanceSections.sections.map((section) => section.slug)).toEqual(['handbook', 'vendors', 'projects', 'systems', 'people', 'frameworks', 'obligations', 'controls', 'evidence', 'search', 'settings'])
     expect(instanceSections.landingSection).toBe('handbook')
   })
 })
@@ -105,7 +105,7 @@ describe("Literad's rail", () => {
 describe('the server instance contract', () => {
   it('holds the settings, the record types and the sections, each as its module loads them', () => {
     expect(serverInstanceContract.settings).toBe(serverInstance)
-    expect(serverInstanceContract.recordTypes.map((type) => type.name)).toEqual(['project', 'person', 'vendor', 'system', 'page'])
+    expect(serverInstanceContract.recordTypes.map((type) => type.name)).toEqual(['project', 'person', 'vendor', 'system', 'page', 'framework', 'obligation', 'control', 'evidence'])
     expect(serverInstanceContract.sections).toBe(instanceSections)
   })
 })

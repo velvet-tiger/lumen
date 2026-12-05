@@ -46,8 +46,8 @@ describe('the record type registry', () => {
     expect(listed[0]).not.toHaveProperty('fields')
   })
 
-  it('runs in production with Project, Person, Vendor, System and Page (VEL-535, VEL-537, VEL-534, VEL-536, VEL-533)', () => {
-    expect(listRecordTypes(RECORD_TYPES).map((type) => type.name)).toEqual(['project', 'person', 'vendor', 'system', 'page'])
+  it('runs with Project, Person, Vendor, System, Page and the compliance types (VEL-535, VEL-537, VEL-534, VEL-536, VEL-533, VEL-567)', () => {
+    expect(listRecordTypes(RECORD_TYPES).map((type) => type.name)).toEqual(['project', 'person', 'vendor', 'system', 'page', 'framework', 'obligation', 'control', 'evidence'])
   })
 
   it('gives every production type a description, which agents choose a type from (VEL-544)', () => {
@@ -191,6 +191,10 @@ describe('the record type registry', () => {
 
   it('names the contracting entity fields of the production types', () => {
     expect(contractingEntityFields(RECORD_TYPES.find('vendor') ?? TEST_NOTE_TYPE)).toEqual([{ key: 'contractingEntities' }])
+    for (const name of ['framework', 'obligation', 'control']) {
+      expect(contractingEntityFields(RECORD_TYPES.find(name) ?? TEST_NOTE_TYPE), name).toEqual([{ key: 'appliesTo' }])
+    }
+
     expect(contractingEntityFields(RECORD_TYPES.find('page') ?? TEST_NOTE_TYPE)).toEqual([{ key: 'appliesTo' }])
     expect(contractingEntityFields(TEST_NOTE_TYPE)).toEqual([])
   })
