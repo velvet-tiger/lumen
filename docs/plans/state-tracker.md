@@ -112,7 +112,7 @@ These issues have nothing left blocking them:
 ## L4: Compliance and upkeep
 
 - [ ] VEL-565 Decide which agent writes need a person's approval (D5)
-- [ ] VEL-566 Design the compliance record types
+- [x] VEL-566 Design the compliance record types. Agreed 2026-12-05 (decisions 122 to 132). [`../architecture/compliance-design.md`](../architecture/compliance-design.md): Framework, Obligation, Control and Evidence as core types, their links, and the coverage view. VEL-567 also builds two engine additions: a type rule that checks status and fields together, and a review interval a record can set from one of its fields
 - [ ] VEL-567 Compliance types: obligations, controls and evidence
 - [ ] VEL-568 Seed obligations for the APPs, vendor due diligence and ISO 27001
 - [ ] VEL-569 Proposals and approvals for agent changes
