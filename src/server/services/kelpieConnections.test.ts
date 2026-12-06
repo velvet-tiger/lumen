@@ -184,7 +184,9 @@ describe('testing a saved key', () => {
   it('checks the saved key again and records the new result, without an audit entry', async () => {
     const team = await createRecordTeam(database.db, 'kelpie-test')
     await connectWorking(team)
-    const before = (await kelpieAudit(team.workspace.id)).length
+    // A check writes no entry of its own. Each fake Kelpie starts with no webhooks, so the webhook entries are left out here.
+    const checkAudit = async () => (await kelpieAudit(team.workspace.id)).filter((entry) => !entry.action.startsWith('kelpie_connection.webhook_'))
+    const before = (await checkAudit()).length
 
     const failing = valueOf(await serviceWith(fakeKelpie({ companiesStatus: 403 })).test(team.owner, team.workspace.slug))
     expect(failing).toMatchObject({ status: 'failing', lastError: KELPIE_FAILURE_MESSAGES.missing_scope })
@@ -192,7 +194,7 @@ describe('testing a saved key', () => {
     const working = valueOf(await serviceWith().test(team.owner, team.workspace.slug))
     expect(working).toMatchObject({ status: 'working', lastError: null })
 
-    expect((await kelpieAudit(team.workspace.id)).length).toBe(before)
+    expect((await checkAudit()).length).toBe(before)
   })
 
   it('refuses when no key is saved', async () => {
@@ -233,6 +235,7 @@ describe('testing a saved key', () => {
       members: () => Promise.reject(new Error('This test lists no Kelpie members')),
       listWebhooks: () => Promise.reject(new Error('This test lists no Kelpie webhooks')),
       createWebhook: () => Promise.reject(new Error('This test registers no Kelpie webhook')),
+      getWebhook: () => Promise.reject(new Error('This test reads no Kelpie webhook')),
       deleteWebhook: () => Promise.reject(new Error('This test deletes no Kelpie webhook')),
     }
     const view = valueOf(await testKelpieService(database.db, replacingKeyMidCheck).test(team.owner, team.workspace.slug))

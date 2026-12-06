@@ -1,0 +1,4 @@
+ALTER TABLE "kelpie_connection" DROP CONSTRAINT "kelpie_connection_webhook_status_check";--> statement-breakpoint
+ALTER TABLE "kelpie_connection" ADD COLUMN "webhook_claimed_at" timestamp with time zone;--> statement-breakpoint
+ALTER TABLE "kelpie_connection" ADD CONSTRAINT "kelpie_connection_webhook_claim_check" CHECK (("kelpie_connection"."webhook_status" = 'registering') = ("kelpie_connection"."webhook_claimed_at" is not null));--> statement-breakpoint
+ALTER TABLE "kelpie_connection" ADD CONSTRAINT "kelpie_connection_webhook_status_check" CHECK (webhook_status in ('registered', 'registering', 'failing', 'none'));

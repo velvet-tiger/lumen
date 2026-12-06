@@ -57,7 +57,7 @@ Scopes have three verbs. Write implies read. Delete is separate and implies neit
 
 **The key Lumen needs** is `read:objects`, `members:read`, `pipeline_stages:read` and `webhooks:write`. That reads records, lists members to match Persons, reads the stage of a deal, opportunity or partnership (VEL-560), and registers the webhook. A key without `pipeline_stages:read` fails the connection check with `missing_scope`.
 
-**Release note for VEL-560.** After deploy, each connected workspace's owner extends the Kelpie key with `pipeline_stages:read` and presses Test again. A connection checked before VEL-560 keeps its stored working state, so until then every deal, opportunity or partnership add and refresh fails `missing_scope`. A key with only `read:all` cannot register the webhook. It would have to be registered by hand in Kelpie's admin page.
+**Release note for VEL-560.** After deploy, each connected workspace's owner extends the Kelpie key with `pipeline_stages:read` and presses Test again. A connection checked before VEL-560 keeps its stored working state, so until then every deal, opportunity or partnership add and refresh fails `missing_scope`. A key with only `read:all` cannot register the webhook. Lumen registers it itself and needs `webhooks:write` (see the VEL-562 release note below).
 
 **Release note for VEL-562.** After deploy, each connected workspace's owner extends the Kelpie key with `webhooks:write` and presses Test again. Lumen then registers its webhook. Until then the Kelpie panel shows "Updates from Kelpie" off with `missing_scope`, and references change only on Refresh. Reads keep working. The worker also needs `SECRET_ENCRYPTION_KEY` from this release.
 

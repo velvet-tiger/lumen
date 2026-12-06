@@ -193,6 +193,9 @@ export interface KelpieCreatedWebhook {
 /** What registering a webhook came to. Every failure is a code. */
 export type KelpieWebhookCreate = { readonly kind: 'created'; readonly webhook: KelpieCreatedWebhook } | { readonly kind: 'failing'; readonly failure: KelpieFailure }
 
+/** What reading one webhook found. A webhook Kelpie does not have is `not_found`. */
+export type KelpieWebhookRead = { readonly kind: 'found'; readonly webhook: KelpieWebhook } | { readonly kind: 'not_found' } | { readonly kind: 'failing'; readonly failure: KelpieFailure }
+
 /** What deleting a webhook came to. A webhook Kelpie does not have is `not_found`, which leaves the same end state. */
 export type KelpieWebhookDelete = { readonly kind: 'deleted' } | { readonly kind: 'not_found' } | { readonly kind: 'failing'; readonly failure: KelpieFailure }
 
@@ -252,6 +255,13 @@ export interface KelpieClient {
    * caller deletes any webhook at `url` first. Returns a value for every answer.
    */
   createWebhook(origin: string, apiKey: string, webhook: { readonly url: string; readonly events: readonly KelpieWebhookEvent[] }): Promise<KelpieWebhookCreate>
+  /**
+   * Reads one webhook, `GET /v1/webhooks/:id`, with the same rules as a check.
+   * Kelpie answers the webhook itself, and 404 for one it does not have
+   * (Source: `modules/webhooks/routes.ts`). Needs `webhooks:read`, which
+   * `webhooks:write` implies. Returns a value for every answer.
+   */
+  getWebhook(origin: string, apiKey: string, id: string): Promise<KelpieWebhookRead>
   /** Deletes one webhook, `DELETE /v1/webhooks/:id`, with the same rules as a check. Needs `webhooks:write`. Returns a value for every answer. */
   deleteWebhook(origin: string, apiKey: string, id: string): Promise<KelpieWebhookDelete>
 }
@@ -374,6 +384,7 @@ export function createKelpieClient(options: KelpieClientOptions): KelpieClient {
     members: (origin, apiKey, kelpieWorkspaceId) => members(options, { origin, apiKey, kelpieWorkspaceId }),
     listWebhooks: (origin, apiKey) => listWebhooks(options, { origin, apiKey }),
     createWebhook: (origin, apiKey, webhook) => createWebhook(options, { origin, apiKey, ...webhook }),
+    getWebhook: (origin, apiKey, id) => getWebhook(options, { origin, apiKey, id }),
     deleteWebhook: (origin, apiKey, id) => deleteWebhook(options, { origin, apiKey, id }),
   }
 }
@@ -487,6 +498,46 @@ async function createWebhook(
  */
 function failureForCreateStatus(status: number): KelpieFailure | null {
   return status === 409 || status === 422 ? 'webhook_refused' : failureForWebhooksStatus(status)
+}
+
+async function getWebhook(options: KelpieClientOptions, request: { readonly origin: string; readonly apiKey: string; readonly id: string }): Promise<KelpieWebhookRead> {
+  // The id came from Kelpie's own answer. One Lumen cannot put safely in a path is an answer it cannot use.
+  if (!STAGE_ID_PATTERN.test(request.id)) {
+    return { kind: 'failing', failure: 'unexpected_answer' }
+  }
+
+  const sent = await send(options, `${request.origin}/v1/webhooks/${encodeURIComponent(request.id)}`, bearerGet(request.apiKey))
+
+  if (sent.kind === 'failed') {
+    return { kind: 'failing', failure: sent.failure }
+  }
+
+  if (sent.response.status === 404) {
+    await sent.response.body?.cancel()
+    return { kind: 'not_found' }
+  }
+
+  const statusFailure = failureForStatus(sent.response.status)
+
+  if (statusFailure !== null) {
+    await sent.response.body?.cancel()
+    return { kind: 'failing', failure: statusFailure }
+  }
+
+  const body = await readCappedJson(sent.response, ANSWER_MAX_BYTES)
+
+  if (body.kind === 'failed') {
+    return { kind: 'failing', failure: body.failure }
+  }
+
+  const answer = webhookItemSchema.safeParse(body.value)
+
+  // An answer about another webhook is not one Lumen can trust.
+  if (!answer.success || answer.data.id !== request.id) {
+    return { kind: 'failing', failure: 'unexpected_answer' }
+  }
+
+  return { kind: 'found', webhook: { id: answer.data.id, url: answer.data.url } }
 }
 
 async function deleteWebhook(options: KelpieClientOptions, request: { readonly origin: string; readonly apiKey: string; readonly id: string }): Promise<KelpieWebhookDelete> {

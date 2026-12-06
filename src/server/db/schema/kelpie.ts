@@ -30,7 +30,12 @@ export type KelpieConnectionStatus = (typeof KELPIE_CONNECTION_STATUSES)[number]
 /** The characters of the workspace key that the connection shows, so an owner can tell keys apart. */
 export const KELPIE_KEY_LAST_FOUR_LENGTH = 4
 
-export const KELPIE_WEBHOOK_STATUSES = ['registered', 'failing', 'none'] as const
+/**
+ * `registering` is a claim: one check holds it while it talks to Kelpie, so
+ * two checks never register at once (ADR-0028). A claim older than a few
+ * minutes is taken over, so a crashed check does not hold it for ever.
+ */
+export const KELPIE_WEBHOOK_STATUSES = ['registered', 'registering', 'failing', 'none'] as const
 
 export type KelpieWebhookStatus = (typeof KELPIE_WEBHOOK_STATUSES)[number]
 
@@ -57,6 +62,7 @@ export const kelpieConnection = pgTable(
     sealedWebhookSecret: text(),
     webhookStatus: text().$type<KelpieWebhookStatus>().default('none').notNull(),
     webhookLastFailure: text(),
+    webhookClaimedAt: timestamp({ withTimezone: true }),
     updatedAt: timestamp({ withTimezone: true }).defaultNow().notNull(),
   },
   (table) => [
@@ -71,6 +77,8 @@ export const kelpieConnection = pgTable(
     check('kelpie_connection_webhook_secret_check', sql`(${table.webhookStatus} = 'registered') = (${table.sealedWebhookSecret} is not null)`),
     check('kelpie_connection_webhook_id_check', sql`(${table.webhookStatus} = 'registered') = (${table.kelpieWebhookId} is not null)`),
     check('kelpie_connection_webhook_failure_check', sql`(${table.webhookStatus} = 'failing') = (${table.webhookLastFailure} is not null)`),
+    // A claim carries the time it was taken, and nothing else does.
+    check('kelpie_connection_webhook_claim_check', sql`(${table.webhookStatus} = 'registering') = (${table.webhookClaimedAt} is not null)`),
     // A disconnected workspace holds no webhook state: a disconnect removes it.
     check('kelpie_connection_webhook_connected_check', sql`${table.status} <> 'disconnected' or ${table.webhookStatus} = 'none'`),
   ],

@@ -153,7 +153,7 @@ async function verifierFor(dependencies: KelpieWebhookServiceDependencies, works
   try {
     return { secret: dependencies.cipher.open(row.sealedWebhookSecret, kelpieWebhookSecretContext(workspaceId)), kelpieWorkspaceId: row.kelpieWorkspaceId }
   } catch (error: unknown) {
-    // A secret that will not open cannot verify anything: the encryption key changed. An owner's Test registers a new webhook.
+    // A secret that will not open cannot verify anything: the encryption key changed. The next working check, such as an owner's Test, finds this and registers a new webhook.
     if (error instanceof SecretOpenError) {
       dependencies.logger.warn('kelpie webhook: the sealed secret will not open', { workspaceId })
       return null

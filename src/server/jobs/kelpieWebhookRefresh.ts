@@ -13,9 +13,12 @@ import type { JobDefinition, JobQueueSettings } from './queue.ts'
  * gets the new snapshot, or is marked gone when Kelpie no longer has it.
  *
  * Safe to run again: a refresh sets the snapshot Kelpie gives now, and a
- * second run sets it again. When Kelpie cannot answer, the job throws, so
- * pg-boss runs it again later. A workspace whose connection has gone has
- * nothing to refresh with, so that job ends without a retry.
+ * second run sets it again. When Kelpie cannot answer for a reason that can
+ * pass, such as its rate limit or a timeout, the job throws, so pg-boss runs
+ * it again later. Any other reason, such as a refused key or a connection that
+ * now reaches another Kelpie workspace, would fail every retry the same way,
+ * so that job is logged and dropped. So is a workspace whose connection has
+ * gone.
  */
 
 export const KELPIE_WEBHOOK_REFRESH_JOB = 'kelpie.webhook_refresh'
@@ -38,6 +41,12 @@ export const kelpieWebhookRefreshDataSchema = z
   .strict()
 
 export type KelpieWebhookRefreshData = z.infer<typeof kelpieWebhookRefreshDataSchema>
+
+/**
+ * The unavailable reasons a retry can clear: Kelpie's limit, its server
+ * errors, and the network. Every other reason needs an owner to act.
+ */
+export const KELPIE_RETRYABLE_REASONS: ReadonlySet<string> = new Set(['rate_limited', 'kelpie_error', 'timed_out', 'unreachable'])
 
 /** Kelpie could not answer. Thrown so pg-boss retries the job. Carries the provider's code, never a message from Kelpie. */
 export class KelpieRefreshUnavailableError extends Error {
@@ -67,6 +76,11 @@ export async function refreshKelpieItem(dependencies: KelpieWebhookRefreshDepend
       dependencies.logger.info('kelpie webhook: workspace no longer connected, refresh dropped', fields)
       return
     case 'unavailable':
+      if (!KELPIE_RETRYABLE_REASONS.has(outcome.reason)) {
+        dependencies.logger.warn('kelpie webhook: refresh dropped, a retry would fail the same way', { ...fields, reason: outcome.reason })
+        return
+      }
+
       throw new KelpieRefreshUnavailableError(`Kelpie could not answer a refresh for workspace ${data.workspaceId}: ${outcome.reason}`)
   }
 }

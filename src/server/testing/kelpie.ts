@@ -37,6 +37,7 @@ export const refusingKelpieClient: KelpieClient = {
   members: () => Promise.reject(new Error('refusingKelpieClient: a test listed Kelpie members without passing a client for it')),
   listWebhooks: () => Promise.reject(new Error('refusingKelpieClient: a test listed Kelpie webhooks without passing a client for it')),
   createWebhook: () => Promise.reject(new Error('refusingKelpieClient: a test registered a Kelpie webhook without passing a client for it')),
+  getWebhook: () => Promise.reject(new Error('refusingKelpieClient: a test read a Kelpie webhook without passing a client for it')),
   deleteWebhook: () => Promise.reject(new Error('refusingKelpieClient: a test deleted a Kelpie webhook without passing a client for it')),
 }
 
@@ -155,6 +156,8 @@ export interface FakeKelpieOptions {
   readonly webhooksStatus?: number
   /** Answers every webhook registration with this status and an error body. */
   readonly createWebhookStatus?: number
+  /** Answers every read of one webhook with this status and an error body. */
+  readonly getWebhookStatus?: number
   /** Answers every webhook delete with this status and an error body. */
   readonly deleteWebhookStatus?: number
 }
@@ -239,6 +242,16 @@ export function fakeKelpie(options: FakeKelpieOptions = {}): FakeKelpie {
     }
 
     const webhookPath = WEBHOOK_PATH.exec(pathname)
+
+    if (webhookPath !== null && method === 'GET') {
+      if (options.getWebhookStatus !== undefined) {
+        return Promise.resolve(errorAnswer(options.getWebhookStatus))
+      }
+
+      const held = webhooks.find((webhook) => webhook.id === decodeURIComponent(webhookPath[1] ?? ''))
+
+      return Promise.resolve(held === undefined ? errorAnswer(404) : Response.json({ id: held.id, url: held.url, events: held.events, status: 'active' }))
+    }
 
     if (webhookPath !== null && method === 'DELETE') {
       if (options.deleteWebhookStatus !== undefined) {

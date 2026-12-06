@@ -14,7 +14,7 @@ import type { FakeKelpie, FakeKelpieOptions } from '../testing/kelpie.ts'
 import { silentLogger } from '../testing/logger.ts'
 import { createRecordTeam, okValue, testNote, testRecordService, testRecordTypes } from '../testing/records.ts'
 import type { RecordTeam } from '../testing/records.ts'
-import { KelpieRefreshUnavailableError, kelpieWebhookRefreshDataSchema, kelpieWebhookRefreshJob, refreshKelpieItem } from './kelpieWebhookRefresh.ts'
+import { KELPIE_RETRYABLE_REASONS, KelpieRefreshUnavailableError, kelpieWebhookRefreshDataSchema, kelpieWebhookRefreshJob, refreshKelpieItem } from './kelpieWebhookRefresh.ts'
 
 /**
  * Refreshing every reference to one Kelpie item after a webhook said it
@@ -136,6 +136,32 @@ describe('refreshing the references to one Kelpie item', () => {
 
     await expect(refreshKelpieItem({ externalRefs: serviceWith({ recordStatus: 429 }), logger: silentLogger }, jobData(team))).rejects.toBeInstanceOf(KelpieRefreshUnavailableError)
     expect(await storedRef(refIds[0] ?? '')).toEqual(before)
+  })
+
+  it.each([401, 403])('drops the job without a retry when Kelpie answers %i, which a retry cannot clear, and changes nothing', async (status) => {
+    const { team, refIds } = await teamPointingAtCompany(`hook-refresh-permanent-${status}`)
+    const before = await storedRef(refIds[0] ?? '')
+
+    await expect(refreshKelpieItem({ externalRefs: serviceWith({ recordStatus: status }), logger: silentLogger }, jobData(team))).resolves.toBeUndefined()
+    expect(await storedRef(refIds[0] ?? '')).toEqual(before)
+  })
+
+  it('drops the job without a retry when the connection now reaches another Kelpie workspace', async () => {
+    const { team, refIds } = await teamPointingAtCompany('hook-refresh-source-changed')
+    // The reference was made while the connection reached another Kelpie workspace.
+    await database.db
+      .update(externalRef)
+      .set({ source: 'kws_other' })
+      .where(eq(externalRef.id, refIds[0] ?? ''))
+    const service = serviceWith(RENAMED)
+
+    expect(await service.refreshItem({ ...jobData(team), source: 'kws_other', provider: 'kelpie' })).toEqual({ kind: 'unavailable', reason: 'source_changed' })
+    await expect(refreshKelpieItem({ externalRefs: serviceWith(RENAMED), logger: silentLogger }, { ...jobData(team), source: 'kws_other' })).resolves.toBeUndefined()
+    expect(await storedRef(refIds[0] ?? '')).toMatchObject({ displayName: 'Acme Hosting' })
+  })
+
+  it.each(['rate_limited', 'kelpie_error', 'timed_out', 'unreachable'])('retries %s', (reason) => {
+    expect(KELPIE_RETRYABLE_REASONS.has(reason)).toBe(true)
   })
 
   it('asks Kelpie nothing when no reference names the item', async () => {

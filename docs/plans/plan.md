@@ -637,7 +637,8 @@ L1 and L2 can overlap: an early read-only MCP server helps seed content.
 | 165 | **A changed key or address, or a disconnect, retires the webhook.** It is deleted in Kelpie with the old key, best effort, and `kelpie_connection.webhook_removed` is audited in the same transaction as the change (VEL-562, ADR-0028) |
 | 166 | **A delivery's signature is its only credential.** The route reads the raw body, at most 64 KiB, and answers 404 with no registered webhook, 401 with no matching signature, 400 for a body that is not a delivery, is outside Kelpie's time window or names another Kelpie workspace, and 202 otherwise (VEL-562, ADR-0028) |
 | 167 | **An accepted delivery queues a refresh job in the same transaction as its row, and answers at once.** A repeat finds the row and queues nothing. Rows are purged after an hour (VEL-562, ADR-0028) |
-| 168 | **The job refreshes every reference to the item in the workspace from one read, with no caller.** A reference with another source is left alone. No revision and no audit entry, as for a manual refresh. Kelpie unavailable means a retry (VEL-562, ADR-0028) |
+| 168 | **The job refreshes every reference to the item in the workspace from one read, with no caller.** A reference with another source is left alone. No revision and no audit entry, as for a manual refresh. Only reasons that can pass (`rate_limited`, `kelpie_error`, `timed_out`, `unreachable`) are retried; any other is logged and the job dropped (VEL-562, ADR-0028) |
+| 169 | **A registration is claimed before Lumen calls Kelpie, and every working check confirms the held webhook.** The claim is a conditional update to `registering`, taken over after 2 minutes. The check confirms that the secret opens and that `GET /v1/webhooks/:id` finds the webhook at Lumen's address, and registers again when either fails. When Kelpie cannot answer, the held state stays (VEL-562 review, ADR-0028) |
 
 ### To decide
 
