@@ -99,7 +99,7 @@ Every route below answered 200 live with the `read:all` key (Verified), except w
 
 The vendor's contacts take two calls. `GET /v1/people?company_id=` returns the people. `GET /v1/positions?company_id=` returns their titles at that company. People search with `q` matches name, first and last name, email, summary and addresses (Source: `people/repository.ts`).
 
-**Contacts in Lumen (VEL-559).** Lumen reads each list with `limit=200` and one page, and reads `data` and `next_cursor` from each answer. Both shapes are assumed from Kelpie's source and are not seen with records. The person link `<origin>/people/:id` is also assumed, from Kelpie's web routes. An unknown `company_id` is not checked live, so it may answer an empty list rather than 404. Lumen holds a successful read for 60 seconds in memory and stores nothing (ADR-0027).
+**Contacts in Lumen (VEL-559).** Lumen reads each list with `limit=200` and one page, and reads `data` and `next_cursor` from each answer. On 2026-12-06, a dummy workspace with one company, one person and one position answered 200 for both lists (Verified). People carry `id`, `name` and `email`. Positions carry `id`, `person_id`, `company_id` and `title` (Verified). Lumen's client read them into one contact with one title (Verified). An unknown `company_id` answers 200 with an empty list, not 404 (Verified). The person link `<origin>/people/:id` is still assumed, from Kelpie's web routes. A workspace with more than one page of people or positions has not been read live. Lumen holds a successful read for 60 seconds in memory and stores nothing (ADR-0027).
 
 **Search** answers this shape (Verified):
 

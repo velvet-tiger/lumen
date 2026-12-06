@@ -17,7 +17,7 @@ related:
 
 ## Status
 
-Accepted, 2026-12-06. The owner approved the plan for VEL-559 on 2026-12-06. Plan §12 records its decisions as 146 to 152. This ADR amends ADR-0026 for contacts only.
+Accepted, 2026-12-06. The owner approved the plan for VEL-559 on 2026-12-06. Plan §12 records its decisions as 146 to 152. This ADR amends ADR-0026 for contacts only. A live check on 2026-12-06, against a dummy Kelpie workspace, confirmed the people and positions lists, their item fields and the answer for an unknown company (Kelpie API notes, section 6).
 
 ## Context
 
@@ -61,9 +61,9 @@ Logs for a contacts read carry ids, result codes and counts. They never carry na
 
 ### Risks
 
-- The people and positions answer shapes come from Kelpie's source, not from a workspace with records. A live check against a workspace with records must confirm them before VEL-559 is ticked.
-- Kelpie may answer an empty list, not 404, for a `company_id` it does not hold. The filter on an unknown company is not checked live. A removed company may therefore show no contacts instead of an "item gone" message.
 - The person link `<origin>/people/:id` is assumed from Kelpie's web routes. It is not checked live.
+- A workspace with more than one page of people or positions has not been read live. The truncated path is tested only with fakes.
+- A removed company answers an empty list, not 404. Kelpie answered 200 with no items for a `company_id` the dummy workspace does not hold. A company Kelpie no longer holds therefore shows "lists no people at this company", not an "item gone" message.
 
 ## Alternatives considered
 
