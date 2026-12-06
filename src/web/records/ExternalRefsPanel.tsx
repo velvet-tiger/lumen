@@ -259,6 +259,7 @@ function RefItem({
         <span className="flex flex-wrap items-center gap-2">
           <span className="font-medium text-ink">{externalRef.displayName}</span>
           <span className="text-ink-muted">{externalRef.label}</span>
+          {externalRef.status === null ? null : <Badge>{externalRef.status}</Badge>}
           {externalRef.goneAt === null ? null : <Badge tone="warning">Gone from {externalRef.providerDisplayName}</Badge>}
         </span>
         {externalRef.summary === null ? null : <span className="text-ink-muted">{externalRef.summary}</span>}

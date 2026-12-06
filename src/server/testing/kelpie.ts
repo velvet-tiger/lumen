@@ -27,6 +27,7 @@ export const FAKE_KELPIE_WORKSPACE = { id: 'kelpie-ws-test-1', name: 'Fake Kelpi
 export const refusingKelpieClient: KelpieClient = {
   check: () => Promise.reject(new Error('refusingKelpieClient: a test checked a Kelpie key without passing a client for it')),
   getRecord: () => Promise.reject(new Error('refusingKelpieClient: a test read a Kelpie record without passing a client for it')),
+  getStage: () => Promise.reject(new Error('refusingKelpieClient: a test read a Kelpie stage without passing a client for it')),
   search: () => Promise.reject(new Error('refusingKelpieClient: a test searched Kelpie without passing a client for it')),
   contacts: () => Promise.reject(new Error('refusingKelpieClient: a test listed Kelpie contacts without passing a client for it')),
 }
@@ -76,6 +77,15 @@ export interface FakeKelpieOptions {
   readonly mcpStatus?: number
   readonly membersStatus?: number
   readonly companiesStatus?: number
+  /** The status `GET /v1/pipeline_stages`, the connection check's list, answers. */
+  readonly stagesStatus?: number
+  /**
+   * The stages `GET /v1/pipeline_stages/:id` finds, by id, as Kelpie's body
+   * for each. A stage not here answers 404.
+   */
+  readonly stages?: Readonly<Record<string, unknown>>
+  /** Answers every stage read with this status and an error body, whatever `stages` holds. */
+  readonly stageStatus?: number
   /**
    * The records `GET /v1/<collection>/:id` finds, by `<collection>/<id>`, as
    * Kelpie's body for each. A record not here answers 404.
@@ -114,10 +124,11 @@ export interface FakeKelpie {
 }
 
 const RECORD_PATH = /^\/v1\/(companies|deals|opportunities|partnerships)\/([^/]+)$/u
+const STAGE_PATH = /^\/v1\/pipeline_stages\/([^/]+)$/u
 
 /**
- * A stand-in for Kelpie Cloud's three checked endpoints, its record reads, its
- * search, and the people and positions lists behind a contacts read (VEL-559).
+ * A stand-in for Kelpie Cloud's four checked endpoints, its record and stage
+ * reads (VEL-560), its search, and the people and positions lists behind a contacts read (VEL-559).
  * Any other request rejects, so a call that strays off its path fails the test.
  */
 export function fakeKelpie(options: FakeKelpieOptions = {}): FakeKelpie {
@@ -150,6 +161,16 @@ export function fakeKelpie(options: FakeKelpieOptions = {}): FakeKelpie {
 
     if (pathname === '/v1/companies') {
       return Promise.resolve(Response.json({ data: [] }, { status: options.companiesStatus ?? 200 }))
+    }
+
+    if (pathname === '/v1/pipeline_stages') {
+      return Promise.resolve(Response.json({ data: [] }, { status: options.stagesStatus ?? 200 }))
+    }
+
+    const stagePath = STAGE_PATH.exec(pathname)
+
+    if (stagePath !== null) {
+      return Promise.resolve(stageAnswer(options, decodeURIComponent(stagePath[1] ?? '')))
     }
 
     const recordPath = RECORD_PATH.exec(pathname)
@@ -192,6 +213,16 @@ function listAnswer(options: FakeKelpieOptions, items: readonly unknown[] | unde
   const all = items ?? []
 
   return Response.json({ data: all.slice(0, limit), next_cursor: all.length > limit ? 'fake-next-page' : null })
+}
+
+function stageAnswer(options: FakeKelpieOptions, id: string): Response {
+  if (options.stageStatus !== undefined) {
+    return Response.json({ error: { code: 'fake', message: 'Fake Kelpie error' } }, { status: options.stageStatus })
+  }
+
+  const body = options.stages?.[id]
+
+  return body === undefined ? Response.json({ error: { code: 'not_found', message: 'Not found' } }, { status: 404 }) : Response.json(body)
 }
 
 function recordAnswer(options: FakeKelpieOptions, key: string): Response {

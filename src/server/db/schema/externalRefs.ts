@@ -29,6 +29,9 @@ export const EXTERNAL_REF_DISPLAY_NAME_MAX_CHARACTERS = 200
 /** The longest summary a snapshot keeps. Longer summaries are cut. */
 export const EXTERNAL_REF_SUMMARY_MAX_CHARACTERS = 500
 
+/** The longest stage or status a snapshot keeps, such as a Kelpie pipeline stage label (VEL-560). Longer ones are cut. */
+export const EXTERNAL_REF_STATUS_MAX_CHARACTERS = 100
+
 /** The longest outside id Lumen stores. */
 export const EXTERNAL_REF_ID_MAX_CHARACTERS = 200
 
@@ -54,6 +57,8 @@ export const externalRef = pgTable(
     source: text(),
     displayName: text().notNull(),
     summary: text(),
+    // Cached like the summary, and not kept in revisions (VEL-560).
+    status: text(),
     url: text().notNull(),
     goneAt: timestamp({ withTimezone: true }),
     refreshedAt: timestamp({ withTimezone: true }).notNull(),
@@ -76,6 +81,7 @@ export const externalRef = pgTable(
     check('external_ref_source_check', sql.raw(`source is null or length(source) between 1 and ${EXTERNAL_REF_SOURCE_MAX_CHARACTERS}`)),
     check('external_ref_display_name_check', sql.raw(`length(display_name) between 1 and ${EXTERNAL_REF_DISPLAY_NAME_MAX_CHARACTERS}`)),
     check('external_ref_summary_check', sql.raw(`summary is null or length(summary) between 1 and ${EXTERNAL_REF_SUMMARY_MAX_CHARACTERS}`)),
+    check('external_ref_status_check', sql.raw(`status is null or length(status) between 1 and ${EXTERNAL_REF_STATUS_MAX_CHARACTERS}`)),
     check('external_ref_url_check', sql.raw(`url ~ '^https?://' and length(url) <= ${EXTERNAL_REF_URL_MAX_CHARACTERS}`)),
   ],
 )

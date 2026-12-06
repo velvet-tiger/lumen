@@ -5,7 +5,7 @@ import type { SecretCipher } from '../crypto/secretCipher.ts'
 import type { DatabaseExecutor } from '../db/connection.ts'
 import { kelpieConnection } from '../db/schema/index.ts'
 import { KELPIE_FAILURE_MESSAGES } from '../kelpie/kelpieClient.ts'
-import type { KelpieClient, KelpieCollection, KelpieContact, KelpieSearchItem } from '../kelpie/kelpieClient.ts'
+import type { KelpieClient, KelpieCollection, KelpieContact, KelpieRecord, KelpieSearchItem } from '../kelpie/kelpieClient.ts'
 import type { SearchBudget } from '../kelpie/searchBudget.ts'
 import { createTimedCache } from '../kelpie/timedCache.ts'
 import type { TimedCache } from '../kelpie/timedCache.ts'
@@ -14,6 +14,7 @@ import { stripHiddenCharacters, stripHiddenMultilineCharacters } from '../record
 import {
   EXTERNAL_REF_DISPLAY_NAME_MAX_CHARACTERS,
   EXTERNAL_REF_ID_MAX_CHARACTERS,
+  EXTERNAL_REF_STATUS_MAX_CHARACTERS,
   EXTERNAL_REF_SUMMARY_MAX_CHARACTERS,
   truncateText,
 } from './provider.ts'
@@ -55,6 +56,12 @@ import type {
  * format and other invisible characters are removed, so a NUL cannot fail
  * the write and a text-direction override cannot reach a page.
  *
+ * A deal, opportunity or partnership names its pipeline stage by id. The
+ * fetch reads that stage once and keeps its label as the snapshot's status
+ * (VEL-560), cleaned like a name. When the stage read fails for any reason,
+ * the whole fetch answers `unavailable`, so a refresh never wipes a stage
+ * Lumen already knows. A company has no stage, so its status is null.
+ *
  * A search (VEL-558) asks Kelpie's `GET /v1/search` for one collection with
  * the same connection and key. Its results are cleaned the same way and
  * never stored. Each Lumen workspace has a budget of searches a minute, and
@@ -74,12 +81,18 @@ import type {
 
 export const KELPIE_PROVIDER_NAME = 'kelpie'
 
-/** Each object type, the Kelpie collection it reads from, and whether its contacts can be read. */
-const KELPIE_OBJECT_TYPES: readonly { readonly name: string; readonly displayName: string; readonly collection: KelpieCollection; readonly contacts: boolean }[] = [
-  { name: 'company', displayName: 'Company', collection: 'companies', contacts: true },
-  { name: 'deal', displayName: 'Deal', collection: 'deals', contacts: false },
-  { name: 'opportunity', displayName: 'Opportunity', collection: 'opportunities', contacts: false },
-  { name: 'partnership', displayName: 'Partnership', collection: 'partnerships', contacts: false },
+/** Each object type, the Kelpie collection it reads from, whether its contacts can be read, and whether it sits in a pipeline stage. */
+const KELPIE_OBJECT_TYPES: readonly {
+  readonly name: string
+  readonly displayName: string
+  readonly collection: KelpieCollection
+  readonly contacts: boolean
+  readonly staged: boolean
+}[] = [
+  { name: 'company', displayName: 'Company', collection: 'companies', contacts: true, staged: false },
+  { name: 'deal', displayName: 'Deal', collection: 'deals', contacts: false, staged: true },
+  { name: 'opportunity', displayName: 'Opportunity', collection: 'opportunities', contacts: false, staged: true },
+  { name: 'partnership', displayName: 'Partnership', collection: 'partnerships', contacts: false, staged: true },
 ]
 
 /** What the type registry checks declarations against. */
@@ -284,14 +297,53 @@ async function fetchKelpieRecord(dependencies: KelpieProviderDependencies, reque
       return { kind: 'not_found' }
     case 'failing':
       return { kind: 'unavailable', reason: read.failure, message: KELPIE_FAILURE_MESSAGES[read.failure] }
-    case 'found':
-      return foundSnapshot(read.record, { baseUrl: connection.baseUrl, collection, source })
+    case 'found': {
+      const staged = KELPIE_OBJECT_TYPES.some((type) => type.collection === collection && type.staged)
+      const status = staged ? await stageLabel(dependencies, { baseUrl: connection.baseUrl, apiKey: key.apiKey, workspaceId: request.workspaceId }, read.record) : NO_STAGE
+
+      if (status.kind === 'unavailable') {
+        return status
+      }
+
+      return foundSnapshot(read.record, status.label, { baseUrl: connection.baseUrl, collection, source })
+    }
   }
+}
+
+/** What a record outside a pipeline, such as a company, has for a stage. */
+const NO_STAGE = { kind: 'read', label: null } as const
+
+/**
+ * The cleaned label of the stage the record is in, or null when it names
+ * none or the label has nothing visible. Any failed stage read is
+ * `unavailable`, so the caller keeps what it already holds.
+ */
+async function stageLabel(
+  dependencies: KelpieProviderDependencies,
+  request: { readonly baseUrl: string; readonly apiKey: string; readonly workspaceId: string },
+  record: KelpieRecord,
+): Promise<{ readonly kind: 'read'; readonly label: string | null } | { readonly kind: 'unavailable'; readonly reason: string; readonly message: string }> {
+  if (record.stageId === null) {
+    return { kind: 'read', label: null }
+  }
+
+  const read = await dependencies.client.getStage(request.baseUrl, request.apiKey, record.stageId)
+
+  dependencies.logger.info('kelpie: stage read', { workspaceId: request.workspaceId, result: read.kind, failure: read.kind === 'failing' ? read.failure : null })
+
+  if (read.kind === 'failing') {
+    return { kind: 'unavailable', reason: read.failure, message: KELPIE_FAILURE_MESSAGES[read.failure] }
+  }
+
+  const label = truncateText(cleanName(read.stage.label), EXTERNAL_REF_STATUS_MAX_CHARACTERS)
+
+  return { kind: 'read', label: label === '' ? null : label }
 }
 
 /** Kelpie's record as a snapshot, with its text cleaned and cut to the stored limits. A name with nothing visible left is an answer Lumen cannot use. Pure. */
 function foundSnapshot(
-  record: { readonly id: string; readonly name: string; readonly summary: string | null },
+  record: KelpieRecord,
+  status: string | null,
   where: { readonly baseUrl: string; readonly collection: KelpieCollection; readonly source: string },
 ): ExternalFetchResult {
   const displayName = truncateText(cleanName(record.name), EXTERNAL_REF_DISPLAY_NAME_MAX_CHARACTERS)
@@ -306,6 +358,7 @@ function foundSnapshot(
     snapshot: {
       displayName,
       summary: summary === '' ? null : summary,
+      status,
       url: `${where.baseUrl}/${where.collection}/${encodeURIComponent(record.id)}`,
       source: where.source,
     },

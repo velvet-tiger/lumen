@@ -48,13 +48,14 @@ Scopes have three verbs. Write implies read. Delete is separate and implies neit
 
 | Scope or preset | What it gives Lumen | Mark |
 |---|---|---|
-| `read:objects` | Read every record type, search, tags and activities. **Not** members or webhooks | Source |
+| `read:objects` | Read every record type, search, tags and activities. **Not** members, webhooks or pipeline stages | Source |
 | `read:all` | Every `:read` scope, members and webhooks included. Cannot register a webhook | Source. The live key had it, and members and webhooks both answered 200 (Verified) |
 | `members:read` | `GET /v1/workspaces/:id/members` and the invites list | Source, Verified with `read:all` |
+| `pipeline_stages:read` | `GET /v1/pipeline_stages` and `GET /v1/pipeline_stages/:id`, the stage labels Lumen shows on a reference (VEL-560). Pipeline stages are object configuration, so `read:objects` does not give it. `read:all` does, and so do `admin:objects` and `admin`, because write implies read | Source: the route rule in `packages/server/src/lib/apiKeyScopes.ts` and `API_KEY_OBJECT_CONFIG_RESOURCES` in `packages/schemas/src/apiKeyScopes.ts` |
 | `webhooks:write` | Create, update, delete and rotate webhooks. Implies `webhooks:read` | Source |
 | `write:objects` | The default for a new key with no scopes chosen. Lumen does not need it | Documented |
 
-**The key Lumen needs** is `read:objects`, `members:read` and `webhooks:write`. That reads records, lists members to match Persons, and registers the webhook. A key with only `read:all` cannot register the webhook. It would have to be registered by hand in Kelpie's admin page.
+**The key Lumen needs** is `read:objects`, `members:read`, `pipeline_stages:read` and `webhooks:write`. That reads records, lists members to match Persons, reads the stage of a deal, opportunity or partnership (VEL-560), and registers the webhook. A key without `pipeline_stages:read` fails the connection check with `missing_scope`. A key with only `read:all` cannot register the webhook. It would have to be registered by hand in Kelpie's admin page.
 
 A key cannot call `/v1/auth/me`. It answers `403 forbidden`, "This endpoint needs a signed-in user" (Verified). To learn its workspace, a key calls the MCP tool `workspace_get` (Verified), or Lumen stores the workspace id when the connection is set up. `GET /v1/workspaces/:id` then answers `{ id, name, timezone }` (Verified).
 
@@ -93,7 +94,7 @@ Every route below answered 200 live with the `read:all` key (Verified), except w
 | Project's Deals | `GET /v1/deals/:id`, `GET /v1/deals` | `q`, `company_id`, `stage_id`, `person_id` | `id`, `name`, `company_id`, `stage_id`, `owner_id`, `summary`, `updated_at` |
 | Project's Opportunities | `GET /v1/opportunities/:id`, `GET /v1/opportunities` | `q`, `kind`, `company_id`, `stage_id` | `id`, `name`, `kind`, `company_id`, `stage_id`, `owner_id`, `summary`, `updated_at` |
 | Project's Partnerships | `GET /v1/partnerships/:id`, `GET /v1/partnerships` | `q`, `kind`, `company_id`, `stage_id`, `person_id` | `id`, `name`, `kind`, `company_id`, `stage_id`, `owner_id`, `summary`, `updated_at` |
-| Stage names | `GET /v1/pipeline_stages` | `kind` | Not tested live |
+| Stage names (VEL-560) | `GET /v1/pipeline_stages/:id`, `GET /v1/pipeline_stages` | `kind` | `id`, `kind`, `slug`, `label`, `open`, `sort_order`, `created_at`, `updated_at` (Source: `pipelines/routes.ts`). Lumen keeps the label only. Needs `pipeline_stages:read`. Not tested live |
 | Picker (VEL-558) | `GET /v1/search?q=&type=company&limit=10` | `q` (1 to 200 characters), `type` (repeats; Lumen sends one per call), `limit` (1 to 200) | `id`, `title`, `subtitle`, `snippet` of the group asked for. Lumen sends 2 to 200 trimmed characters, asks for 10, and makes at most 120 searches a minute per Lumen workspace (ADR-0026 "Search") |
 | Persons to Kelpie users | `GET /v1/workspaces/:ws_id/members` | none | `id`, `user_id`, `name`, `email`, `role`, `joined_at` |
 

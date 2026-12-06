@@ -4,8 +4,10 @@ import { z } from 'zod'
  * Checks a Kelpie Cloud workspace key (VEL-556, plan §8, docs/architecture/kelpie-api.md).
  *
  * The check reads only. It calls `workspace_get` over MCP to learn which
- * Kelpie workspace the key reaches. Then it lists members and companies once
- * each. Those answer 403 when the key lacks `members:read` or `read:objects`.
+ * Kelpie workspace the key reaches. Then it lists members, companies and
+ * pipeline stages once each. Those answer 403 when the key lacks
+ * `members:read`, `read:objects` or `pipeline_stages:read`. Kelpie's
+ * `read:objects` does not include `pipeline_stages:read` (VEL-560).
  * `webhooks:write` is not checked here, because checking it would write. VEL-562 checks it.
  *
  * The key goes only to the origin the owner saved. Redirects are not followed,
@@ -15,7 +17,8 @@ import { z } from 'zod'
  * It also reads one record by id, for an external reference's snapshot
  * (VEL-557), and searches one collection, for the picker (VEL-558), under
  * the same rules. It also lists the people at a company, with the titles they
- * hold there, for a Vendor's contacts (VEL-559).
+ * hold there, for a Vendor's contacts (VEL-559). It also reads one pipeline
+ * stage by id, for a reference's stage (VEL-560).
  */
 
 /**
@@ -43,7 +46,7 @@ export const KELPIE_FAILURE_MESSAGES: Record<KelpieFailure, string> = {
   not_checked: 'Lumen has not checked this key yet.',
   key_unreadable: 'The saved key cannot be opened. Connect again with the key.',
   key_refused: 'Kelpie refused the key. Check that it is a workspace key and has not been revoked.',
-  missing_scope: 'The key lacks a scope Lumen needs. It needs members:read and read:objects.',
+  missing_scope: 'The key lacks a scope Lumen needs. It needs members:read, read:objects and pipeline_stages:read.',
   workspace_not_found: 'Kelpie did not find the workspace the key belongs to.',
   rate_limited: 'Kelpie is limiting this key. Test again in a minute.',
   kelpie_error: 'Kelpie answered with a server error. Test again later.',
@@ -75,6 +78,8 @@ export interface KelpieRecord {
   readonly name: string
   /** Null when Kelpie sends none, or an empty one. */
   readonly summary: string | null
+  /** The pipeline stage the item is in. Null for a company, or when Kelpie sends none. */
+  readonly stageId: string | null
 }
 
 /** What reading one Kelpie record found. A 404 is `not_found`; every other failure is a code. */
@@ -82,6 +87,15 @@ export type KelpieRecordRead =
   | { readonly kind: 'found'; readonly record: KelpieRecord }
   | { readonly kind: 'not_found' }
   | { readonly kind: 'failing'; readonly failure: KelpieFailure }
+
+/** A pipeline stage, as Lumen reads it. Only the label is kept. */
+export interface KelpieStage {
+  readonly id: string
+  readonly label: string
+}
+
+/** What reading one pipeline stage found. Every failure is a code, a 404 included: a stage the item names should exist. */
+export type KelpieStageRead = { readonly kind: 'found'; readonly stage: KelpieStage } | { readonly kind: 'failing'; readonly failure: KelpieFailure }
 
 /**
  * The name Kelpie's search uses for each collection, in `GET /v1/search?type=`
@@ -140,6 +154,12 @@ export interface KelpieClient {
    */
   getRecord(origin: string, apiKey: string, collection: KelpieCollection, id: string): Promise<KelpieRecordRead>
   /**
+   * Reads one pipeline stage, `GET /v1/pipeline_stages/:id`, with the same
+   * rules as a record read. The answer must name the id asked for. Needs
+   * `pipeline_stages:read`. Returns a value for every answer.
+   */
+  getStage(origin: string, apiKey: string, id: string): Promise<KelpieStageRead>
+  /**
    * Searches one collection, `GET /v1/search?q=&type=&limit=`, with the same
    * rules as a check. `query` is sent as given, so the caller trims it.
    * At most `limit` items, from 1 to KELPIE_SEARCH_LIMIT_MAX. Returns a
@@ -177,7 +197,13 @@ const mcpAnswerSchema = z.object({
 const workspaceTextSchema = z.object({ id: z.string().min(1), name: z.string().min(1) })
 
 // Kelpie's record answers carry many more fields. Only these are read, so an added field is not a failure.
-const recordAnswerSchema = z.object({ id: z.string().min(1), name: z.string().min(1), summary: z.string().nullable().optional() })
+const recordAnswerSchema = z.object({ id: z.string().min(1), name: z.string().min(1), summary: z.string().nullable().optional(), stage_id: z.string().nullable().optional() })
+
+// A stage answer also carries its kind, slug, open flag and order. Only the label is shown.
+const stageAnswerSchema = z.object({ id: z.string().min(1), label: z.string() })
+
+/** The characters a stage id may hold before it goes into a path. Kelpie's ids are a prefix and a ULID. */
+const STAGE_ID_PATTERN = /^[A-Za-z0-9_-]{1,200}$/u
 
 // The same for a search answer: each group's type and items, and four fields of each item.
 // Items are read leniently: an empty id or a missing title is one item the provider drops, not a failed search.
@@ -235,10 +261,24 @@ export function createKelpieClient(options: KelpieClientOptions): KelpieClient {
 
       const companiesFailure = await failureOfAnswer(companies.response)
 
-      return companiesFailure === null ? { kind: 'working', workspace: found.workspace } : { kind: 'failing', failure: companiesFailure }
+      if (companiesFailure !== null) {
+        return { kind: 'failing', failure: companiesFailure }
+      }
+
+      // A reference's stage needs `pipeline_stages:read`, which `read:objects` does not give (VEL-560).
+      const stages = await send(options, `${origin}/v1/pipeline_stages?limit=1`, bearerGet(apiKey))
+
+      if (stages.kind === 'failed') {
+        return { kind: 'failing', failure: stages.failure }
+      }
+
+      const stagesFailure = await failureOfAnswer(stages.response)
+
+      return stagesFailure === null ? { kind: 'working', workspace: found.workspace } : { kind: 'failing', failure: stagesFailure }
     },
 
     getRecord: (origin, apiKey, collection, id) => getRecord(options, { origin, apiKey, collection, id }),
+    getStage: (origin, apiKey, id) => getStage(options, { origin, apiKey, id }),
     search: (origin, apiKey, collection, query, limit) => search(options, { origin, apiKey, collection, query, limit }),
     contacts: (origin, apiKey, companyId) => contacts(options, { origin, apiKey, companyId }),
   }
@@ -412,8 +452,47 @@ async function getRecord(
   }
 
   const summary = answer.data.summary?.trim() ?? ''
+  const stageId = answer.data.stage_id ?? null
 
-  return { kind: 'found', record: { id: answer.data.id, name: answer.data.name, summary: summary === '' ? null : summary } }
+  return {
+    kind: 'found',
+    record: { id: answer.data.id, name: answer.data.name, summary: summary === '' ? null : summary, stageId: stageId === '' ? null : stageId },
+  }
+}
+
+async function getStage(options: KelpieClientOptions, request: { readonly origin: string; readonly apiKey: string; readonly id: string }): Promise<KelpieStageRead> {
+  // The id came from Kelpie's own answer. One Lumen cannot put safely in a path is an answer it cannot use.
+  if (!STAGE_ID_PATTERN.test(request.id)) {
+    return { kind: 'failing', failure: 'unexpected_answer' }
+  }
+
+  const sent = await send(options, `${request.origin}/v1/pipeline_stages/${encodeURIComponent(request.id)}`, bearerGet(request.apiKey))
+
+  if (sent.kind === 'failed') {
+    return { kind: 'failing', failure: sent.failure }
+  }
+
+  // A 404 here is the stage the item names, not the key's workspace. Kelpie sent an id it does not hold.
+  const statusFailure = sent.response.status === 404 ? 'unexpected_answer' : failureForStatus(sent.response.status)
+
+  if (statusFailure !== null) {
+    await sent.response.body?.cancel()
+    return { kind: 'failing', failure: statusFailure }
+  }
+
+  const body = await readCappedJson(sent.response, ANSWER_MAX_BYTES)
+
+  if (body.kind === 'failed') {
+    return { kind: 'failing', failure: body.failure }
+  }
+
+  const answer = stageAnswerSchema.safeParse(body.value)
+
+  if (!answer.success || answer.data.id !== request.id) {
+    return { kind: 'failing', failure: 'unexpected_answer' }
+  }
+
+  return { kind: 'found', stage: { id: answer.data.id, label: answer.data.label } }
 }
 
 function bearerGet(apiKey: string): RequestInit {

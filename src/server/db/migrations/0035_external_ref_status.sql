@@ -1,0 +1,2 @@
+ALTER TABLE "external_ref" ADD COLUMN "status" text;--> statement-breakpoint
+ALTER TABLE "external_ref" ADD CONSTRAINT "external_ref_status_check" CHECK (status is null or length(status) between 1 and 100);

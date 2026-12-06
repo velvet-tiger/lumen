@@ -129,6 +129,8 @@ export interface ExternalRefView {
   readonly externalId: string
   readonly displayName: string
   readonly summary: string | null
+  /** The item's stage or status, from the last snapshot. Null when it has none, or no snapshot since VEL-560 has read it. */
+  readonly status: string | null
   readonly url: string
   /** When the provider first said the item no longer exists. Null while it exists. */
   readonly goneAt: Date | null
@@ -347,6 +349,7 @@ function toView(row: ExternalRefRow, declared: readonly RecordExternalRefSummary
     externalId: row.externalId,
     displayName: row.displayName,
     summary: row.summary,
+    status: row.status,
     url: row.url,
     goneAt: row.goneAt,
     refreshedAt: row.refreshedAt,
@@ -685,6 +688,7 @@ function newRefRow(parts: {
     source: parts.snapshot.source,
     displayName: parts.snapshot.displayName,
     summary: parts.snapshot.summary,
+    status: parts.snapshot.status,
     url: parts.snapshot.url,
     goneAt: null,
     refreshedAt: parts.now,
@@ -820,7 +824,7 @@ async function refreshRef(
     scope,
     located,
     fetched.kind === 'found'
-      ? { kind: 'found', displayName: fetched.snapshot.displayName, summary: fetched.snapshot.summary, url: fetched.snapshot.url, at: now }
+      ? { kind: 'found', displayName: fetched.snapshot.displayName, summary: fetched.snapshot.summary, status: fetched.snapshot.status, url: fetched.snapshot.url, at: now }
       : { kind: 'gone', at: now },
   )
 

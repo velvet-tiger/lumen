@@ -93,6 +93,7 @@ describe('adding an external reference', () => {
       externalId: COMPANY,
       displayName: 'Acme Hosting',
       summary: 'Our hosting provider',
+      status: null,
       url: `${ADDRESS}/companies/${COMPANY}`,
       goneAt: null,
     })
@@ -353,6 +354,65 @@ describe('refreshing an external reference', () => {
     const added = okValue(await serviceWith().add(team.editor, team.workspace.slug, note.id, { expectedRevision: note.revision, provider: 'kelpie', objectType: 'company', address: COMPANY }))
 
     expect(await serviceWith().refresh(team.viewer, team.workspace.slug, note.id, added.ref.id)).toMatchObject({ kind: 'refused', refusal: 'forbidden' })
+  })
+})
+
+describe('the stage of a referenced item (VEL-560)', () => {
+  const STAGE = 'stg_01J8ZQ3R9V6Z'
+  const LATER_STAGE = 'stg_01J8ZQ3R9V7A'
+  const staged = (stageId: string) => ({
+    records: { [`deals/${DEAL}`]: { id: DEAL, name: 'Acme renewal 2027', stage_id: stageId } },
+    stages: { [STAGE]: { id: STAGE, label: 'Proposal sent' }, [LATER_STAGE]: { id: LATER_STAGE, label: 'Won' } },
+  })
+
+  it('stores the stage on add, keeps it out of the revision, and updates it on refresh with no revision or audit entry', async () => {
+    const { team, note } = await connectedWorld('xref-stage')
+
+    const added = okValue(await serviceWith(staged(STAGE)).add(team.editor, team.workspace.slug, note.id, { expectedRevision: note.revision, provider: 'kelpie', address: `${ADDRESS}/deals/${DEAL}` }))
+
+    expect(added.ref.status).toBe('Proposal sent')
+    const [stored] = await database.db.select().from(externalRef).where(eq(externalRef.id, added.ref.id))
+    expect(stored?.status).toBe('Proposal sent')
+    expect((await revisionsOf(note.id))[1]?.externalRefs).toEqual([{ provider: 'kelpie', objectType: 'deal', externalId: DEAL, displayName: 'Acme renewal 2027' }])
+
+    const refreshed = okValue(await serviceWith(staged(LATER_STAGE)).refresh(team.editor, team.workspace.slug, note.id, added.ref.id))
+
+    expect(refreshed).toMatchObject({ result: 'refreshed', ref: { status: 'Won' } })
+    expect(okValue(await serviceWith({}).list(team.viewer, team.workspace.slug, note.id)).refs.map((ref) => ref.status)).toEqual(['Won'])
+    expect(await revisionsOf(note.id)).toHaveLength(2)
+    expect(await refAudit(team.workspace.id)).toHaveLength(1)
+  })
+
+  it('refuses an add, and changes nothing on refresh, when the stage cannot be read', async () => {
+    const { team, note } = await connectedWorld('xref-stage-down')
+    const added = okValue(await serviceWith(staged(STAGE)).add(team.editor, team.workspace.slug, note.id, { expectedRevision: note.revision, provider: 'kelpie', address: `${ADDRESS}/deals/${DEAL}` }))
+    const [before] = await database.db.select().from(externalRef).where(eq(externalRef.id, added.ref.id))
+
+    const refresh = await serviceWith({ ...staged(LATER_STAGE), stageStatus: 403 }).refresh(team.editor, team.workspace.slug, note.id, added.ref.id)
+
+    expect(refresh).toMatchObject({ kind: 'refused', refusal: 'external_unavailable', unavailable: { reason: 'missing_scope' } })
+    const [after] = await database.db.select().from(externalRef).where(eq(externalRef.id, added.ref.id))
+    expect(after).toEqual(before)
+    expect(after?.status).toBe('Proposal sent')
+
+    const other = await connectedWorld('xref-stage-add-down')
+    const refusedAdd = await serviceWith({ ...staged(STAGE), stageStatus: 503 }).add(other.team.editor, other.team.workspace.slug, other.note.id, {
+      expectedRevision: other.note.revision,
+      provider: 'kelpie',
+      address: `${ADDRESS}/deals/${DEAL}`,
+    })
+
+    expect(refusedAdd).toMatchObject({ kind: 'refused', refusal: 'external_unavailable', unavailable: { reason: 'kelpie_error' } })
+    expect(await revisionsOf(other.note.id)).toHaveLength(1)
+  })
+
+  it('refuses a stage longer than the stored limit at the database', async () => {
+    const { team, note } = await connectedWorld('xref-stage-check')
+    const added = okValue(await serviceWith().add(team.editor, team.workspace.slug, note.id, { expectedRevision: note.revision, provider: 'kelpie', objectType: 'company', address: COMPANY }))
+
+    await expect(database.db.update(externalRef).set({ status: 's'.repeat(101) }).where(eq(externalRef.id, added.ref.id))).rejects.toThrow()
+    await expect(database.db.update(externalRef).set({ status: '' }).where(eq(externalRef.id, added.ref.id))).rejects.toThrow()
+    await database.db.update(externalRef).set({ status: 's'.repeat(100) }).where(eq(externalRef.id, added.ref.id))
   })
 })
 

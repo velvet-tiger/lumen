@@ -153,6 +153,7 @@ export function externalRefJson(ref: ExternalRefView) {
     externalId: ref.externalId,
     displayName: ref.displayName,
     summary: ref.summary,
+    status: ref.status,
     url: ref.url,
     goneAt: ref.goneAt?.toISOString() ?? null,
     refreshedAt: ref.refreshedAt.toISOString(),

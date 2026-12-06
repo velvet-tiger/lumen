@@ -118,7 +118,7 @@ describe('fetching a Kelpie record', () => {
 
     expect(result).toEqual({
       kind: 'found',
-      snapshot: { displayName: 'n'.repeat(200), summary: 'Hosting', url: `${ADDRESS}/companies/${COMPANY}`, source: FAKE_KELPIE_WORKSPACE.id },
+      snapshot: { displayName: 'n'.repeat(200), summary: 'Hosting', status: null, url: `${ADDRESS}/companies/${COMPANY}`, source: FAKE_KELPIE_WORKSPACE.id },
     })
     expect(fake.calls).toEqual([{ method: 'GET', url: `${ADDRESS}/v1/companies/${COMPANY}`, authorization: `Bearer ${KEY}` }])
   })
@@ -204,6 +204,69 @@ describe('fetching a Kelpie record', () => {
 
     expect(await provider.fetch({ workspaceId, objectType: 'company', externalId: COMPANY, expectedSource: null })).toMatchObject({ kind: 'unavailable', reason: 'unexpected_answer' })
   })
+
+  describe('the stage of a deal, opportunity or partnership (VEL-560)', () => {
+    const DEAL = 'del_01J8ZQ3R9V6X'
+    const STAGE = 'stg_01J8ZQ3R9V6X'
+
+    it('reads the stage the record names once, and keeps its label as the status', async () => {
+      const workspaceId = await connectedWorkspace('kprov-stage')
+      const { fake, provider } = providerWith({
+        records: { [`deals/${DEAL}`]: { id: DEAL, name: 'Renewal', stage_id: STAGE } },
+        stages: { [STAGE]: { id: STAGE, kind: 'deal', slug: 'proposal', label: 'Proposal sent', open: true } },
+      })
+
+      expect(await provider.fetch({ workspaceId, objectType: 'deal', externalId: DEAL, expectedSource: null })).toEqual({
+        kind: 'found',
+        snapshot: { displayName: 'Renewal', summary: null, status: 'Proposal sent', url: `${ADDRESS}/deals/${DEAL}`, source: FAKE_KELPIE_WORKSPACE.id },
+      })
+      expect(fake.calls).toEqual([
+        { method: 'GET', url: `${ADDRESS}/v1/deals/${DEAL}`, authorization: `Bearer ${KEY}` },
+        { method: 'GET', url: `${ADDRESS}/v1/pipeline_stages/${STAGE}`, authorization: `Bearer ${KEY}` },
+      ])
+    })
+
+    it('cleans the label like a name, cuts it to 100 characters, and keeps none when nothing visible is left', async () => {
+      const workspaceId = await connectedWorkspace('kprov-stage-clean')
+      const read = async (label: string) => {
+        const { provider } = providerWith({ records: { [`opportunities/opp_1`]: { id: 'opp_1', name: 'Grant', stage_id: STAGE } }, stages: { [STAGE]: { id: STAGE, label } } })
+        const result = await provider.fetch({ workspaceId, objectType: 'opportunity', externalId: 'opp_1', expectedSource: null })
+
+        return result.kind === 'found' ? result.snapshot.status : result.kind
+      }
+
+      expect(await read('Neg\u0000oti\u202Eating\n now ')).toBe('Negotiating now')
+      expect(await read('s'.repeat(150))).toBe('s'.repeat(100))
+      expect(await read('\u200B\u0000 ')).toBeNull()
+    })
+
+    it('keeps no status, and reads no stage, for a record that names none or a company', async () => {
+      const workspaceId = await connectedWorkspace('kprov-stage-none')
+      const { fake, provider } = providerWith({
+        records: { 'partnerships/par_1': { id: 'par_1', name: 'Reseller', stage_id: null }, [`companies/${COMPANY}`]: { id: COMPANY, name: 'Acme', stage_id: STAGE } },
+        stages: { [STAGE]: { id: STAGE, label: 'Won' } },
+      })
+
+      expect(await provider.fetch({ workspaceId, objectType: 'partnership', externalId: 'par_1', expectedSource: null })).toMatchObject({ kind: 'found', snapshot: { status: null } })
+      // Kelpie's companies have no stage, so a stage_id sent on one is not read.
+      expect(await provider.fetch({ workspaceId, objectType: 'company', externalId: COMPANY, expectedSource: null })).toMatchObject({ kind: 'found', snapshot: { status: null } })
+      expect(fake.calls.map((call) => new URL(call.url).pathname)).toEqual(['/v1/partnerships/par_1', `/v1/companies/${COMPANY}`])
+    })
+
+    it.each<[FakeKelpieOptions, string]>([
+      [{ stageStatus: 403 }, 'missing_scope'],
+      [{ stageStatus: 404 }, 'unexpected_answer'],
+      [{ stageStatus: 503 }, 'kelpie_error'],
+    ])('answers unavailable for the whole fetch when the stage read fails: %j', async (options, reason) => {
+      const workspaceId = await connectedWorkspace('kprov-stage-fail')
+      const { provider } = providerWith({ ...options, records: { [`deals/${DEAL}`]: { id: DEAL, name: 'Renewal', stage_id: STAGE } } })
+
+      const result = await provider.fetch({ workspaceId, objectType: 'deal', externalId: DEAL, expectedSource: null })
+
+      expect(result).toEqual({ kind: 'unavailable', reason, message: KELPIE_FAILURE_MESSAGES[reason as keyof typeof KELPIE_FAILURE_MESSAGES] })
+      expect(JSON.stringify(result)).not.toContain(KEY)
+    })
+  })
 })
 
 describe('searching Kelpie (VEL-558)', () => {
@@ -261,12 +324,12 @@ describe('searching Kelpie (VEL-558)', () => {
   it('cleans the text Kelpie sends, cuts it to the stored limits, and drops results it could never add', async () => {
     const workspaceId = await connectedWorkspace('ksearch-clean')
     const items = [
-      { id: COMPANY, title: 'Ac\u0000me‮  Pty\nLtd', subtitle: '​', snippet: 'First\r\nSecond\u0000' },
+      { id: COMPANY, title: 'Ac\u0000me\u202E  Pty\nLtd', subtitle: '\u200B', snippet: 'First\r\nSecond\u0000' },
       { id: 'com_long', title: 'n'.repeat(250), subtitle: null, snippet: 's'.repeat(600) },
       { id: '../admin', title: 'Unsafe id' },
       { id: '', title: 'Empty id' },
       { id: 'com_untitled' },
-      { id: 'com_blank', title: '​\u0000' },
+      { id: 'com_blank', title: '\u200B\u0000' },
     ]
     const { provider } = searchingProvider({ searchItems: { company: items } })
 
@@ -382,7 +445,7 @@ describe('listing the contacts at a Kelpie company (VEL-559)', () => {
     const { provider } = contactsProvider(
       {
         people: [
-          { id: PERSON, name: '  Dana​   Smith ', email: ' dana@acme.example ' },
+          { id: PERSON, name: '  Dana\u200B   Smith ', email: ' dana@acme.example ' },
           { id: 'per_blank', name: '   ' },
           { id: 'per_plain', name: 'Sam Lee', email: null },
           { id: 'bad id/../x', name: 'Nobody' },

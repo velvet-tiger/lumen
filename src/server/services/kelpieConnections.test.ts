@@ -79,7 +79,7 @@ describe('connecting a workspace to Kelpie Cloud', () => {
       lastError: null,
       lastCheckedAt: expect.any(Date),
     })
-    expect(fake.calls).toHaveLength(3)
+    expect(fake.calls).toHaveLength(4)
   })
 
   it('never returns the key, and stores it sealed rather than in clear', async () => {
@@ -215,6 +215,7 @@ describe('testing a saved key', () => {
         return { kind: 'working', workspace: FAKE_KELPIE_WORKSPACE }
       },
       getRecord: () => Promise.reject(new Error('This test reads no Kelpie record')),
+      getStage: () => Promise.reject(new Error('This test reads no Kelpie stage')),
       search: () => Promise.reject(new Error('This test searches no Kelpie collection')),
       contacts: () => Promise.reject(new Error('This test lists no Kelpie contacts')),
     }

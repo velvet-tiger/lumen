@@ -563,6 +563,8 @@ const externalRefSchema = z.object({
   externalId: z.string().min(1),
   displayName: z.string().min(1),
   summary: z.string().nullable(),
+  // The item's stage or status, such as a Kelpie pipeline stage (VEL-560). Null when it has none.
+  status: z.string().nullable(),
   url: z.string().min(1),
   // When the outside system first said the item no longer exists.
   goneAt: z.iso.datetime().nullable(),

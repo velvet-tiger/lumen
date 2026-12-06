@@ -339,3 +339,18 @@ describe('external references (migration 0034, VEL-557)', () => {
     expect(trigger?.source).toContain('OLD.external_refs')
   })
 })
+
+describe('the stage of an external reference (migration 0035, VEL-560)', () => {
+  it('adds a nullable status of 1 to 100 characters', async () => {
+    const [column] = await database.db.execute<{ nullable: string }>(
+      sql`select is_nullable as nullable from information_schema.columns where table_name = 'external_ref' and column_name = 'status'`,
+    )
+    const [check] = await database.db.execute<{ definition: string }>(
+      sql`select pg_get_constraintdef(oid) as definition from pg_constraint where conrelid = 'external_ref'::regclass and conname = 'external_ref_status_check'`,
+    )
+
+    expect(column).toEqual({ nullable: 'YES' })
+    expect(check?.definition).toContain('length(status) >= 1')
+    expect(check?.definition).toContain('length(status) <= 100')
+  })
+})

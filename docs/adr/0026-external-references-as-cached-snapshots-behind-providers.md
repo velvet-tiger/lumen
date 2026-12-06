@@ -56,6 +56,17 @@ Added for VEL-558 (decisions 139 to 145).
 6. **A budget, with a share for each caller.** Each Lumen workspace may make 120 Kelpie searches a minute, counted in process memory in a fixed window, like the request limits (ADR-0017). Each caller may make at most 40 of them, so one person cannot block the picker for everyone else in the workspace. A caller is the person who searches: their sessions, API keys and OAuth connections all draw on one share, because a person may hold any number of keys. Over either, a search answers unavailable `rate_limited` without calling Kelpie; a search refused by the caller's share spends nothing of the workspace's. Both counts are cleared each window, so memory holds only the current minute. Kelpie's own 429 answers the same. Several server instances would each count separately.
 7. **No MCP tool yet.** VEL-564 owns the Kelpie MCP tools. The REST route takes API keys.
 
+### Stage
+
+Added for VEL-560. It amends point 3: the snapshot also keeps a status.
+
+1. **A snapshot keeps a status.** `ExternalSnapshot.status` is the item's stage or status, as the outside system names it. It is null when the item has none. It is cleaned like a name and cut to 100 characters. The `external_ref.status` column holds it (migration 0035).
+2. **Kelpie's status is the pipeline stage label.** A deal, opportunity or partnership answers a `stage_id`. The provider reads `GET /v1/pipeline_stages/:id` once per fetch and keeps the label. A company has no stage, so its status is null and no stage is read.
+3. **A failed stage read fails the fetch.** Any failure, a 404 included, answers unavailable with its reason. An add is refused, and a refresh changes nothing, so a stage Lumen knows is never wiped.
+4. **The key needs `pipeline_stages:read`.** Kelpie's `read:objects` does not give it. The connection check reads `GET /v1/pipeline_stages?limit=1`, and a 403 there is `missing_scope` (ADR-0024).
+5. **Status is cached data, like the summary.** Revisions do not keep it. Adding or refreshing stores it; a refresh still makes no revision and no audit entry.
+6. **Existing references show no stage until refreshed.** Migration 0035 adds the column empty.
+
 ### Assumptions to confirm
 
 These are the developer's readings where the brief was silent. Each is built and tested, and each can change without a migration.

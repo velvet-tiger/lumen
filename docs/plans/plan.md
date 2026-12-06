@@ -378,7 +378,7 @@ Kelpie built its own OAuth for MCP (`kelpie/docs/plans/features/mcp-oauth.md`). 
 - The UI has a picker that searches Kelpie when you link a record.
 - MCP returns external references with their ids (VEL-564). An agent connected to both servers follows them with Kelpie's own tools. Lumen does not proxy Kelpie's MCP in v1.
 
-We use **Kelpie Cloud** (decided), which runs on Fly.io in Sydney (`kelpie/docs/operations/fly.md`). Kelpie's REST API, API keys, webhooks and MCP are documented as built in `kelpie/docs/context/product.md` and `kelpie/kelpie-crm/docs/api-reference.md`. The VEL-555 spike confirmed them against Kelpie Cloud at `https://au.kelpiecrm.com`: see [`../architecture/kelpie-api.md`](../architecture/kelpie-api.md). Three findings change the design above. The connection's key needs the scopes `read:objects`, `members:read` and `webhooks:write`; the default key lacks the last two. Kelpie members cannot be looked up by email, so Lumen lists them and matches emails itself. A webhook body carries only the record's type and id, so each event costs one call to refresh the snapshot. Which Kelpie workspace each Lumen workspace connects to is Q11.
+We use **Kelpie Cloud** (decided), which runs on Fly.io in Sydney (`kelpie/docs/operations/fly.md`). Kelpie's REST API, API keys, webhooks and MCP are documented as built in `kelpie/docs/context/product.md` and `kelpie/kelpie-crm/docs/api-reference.md`. The VEL-555 spike confirmed them against Kelpie Cloud at `https://au.kelpiecrm.com`: see [`../architecture/kelpie-api.md`](../architecture/kelpie-api.md). Three findings change the design above. The connection's key needs the scopes `read:objects`, `members:read`, `pipeline_stages:read` (added for VEL-560, decision 156) and `webhooks:write`; the default key lacks the last three. Kelpie members cannot be looked up by email, so Lumen lists them and matches emails itself. A webhook body carries only the record's type and id, so each event costs one call to refresh the snapshot. Which Kelpie workspace each Lumen workspace connects to is Q11.
 
 ## 9. Built for agents
 
@@ -621,6 +621,11 @@ L1 and L2 can overlap: an early read-only MCP server helps seed content.
 | 150 | **Contacts are read on request, by any role that reads the record.** The record page does not load them. A person opens the list, and the read runs then (VEL-559, ADR-0027) |
 | 151 | **A refused contacts read says so under the reference.** The panel shows "Contacts can’t be shown right now." with Kelpie's message when it gave one. The record and its other references still load (VEL-559, ADR-0027) |
 | 152 | **ADR-0026's rule that lists and record pages never call a provider holds for snapshots, and is amended for contacts.** Contacts are the one list read from a provider on request (VEL-559, ADR-0027) |
+| 153 | **A reference's snapshot keeps a status: the item's stage or status, as the outside system names it.** It is null when the item has none, cleaned like a name and cut to 100 characters. Revisions do not keep it; it is cached data like the summary. Existing references show none until refreshed (VEL-560, ADR-0026 "Stage") |
+| 154 | **A Kelpie deal, opportunity or partnership shows its pipeline stage label.** The provider reads `GET /v1/pipeline_stages/:id` once per fetch. A company has no stage (VEL-560, ADR-0026 "Stage") |
+| 155 | **A failed stage read fails the whole fetch.** An add is refused and a refresh changes nothing, so a known stage is never wiped (VEL-560, ADR-0026 "Stage") |
+| 156 | **The Kelpie key needs `pipeline_stages:read` as well as `read:objects` and `members:read`.** Kelpie's `read:objects` does not include it. The connection check reads `GET /v1/pipeline_stages?limit=1`, and a 403 there is `missing_scope` (VEL-560, ADR-0024) |
+| 157 | **The panel shows the status as a neutral badge after the reference's name.** Label only, with no special tone for a closed stage (VEL-560) |
 
 ### To decide
 

@@ -2184,6 +2184,7 @@ describe('external references (VEL-557)', () => {
       externalId: 'com_1',
       displayName: 'Acme Hosting',
       summary: 'Our hosting provider',
+      status: null,
       url: 'https://au.kelpiecrm.com/companies/com_1',
       goneAt: null,
       refreshedAt: '2026-11-20T00:00:00.000Z',
@@ -2222,6 +2223,20 @@ describe('external references (VEL-557)', () => {
     const gone = panel.getByText('Old deal').closest('li') as HTMLElement
     expect(within(gone).getByText('Gone from Kelpie')).toBeInTheDocument()
     expect(document.body.innerHTML).not.toContain('javascript:')
+  })
+
+  it('shows the stage of a deal as a badge after its name, and none for an item with no stage (VEL-560)', async () => {
+    refsApi([externalRef('ref-1'), externalRef('ref-2', { displayName: 'Acme renewal', objectType: 'deal', label: 'Kelpie deal', status: 'Proposal sent' })])
+    renderApp(fakeSessionSource({ session }), '/w/alpha/projects/w-1')
+
+    const panel = within(await screen.findByRole('region', { name: 'External references' }))
+    const deal = (await panel.findByText('Acme renewal')).closest('li') as HTMLElement
+    const stage = within(deal).getByText('Proposal sent')
+    expect(stage).toHaveAttribute('data-slot', 'badge')
+
+    const company = panel.getByText('Acme Hosting').closest('li') as HTMLElement
+    expect(within(company).queryByText('Proposal sent')).toBeNull()
+    expect(company.querySelector('[data-slot="badge"]')).toBeNull()
   })
 
   it('shows no panel for a type that takes no references', async () => {

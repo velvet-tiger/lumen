@@ -43,6 +43,7 @@ const refSchema = z
     externalId: z.string(),
     displayName: z.string(),
     summary: z.string().nullable(),
+    status: z.string().nullable(),
     url: z.string(),
     goneAt: z.string().nullable(),
     refreshedAt: z.string(),
@@ -154,7 +155,7 @@ describe('external reference routes', () => {
     expect(text).not.toContain(KEY)
     const { ref, revision } = changedSchema.parse(JSON.parse(text))
     expect(revision).toBe(2)
-    expect(ref).toMatchObject({ objectType: 'company', displayName: 'Acme Hosting', url: `${ADDRESS}/companies/${COMPANY}`, goneAt: null })
+    expect(ref).toMatchObject({ objectType: 'company', displayName: 'Acme Hosting', status: null, url: `${ADDRESS}/companies/${COMPANY}`, goneAt: null })
 
     const listed = await w.app.request(refsPath(w.workspace.slug, w.noteId), as(w.viewer))
     expect(listed.status).toBe(200)

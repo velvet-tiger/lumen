@@ -45,6 +45,7 @@ export type ExternalRefRefresh =
       readonly kind: 'found'
       readonly displayName: string
       readonly summary: string | null
+      readonly status: string | null
       readonly url: string
       readonly at: Date
     }
@@ -74,7 +75,7 @@ export async function refreshExternalRef(
   // The source stays as stored: the provider checked it matches before reading.
   const [row] = await db
     .update(externalRef)
-    .set({ displayName: refresh.displayName, summary: refresh.summary, url: refresh.url, refreshedAt: refresh.at, goneAt: null })
+    .set({ displayName: refresh.displayName, summary: refresh.summary, status: refresh.status, url: refresh.url, refreshedAt: refresh.at, goneAt: null })
     .where(where)
     .returning()
 

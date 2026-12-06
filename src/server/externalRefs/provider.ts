@@ -40,6 +40,7 @@ export {
   EXTERNAL_REF_DISPLAY_NAME_MAX_CHARACTERS,
   EXTERNAL_REF_ID_MAX_CHARACTERS,
   EXTERNAL_REF_SOURCE_MAX_CHARACTERS,
+  EXTERNAL_REF_STATUS_MAX_CHARACTERS,
   EXTERNAL_REF_SUMMARY_MAX_CHARACTERS,
   EXTERNAL_REF_URL_MAX_CHARACTERS,
 } from '../db/schema/externalRefs.ts'
@@ -49,6 +50,8 @@ export interface ExternalSnapshot {
   readonly displayName: string
   /** Null when the item has none. */
   readonly summary: string | null
+  /** The item's stage or status, as the outside system names it. Null when it has none. */
+  readonly status: string | null
   /** Where a person opens the item. Always http or https. */
   readonly url: string
   /** Where in the provider the item lives, such as a Kelpie workspace id. Null when the provider does not know. */
