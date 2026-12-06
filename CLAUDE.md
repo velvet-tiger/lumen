@@ -75,14 +75,15 @@ Run `make help` for the full list. Docker must be running.
 | `make typecheck` | `tsc` for the server and for the UI |
 | `make lint` | oxlint |
 | `make worker` | Runs the background job worker. It runs the `idempotency.purge` job every hour, which deletes idempotency keys older than 24 hours, the `oauth.client_purge` job daily at 03:41, which deletes OAuth clients older than 30 days that no connection names, and the `oauth.refresh_replay_purge` job every minute, which clears the OAuth plugin's encrypted copy of a rotated refresh answer 60 seconds after its 30-second replay window has passed |
-| `make migrate` | Applies Drizzle migrations and installs pg-boss's schema. Safe to re-run |
+| `make migrate` | Applies core's Drizzle migrations, then the instance's from `src/instance/server/db/migrations/`, each recorded in its own table, then installs pg-boss's schema. Safe to re-run |
 | `make invite EMAIL=...` | Invites an address to sign in, like "Invite to sign in" on `/admin`. Refuses an address outside `AUTH_ALLOWED_DOMAINS`. Inviting again changes nothing. Also `npm run invite -- <email>` |
 | `make seed` | Creates the Company, Nextrad and Literad workspaces, and their starter tags, if they are missing. Safe to re-run. A starter tag is matched by name, so a renamed one is created again. Also `npm run seed` |
 | `make admin EMAIL=...` | Makes an existing account a platform admin. Gives no workspace access by itself. Also `npm run admin -- <email>` |
 | `make member EMAIL=... WORKSPACE=... ROLE=... [CHANGE=yes]` | Gives an existing account a role (owner, editor or viewer) in a workspace, by slug. Changes an existing role only with `CHANGE=yes`. A workspace with members always keeps an owner. Also `npm run member -- <email> <workspace> <role> [--change-role]` |
 | `make revoke EMAIL=...` | Marks an address's invitation revoked and ends its sessions, like "Revoke" on `/admin`. Inviting it again is refused until `make reinstate`. Never delete the invitation row instead. Also `npm run revoke -- <email>` |
 | `make reinstate EMAIL=...` | Clears a revocation. The person gets back the workspace roles they had. Also `npm run reinstate -- <email>` |
-| `make db-generate` | Generates a migration from `src/server/db/schema/` |
+| `make db-generate` | Generates a core migration from `src/server/db/schema/` |
+| `make db-generate-instance` | Generates an instance migration from `src/instance/server/db/schema.ts` into `src/instance/server/db/migrations/`. Instances add types, not tables, so most never need it. See docs/customisation/server.md |
 | `make build` | Builds the UI into `dist/web`. The server serves it when it exists |
 
 Postgres has no fixed host port. `make up` reads the port Docker assigned and writes `DATABASE_URL` and `TEST_DATABASE_URL` into `.env.local`, which overrides `.env`. Read configuration through `src/server/config.ts`. Nothing else reads `process.env`. Better Auth also reads some variables itself. `parseServerConfig` refuses to start when one that would override Lumen's settings is set: `BETTER_AUTH_SECRETS`, `BETTER_AUTH_TRUSTED_ORIGINS`, `BETTER_AUTH_TELEMETRY` or `BETTER_AUTH_TELEMETRY_ENDPOINT`. It still reads `NODE_ENV` and `TEST`. `src/server/auth/createAuth.ts` sets the settings those change explicitly (secure cookies, origin checks, rate limiting), so they no longer change behaviour Lumen relies on. It reads `BETTER_AUTH_SECRET` and `BETTER_AUTH_URL` only as fallbacks, and Lumen always passes both. `parseMemberToolConfig`, for `make member`, refuses the same variables.

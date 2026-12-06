@@ -8,11 +8,11 @@ import { migrate } from 'drizzle-orm/postgres-js/migrator'
 import { afterAll, beforeAll, describe, expect, it } from 'vitest'
 import { z } from 'zod'
 
-import { connectTestDatabase, createScratchDatabase } from '../testing/database.ts'
+import { connectTestDatabase, createScratchDatabase, FIXTURE_INSTANCE_MIGRATIONS_FOLDER } from '../testing/database.ts'
 import type { TestDatabase } from '../testing/database.ts'
 import { silentLogger } from '../testing/logger.ts'
 import { createTestWorkspace } from '../testing/workspaces.ts'
-import { MIGRATIONS_FOLDER, runMigrations } from './migrations.ts'
+import { applyInstanceMigrations, INSTANCE_MIGRATIONS_SCHEMA, INSTANCE_MIGRATIONS_TABLE, MIGRATIONS_FOLDER, runMigrations } from './migrations.ts'
 import { oauthAccessToken, oauthClient, oauthConnection, oauthRefreshToken, record, recordRevision, recordTag, tag, user } from './schema/index.ts'
 
 let database: TestDatabase
@@ -25,6 +25,27 @@ afterAll(async () => {
   await database.close()
 })
 
+/**
+ * A copy of the migrations folder holding only migrations 0000 to `last`,
+ * so the real migrator stops there. Removed by the caller.
+ */
+async function migrationsUpTo(last: number): Promise<string> {
+  const folder = await mkdtemp(join(tmpdir(), 'lumen-migrations-'))
+  const journal = journalSchema.parse(JSON.parse(await readFile(join(MIGRATIONS_FOLDER, 'meta', '_journal.json'), 'utf8')))
+  const kept = journal.entries.filter((entry) => entry.idx <= last)
+
+  await mkdir(join(folder, 'meta'))
+  await writeFile(join(folder, 'meta', '_journal.json'), JSON.stringify({ ...journal, entries: kept }))
+
+  for (const entry of kept) {
+    await copyFile(join(MIGRATIONS_FOLDER, `${entry.tag}.sql`), join(folder, `${entry.tag}.sql`))
+  }
+
+  return folder
+}
+
+const journalSchema = z.looseObject({ entries: z.array(z.looseObject({ idx: z.number().int(), tag: z.string() })) })
+
 describe('runMigrations', () => {
   it('records Drizzle migrations and installs the job queue schema', async () => {
     const schemas = await database.db.execute<{ schema_name: string }>(
@@ -35,7 +56,130 @@ describe('runMigrations', () => {
   })
 
   it('is safe to run again on an up-to-date database', async () => {
-    await expect(runMigrations(database.url, silentLogger)).resolves.toBeUndefined()
+    await expect(runMigrations(database.url, FIXTURE_INSTANCE_MIGRATIONS_FOLDER, silentLogger)).resolves.toBeUndefined()
+  })
+})
+
+describe('instance migrations (ADR-0020 step 6, VEL-589)', () => {
+  /** The core journal's entries, oldest first. */
+  async function coreEntries(): Promise<ReadonlyArray<{ readonly idx: number; readonly when: number }>> {
+    return coreJournalSchema.parse(JSON.parse(await readFile(join(MIGRATIONS_FOLDER, 'meta', '_journal.json'), 'utf8'))).entries
+  }
+
+  const coreJournalSchema = z.object({ entries: z.array(z.looseObject({ idx: z.number().int(), when: z.number().int() })) })
+
+  /**
+   * An instance migrations folder holding one migration, made at `when`. Its
+   * table references core's `workspace`, so it fails unless core ran first.
+   * Removed by the caller.
+   */
+  async function instanceFolder(when: number): Promise<string> {
+    const folder = await mkdtemp(join(tmpdir(), 'lumen-instance-migrations-'))
+    const tag = '0000_instance_note'
+    const journal = { version: '7', dialect: 'postgresql', entries: [{ idx: 0, version: '7', when, tag, breakpoints: true }] }
+    const statement = 'CREATE TABLE "instance_note" ("id" text PRIMARY KEY NOT NULL, "workspace_id" text NOT NULL REFERENCES "public"."workspace"("id"));'
+
+    await mkdir(join(folder, 'meta'))
+    await writeFile(join(folder, 'meta', '_journal.json'), JSON.stringify(journal))
+    await writeFile(join(folder, `${tag}.sql`), statement)
+
+    return folder
+  }
+
+  /** The newest core migration's `when`. */
+  async function lastCoreWhen(): Promise<number> {
+    const last = (await coreEntries()).at(-1)
+
+    if (last === undefined) {
+      throw new Error('The core migrations journal has no entries.')
+    }
+
+    return last.when
+  }
+
+  /** The `created_at` of every migration a table in the `drizzle` schema records, which Drizzle copies from the journal's `when`. */
+  async function recorded(db: TestDatabase['db'], table: string): Promise<number[]> {
+    const rows = await db.execute<{ createdAt: string }>(sql`select created_at::text as "createdAt" from ${sql.identifier(MIGRATIONS_SCHEMA)}.${sql.identifier(table)} order by id`)
+
+    return rows.map((row) => Number(row.createdAt))
+  }
+
+  // Drizzle's defaults, which core keeps.
+  const MIGRATIONS_SCHEMA = 'drizzle'
+  const CORE_MIGRATIONS_TABLE = '__drizzle_migrations'
+
+  it('keeps the instance table in the same schema as core’s', () => {
+    expect(INSTANCE_MIGRATIONS_SCHEMA).toBe(MIGRATIONS_SCHEMA)
+    expect(INSTANCE_MIGRATIONS_TABLE).not.toBe(CORE_MIGRATIONS_TABLE)
+  })
+
+  it('applies core first, then the instance, each recorded in its own table, and changes nothing when run again', async () => {
+    const scratch = await createScratchDatabase('instancemig')
+    const folder = await instanceFolder(Date.now())
+
+    try {
+      await runMigrations(scratch.url, folder, silentLogger)
+
+      const entries = await coreEntries()
+      const [foreignKey] = await scratch.db.execute<{ definition: string }>(
+        sql`select pg_get_constraintdef(oid) as definition from pg_constraint where conrelid = 'instance_note'::regclass and contype = 'f'`,
+      )
+      expect(foreignKey?.definition).toContain('REFERENCES workspace(id)')
+      expect(await recorded(scratch.db, CORE_MIGRATIONS_TABLE)).toEqual(entries.map((entry) => entry.when))
+      expect(await recorded(scratch.db, INSTANCE_MIGRATIONS_TABLE)).toHaveLength(1)
+
+      await expect(runMigrations(scratch.url, folder, silentLogger)).resolves.toBeUndefined()
+
+      expect(await recorded(scratch.db, CORE_MIGRATIONS_TABLE)).toHaveLength(entries.length)
+      expect(await recorded(scratch.db, INSTANCE_MIGRATIONS_TABLE)).toHaveLength(1)
+    } finally {
+      await scratch.drop()
+      await rm(folder, { recursive: true, force: true })
+    }
+  })
+
+  it('still applies a core migration released after an instance migration that was made later still', async () => {
+    const entries = await coreEntries()
+    const lastWhen = await lastCoreWhen()
+    const scratch = await createScratchDatabase('instanceorder')
+    const upToPrevious = await migrationsUpTo(entries.length - 2)
+    // Generated on the adopter's machine after the last core migration, but applied before the adopter upgraded to it.
+    const folder = await instanceFolder(lastWhen + 1)
+
+    try {
+      await migrate(scratch.db, { migrationsFolder: upToPrevious })
+      await applyInstanceMigrations(scratch.db, folder)
+      expect(await recorded(scratch.db, CORE_MIGRATIONS_TABLE)).not.toContain(lastWhen)
+
+      await runMigrations(scratch.url, folder, silentLogger)
+
+      expect(await recorded(scratch.db, CORE_MIGRATIONS_TABLE)).toEqual(entries.map((entry) => entry.when))
+      expect(await recorded(scratch.db, INSTANCE_MIGRATIONS_TABLE)).toEqual([lastWhen + 1])
+    } finally {
+      await scratch.drop()
+      await rm(upToPrevious, { recursive: true, force: true })
+      await rm(folder, { recursive: true, force: true })
+    }
+  })
+
+  it('would skip that core migration if the instance shared core’s table, which is why it has its own', async () => {
+    const entries = await coreEntries()
+    const lastWhen = await lastCoreWhen()
+    const scratch = await createScratchDatabase('sharedtable')
+    const upToPrevious = await migrationsUpTo(entries.length - 2)
+    const folder = await instanceFolder(lastWhen + 1)
+
+    try {
+      await migrate(scratch.db, { migrationsFolder: upToPrevious })
+      await migrate(scratch.db, { migrationsFolder: folder })
+      await migrate(scratch.db, { migrationsFolder: MIGRATIONS_FOLDER })
+
+      expect(await recorded(scratch.db, CORE_MIGRATIONS_TABLE)).not.toContain(lastWhen)
+    } finally {
+      await scratch.drop()
+      await rm(upToPrevious, { recursive: true, force: true })
+      await rm(folder, { recursive: true, force: true })
+    }
   })
 })
 
@@ -177,27 +321,6 @@ describe('revisions (migration 0015)', () => {
 })
 
 describe('OAuth connection data fixes (migrations 0026 and 0027, VEL-550)', () => {
-  /**
-   * A copy of the migrations folder holding only migrations 0000 to `last`,
-   * so the real migrator stops there. Removed by the caller.
-   */
-  async function migrationsUpTo(last: number): Promise<string> {
-    const folder = await mkdtemp(join(tmpdir(), 'lumen-migrations-'))
-    const journal = journalSchema.parse(JSON.parse(await readFile(join(MIGRATIONS_FOLDER, 'meta', '_journal.json'), 'utf8')))
-    const kept = journal.entries.filter((entry) => entry.idx <= last)
-
-    await mkdir(join(folder, 'meta'))
-    await writeFile(join(folder, 'meta', '_journal.json'), JSON.stringify({ ...journal, entries: kept }))
-
-    for (const entry of kept) {
-      await copyFile(join(MIGRATIONS_FOLDER, `${entry.tag}.sql`), join(folder, `${entry.tag}.sql`))
-    }
-
-    return folder
-  }
-
-  const journalSchema = z.looseObject({ entries: z.array(z.looseObject({ idx: z.number().int(), tag: z.string() })) })
-
   it('revokes live code-less connections, and keeps only tokens a live connection’s code issued', async () => {
     // A database of its own, migrated to 0025, so the rows can be seeded as they were before 0026's CHECK.
     const scratch = await createScratchDatabase('oauthfix')

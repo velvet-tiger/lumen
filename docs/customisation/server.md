@@ -2,7 +2,7 @@
 title: Customise workspaces, people, tags, entities and record types
 description: How to change the seeded workspaces, the workspace that holds every Person, the starter tags, the contracting entities and the record types of a Lumen instance.
 status: active
-updated: 2026-12-05
+updated: 2026-12-06
 type: Guide
 ---
 
@@ -77,6 +77,21 @@ To group sections, give an entry a `slug`, a `label` and a `sections` list of `r
 The section that lists Persons opens in the person directory from `settings.ts`. Every other section shows each workspace's own records. The section that lists Pages opens on the handbook tree. The search box in the top bar links to the section whose `shows.kind` is `search`, and is hidden when there is none. The search section has no menu link of its own. The settings section sits at the foot of the sidebar. Every other top-level entry is an item of the top menu.
 
 A new icon name needs a core change in three places: `SECTION_ICON_NAMES` in `src/server/instance/sections.ts`, `SECTION_ICON_NAMES` in `src/web/api/sectionsApi.ts`, and its Lucide icon in `src/web/shell/sectionIcons.ts`. The web refuses a rail that names an icon it cannot draw.
+
+## Add a table of the instance's own
+
+Instances add record types, not tables. A new type needs no migration, because one `record` table holds every type (ADR-0006). Add a table only when the instance truly needs one that a record type cannot hold.
+
+1. Write the table in `src/instance/server/db/schema.ts` with Drizzle's `pgTable`. To reference a core table, import it from `src/server/db/schema/`. Never re-export a core table from this file. drizzle-kit generates every table the file exports, so a re-exported core table would be created twice.
+2. Run `make db-generate-instance`. It writes a numbered SQL file and a snapshot into `src/instance/server/db/migrations/`. It never touches core's folder, `src/server/db/migrations/`.
+3. Read the SQL file. Check it creates only your tables.
+4. Run `make migrate`.
+
+`make migrate` applies core's migrations first, then the instance's, then the job queue's schema. Core runs first so an instance table can reference a core table.
+
+The instance's migrations are recorded in their own table, `drizzle.__drizzle_instance_migrations`. Core's stay in `drizzle.__drizzle_migrations`. Drizzle reads only the newest migration in its table and applies every migration newer than it. If both folders shared one table, an instance migration made after a core one would make that core migration look applied. It would then be skipped without an error.
+
+An instance table that references a core table depends on that table's shape. A core release that changes it may need an instance migration too. Read the release's upgrade notes before you upgrade (the release process is VEL-591).
 
 ## What is not yet configurable
 

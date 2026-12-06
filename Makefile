@@ -35,7 +35,7 @@ ENV_FILE := .env
 LOCAL_ENV_FILE := .env.local
 
 .DEFAULT_GOAL := help
-.PHONY: help setup up down reset dev worker migrate invite seed admin member revoke reinstate test typecheck lint build db-generate psql status
+.PHONY: help setup up down reset dev worker migrate invite seed admin member revoke reinstate test typecheck lint build db-generate db-generate-instance psql status
 
 help: ## Show this help
 	@grep -hE '^[a-zA-Z_-]+:.*?## ' $(MAKEFILE_LIST) \
@@ -106,7 +106,7 @@ reset: ## Delete the local database and stored files, and start empty ones
 	docker compose down --volumes
 	@$(MAKE) --no-print-directory migrate
 
-migrate: up ## Start Postgres, then apply migrations to the development database
+migrate: up ## Start Postgres, then apply core migrations, then the instance's, to the development database
 	npm run migrate
 
 # The API listens on a port the OS reports free, so a busy 3000 never stops
@@ -187,8 +187,11 @@ lint: ## Run oxlint
 build: ## Build the UI into dist/web
 	npm run build
 
-db-generate: ## Generate a migration from the Drizzle schema
+db-generate: ## Generate a core migration from the Drizzle schema
 	npm run db:generate
+
+db-generate-instance: ## Generate an instance migration from src/instance/server/db/schema.ts
+	npm run db:generate:instance
 
 psql: up ## Open a psql shell on the development database
 	docker compose exec $(DB_SERVICE) psql --username $(DB_USER) --dbname $(DB_NAME)

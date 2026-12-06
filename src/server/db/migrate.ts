@@ -1,13 +1,13 @@
 import { ConfigError, parseDatabaseConfig } from '../config.ts'
 import { createLogger, stdoutSink } from '../logger.ts'
-import { runMigrations } from './migrations.ts'
+import { INSTANCE_MIGRATIONS_FOLDER, runMigrations } from './migrations.ts'
 
-/** Entry point for `npm run migrate`. Applies every pending migration to DATABASE_URL. */
+/** Entry point for `npm run migrate`. Applies every pending core migration, then every pending instance migration, to DATABASE_URL. */
 async function main(): Promise<void> {
   const config = parseDatabaseConfig(process.env)
   const logger = createLogger(config.logLevel, stdoutSink)
 
-  await runMigrations(config.databaseUrl, logger)
+  await runMigrations(config.databaseUrl, INSTANCE_MIGRATIONS_FOLDER, logger)
 }
 
 try {
