@@ -16,7 +16,7 @@ related:
 
 ## Status
 
-Proposed. Nothing here is decided or built. The owner asked on 2026-12-02 for this option to be written up. Its work is VEL-584 to VEL-591.
+Proposed. Nothing here is decided. Steps 1 to 6 of the proposed order of work are built and tested (VEL-584 to VEL-589). The owner asked on 2026-12-02 for this option to be written up. Its work is VEL-584 to VEL-591.
 
 Note: [ADR-0025](0025-contracting-entities-as-a-managed-list.md) moved contracting entities from the instance settings to data. The instance now holds only the starter entries and a map from old values.
 
@@ -73,7 +73,7 @@ Each step has its own issue, in the Lumen project.
 3. Serve sections from the server and remove `sections.ts` and the section map from the web code. (VEL-586)
 4. Move the name and mark behind the contract. (VEL-587)
 5. Make core tests run against a fixture instance, so they stop asserting Literad facts. (VEL-588)
-6. Add the separate instance migrations folder, and its order relative to core. (VEL-589)
+6. Add the separate instance migrations folder, and its order relative to core. (VEL-589) Built: `src/instance/server/db/` holds the instance schema and migrations, which run after core's and are recorded in their own table. See [docs/customisation/server.md](../customisation/server.md#add-a-table-of-the-instances-own).
 7. Split the docs into starter and instance docs. (VEL-590)
 8. Write the release and upgrade process. (VEL-591)
 

@@ -20,6 +20,7 @@
     "reinstate": "node --env-file-if-exists=.env --env-file-if-exists=.env.local src/server/auth/reinstate.ts",
     "seed": "node --env-file-if-exists=.env --env-file-if-exists=.env.local src/server/db/seed.ts",
     "db:generate": "drizzle-kit generate",
+    "db:generate:instance": "drizzle-kit generate --config drizzle.instance.config.ts",
     "build": "vite build",
     "test": "vitest run",
     "test:watch": "vitest",

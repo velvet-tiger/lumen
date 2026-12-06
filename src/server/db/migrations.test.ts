@@ -8,11 +8,23 @@ import { migrate } from 'drizzle-orm/postgres-js/migrator'
 import { afterAll, beforeAll, describe, expect, it } from 'vitest'
 import { z } from 'zod'
 
-import { connectTestDatabase, createScratchDatabase } from '../testing/database.ts'
+import { connectTestDatabase, createScratchDatabase, FIXTURE_INSTANCE_MIGRATIONS_FOLDER } from '../testing/database.ts'
 import type { TestDatabase } from '../testing/database.ts'
 import { silentLogger } from '../testing/logger.ts'
 import { createTestWorkspace } from '../testing/workspaces.ts'
-import { MIGRATIONS_FOLDER, runMigrations } from './migrations.ts'
+import {
+  applyInstanceMigrations,
+  CORE_MIGRATIONS_SCHEMA,
+  CORE_MIGRATIONS_TABLE,
+  findSkippedMigrations,
+  INSTANCE_MIGRATIONS_SCHEMA,
+  INSTANCE_MIGRATIONS_TABLE,
+  MIGRATIONS_FOLDER,
+  readJournal,
+  readRecordedMigrations,
+  runMigrations,
+  SkippedMigrationsError,
+} from './migrations.ts'
 import { oauthAccessToken, oauthClient, oauthConnection, oauthRefreshToken, record, recordRevision, recordTag, tag, user } from './schema/index.ts'
 
 let database: TestDatabase
@@ -25,6 +37,44 @@ afterAll(async () => {
   await database.close()
 })
 
+/**
+ * A copy of the migrations folder holding only migrations 0000 to `last`,
+ * so the real migrator stops there. Removed by the caller.
+ */
+async function migrationsUpTo(last: number): Promise<string> {
+  const folder = await mkdtemp(join(tmpdir(), 'lumen-migrations-'))
+  const journal = journalSchema.parse(JSON.parse(await readFile(join(MIGRATIONS_FOLDER, 'meta', '_journal.json'), 'utf8')))
+  const kept = journal.entries.filter((entry) => entry.idx <= last)
+
+  await mkdir(join(folder, 'meta'))
+  await writeFile(join(folder, 'meta', '_journal.json'), JSON.stringify({ ...journal, entries: kept }))
+
+  for (const entry of kept) {
+    await copyFile(join(MIGRATIONS_FOLDER, `${entry.tag}.sql`), join(folder, `${entry.tag}.sql`))
+  }
+
+  return folder
+}
+
+/** Removes a temporary folder a test made. */
+function removeFolder(folder: string): () => Promise<void> {
+  return () => rm(folder, { recursive: true, force: true })
+}
+
+/**
+ * Runs every cleanup a test registered as it made each resource, so a
+ * failure part way through still removes what was made. Throws if any fails.
+ */
+async function runCleanups(cleanups: ReadonlyArray<() => Promise<void>>): Promise<void> {
+  const failures = (await Promise.allSettled(cleanups.map((cleanup) => cleanup()))).filter((result): result is PromiseRejectedResult => result.status === 'rejected')
+
+  if (failures.length > 0) {
+    throw new AggregateError(failures.map((failure) => failure.reason), 'A test cleanup failed.')
+  }
+}
+
+const journalSchema = z.looseObject({ entries: z.array(z.looseObject({ idx: z.number().int(), tag: z.string() })) })
+
 describe('runMigrations', () => {
   it('records Drizzle migrations and installs the job queue schema', async () => {
     const schemas = await database.db.execute<{ schema_name: string }>(
@@ -35,7 +85,189 @@ describe('runMigrations', () => {
   })
 
   it('is safe to run again on an up-to-date database', async () => {
-    await expect(runMigrations(database.url, silentLogger)).resolves.toBeUndefined()
+    await expect(runMigrations(database.url, FIXTURE_INSTANCE_MIGRATIONS_FOLDER, silentLogger)).resolves.toBeUndefined()
+  })
+})
+
+describe('instance migrations (ADR-0020 step 6, VEL-589)', () => {
+  /**
+   * An instance migrations folder holding one migration per entry, each
+   * creating a table named after its tag. Each table references core's
+   * `workspace`, so it fails unless core ran first.
+   */
+  async function instanceFolder(entries: ReadonlyArray<{ readonly tag: string; readonly when: number }>): Promise<string> {
+    const folder = await mkdtemp(join(tmpdir(), 'lumen-instance-migrations-'))
+    const journal = { version: '7', dialect: 'postgresql', entries: entries.map((entry, idx) => ({ idx, version: '7', when: entry.when, tag: entry.tag, breakpoints: true })) }
+
+    await mkdir(join(folder, 'meta'))
+    await writeFile(join(folder, 'meta', '_journal.json'), JSON.stringify(journal))
+
+    for (const entry of entries) {
+      const statement = `CREATE TABLE "${entry.tag}" ("id" text PRIMARY KEY NOT NULL, "workspace_id" text NOT NULL REFERENCES "public"."workspace"("id"));`
+      await writeFile(join(folder, `${entry.tag}.sql`), statement)
+    }
+
+    return folder
+  }
+
+  /** The newest core migration's `when`. */
+  async function lastCoreWhen(): Promise<number> {
+    const last = (await readJournal(MIGRATIONS_FOLDER)).at(-1)
+
+    if (last === undefined) {
+      throw new Error('The core migrations journal has no entries.')
+    }
+
+    return last.when
+  }
+
+  /** The `created_at` of every migration a tracking table records, oldest first. */
+  async function recorded(db: TestDatabase['db'], schema: string, table: string): Promise<number[]> {
+    return (await readRecordedMigrations(db, schema, table)).sort((left, right) => left - right)
+  }
+
+  const recordedCore = (db: TestDatabase['db']) => recorded(db, CORE_MIGRATIONS_SCHEMA, CORE_MIGRATIONS_TABLE)
+  const recordedInstance = (db: TestDatabase['db']) => recorded(db, INSTANCE_MIGRATIONS_SCHEMA, INSTANCE_MIGRATIONS_TABLE)
+
+  it('keeps the instance tracking table beside core’s, in the drizzle schema', async () => {
+    // The worker's test database has been through runMigrations.
+    const rows = await database.db.execute<{ table: string }>(
+      sql`select table_schema || '.' || table_name as table from information_schema.tables where table_schema = 'drizzle' order by table_name`,
+    )
+
+    expect(rows.map((row) => row.table)).toEqual(['drizzle.__drizzle_instance_migrations', 'drizzle.__drizzle_migrations'])
+  })
+
+  it('applies core first, then the instance, each recorded in its own table, and changes nothing when run again', async () => {
+    const cleanups: Array<() => Promise<void>> = []
+
+    try {
+      const folder = await instanceFolder([{ tag: '0000_instance_note', when: Date.now() }])
+      cleanups.push(removeFolder(folder))
+      const scratch = await createScratchDatabase('instancemig')
+      cleanups.push(scratch.drop)
+
+      await runMigrations(scratch.url, folder, silentLogger)
+
+      const entries = await readJournal(MIGRATIONS_FOLDER)
+      const [foreignKey] = await scratch.db.execute<{ definition: string }>(
+        sql`select pg_get_constraintdef(oid) as definition from pg_constraint where conrelid = '"0000_instance_note"'::regclass and contype = 'f'`,
+      )
+      expect(foreignKey?.definition).toContain('REFERENCES workspace(id)')
+      expect(await recordedCore(scratch.db)).toEqual(entries.map((entry) => entry.when))
+      expect(await recordedInstance(scratch.db)).toHaveLength(1)
+
+      await expect(runMigrations(scratch.url, folder, silentLogger)).resolves.toBeUndefined()
+
+      expect(await recordedCore(scratch.db)).toHaveLength(entries.length)
+      expect(await recordedInstance(scratch.db)).toHaveLength(1)
+    } finally {
+      await runCleanups(cleanups)
+    }
+  })
+
+  it('still applies a core migration released after an instance migration that was made later still', async () => {
+    const cleanups: Array<() => Promise<void>> = []
+
+    try {
+      const entries = await readJournal(MIGRATIONS_FOLDER)
+      const lastWhen = await lastCoreWhen()
+      const upToPrevious = await migrationsUpTo(entries.length - 2)
+      cleanups.push(removeFolder(upToPrevious))
+      // Generated on the adopter's machine after the last core migration, but applied before the adopter upgraded to it.
+      const folder = await instanceFolder([{ tag: '0000_instance_note', when: lastWhen + 1 }])
+      cleanups.push(removeFolder(folder))
+      const scratch = await createScratchDatabase('instanceorder')
+      cleanups.push(scratch.drop)
+
+      await migrate(scratch.db, { migrationsFolder: upToPrevious })
+      await applyInstanceMigrations(scratch.db, folder)
+      expect(await recordedCore(scratch.db)).not.toContain(lastWhen)
+
+      await runMigrations(scratch.url, folder, silentLogger)
+
+      expect(await recordedCore(scratch.db)).toEqual(entries.map((entry) => entry.when))
+      expect(await recordedInstance(scratch.db)).toEqual([lastWhen + 1])
+    } finally {
+      await runCleanups(cleanups)
+    }
+  })
+
+  it('would skip that core migration if the instance shared core’s table, which is why it has its own', async () => {
+    const cleanups: Array<() => Promise<void>> = []
+
+    try {
+      const entries = await readJournal(MIGRATIONS_FOLDER)
+      const lastWhen = await lastCoreWhen()
+      const upToPrevious = await migrationsUpTo(entries.length - 2)
+      cleanups.push(removeFolder(upToPrevious))
+      const folder = await instanceFolder([{ tag: '0000_instance_note', when: lastWhen + 1 }])
+      cleanups.push(removeFolder(folder))
+      const scratch = await createScratchDatabase('sharedtable')
+      cleanups.push(scratch.drop)
+
+      await migrate(scratch.db, { migrationsFolder: upToPrevious })
+      await migrate(scratch.db, { migrationsFolder: folder })
+      await migrate(scratch.db, { migrationsFolder: MIGRATIONS_FOLDER })
+
+      expect(await recordedCore(scratch.db)).not.toContain(lastWhen)
+    } finally {
+      await runCleanups(cleanups)
+    }
+  })
+
+  it('refuses a folder holding a migration older than one already applied, naming it, and applies nothing', async () => {
+    const cleanups: Array<() => Promise<void>> = []
+
+    try {
+      const newer = { tag: '0000_instance_newer', when: Date.now() }
+      // Merged from another branch after `newer` was applied, with an older `when`.
+      const merged = { tag: '0001_instance_merged', when: newer.when - 1000 }
+      const applied = await instanceFolder([newer])
+      cleanups.push(removeFolder(applied))
+      const both = await instanceFolder([newer, merged])
+      cleanups.push(removeFolder(both))
+      const scratch = await createScratchDatabase('skipped')
+      cleanups.push(scratch.drop)
+
+      await runMigrations(scratch.url, applied, silentLogger)
+
+      const refusal = runMigrations(scratch.url, both, silentLogger)
+      await expect(refusal).rejects.toBeInstanceOf(SkippedMigrationsError)
+      await expect(refusal).rejects.toMatchObject({ folder: both, tags: [merged.tag] })
+
+      const [table] = await scratch.db.execute<{ found: string | null }>(sql`select to_regclass('"0001_instance_merged"')::text as found`)
+      expect(table?.found).toBeNull()
+      expect(await recordedInstance(scratch.db)).toEqual([newer.when])
+    } finally {
+      await runCleanups(cleanups)
+    }
+  })
+})
+
+describe('findSkippedMigrations', () => {
+  const entries = [
+    { tag: '0000_a', when: 100 },
+    { tag: '0001_b', when: 200 },
+    { tag: '0002_c', when: 300 },
+  ]
+
+  it('skips nothing on a database that has applied none', () => {
+    expect(findSkippedMigrations(entries, [])).toEqual([])
+  })
+
+  it('skips nothing when every older entry is recorded and the rest are newer', () => {
+    expect(findSkippedMigrations(entries, [100])).toEqual([])
+    expect(findSkippedMigrations(entries, [100, 200, 300])).toEqual([])
+  })
+
+  it('names each entry at or below the newest recorded one that has no row of its own', () => {
+    expect(findSkippedMigrations(entries, [100, 300])).toEqual(['0001_b'])
+    expect(findSkippedMigrations(entries, [300])).toEqual(['0000_a', '0001_b'])
+  })
+
+  it('ignores recorded rows the journal no longer names', () => {
+    expect(findSkippedMigrations(entries, [50, 100])).toEqual([])
   })
 })
 
@@ -177,34 +409,17 @@ describe('revisions (migration 0015)', () => {
 })
 
 describe('OAuth connection data fixes (migrations 0026 and 0027, VEL-550)', () => {
-  /**
-   * A copy of the migrations folder holding only migrations 0000 to `last`,
-   * so the real migrator stops there. Removed by the caller.
-   */
-  async function migrationsUpTo(last: number): Promise<string> {
-    const folder = await mkdtemp(join(tmpdir(), 'lumen-migrations-'))
-    const journal = journalSchema.parse(JSON.parse(await readFile(join(MIGRATIONS_FOLDER, 'meta', '_journal.json'), 'utf8')))
-    const kept = journal.entries.filter((entry) => entry.idx <= last)
-
-    await mkdir(join(folder, 'meta'))
-    await writeFile(join(folder, 'meta', '_journal.json'), JSON.stringify({ ...journal, entries: kept }))
-
-    for (const entry of kept) {
-      await copyFile(join(MIGRATIONS_FOLDER, `${entry.tag}.sql`), join(folder, `${entry.tag}.sql`))
-    }
-
-    return folder
-  }
-
-  const journalSchema = z.looseObject({ entries: z.array(z.looseObject({ idx: z.number().int(), tag: z.string() })) })
-
   it('revokes live code-less connections, and keeps only tokens a live connection’s code issued', async () => {
     // A database of its own, migrated to 0025, so the rows can be seeded as they were before 0026's CHECK.
-    const scratch = await createScratchDatabase('oauthfix')
-    const upTo0025 = await migrationsUpTo(25)
-    const upTo0026 = await migrationsUpTo(26)
+    const cleanups: Array<() => Promise<void>> = []
 
     try {
+      const upTo0025 = await migrationsUpTo(25)
+      cleanups.push(removeFolder(upTo0025))
+      const upTo0026 = await migrationsUpTo(26)
+      cleanups.push(removeFolder(upTo0026))
+      const scratch = await createScratchDatabase('oauthfix')
+      cleanups.push(scratch.drop)
       const { db } = scratch
       const id = (label: string) => `${label}-${randomUUID()}`
       const accountId = id('account')
@@ -244,9 +459,7 @@ describe('OAuth connection data fixes (migrations 0026 and 0027, VEL-550)', () =
       expect((await db.select({ id: oauthRefreshToken.id }).from(oauthRefreshToken)).map((row) => row.id)).toEqual([tokens.bound])
       expect((await db.select({ id: oauthAccessToken.id }).from(oauthAccessToken)).map((row) => row.id)).toEqual([tokens.bound])
     } finally {
-      await scratch.drop()
-      await rm(upTo0025, { recursive: true, force: true })
-      await rm(upTo0026, { recursive: true, force: true })
+      await runCleanups(cleanups)
     }
   })
 })

@@ -1,4 +1,5 @@
 import { randomUUID } from 'node:crypto'
+import { fileURLToPath } from 'node:url'
 
 import postgres from 'postgres'
 
@@ -68,12 +69,19 @@ async function ensureDatabaseExists(url: string): Promise<void> {
   }
 }
 
+/**
+ * The fixture instance's migrations folder. It holds no migrations, so core
+ * tests run against core's tables only, whatever tables the adopter's
+ * instance adds (ADR-0020 step 6).
+ */
+export const FIXTURE_INSTANCE_MIGRATIONS_FOLDER = fileURLToPath(new URL('./fixtureInstance/migrations', import.meta.url))
+
 /** Creates, migrates and connects to this worker's test database. */
 export async function connectTestDatabase(source: EnvironmentSource = process.env): Promise<TestDatabase> {
   const url = testDatabaseUrl(source)
 
   await ensureDatabaseExists(url)
-  await runMigrations(url, silentLogger)
+  await runMigrations(url, FIXTURE_INSTANCE_MIGRATIONS_FOLDER, silentLogger)
 
   return { ...connectDatabase(url), url }
 }
