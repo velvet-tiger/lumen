@@ -33,7 +33,7 @@ export const instanceRecordTypes: readonly RecordTypeDefinition[] = [
     ],
   },
   PERSON_TYPE,
-  { ...VENDOR_TYPE, externalRefs: [{ provider: KELPIE_PROVIDER_NAME, objectType: 'company', label: 'Kelpie company' }] },
+  { ...VENDOR_TYPE, externalRefs: [{ provider: KELPIE_PROVIDER_NAME, objectType: 'company', label: 'Kelpie company', limit: 1 }] },
   SYSTEM_TYPE,
   PAGE_TYPE,
   FRAMEWORK_TYPE,

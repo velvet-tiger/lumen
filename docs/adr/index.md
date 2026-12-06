@@ -38,6 +38,7 @@ Write an ADR for a decision that shapes the architecture and would be costly to 
 | [0024](0024-kelpie-connections-hold-a-sealed-workspace-key.md) | Kelpie connections hold a sealed workspace key, under a key from the environment | Accepted | 2026-12-05 |
 | [0025](0025-contracting-entities-as-a-managed-list.md) | Contracting entities as a managed list | Accepted | 2026-12-05 |
 | [0026](0026-external-references-as-cached-snapshots-behind-providers.md) | External references as cached snapshots behind providers | Accepted | 2026-12-06 |
+| [0027](0027-contacts-read-live-from-kelpie-and-never-stored.md) | Contacts read live from Kelpie and never stored | Accepted | 2026-12-06 |
 
 ## Expected next
 

@@ -20,6 +20,8 @@ related:
 
 Accepted, 2026-12-06. The owner approved the brief for VEL-557 on 2026-12-06. Plan §12 records its decisions as 134 to 138. The owner approved the search for VEL-558 on 2026-12-06; plan §12 records it as decisions 139 to 145.
 
+Amended for contacts by [ADR-0027](0027-contacts-read-live-from-kelpie-and-never-stored.md) (VEL-559). The rule that lists and record pages never call a provider holds for snapshots. Contacts are read on request, held for one minute in memory and never stored.
+
 ## Context
 
 Plan §8 lets a Vendor point at its Company in Kelpie, and a Project at Kelpie deals, opportunities and partnerships. The plan called this pointer a KelpieRef.

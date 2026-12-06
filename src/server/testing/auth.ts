@@ -495,6 +495,7 @@ export const noExternalRefs: ExternalRefService = {
   remove: () => Promise.resolve(externalRefNotFound),
   refresh: () => Promise.resolve(externalRefNotFound),
   search: () => Promise.resolve(externalRefNotFound),
+  contacts: () => Promise.resolve(externalRefNotFound),
 }
 
 /** A contracting entity service for tests that never reach one: every call answers not found. */

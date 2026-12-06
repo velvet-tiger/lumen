@@ -1,6 +1,6 @@
 import { createSecretCipher } from '../crypto/secretCipher.ts'
 import type { Database } from '../db/connection.ts'
-import { createKelpieProvider } from '../externalRefs/kelpieProvider.ts'
+import { createKelpieContactsCache, createKelpieProvider } from '../externalRefs/kelpieProvider.ts'
 import { createExternalRefProviderRegistry } from '../externalRefs/provider.ts'
 import type { KelpieClient } from '../kelpie/kelpieClient.ts'
 import { createSearchBudget } from '../kelpie/searchBudget.ts'
@@ -28,6 +28,7 @@ export const refusingKelpieClient: KelpieClient = {
   check: () => Promise.reject(new Error('refusingKelpieClient: a test checked a Kelpie key without passing a client for it')),
   getRecord: () => Promise.reject(new Error('refusingKelpieClient: a test read a Kelpie record without passing a client for it')),
   search: () => Promise.reject(new Error('refusingKelpieClient: a test searched Kelpie without passing a client for it')),
+  contacts: () => Promise.reject(new Error('refusingKelpieClient: a test listed Kelpie contacts without passing a client for it')),
 }
 
 /** A search budget no test reaches, for tests that are not about the budget. */
@@ -59,7 +60,9 @@ export function testExternalRefService(
   now: () => Date = () => new Date(),
   searchBudget: SearchBudget = generousSearchBudget(),
 ): ExternalRefService {
-  const provider = createKelpieProvider({ db, cipher: createSecretCipher(TEST_SECRET_ENCRYPTION_KEY), client, logger: silentLogger, searchBudget })
+  // The contacts cache runs on the service's clock, so a test that moves time on also moves the cache past its minute.
+  const contactsCache = createKelpieContactsCache(() => now().getTime())
+  const provider = createKelpieProvider({ db, cipher: createSecretCipher(TEST_SECRET_ENCRYPTION_KEY), client, logger: silentLogger, searchBudget, contactsCache })
 
   return createExternalRefService({ db, registry, providers: createExternalRefProviderRegistry([provider]), records, logger: silentLogger, now })
 }
@@ -90,6 +93,12 @@ export interface FakeKelpieOptions {
   readonly searchBody?: unknown
   /** Answers every search with this status and an error body. */
   readonly searchStatus?: number
+  /** The people `GET /v1/people` lists, whatever the company, as Kelpie sends each. Cut to the `limit` asked for. */
+  readonly people?: readonly unknown[]
+  /** The positions `GET /v1/positions` lists, whatever the company, as Kelpie sends each. Cut to the `limit` asked for. */
+  readonly positions?: readonly unknown[]
+  /** Answers every people and positions list with this status and an error body. */
+  readonly contactsStatus?: number
 }
 
 /** One request a fake Kelpie received. */
@@ -107,7 +116,8 @@ export interface FakeKelpie {
 const RECORD_PATH = /^\/v1\/(companies|deals|opportunities|partnerships)\/([^/]+)$/u
 
 /**
- * A stand-in for Kelpie Cloud's three checked endpoints, its record reads and its search.
+ * A stand-in for Kelpie Cloud's three checked endpoints, its record reads, its
+ * search, and the people and positions lists behind a contacts read (VEL-559).
  * Any other request rejects, so a call that strays off its path fails the test.
  */
 export function fakeKelpie(options: FakeKelpieOptions = {}): FakeKelpie {
@@ -132,6 +142,10 @@ export function fakeKelpie(options: FakeKelpieOptions = {}): FakeKelpie {
 
     if (pathname === '/v1/search') {
       return Promise.resolve(searchAnswer(options, new URL(url).searchParams))
+    }
+
+    if (pathname === '/v1/people' || pathname === '/v1/positions') {
+      return Promise.resolve(listAnswer(options, pathname === '/v1/people' ? options.people : options.positions, new URL(url).searchParams))
     }
 
     if (pathname === '/v1/companies') {
@@ -166,6 +180,18 @@ function searchAnswer(options: FakeKelpieOptions, params: URLSearchParams): Resp
   })
 
   return Response.json({ query: params.get('q'), limit, total: groups.reduce((sum, group) => sum + group.total, 0), groups })
+}
+
+/** One list page: the items cut to `limit`, and a cursor when more remain, as Kelpie's lists answer. */
+function listAnswer(options: FakeKelpieOptions, items: readonly unknown[] | undefined, params: URLSearchParams): Response {
+  if (options.contactsStatus !== undefined) {
+    return Response.json({ error: { code: 'fake', message: 'Fake Kelpie error' } }, { status: options.contactsStatus })
+  }
+
+  const limit = Number(params.get('limit') ?? '20')
+  const all = items ?? []
+
+  return Response.json({ data: all.slice(0, limit), next_cursor: all.length > limit ? 'fake-next-page' : null })
 }
 
 function recordAnswer(options: FakeKelpieOptions, key: string): Response {

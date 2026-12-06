@@ -44,6 +44,10 @@ const recordTypeSchema = z.object({
         label: z.string().min(1),
         // The provider can search for items, so the panel offers a picker (VEL-558).
         searchable: z.boolean(),
+        // The most references of this kind one record may hold. Absent or null for the record-wide limit alone (VEL-559).
+        limit: z.number().int().positive().nullish(),
+        // The provider can list the people at items of this kind, so the panel shows them (VEL-559).
+        contacts: z.boolean(),
       }),
     )
     .readonly(),
@@ -684,6 +688,47 @@ export interface ExternalSearchRequest {
 export async function searchExternalRefs(workspaceSlug: string, recordId: string, request: ExternalSearchRequest, signal: AbortSignal): Promise<ExternalSearchAnswer> {
   const query = new URLSearchParams({ provider: request.provider, objectType: request.objectType, q: request.query })
   const answer = await callApiFor({ method: 'GET', url: `${externalRefsPath(workspaceSlug, recordId)}/search?${query.toString()}`, signal }, externalSearchSchema)
+
+  if (answer.kind === 'ok') {
+    return { kind: 'ok', value: answer.value }
+  }
+
+  const unavailable = externalUnavailableSchema.safeParse(answer.body)
+
+  return { kind: 'refused', error: answer.error, detail: unavailable.success ? unavailable.data.message : null }
+}
+
+/**
+ * The people at a reference's item, read live from the outside system
+ * (`.../external-refs/:refId/contacts`, VEL-559). Nothing is stored, and the
+ * answer is never a record.
+ */
+const externalContactsSchema = z.object({
+  contacts: z
+    .array(
+      z.object({
+        externalId: z.string().min(1),
+        name: z.string().min(1),
+        email: z.string().nullable(),
+        titles: z.array(z.string()).readonly(),
+        url: z.string().min(1),
+      }),
+    )
+    .readonly(),
+  truncated: z.boolean(),
+})
+
+export type ExternalContacts = Readonly<z.infer<typeof externalContactsSchema>>
+export type ExternalContact = ExternalContacts['contacts'][number]
+
+/** What a contacts read came to. `detail` is the outside system's own explanation, when it could not answer. */
+export type ExternalContactsAnswer =
+  | { readonly kind: 'ok'; readonly value: ExternalContacts }
+  | { readonly kind: 'refused'; readonly error: string; readonly detail: string | null }
+
+/** Lists the people at a reference's item. Reads only. */
+export async function fetchExternalContacts(workspaceSlug: string, recordId: string, refId: string, signal: AbortSignal): Promise<ExternalContactsAnswer> {
+  const answer = await callApiFor({ method: 'GET', url: `${externalRefsPath(workspaceSlug, recordId)}/${encodeURIComponent(refId)}/contacts`, signal }, externalContactsSchema)
 
   if (answer.kind === 'ok') {
     return { kind: 'ok', value: answer.value }

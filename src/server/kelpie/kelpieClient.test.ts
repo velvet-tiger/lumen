@@ -2,8 +2,18 @@ import { describe, expect, it } from 'vitest'
 
 import { FAKE_KELPIE_WORKSPACE, fakeKelpie } from '../testing/kelpie.ts'
 import type { FakeKelpieOptions } from '../testing/kelpie.ts'
-import { ANSWER_MAX_BYTES, createKelpieClient } from './kelpieClient.ts'
-import type { KelpieFailure } from './kelpieClient.ts'
+import { ANSWER_MAX_BYTES, createKelpieClient, KELPIE_CONTACTS_PAGE_SIZE } from './kelpieClient.ts'
+import type { KelpieContactsRead, KelpieFailure } from './kelpieClient.ts'
+
+function foundOf(result: KelpieContactsRead): Extract<KelpieContactsRead, { kind: 'found' }> {
+  expect(result.kind).toBe('found')
+
+  if (result.kind !== 'found') {
+    throw new Error(`The contacts read did not find the list: ${result.kind}`)
+  }
+
+  return result
+}
 
 const ORIGIN = 'https://au.kelpiecrm.com'
 const KEY = 'kp_live_example_key_1234'
@@ -409,6 +419,148 @@ describe('searching one Kelpie collection (VEL-558)', () => {
     const results = await Promise.all([
       createKelpieClient({ fetch: fakeKelpie({ searchItems: { company: [ACME] } }).fetch, timeoutMs: 1_000 }).search(ORIGIN, KEY, 'companies', 'acme', 10),
       createKelpieClient({ fetch: fakeKelpie({ searchStatus: 401 }).fetch, timeoutMs: 1_000 }).search(ORIGIN, KEY, 'companies', 'acme', 10),
+    ])
+
+    for (const result of results) {
+      expect(JSON.stringify(result)).not.toContain(KEY)
+    }
+  })
+})
+
+describe('reading the contacts at a Kelpie company (VEL-559)', () => {
+  const COMPANY = 'com_1'
+  const DANA = { id: 'per_1', name: 'Dana Smith', email: 'dana@acme.example' }
+  const SAM = { id: 'per_2', name: 'Sam Lee', email: null }
+
+  it('joins each person with the titles of their positions, sending the company and page size with the key as a bearer token', async () => {
+    const fake = fakeKelpie({
+      people: [DANA, SAM],
+      positions: [
+        { person_id: 'per_1', title: 'CTO' },
+        { person_id: 'per_1', title: 'Board observer' },
+        { person_id: 'per_9', title: 'Not in the people list' },
+      ],
+    })
+
+    const result = await createKelpieClient({ fetch: fake.fetch, timeoutMs: 1_000 }).contacts(ORIGIN, KEY, COMPANY)
+
+    expect(result).toEqual({
+      kind: 'found',
+      contacts: [
+        { personId: 'per_1', name: 'Dana Smith', email: 'dana@acme.example', titles: ['CTO', 'Board observer'] },
+        { personId: 'per_2', name: 'Sam Lee', email: null, titles: [] },
+      ],
+      truncated: false,
+    })
+    expect(fake.calls.map((call) => call.url)).toEqual([
+      `${ORIGIN}/v1/people?company_id=${COMPANY}&limit=${KELPIE_CONTACTS_PAGE_SIZE}`,
+      `${ORIGIN}/v1/positions?company_id=${COMPANY}&limit=${KELPIE_CONTACTS_PAGE_SIZE}`,
+    ])
+    for (const call of fake.calls) {
+      expect(call.authorization).toBe(`Bearer ${KEY}`)
+    }
+  })
+
+  it('reads a missing name, email or title as empty, null or no title', async () => {
+    const client = createKelpieClient({ fetch: fakeKelpie({ people: [{ id: 'per_3' }], positions: [{ person_id: 'per_3', title: null }] }).fetch, timeoutMs: 1_000 })
+
+    expect(foundOf(await client.contacts(ORIGIN, KEY, COMPANY)).contacts).toEqual([{ personId: 'per_3', name: '', email: null, titles: [] }])
+  })
+
+  it('drops an item that does not read, and keeps a person listed twice once', async () => {
+    const client = createKelpieClient({
+      fetch: fakeKelpie({
+        people: [{ name: 'No id' }, 'not a person', DANA, { ...DANA, name: 'Dana again' }],
+        positions: ['not a position', { person_id: '', title: 'Blank id' }],
+      }).fetch,
+      timeoutMs: 1_000,
+    })
+
+    expect(foundOf(await client.contacts(ORIGIN, KEY, COMPANY)).contacts).toEqual([{ personId: 'per_1', name: 'Dana Smith', email: 'dana@acme.example', titles: [] }])
+  })
+
+  it('keeps one page of people and reports truncated when Kelpie holds more', async () => {
+    const people = Array.from({ length: KELPIE_CONTACTS_PAGE_SIZE + 1 }, (_, index) => ({ id: `per_${index}`, name: `Person ${index}` }))
+
+    const found = foundOf(await createKelpieClient({ fetch: fakeKelpie({ people }).fetch, timeoutMs: 1_000 }).contacts(ORIGIN, KEY, COMPANY))
+
+    expect(found.truncated).toBe(true)
+    expect(found.contacts).toHaveLength(KELPIE_CONTACTS_PAGE_SIZE)
+  })
+
+  it('reports truncated when Kelpie holds more positions than one page', async () => {
+    const positions = Array.from({ length: KELPIE_CONTACTS_PAGE_SIZE + 1 }, (_, index) => ({ person_id: 'per_1', title: `Title ${index}` }))
+
+    const found = foundOf(await createKelpieClient({ fetch: fakeKelpie({ people: [DANA], positions }).fetch, timeoutMs: 1_000 }).contacts(ORIGIN, KEY, COMPANY))
+
+    expect(found.truncated).toBe(true)
+    expect(found.contacts).toHaveLength(1)
+  })
+
+  it.each<[FakeKelpieOptions, KelpieFailure]>([
+    [{ contactsStatus: 401 }, 'key_refused'],
+    [{ contactsStatus: 403 }, 'missing_scope'],
+    [{ contactsStatus: 404 }, 'unexpected_answer'],
+    [{ contactsStatus: 429 }, 'rate_limited'],
+    [{ contactsStatus: 503 }, 'kelpie_error'],
+  ])('maps the answers %j to %s', async (options, failure) => {
+    expect(await createKelpieClient({ fetch: fakeKelpie(options).fetch, timeoutMs: 1_000 }).contacts(ORIGIN, KEY, COMPANY)).toEqual({ kind: 'failing', failure })
+  })
+
+  it('stops at the people list when it fails, so positions are never asked for', async () => {
+    const fake = fakeKelpie({ contactsStatus: 401 })
+
+    await createKelpieClient({ fetch: fake.fetch, timeoutMs: 1_000 }).contacts(ORIGIN, KEY, COMPANY)
+
+    expect(fake.calls).toHaveLength(1)
+  })
+
+  it('fails the whole read when the positions list fails after the people list answered', async () => {
+    const people = fakeKelpie({ people: [DANA] })
+    const positionsDown = (input: string | URL | Request, init?: RequestInit): Promise<Response> =>
+      new URL(input instanceof Request ? input.url : input.toString()).pathname === '/v1/positions'
+        ? Promise.resolve(Response.json({ error: { code: 'fake', message: 'Fake Kelpie error' } }, { status: 503 }))
+        : people.fetch(input, init)
+
+    expect(await createKelpieClient({ fetch: positionsDown, timeoutMs: 1_000 }).contacts(ORIGIN, KEY, COMPANY)).toEqual({ kind: 'failing', failure: 'kelpie_error' })
+  })
+
+  it('refuses a list that is not a list of items, and a body that is not JSON', async () => {
+    const notAList = (): Promise<Response> => Promise.resolve(Response.json({ items: [] }))
+    const notJson = (): Promise<Response> => Promise.resolve(new Response('<html>', { status: 200, headers: { 'content-type': 'application/json' } }))
+
+    expect(await createKelpieClient({ fetch: notAList, timeoutMs: 1_000 }).contacts(ORIGIN, KEY, COMPANY)).toEqual({ kind: 'failing', failure: 'unexpected_answer' })
+    expect(await createKelpieClient({ fetch: notJson, timeoutMs: 1_000 }).contacts(ORIGIN, KEY, COMPANY)).toEqual({ kind: 'failing', failure: 'unexpected_answer' })
+  })
+
+  it('treats a redirect as a failure, and asks fetch not to follow it', async () => {
+    const seen: (RequestInit | undefined)[] = []
+    const redirecting = (_input: string | URL | Request, init?: RequestInit): Promise<Response> => {
+      seen.push(init)
+      return Promise.resolve(new Response(null, { status: 302, headers: { location: 'https://evil.example/' } }))
+    }
+
+    expect(await createKelpieClient({ fetch: redirecting, timeoutMs: 1_000 }).contacts(ORIGIN, KEY, COMPANY)).toEqual({ kind: 'failing', failure: 'redirected' })
+    expect(seen[0]?.redirect).toBe('manual')
+  })
+
+  it('reports a request that does not answer in time as timed out, and a network fault as unreachable', async () => {
+    const hanging = (_input: string | URL | Request, init?: RequestInit): Promise<Response> =>
+      new Promise<Response>((_resolve, reject) => {
+        const signal = init?.signal
+
+        signal?.addEventListener('abort', () => reject(signal.reason))
+      })
+    const unreachable = (): Promise<Response> => Promise.reject(new TypeError('fetch failed'))
+
+    expect(await createKelpieClient({ fetch: hanging, timeoutMs: 20 }).contacts(ORIGIN, KEY, COMPANY)).toEqual({ kind: 'failing', failure: 'timed_out' })
+    expect(await createKelpieClient({ fetch: unreachable, timeoutMs: 1_000 }).contacts(ORIGIN, KEY, COMPANY)).toEqual({ kind: 'failing', failure: 'unreachable' })
+  })
+
+  it('never returns the key in any result', async () => {
+    const results = await Promise.all([
+      createKelpieClient({ fetch: fakeKelpie({ people: [DANA], positions: [{ person_id: 'per_1', title: 'CTO' }] }).fetch, timeoutMs: 1_000 }).contacts(ORIGIN, KEY, COMPANY),
+      createKelpieClient({ fetch: fakeKelpie({ contactsStatus: 401 }).fetch, timeoutMs: 1_000 }).contacts(ORIGIN, KEY, COMPANY),
     ])
 
     for (const result of results) {

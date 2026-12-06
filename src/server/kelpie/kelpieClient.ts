@@ -14,7 +14,8 @@ import { z } from 'zod'
  *
  * It also reads one record by id, for an external reference's snapshot
  * (VEL-557), and searches one collection, for the picker (VEL-558), under
- * the same rules.
+ * the same rules. It also lists the people at a company, with the titles they
+ * hold there, for a Vendor's contacts (VEL-559).
  */
 
 /**
@@ -110,6 +111,25 @@ export interface KelpieSearchItem {
 /** What a search found. Every failure is a code. */
 export type KelpieSearch = { readonly kind: 'found'; readonly items: readonly KelpieSearchItem[] } | { readonly kind: 'failing'; readonly failure: KelpieFailure }
 
+/** The most people, and the most positions, one contacts read asks Kelpie for: one page of each. */
+export const KELPIE_CONTACTS_PAGE_SIZE = 200
+
+/** A person Kelpie holds at a company, with the titles they hold there. Only the fields Lumen shows. */
+export interface KelpieContact {
+  readonly personId: string
+  /** Empty when Kelpie sends none. The provider drops a contact who is left with no name. */
+  readonly name: string
+  /** Null when Kelpie sends none. */
+  readonly email: string | null
+  /** Each title the person holds at the company. Empty when Kelpie records none. */
+  readonly titles: readonly string[]
+}
+
+/** What reading the contacts at a company found. `truncated` is true when Kelpie holds more than one page of people or positions. */
+export type KelpieContactsRead =
+  | { readonly kind: 'found'; readonly contacts: readonly KelpieContact[]; readonly truncated: boolean }
+  | { readonly kind: 'failing'; readonly failure: KelpieFailure }
+
 export interface KelpieClient {
   /** Checks `apiKey` against the Kelpie origin. Returns a value for every answer, including a network fault. */
   check(origin: string, apiKey: string): Promise<KelpieCheck>
@@ -126,6 +146,13 @@ export interface KelpieClient {
    * value for every answer.
    */
   search(origin: string, apiKey: string, collection: KelpieCollection, query: string, limit: number): Promise<KelpieSearch>
+  /**
+   * Lists the people at one company, with the titles they hold there. Reads
+   * `GET /v1/people` and `GET /v1/positions`, each filtered by `company_id`,
+   * one page of each, with the same rules as a check. Returns a value for
+   * every answer.
+   */
+  contacts(origin: string, apiKey: string, companyId: string): Promise<KelpieContactsRead>
 }
 
 export interface KelpieClientOptions {
@@ -164,6 +191,15 @@ const searchAnswerSchema = z.object({
     }),
   ),
 })
+
+// A list answer is a page of items and a cursor. Each item is read on its own, so one bad item is dropped and not the page.
+const listAnswerSchema = z.object({ data: z.array(z.unknown()), next_cursor: z.string().nullish() })
+
+// Only the fields Lumen shows. A person's other fields, such as phone numbers and notes, are never read.
+const personItemSchema = z.object({ id: z.string().min(1), name: z.string().nullish(), email: z.string().nullish() })
+
+// A position links one person to the company, and holds the title they have there.
+const positionItemSchema = z.object({ person_id: z.string().min(1), title: z.string().nullish() })
 
 type Sent = { readonly kind: 'answered'; readonly response: Response } | { readonly kind: 'failed'; readonly failure: KelpieFailure }
 
@@ -204,7 +240,94 @@ export function createKelpieClient(options: KelpieClientOptions): KelpieClient {
 
     getRecord: (origin, apiKey, collection, id) => getRecord(options, { origin, apiKey, collection, id }),
     search: (origin, apiKey, collection, query, limit) => search(options, { origin, apiKey, collection, query, limit }),
+    contacts: (origin, apiKey, companyId) => contacts(options, { origin, apiKey, companyId }),
   }
+}
+
+type ListRead = { readonly kind: 'found'; readonly items: readonly unknown[]; readonly more: boolean } | { readonly kind: 'failing'; readonly failure: KelpieFailure }
+
+async function contacts(options: KelpieClientOptions, request: { readonly origin: string; readonly apiKey: string; readonly companyId: string }): Promise<KelpieContactsRead> {
+  const people = await listAtCompany(options, request, 'people')
+
+  if (people.kind === 'failing') {
+    return people
+  }
+
+  const positions = await listAtCompany(options, request, 'positions')
+
+  if (positions.kind === 'failing') {
+    return positions
+  }
+
+  return { kind: 'found', contacts: joinContacts(people.items, positions.items), truncated: people.more || positions.more }
+}
+
+/** One page of `people` or `positions` at the company, with each item still unread. */
+async function listAtCompany(
+  options: KelpieClientOptions,
+  request: { readonly origin: string; readonly apiKey: string; readonly companyId: string },
+  collection: 'people' | 'positions',
+): Promise<ListRead> {
+  const query = new URLSearchParams({ company_id: request.companyId, limit: String(KELPIE_CONTACTS_PAGE_SIZE) })
+  const sent = await send(options, `${request.origin}/v1/${collection}?${query.toString()}`, bearerGet(request.apiKey))
+
+  if (sent.kind === 'failed') {
+    return { kind: 'failing', failure: sent.failure }
+  }
+
+  // A 404 on a collection is not the workspace check's 404, so it is not reported as a missing workspace.
+  const statusFailure = sent.response.status === 404 ? 'unexpected_answer' : failureForStatus(sent.response.status)
+
+  if (statusFailure !== null) {
+    await sent.response.body?.cancel()
+    return { kind: 'failing', failure: statusFailure }
+  }
+
+  const body = await readCappedJson(sent.response, ANSWER_MAX_BYTES)
+
+  if (body.kind === 'failed') {
+    return { kind: 'failing', failure: body.failure }
+  }
+
+  const answer = listAnswerSchema.safeParse(body.value)
+
+  if (!answer.success) {
+    return { kind: 'failing', failure: 'unexpected_answer' }
+  }
+
+  return { kind: 'found', items: answer.data.data, more: typeof answer.data.next_cursor === 'string' }
+}
+
+/**
+ * The people, each with the titles of their positions at the company. A
+ * person with no position in the positions page has no titles. An item that
+ * does not read is dropped, and a person listed twice is kept once. Pure.
+ */
+function joinContacts(people: readonly unknown[], positions: readonly unknown[]): readonly KelpieContact[] {
+  const titles = new Map<string, string[]>()
+
+  for (const item of positions) {
+    const position = positionItemSchema.safeParse(item)
+
+    if (position.success) {
+      const held = titles.get(position.data.person_id) ?? []
+      titles.set(position.data.person_id, position.data.title ? [...held, position.data.title] : held)
+    }
+  }
+
+  const seen = new Set<string>()
+
+  return people.flatMap((item) => {
+    const person = personItemSchema.safeParse(item)
+
+    if (!person.success || seen.has(person.data.id)) {
+      return []
+    }
+
+    seen.add(person.data.id)
+
+    return [{ personId: person.data.id, name: person.data.name ?? '', email: person.data.email ?? null, titles: titles.get(person.data.id) ?? [] }]
+  })
 }
 
 async function search(

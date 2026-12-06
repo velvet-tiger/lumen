@@ -7,6 +7,7 @@ import { REVISION_SOURCE_MAX_CHARACTERS, REVISION_SOURCES_MAX, REVISION_SUMMARY_
 import type { RecordIssue } from '../records/recordRules.ts'
 import type {
   ExternalRefChange,
+  ExternalRefContacts,
   ExternalRefOutcome,
   ExternalRefRefusal,
   ExternalRefService,
@@ -32,6 +33,7 @@ import { WORKSPACES_PATH } from './workspaces.ts'
  *   POST   /v1/workspaces/:slug/records/:id/external-refs/:refId/refresh  update one's snapshot from its provider
  *   GET    /v1/workspaces/:slug/records/:id/external-refs/search          search a provider for items to add (VEL-558),
  *                                                                          with `provider`, `objectType` and `q`
+ *   GET    /v1/workspaces/:slug/records/:id/external-refs/:refId/contacts        the people at the item, read live (VEL-559)
  *
  * Like the record routes: a live session or an API key, no caching, and a
  * change made with the session cookie must come from Lumen's origin. A
@@ -41,7 +43,9 @@ import { WORKSPACES_PATH } from './workspaces.ts'
  * `If-Match` and answers with the new one as the ETag. A stale revision
  * answers 409 `stale_revision` with the record as it is now. A refresh is a
  * cache update and takes no `If-Match`. A search changes nothing and stores
- * nothing; it needs editor or owner, like an add.
+ * nothing; it needs editor or owner, like an add. A contacts read (VEL-559)
+ * lists the people at a reference's item, live, for any role that reads the
+ * record. Nothing is stored.
  *
  * When the provider cannot answer, the answer is 424 with the provider's
  * reason and a message for a person. Never 5xx: the outside system failed,
@@ -84,6 +88,8 @@ export const EXTERNAL_REF_REFUSAL_STATUSES = {
   archived: 409,
   provenance_required: 422,
   search_not_supported: 422,
+  too_many_of_kind: 409,
+  contacts_not_supported: 422,
 } as const satisfies Record<ExternalRefRefusal, number>
 
 /** Codes these routes answer with besides the service's refusals. Exported for the UI messages test. */
@@ -163,8 +169,24 @@ function refsJson(refs: RecordExternalRefs) {
       objectType: declaration.objectType,
       objectTypeDisplayName: declaration.objectTypeDisplayName,
       label: declaration.label,
+      limit: declaration.limit ?? null,
       searchable: declaration.searchable,
+      contacts: declaration.contacts,
     })),
+  }
+}
+
+/** The people at a reference's item as JSON. Built field by field, so nothing else can reach an answer. */
+function contactsJson(result: ExternalRefContacts) {
+  return {
+    contacts: result.contacts.map((contact) => ({
+      externalId: contact.externalId,
+      name: contact.name,
+      email: contact.email,
+      titles: contact.titles,
+      url: contact.url,
+    })),
+    truncated: result.truncated,
   }
 }
 
@@ -243,6 +265,24 @@ export function externalRefRoutes(dependencies: ExternalRefRouteDependencies): H
     const outcome = await externalRefs.search(caller(c), target.slug, target.id, { provider: query.data.provider, objectType: query.data.objectType, query: query.data.q })
 
     return outcome.kind === 'refused' ? refusal(c, outcome) : c.json(searchJson(outcome.value), 200)
+  })
+
+  // The people at an item, read live (VEL-559). Any role that reads the record may read them.
+  routes.get(`${EXTERNAL_REFS_PATH}/:refId/contacts`, async (c) => {
+    const target = recordTarget(c)
+    const refId = idSchema.safeParse(c.req.param('refId'))
+
+    if (target.kind === 'response') {
+      return target.response
+    }
+
+    if (!refId.success) {
+      return notFound(c)
+    }
+
+    const outcome = await externalRefs.contacts(caller(c), target.slug, target.id, refId.data)
+
+    return outcome.kind === 'refused' ? refusal(c, outcome) : c.json(contactsJson(outcome.value), 200)
   })
 
   routes.post(EXTERNAL_REFS_PATH, async (c) => {

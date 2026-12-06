@@ -112,6 +112,8 @@ const EXTERNAL_REF_MESSAGE_TABLE: Readonly<Record<string, string>> = {
   stale_revision: 'Someone else saved this record first. Nothing of yours was saved.',
   too_large: 'That is too long. Paste only the item’s id or address.',
   search_not_supported: 'Lumen cannot search that system. Paste the item’s id or address instead.',
+  too_many_of_kind: 'This record already holds as many references of this kind as it can. Remove one first.',
+  contacts_not_supported: 'This kind of item has no contacts to list.',
 }
 
 const EXTERNAL_REF_MESSAGES: ReadonlyMap<string, string> = new Map(Object.entries(EXTERNAL_REF_MESSAGE_TABLE))
@@ -122,6 +124,11 @@ export const KNOWN_EXTERNAL_REF_REFUSAL_CODES: readonly string[] = [...EXTERNAL_
 /** A readable message for a refusal from an external reference route. */
 export function externalRefRefusalMessage(code: string): string {
   return EXTERNAL_REF_MESSAGES.get(code) ?? recordRefusalMessage(code)
+}
+
+/** What to say when contacts cannot be shown: the outside system's own words when it gave some (VEL-559). Pure. */
+export function contactsFailureMessage(error: string, detail: string | null): string {
+  return `Contacts can’t be shown right now. ${detail ?? externalRefRefusalMessage(error)}`
 }
 
 /**

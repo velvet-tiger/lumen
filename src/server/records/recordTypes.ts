@@ -61,6 +61,12 @@ export interface RecordExternalRefDefinition {
   readonly objectType: string
   /** What the record shows for references of this kind, such as "Kelpie company". */
   readonly label: string
+  /**
+   * The most references of this kind one record may hold, from 1 to
+   * EXTERNAL_REFS_PER_RECORD_MAX (VEL-559). A Vendor holds one Kelpie company.
+   * Left out: the record-wide limit alone.
+   */
+  readonly limit?: number
 }
 
 /** An external reference a type allows, as the types API shows it: with its provider's and object type's names. */
@@ -69,6 +75,8 @@ export interface RecordExternalRefSummary extends RecordExternalRefDefinition {
   readonly objectTypeDisplayName: string
   /** True when the provider can search for items, so a person can pick one by name (VEL-558). */
   readonly searchable: boolean
+  /** True when the provider can list the people at items of this kind (VEL-559). */
+  readonly contacts: boolean
 }
 
 /** The most external references one record may carry. */
@@ -456,6 +464,10 @@ function checkExternalRefs(
     if (!isLinkLabel(reference.label)) {
       throw problem(`each external reference needs a label of 1 to ${LINK_LABEL_MAX_CHARACTERS} characters, with no space at either end`)
     }
+
+    if (reference.limit !== undefined && (!Number.isInteger(reference.limit) || reference.limit < 1 || reference.limit > EXTERNAL_REFS_PER_RECORD_MAX)) {
+      throw problem(`the limit on external references of ${reference.provider} ${reference.objectType} must be a whole number from 1 to ${EXTERNAL_REFS_PER_RECORD_MAX}`)
+    }
   }
 
   if (new Set(declared.map((reference) => `${reference.provider} ${reference.objectType}`)).size !== declared.length) {
@@ -590,7 +602,13 @@ export function externalRefSummaries(registry: RecordTypeRegistry, definition: R
       throw new InvalidRecordTypeError(`Record type "${definition.name}": the external reference ${reference.provider} ${reference.objectType} is not registered`)
     }
 
-    return { ...reference, providerDisplayName: provider.displayName, objectTypeDisplayName: objectType.displayName, searchable: provider.searchable }
+    return {
+      ...reference,
+      providerDisplayName: provider.displayName,
+      objectTypeDisplayName: objectType.displayName,
+      searchable: provider.searchable,
+      contacts: objectType.contacts === true,
+    }
   })
 }
 

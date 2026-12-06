@@ -52,7 +52,20 @@ const refSchema = z
 const listSchema = z
   .object({
     refs: z.array(refSchema),
-    declared: z.array(z.object({ provider: z.string(), providerDisplayName: z.string(), objectType: z.string(), objectTypeDisplayName: z.string(), label: z.string(), searchable: z.boolean() }).strict()),
+    declared: z.array(
+      z
+        .object({
+          provider: z.string(),
+          providerDisplayName: z.string(),
+          objectType: z.string(),
+          objectTypeDisplayName: z.string(),
+          label: z.string(),
+          limit: z.number().nullable(),
+          searchable: z.boolean(),
+          contacts: z.boolean(),
+        })
+        .strict(),
+    ),
   })
   .strict()
 const changedSchema = z.object({ ref: refSchema, revision: z.number() }).strict()
@@ -301,5 +314,78 @@ describe('the external reference search route (VEL-558)', () => {
 
     expect(response.status, await response.clone().text()).toBe(200)
     expect(searchSchema.parse(await response.json()).items).toHaveLength(1)
+  })
+})
+
+describe('the external reference contacts route (VEL-559)', () => {
+  const PERSON = 'per_01J8ZQ3R9V6Y'
+  const DEAL = 'del_01J8ZQ3R9V6Y'
+  const people = { people: [{ id: PERSON, name: 'Dana Smith', email: 'dana@acme.example' }], positions: [{ person_id: PERSON, title: 'CTO' }] }
+  const contactsSchema = z
+    .object({
+      contacts: z.array(z.object({ externalId: z.string(), name: z.string(), email: z.string().nullable(), titles: z.array(z.string()), url: z.string() }).strict()),
+      truncated: z.boolean(),
+    })
+    .strict()
+
+  function contactsPath(w: World, refId: string): string {
+    return refsPath(w.workspace.slug, w.noteId, `/${refId}/contacts`)
+  }
+
+  async function addedRefId(w: World, address = `${ADDRESS}/companies/${COMPANY}`): Promise<string> {
+    const response = await w.app.request(
+      refsPath(w.workspace.slug, w.noteId),
+      as(w.editor, { method: 'POST', body: { provider: 'kelpie', address }, headers: { 'if-match': '"1"' } }),
+    )
+    expect(response.status).toBe(201)
+
+    return changedSchema.parse(await response.json()).ref.id
+  }
+
+  it('answer 200 with the people at the company, to a viewer, uncached, and never with the key', async () => {
+    const w = await world('xcon-route-found', { records, ...people })
+    const refId = await addedRefId(w)
+
+    const response = await w.app.request(contactsPath(w, refId), as(w.viewer))
+    const text = await response.text()
+
+    expect(response.status, text).toBe(200)
+    expect(response.headers.get('cache-control')).toBe('no-store')
+    expect(text).not.toContain(KEY)
+    expect(contactsSchema.parse(JSON.parse(text))).toEqual({
+      contacts: [{ externalId: PERSON, name: 'Dana Smith', email: 'dana@acme.example', titles: ['CTO'], url: `${ADDRESS}/people/${PERSON}` }],
+      truncated: false,
+    })
+  })
+
+  it('answer 404 for a reference the record does not hold or an id that is not one, and 404 to someone outside the workspace', async () => {
+    const w = await world('xcon-route-missing', { records, ...people })
+    const refId = await addedRefId(w)
+
+    expect((await w.app.request(contactsPath(w, randomUUID()), as(w.viewer))).status).toBe(404)
+    expect((await w.app.request(contactsPath(w, encodeURIComponent('ref\u0000x')), as(w.viewer))).status).toBe(404)
+    expect((await w.app.request(contactsPath(w, refId), as(w.outsider))).status).toBe(404)
+  })
+
+  it('answer 422 for a deal, which has no contacts', async () => {
+    const w = await world('xcon-route-deal', { records: { ...records, [`deals/${DEAL}`]: { id: DEAL, name: 'Acme renewal' } }, ...people })
+    const refId = await addedRefId(w, `${ADDRESS}/deals/${DEAL}`)
+
+    const response = await w.app.request(contactsPath(w, refId), as(w.editor))
+
+    expect(response.status).toBe(422)
+    expect(await response.json()).toMatchObject({ error: 'contacts_not_supported' })
+  })
+
+  it('answer 424 with the reason and a message when Kelpie cannot list the people, and never with the key', async () => {
+    const w = await world('xcon-route-down', { records, contactsStatus: 429 })
+    const refId = await addedRefId(w)
+
+    const response = await w.app.request(contactsPath(w, refId), as(w.editor))
+    const text = await response.text()
+
+    expect(response.status).toBe(424)
+    expect(JSON.parse(text)).toMatchObject({ error: 'external_unavailable', reason: 'rate_limited', message: expect.any(String) })
+    expect(text).not.toContain(KEY)
   })
 })

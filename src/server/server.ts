@@ -22,7 +22,7 @@ import { createAuditService } from './services/audit.ts'
 import { createContractingEntityService } from './services/contractingEntities.ts'
 import { createExternalRefService } from './services/externalRefs.ts'
 import { createExternalRefProviderRegistry } from './externalRefs/provider.ts'
-import { createKelpieProvider } from './externalRefs/kelpieProvider.ts'
+import { createKelpieContactsCache, createKelpieProvider } from './externalRefs/kelpieProvider.ts'
 import { createPlatformAdminService } from './services/platformAdmin.ts'
 import { createHandbookService } from './services/handbook.ts'
 import { COVERAGE_LIMITS, createCoverageService } from './services/coverage.ts'
@@ -71,7 +71,9 @@ function main(): void {
   const kelpieClient = createKelpieClient({ fetch, timeoutMs: KELPIE_CHECK_TIMEOUT_MS })
   // A monotonic clock, as for the request limits below.
   const searchBudget = createSearchBudget({ perWindow: KELPIE_SEARCHES_PER_MINUTE, perCallerPerWindow: KELPIE_SEARCHES_PER_CALLER_PER_MINUTE, now: () => performance.timeOrigin + performance.now() })
-  const providers = createExternalRefProviderRegistry([createKelpieProvider({ db: connection.db, cipher, client: kelpieClient, logger, searchBudget })])
+  // Contacts are held in memory only, and the cache's clock is the same monotonic clock as the search budget.
+  const contactsCache = createKelpieContactsCache(() => performance.timeOrigin + performance.now())
+  const providers = createExternalRefProviderRegistry([createKelpieProvider({ db: connection.db, cipher, client: kelpieClient, logger, searchBudget, contactsCache })])
   const app = createApp({
     logger,
     probe: createDatabaseProbe(connection.db),

@@ -21,6 +21,8 @@ export interface ExternalObjectTypeDeclaration {
   readonly name: string
   /** What a person reads, such as "Company". */
   readonly displayName: string
+  /** True when a provider can list the people at an item of this kind (VEL-559). Left out: none. */
+  readonly contacts?: boolean
 }
 
 /** What a provider is, without how it fetches. The type registry reads this. */
@@ -117,7 +119,7 @@ export type ExternalSearchResult =
   /** The workspace has no working connection to the provider. */
   | { readonly kind: 'not_connected' }
 
-/** A provider: its declaration, how it fetches a snapshot, how it reads a pasted address, and how it searches. */
+/** A provider: its declaration, how it fetches a snapshot, how it reads a pasted address, how it searches, and how it lists contacts. */
 export interface ExternalRefProvider extends ExternalRefProviderDeclaration {
   /** Fetches one item. Every answer is a value, a network fault included. Never holds a database transaction. */
   readonly fetch: (request: ExternalFetchRequest) => Promise<ExternalFetchResult>
@@ -135,7 +137,47 @@ export interface ExternalRefProvider extends ExternalRefProviderDeclaration {
    * must also have `parseAddress`, and it must read each id it returns.
    */
   readonly search?: (request: ExternalSearchRequest) => Promise<ExternalSearchResult>
+  /**
+   * Lists the people at one item, read live from the outside system (VEL-559).
+   * Every answer is a value. Never holds a database transaction. Left out by a
+   * provider with no object type that declares `contacts`. A record page calls
+   * it on its own request, so it never delays the record.
+   */
+  readonly contacts?: (request: ExternalContactsRequest) => Promise<ExternalContactsResult>
 }
+
+/** What a contacts read asks for: the people at one item. */
+export interface ExternalContactsRequest {
+  /** The Lumen workspace whose connection is used. */
+  readonly workspaceId: string
+  readonly objectType: string
+  readonly externalId: string
+  /** The source the reference was stored with. A provider answers `unavailable` when the connection now reaches another source. */
+  readonly expectedSource: string | null
+}
+
+/** One person at an item, as the outside system holds them. Read live and never stored by Lumen. */
+export interface ExternalContact {
+  /** The person's id in the outside system. Not a Lumen record id. */
+  readonly externalId: string
+  readonly name: string
+  /** Null when the outside system holds none. */
+  readonly email: string | null
+  /** Each title the person holds at the item, cleaned. Empty when none is recorded. */
+  readonly titles: readonly string[]
+  /** Where a person opens the contact. Always http or https. */
+  readonly url: string
+}
+
+/** What a contacts read found. `truncated` is true when the outside system holds more than Lumen read. */
+export type ExternalContactsResult =
+  | { readonly kind: 'found'; readonly contacts: readonly ExternalContact[]; readonly truncated: boolean }
+  /** The outside system says the item does not exist, or the id cannot name one. */
+  | { readonly kind: 'not_found' }
+  /** The outside system could not answer. As for a fetch. */
+  | { readonly kind: 'unavailable'; readonly reason: string; readonly message: string }
+  /** The workspace has no working connection to the provider. */
+  | { readonly kind: 'not_connected' }
 
 /** The providers a service may call, by name. */
 export interface ExternalRefProviderRegistry {
@@ -151,8 +193,9 @@ export class InvalidExternalRefProviderError extends Error {
 
 /**
  * A registry of these providers. Throws when two share a name, when a
- * provider's `searchable` does not match whether it can search, or when a
- * provider that searches cannot read an id.
+ * provider's `searchable` does not match whether it can search, when a
+ * provider that searches cannot read an id, or when its contacts do not
+ * match whether an object type declares them.
  */
 export function createExternalRefProviderRegistry(providers: readonly ExternalRefProvider[]): ExternalRefProviderRegistry {
   const byName = new Map<string, ExternalRefProvider>()
@@ -169,6 +212,12 @@ export function createExternalRefProviderRegistry(providers: readonly ExternalRe
     // A picked search result is added by its id, through parseAddress.
     if (provider.searchable && provider.parseAddress === undefined) {
       throw new InvalidExternalRefProviderError(`External reference provider "${provider.name}" searches, but cannot read the ids it finds: it has no parseAddress`)
+    }
+
+    const declaresContacts = provider.objectTypes.some((objectType) => objectType.contacts === true)
+
+    if (declaresContacts !== (provider.contacts !== undefined)) {
+      throw new InvalidExternalRefProviderError(`External reference provider "${provider.name}" ${declaresContacts ? 'declares contacts, but has no contacts' : 'has contacts, but declares none'}`)
     }
 
     byName.set(provider.name, provider)

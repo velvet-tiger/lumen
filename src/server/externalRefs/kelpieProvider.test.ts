@@ -5,7 +5,7 @@ import { afterAll, beforeAll, describe, expect, it } from 'vitest'
 
 import { createSecretCipher } from '../crypto/secretCipher.ts'
 import { kelpieConnection } from '../db/schema/index.ts'
-import { createKelpieClient } from '../kelpie/kelpieClient.ts'
+import { createKelpieClient, KELPIE_FAILURE_MESSAGES } from '../kelpie/kelpieClient.ts'
 import { createSearchBudget } from '../kelpie/searchBudget.ts'
 import type { SearchBudget } from '../kelpie/searchBudget.ts'
 import { connectTestDatabase } from '../testing/database.ts'
@@ -14,7 +14,7 @@ import { FAKE_KELPIE_WORKSPACE, fakeKelpie, generousSearchBudget, testKelpieServ
 import type { FakeKelpieOptions } from '../testing/kelpie.ts'
 import { silentLogger } from '../testing/logger.ts'
 import { createRecordTeam } from '../testing/records.ts'
-import { createKelpieProvider, KELPIE_PROVIDER_DECLARATION, parseKelpieAddress } from './kelpieProvider.ts'
+import { createKelpieContactsCache, createKelpieProvider, KELPIE_CONTACTS_CACHE_TTL_MS, KELPIE_PROVIDER_DECLARATION, parseKelpieAddress } from './kelpieProvider.ts'
 import { createExternalRefProviderRegistry, InvalidExternalRefProviderError, truncateText } from './provider.ts'
 import type { ExternalRefProvider } from './provider.ts'
 
@@ -31,6 +31,18 @@ afterAll(async () => {
 const ADDRESS = 'https://au.kelpiecrm.com'
 const KEY = 'kp_live_provider_key_4321'
 const COMPANY = 'com_01J8ZQ3R9V6X'
+
+/** A Lumen workspace connected to a fake Kelpie that reaches ADDRESS with KEY. Returns its id. */
+async function connectedWorkspace(label: string): Promise<string> {
+  const team = await createRecordTeam(database.db, label)
+  const connected = await testKelpieService(database.db, createKelpieClient({ fetch: fakeKelpie().fetch, timeoutMs: 1_000 })).connect(team.owner, team.workspace.slug, {
+    baseUrl: ADDRESS,
+    apiKey: KEY,
+  })
+
+  expect(connected.kind).toBe('ok')
+  return team.workspace.id
+}
 
 describe('reading a pasted Kelpie id or address', () => {
   it.each([
@@ -62,7 +74,14 @@ describe('reading a pasted Kelpie id or address', () => {
 
 describe('the provider registry', () => {
   it('refuses two providers with one name', () => {
-    const provider = createKelpieProvider({ db: database.db, cipher: createSecretCipher(TEST_SECRET_ENCRYPTION_KEY), client: createKelpieClient({ fetch, timeoutMs: 1 }), logger: silentLogger, searchBudget: generousSearchBudget() })
+    const provider = createKelpieProvider({
+      db: database.db,
+      cipher: createSecretCipher(TEST_SECRET_ENCRYPTION_KEY),
+      client: createKelpieClient({ fetch, timeoutMs: 1 }),
+      logger: silentLogger,
+      searchBudget: generousSearchBudget(),
+      contactsCache: createKelpieContactsCache(() => Date.now()),
+    })
 
     expect(createExternalRefProviderRegistry([provider]).find('kelpie')).toBe(provider)
     expect(createExternalRefProviderRegistry([provider]).find('other')).toBeNull()
@@ -78,20 +97,16 @@ describe('the provider registry', () => {
 describe('fetching a Kelpie record', () => {
   function providerWith(options: FakeKelpieOptions, key = TEST_SECRET_ENCRYPTION_KEY) {
     const fake = fakeKelpie(options)
-    const provider = createKelpieProvider({ db: database.db, cipher: createSecretCipher(key), client: createKelpieClient({ fetch: fake.fetch, timeoutMs: 1_000 }), logger: silentLogger, searchBudget: generousSearchBudget() })
-
-    return { fake, provider }
-  }
-
-  async function connectedWorkspace(label: string): Promise<string> {
-    const team = await createRecordTeam(database.db, label)
-    const connected = await testKelpieService(database.db, createKelpieClient({ fetch: fakeKelpie().fetch, timeoutMs: 1_000 })).connect(team.owner, team.workspace.slug, {
-      baseUrl: ADDRESS,
-      apiKey: KEY,
+    const provider = createKelpieProvider({
+      db: database.db,
+      cipher: createSecretCipher(key),
+      client: createKelpieClient({ fetch: fake.fetch, timeoutMs: 1_000 }),
+      logger: silentLogger,
+      searchBudget: generousSearchBudget(),
+      contactsCache: createKelpieContactsCache(() => Date.now()),
     })
 
-    expect(connected.kind).toBe('ok')
-    return team.workspace.id
+    return { fake, provider }
   }
 
   it('reads from the connection with its key, and builds the link from the connection origin', async () => {
@@ -202,20 +217,10 @@ describe('searching Kelpie (VEL-558)', () => {
       client: createKelpieClient({ fetch: fake.fetch, timeoutMs: 1_000 }),
       logger: silentLogger,
       searchBudget: budget,
+      contactsCache: createKelpieContactsCache(() => Date.now()),
     })
 
     return { fake, provider }
-  }
-
-  async function connectedWorkspace(label: string): Promise<string> {
-    const team = await createRecordTeam(database.db, label)
-    const connected = await testKelpieService(database.db, createKelpieClient({ fetch: fakeKelpie().fetch, timeoutMs: 1_000 })).connect(team.owner, team.workspace.slug, {
-      baseUrl: ADDRESS,
-      apiKey: KEY,
-    })
-
-    expect(connected.kind).toBe('ok')
-    return team.workspace.id
   }
 
   function search(provider: ExternalRefProvider, workspaceId: string, objectType = 'company', callerKey = 'caller-1') {
@@ -338,5 +343,162 @@ describe('searching Kelpie (VEL-558)', () => {
       createUrl: `${ADDRESS}/deals`,
     })
     expect(new URL(fake.calls[0]?.url ?? '').searchParams.get('type')).toBe('deal')
+  })
+})
+
+describe('listing the contacts at a Kelpie company (VEL-559)', () => {
+  const PERSON = 'per_01J8ZQ3R9V6Y'
+  const DEAL = 'del_01J8ZQ3R9V6Z'
+
+  /** A provider whose contacts cache runs on `clock`, so a test moves time on without waiting. */
+  function contactsProvider(options: FakeKelpieOptions, clock: { now: number }, cache = createKelpieContactsCache(() => clock.now)) {
+    const fake = fakeKelpie(options)
+    const provider = createKelpieProvider({
+      db: database.db,
+      cipher: createSecretCipher(TEST_SECRET_ENCRYPTION_KEY),
+      client: createKelpieClient({ fetch: fake.fetch, timeoutMs: 1_000 }),
+      logger: silentLogger,
+      searchBudget: generousSearchBudget(),
+      contactsCache: cache,
+    })
+
+    return { fake, provider, cache }
+  }
+
+  function contactsReader(provider: ExternalRefProvider): NonNullable<ExternalRefProvider['contacts']> {
+    if (provider.contacts === undefined) {
+      throw new Error('the Kelpie provider has no contacts reader')
+    }
+
+    return provider.contacts
+  }
+
+  function readCompany(provider: ExternalRefProvider, workspaceId: string, externalId = COMPANY) {
+    return contactsReader(provider)({ workspaceId, objectType: 'company', externalId, expectedSource: null })
+  }
+
+  it('cleans each person, drops one with no usable id or name, and builds the person link from the connection origin', async () => {
+    const workspaceId = await connectedWorkspace('kcon-clean')
+    const { provider } = contactsProvider(
+      {
+        people: [
+          { id: PERSON, name: '  Dana​   Smith ', email: ' dana@acme.example ' },
+          { id: 'per_blank', name: '   ' },
+          { id: 'per_plain', name: 'Sam Lee', email: null },
+          { id: 'bad id/../x', name: 'Nobody' },
+        ],
+        positions: [
+          { person_id: PERSON, title: 'CTO' },
+          { person_id: PERSON, title: 'CTO' },
+          { person_id: PERSON, title: '  Board\u0007 observer ' },
+        ],
+      },
+      { now: 1_000_000 },
+    )
+
+    expect(await readCompany(provider, workspaceId)).toEqual({
+      kind: 'found',
+      contacts: [
+        { externalId: PERSON, name: 'Dana Smith', email: 'dana@acme.example', titles: ['CTO', 'Board observer'], url: `${ADDRESS}/people/${PERSON}` },
+        { externalId: 'per_plain', name: 'Sam Lee', email: null, titles: [], url: `${ADDRESS}/people/per_plain` },
+      ],
+      truncated: false,
+    })
+  })
+
+  it('answers not_found for an id Kelpie could not hold, without calling Kelpie', async () => {
+    const workspaceId = await connectedWorkspace('kcon-badid')
+    const { fake, provider } = contactsProvider({}, { now: 1 })
+
+    expect(await readCompany(provider, workspaceId, '../admin')).toEqual({ kind: 'not_found' })
+    expect(fake.calls).toHaveLength(0)
+  })
+
+  it('answers not_connected for a workspace with no connection, without calling Kelpie', async () => {
+    const team = await createRecordTeam(database.db, 'kcon-none')
+    const { fake, provider } = contactsProvider({}, { now: 1 })
+
+    expect(await readCompany(provider, team.workspace.id)).toEqual({ kind: 'not_connected' })
+    expect(fake.calls).toHaveLength(0)
+  })
+
+  it('answers unavailable, without calling Kelpie, when the connection now reaches another Kelpie workspace', async () => {
+    const workspaceId = await connectedWorkspace('kcon-moved')
+    const { fake, provider } = contactsProvider({}, { now: 1 })
+
+    const result = await contactsReader(provider)({ workspaceId, objectType: 'company', externalId: COMPANY, expectedSource: `kelpie-ws-${randomUUID()}` })
+
+    expect(result).toMatchObject({ kind: 'unavailable', reason: 'source_changed' })
+    expect(fake.calls).toHaveLength(0)
+  })
+
+  it('maps Kelpie failures to unavailable with a message, and never shows the key', async () => {
+    const workspaceId = await connectedWorkspace('kcon-failing')
+    const { provider } = contactsProvider({ contactsStatus: 401 }, { now: 1 })
+
+    const result = await readCompany(provider, workspaceId)
+
+    expect(result).toMatchObject({ kind: 'unavailable', reason: 'key_refused', message: KELPIE_FAILURE_MESSAGES.key_refused })
+    expect(JSON.stringify(result)).not.toContain(KEY)
+  })
+
+  it('holds a successful read for one minute, then asks Kelpie again', async () => {
+    const workspaceId = await connectedWorkspace('kcon-cache')
+    const clock = { now: 1_000_000 }
+    const { fake, provider } = contactsProvider({ people: [{ id: PERSON, name: 'Dana Smith' }] }, clock)
+
+    expect(await readCompany(provider, workspaceId)).toMatchObject({ kind: 'found' })
+    expect(fake.calls).toHaveLength(2)
+
+    clock.now += KELPIE_CONTACTS_CACHE_TTL_MS - 1
+    expect(await readCompany(provider, workspaceId)).toMatchObject({ kind: 'found' })
+    expect(fake.calls).toHaveLength(2)
+
+    clock.now += 1
+    expect(await readCompany(provider, workspaceId)).toMatchObject({ kind: 'found' })
+    expect(fake.calls).toHaveLength(4)
+  })
+
+  it('does not hold a failed read, so the next read asks Kelpie again', async () => {
+    const workspaceId = await connectedWorkspace('kcon-failed-not-held')
+    const clock = { now: 1_000_000 }
+    const cache = createKelpieContactsCache(() => clock.now)
+
+    const down = contactsProvider({ contactsStatus: 503 }, clock, cache)
+    expect(await readCompany(down.provider, workspaceId)).toMatchObject({ kind: 'unavailable', reason: 'kelpie_error' })
+
+    const back = contactsProvider({ people: [{ id: PERSON, name: 'Dana Smith' }] }, clock, cache)
+    expect(await readCompany(back.provider, workspaceId)).toMatchObject({ kind: 'found' })
+    expect(back.fake.calls).toHaveLength(2)
+  })
+
+  it('answers not_connected as soon as the connection is removed, even within a minute of a read', async () => {
+    const team = await createRecordTeam(database.db, 'kcon-disconnect')
+    const kelpie = testKelpieService(database.db, createKelpieClient({ fetch: fakeKelpie().fetch, timeoutMs: 1_000 }))
+    expect((await kelpie.connect(team.owner, team.workspace.slug, { baseUrl: ADDRESS, apiKey: KEY })).kind).toBe('ok')
+    const { provider } = contactsProvider({ people: [{ id: PERSON, name: 'Dana Smith' }] }, { now: 1_000_000 })
+
+    expect(await readCompany(provider, team.workspace.id)).toMatchObject({ kind: 'found' })
+
+    expect((await kelpie.disconnect(team.owner, team.workspace.slug)).kind).toBe('ok')
+    expect(await readCompany(provider, team.workspace.id)).toEqual({ kind: 'not_connected' })
+  })
+
+  it('refuses a read for an object type with no contacts, because only a bug could ask', async () => {
+    const workspaceId = await connectedWorkspace('kcon-deal')
+    const { fake, provider } = contactsProvider({}, { now: 1 })
+
+    await expect(contactsReader(provider)({ workspaceId, objectType: 'deal', externalId: DEAL, expectedSource: null })).rejects.toThrow(/no contacts/u)
+    expect(fake.calls).toHaveLength(0)
+  })
+
+  it('refuses a provider that declares contacts but has none, and one that has contacts but declares none', () => {
+    const { provider } = contactsProvider({}, { now: 1 })
+    const { contacts: _contacts, ...withoutContacts } = provider
+    const declaresNone: ExternalRefProvider = { ...provider, objectTypes: provider.objectTypes.map(({ contacts: _declared, ...type }) => type) }
+
+    expect(() => createExternalRefProviderRegistry([withoutContacts])).toThrow(/declares contacts, but has no contacts/u)
+    expect(() => createExternalRefProviderRegistry([declaresNone])).toThrow(/has contacts, but declares none/u)
+    expect(() => createExternalRefProviderRegistry([provider])).not.toThrow(InvalidExternalRefProviderError)
   })
 })

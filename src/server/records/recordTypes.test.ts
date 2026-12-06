@@ -6,7 +6,7 @@ import { CONTRACTING_ENTITY_PICKER, PERSON_PICKER } from './fieldWidgets.ts'
 import { defaultReviewDate, recordCheckIssues, reviewIntervalMonthsOf } from './recordRules.ts'
 import { addMonths, calendarDate } from './reviewDate.ts'
 import { RECORD_TYPES } from './registry.ts'
-import { contractingEntityFields, createRecordTypeRegistry, describeRecordType, editorOnlyStatusesOf, InvalidRecordTypeError, listRecordTypes, TYPE_DESCRIPTION_MAX_CHARACTERS } from './recordTypes.ts'
+import { contractingEntityFields, createRecordTypeRegistry, describeRecordType, EXTERNAL_REFS_PER_RECORD_MAX, editorOnlyStatusesOf, InvalidRecordTypeError, listRecordTypes, TYPE_DESCRIPTION_MAX_CHARACTERS } from './recordTypes.ts'
 import type { RecordTypeDefinition } from './recordTypes.ts'
 import { slugFromTitle } from './slug.ts'
 
@@ -303,7 +303,7 @@ describe('external reference declarations', () => {
     createRecordTypeRegistry([externalRefs === null ? TEST_PERSON_TYPE : { ...TEST_PERSON_TYPE, externalRefs }], providers)
 
   it('accepts a declaration naming a registered provider and object type, and describes it', () => {
-    expect(listRecordTypes(build([company])())[0]?.externalRefs).toEqual([{ ...company, providerDisplayName: 'Kelpie', objectTypeDisplayName: 'Company', searchable: true }])
+    expect(listRecordTypes(build([company])())[0]?.externalRefs).toEqual([{ ...company, providerDisplayName: 'Kelpie', objectTypeDisplayName: 'Company', searchable: true, contacts: false }])
     expect(listRecordTypes(build(null)())[0]?.externalRefs).toEqual([])
   })
 
@@ -312,5 +312,21 @@ describe('external reference declarations', () => {
     expect(build([{ ...company, objectType: 'deal' }])).toThrow(InvalidRecordTypeError)
     expect(build([{ ...company, label: '' }])).toThrow(InvalidRecordTypeError)
     expect(build([company, company])).toThrow(InvalidRecordTypeError)
+  })
+
+  it('accepts a limit from 1 to the most a record may hold, and refuses any other (VEL-559)', () => {
+    expect(build([{ ...company, limit: 1 }])).not.toThrow()
+    expect(listRecordTypes(build([{ ...company, limit: EXTERNAL_REFS_PER_RECORD_MAX }])())[0]?.externalRefs).toEqual([
+      { ...company, limit: EXTERNAL_REFS_PER_RECORD_MAX, providerDisplayName: 'Kelpie', objectTypeDisplayName: 'Company', searchable: true, contacts: false },
+    ])
+    expect(build([{ ...company, limit: 0 }])).toThrow(InvalidRecordTypeError)
+    expect(build([{ ...company, limit: EXTERNAL_REFS_PER_RECORD_MAX + 1 }])).toThrow(InvalidRecordTypeError)
+    expect(build([{ ...company, limit: 1.5 }])).toThrow(InvalidRecordTypeError)
+  })
+
+  it('describes contacts only for an object type whose provider lists them (VEL-559)', () => {
+    const withContacts = { ...KELPIE, objectTypes: [{ name: 'company', displayName: 'Company', contacts: true }] }
+
+    expect(listRecordTypes(build([company], [withContacts])())[0]?.externalRefs).toEqual([{ ...company, providerDisplayName: 'Kelpie', objectTypeDisplayName: 'Company', searchable: true, contacts: true }])
   })
 })

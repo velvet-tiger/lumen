@@ -14,6 +14,7 @@ import { Label } from '../components/ui/label.tsx'
 import { Select } from '../components/ui/select.tsx'
 import { addExternalRef, fetchExternalRefs, isOpenableUrl, refreshExternalRef, removeExternalRef } from './recordApi.ts'
 import type { ExternalRef, ExternalRefResult, LumenRecord, RecordType } from './recordApi.ts'
+import { ExternalRefContacts } from './ExternalRefContacts.tsx'
 import { ExternalRefPicker } from './ExternalRefPicker.tsx'
 import { formatTime } from './recordLabels.ts'
 import { externalRefRefusalMessage, recordRefusalMessage } from './recordMessages.ts'
@@ -37,6 +38,9 @@ const ADDRESS_MAX_CHARACTERS = 2_000
  * When the provider can search, an item is added by finding it by name
  * (VEL-558), with pasting an id or address one click away. Otherwise the
  * id or address is pasted.
+ *
+ * A reference whose kind has contacts, such as a Vendor's Kelpie company, offers
+ * them on demand. They are read live and never stored (VEL-559).
  */
 export function ExternalRefsPanel({
   workspaceSlug,
@@ -102,6 +106,9 @@ export function ExternalRefsPanel({
       {refs.state.kind === 'loaded' ? (
         <RefGroups
           refs={refs.state.value.refs}
+          declared={declared}
+          workspaceSlug={workspaceSlug}
+          recordId={record.id}
           canRemove={canChange}
           canRefresh={writable}
           onRemove={async (ref) => {
@@ -162,18 +169,28 @@ function groupRefs(refs: readonly ExternalRef[]): readonly RefGroup[] {
 
 function RefGroups({
   refs,
+  declared,
+  workspaceSlug,
+  recordId,
   canRemove,
   canRefresh,
   onRemove,
   onRefresh,
 }: {
   readonly refs: readonly ExternalRef[]
+  readonly declared: Declared
+  readonly workspaceSlug: string
+  readonly recordId: string
   readonly canRemove: boolean
   readonly canRefresh: boolean
   readonly onRemove: (ref: ExternalRef) => Promise<void>
   readonly onRefresh: (ref: ExternalRef) => Promise<void>
 }) {
   const groups = groupRefs(refs)
+
+  // A kind the type no longer declares has no contacts to show here (VEL-559).
+  const takesContacts = (ref: ExternalRef): boolean =>
+    declared.some((entry) => entry.provider === ref.provider && entry.objectType === ref.objectType && entry.contacts)
 
   if (groups.length === 0) {
     return <p className="rounded-lg border border-border bg-surface p-5 text-ink-muted">No external references yet.</p>
@@ -186,7 +203,17 @@ function RefGroups({
           <h3 className="text-sm font-medium text-ink-muted">{group.label}</h3>
           <ul className="flex flex-col divide-y divide-border rounded-lg border border-border bg-surface">
             {group.refs.map((ref) => (
-              <RefItem key={ref.id} externalRef={ref} canRemove={canRemove} canRefresh={canRefresh} onRemove={onRemove} onRefresh={onRefresh} />
+              <RefItem
+                key={ref.id}
+                externalRef={ref}
+                showContacts={takesContacts(ref)}
+                workspaceSlug={workspaceSlug}
+                recordId={recordId}
+                canRemove={canRemove}
+                canRefresh={canRefresh}
+                onRemove={onRemove}
+                onRefresh={onRefresh}
+              />
             ))}
           </ul>
         </div>
@@ -197,12 +224,19 @@ function RefGroups({
 
 function RefItem({
   externalRef,
+  showContacts,
+  workspaceSlug,
+  recordId,
   canRemove,
   canRefresh,
   onRemove,
   onRefresh,
 }: {
   readonly externalRef: ExternalRef
+  /** The kind has contacts, so the item offers them. A gone item has none to show. */
+  readonly showContacts: boolean
+  readonly workspaceSlug: string
+  readonly recordId: string
   readonly canRemove: boolean
   readonly canRefresh: boolean
   readonly onRemove: (ref: ExternalRef) => Promise<void>
@@ -233,6 +267,16 @@ function RefItem({
           <a className="text-accent hover:underline" href={externalRef.url} target="_blank" rel="noopener noreferrer">
             Open in {externalRef.providerDisplayName}
           </a>
+        ) : null}
+        {showContacts && externalRef.goneAt === null ? (
+          <span className="pt-1">
+            <ExternalRefContacts
+              workspaceSlug={workspaceSlug}
+              recordId={recordId}
+              refId={externalRef.id}
+              providerName={externalRef.providerDisplayName}
+            />
+          </span>
         ) : null}
       </span>
       <span className="flex gap-2">

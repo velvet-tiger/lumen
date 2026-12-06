@@ -614,6 +614,13 @@ L1 and L2 can overlap: an early read-only MCP server helps seed content.
 | 143 | **Each Lumen workspace may make 120 Kelpie searches a minute, and each caller at most 40 of them**, counted in process memory in a fixed one-minute window. A caller is the person who searches: their sessions, API keys and OAuth connections all draw on one share, so more keys never buy more searches. Over either, a search answers unavailable `rate_limited` without calling Kelpie, and a search refused by the caller's share spends nothing of the workspace's. Kelpie's own 429 also answers `rate_limited` (VEL-558, owner decisions 2026-12-06 after review rounds 1 and 2, ADR-0026) |
 | 144 | **The paste field stays, behind a toggle.** A provider that cannot search keeps the paste form (VEL-558) |
 | 145 | **VEL-558 builds no MCP tool.** The Kelpie MCP tools belong to VEL-564. The REST search route takes API keys like the other reference routes (VEL-558) |
+| 146 | **A Vendor holds one Kelpie company.** A declared reference may set a `limit` on the kind it allows. The service refuses a second reference of that kind (409 `too_many_of_kind`), before the fetch and again under the record lock. The Vendor's Kelpie company declares a limit of 1 (VEL-559, ADR-0027) |
+| 147 | **Contacts are the people at a Kelpie company, with the titles they hold there.** They are read live from Kelpie's people and positions lists, filtered by `company_id`, one page of 200 each. Only company references declare contacts. A deal, opportunity or partnership answers 422 `contacts_not_supported` (VEL-559, ADR-0027) |
+| 148 | **Contacts are never stored.** There is no table, snapshot field, revision or audit entry for a contact. A successful read is held in process memory for 60 seconds, keyed by workspace, Kelpie source and company id. A failed read is not held (VEL-559, ADR-0027) |
+| 149 | **Access checks run before the cache.** A removed connection, or one that now reaches another Kelpie workspace, ends contacts at once, even within the minute (VEL-559, ADR-0027) |
+| 150 | **Contacts are read on request, by any role that reads the record.** The record page does not load them. A person opens the list, and the read runs then (VEL-559, ADR-0027) |
+| 151 | **A refused contacts read says so under the reference.** The panel shows "Contacts can’t be shown right now." with Kelpie's message when it gave one. The record and its other references still load (VEL-559, ADR-0027) |
+| 152 | **ADR-0026's rule that lists and record pages never call a provider holds for snapshots, and is amended for contacts.** Contacts are the one list read from a provider on request (VEL-559, ADR-0027) |
 
 ### To decide
 

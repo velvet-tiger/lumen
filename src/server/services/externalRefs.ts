@@ -7,7 +7,7 @@ import type { Caller } from '../actor.ts'
 import { recordAuditEntry } from '../audit/record.ts'
 import { drizzleAuditWriter } from '../db/auditWrites.ts'
 import type { Database, DatabaseExecutor } from '../db/connection.ts'
-import { countExternalRefs, externalRefsForRevision, findExternalRef, listExternalRefs } from '../db/externalRefReads.ts'
+import { externalRefsForRevision, findExternalRef, listExternalRefs } from '../db/externalRefReads.ts'
 import type { ExternalRefRow } from '../db/externalRefReads.ts'
 import { deleteExternalRef, insertExternalRef, refreshExternalRef } from '../db/externalRefWrites.ts'
 import type { NewExternalRefRow } from '../db/externalRefWrites.ts'
@@ -19,7 +19,7 @@ import { listTagsOnRecords } from '../db/tagReads.ts'
 import { lockActorForShare } from '../db/workspaceWrites.ts'
 import { findReachableWorkspace, loadWorkspaceScope } from '../db/workspaceScope.ts'
 import type { ScopedWorkspace, WorkspaceScope } from '../db/workspaceScope.ts'
-import type { ExternalRefProvider, ExternalRefProviderRegistry, ExternalSearchItem, ExternalSnapshot } from '../externalRefs/provider.ts'
+import type { ExternalContact, ExternalRefProvider, ExternalRefProviderRegistry, ExternalSearchItem, ExternalSnapshot } from '../externalRefs/provider.ts'
 import type { Logger } from '../logger.ts'
 import { missingProvenanceIssues, provenanceShape } from '../records/provenance.ts'
 import type { Provenance } from '../records/provenance.ts'
@@ -94,6 +94,10 @@ export type ExternalRefRefusal =
   | 'provenance_required'
   /** The provider cannot search, so its items are added by id or address only. */
   | 'search_not_supported'
+  /** The record already holds as many references of this kind as its type allows. Remove one first. */
+  | 'too_many_of_kind'
+  /** The reference's kind has no contacts to list. */
+  | 'contacts_not_supported'
 
 /** Why a provider could not answer: its own code, and what to tell a person. */
 export interface ExternalUnavailable {
@@ -182,6 +186,13 @@ export interface ExternalSearchResults {
   readonly createUrl: string | null
 }
 
+/** The people at a reference's item, read live from the outside system. Lumen stores none of them. */
+export interface ExternalRefContacts {
+  readonly contacts: readonly ExternalContact[]
+  /** True when the outside system holds more people than Lumen read. */
+  readonly truncated: boolean
+}
+
 /** The fewest characters a search looks for. One character matches too much to help. */
 export const EXTERNAL_SEARCH_QUERY_MIN_CHARACTERS = 2
 /** The most characters a search looks for: Kelpie's own limit. */
@@ -201,6 +212,7 @@ export interface ExternalRefService {
   ) => Promise<ExternalRefWriteOutcome<ExternalRefChange>>
   readonly refresh: (caller: Caller, workspaceSlug: string, recordId: string, refId: string) => Promise<ExternalRefOutcome<ExternalRefRefreshed>>
   readonly search: (caller: Caller, workspaceSlug: string, recordId: string, input: SearchExternalRefsInput) => Promise<ExternalRefOutcome<ExternalSearchResults>>
+  readonly contacts: (caller: Caller, workspaceSlug: string, recordId: string, refId: string) => Promise<ExternalRefOutcome<ExternalRefContacts>>
 }
 
 export interface ExternalRefServiceDependencies {
@@ -350,6 +362,7 @@ export function createExternalRefService(dependencies: ExternalRefServiceDepende
     remove: (caller, workspaceSlug, recordId, refId, input) => removeRef(dependencies, caller, { workspaceSlug, recordId, refId }, input),
     refresh: (caller, workspaceSlug, recordId, refId) => refreshRef(dependencies, caller, { workspaceSlug, recordId, refId }),
     search: (caller, workspaceSlug, recordId, input) => searchRefs(dependencies, caller, { workspaceSlug, recordId }, input),
+    contacts: (caller, workspaceSlug, recordId, refId) => listContacts(dependencies, caller, { workspaceSlug, recordId, refId }),
   }
 }
 
@@ -605,8 +618,15 @@ async function addRef(
     provenance: parsed.value,
     action: 'external_ref.added',
     change: async (tx) => {
-      if ((await countExternalRefs(tx, scope, workspace.id, row.id)) >= EXTERNAL_REFS_PER_RECORD_MAX) {
+      // Read under the record's lock, so two adds cannot both pass a limit the other one fills.
+      const existing = await listExternalRefs(tx, scope, workspace.id, row.id)
+
+      if (existing.length >= EXTERNAL_REFS_PER_RECORD_MAX) {
         throw new RefusedInTransaction('too_many')
+      }
+
+      if (kindIsFull(existing, item.value)) {
+        throw new RefusedInTransaction('too_many_of_kind')
       }
 
       const inserted = await insertExternalRef(tx, newRow)
@@ -622,13 +642,28 @@ async function addRef(
   return answerWrite(dependencies, caller, target, written, 'added')
 }
 
-/** `duplicate` when the record already points at the item, `too_many` when it is at its limit, or null. Pure. */
+/** `duplicate` when the record already points at the item, `too_many` or `too_many_of_kind` when it is at a limit, or null. Pure. */
 function addRefusalFor(existing: readonly ExternalRefRow[], item: AddTarget): Refused | null {
   if (existing.some((stored) => stored.provider === item.provider.name && stored.objectType === item.declaration.objectType && stored.externalId === item.externalId)) {
     return refused('duplicate')
   }
 
-  return existing.length >= EXTERNAL_REFS_PER_RECORD_MAX ? refused('too_many') : null
+  if (existing.length >= EXTERNAL_REFS_PER_RECORD_MAX) {
+    return refused('too_many')
+  }
+
+  return kindIsFull(existing, item) ? refused('too_many_of_kind') : null
+}
+
+/** True when the record already holds as many references of the item's kind as its type allows. A kind with no limit is never full. Pure. */
+function kindIsFull(existing: readonly ExternalRefRow[], item: AddTarget): boolean {
+  const limit = item.declaration.limit
+
+  if (limit === undefined) {
+    return false
+  }
+
+  return existing.filter((stored) => stored.provider === item.provider.name && stored.objectType === item.declaration.objectType).length >= limit
 }
 
 /** The row a new reference is stored as, with a fresh id. Pure apart from the id. */
@@ -804,6 +839,53 @@ async function refreshRef(
 /** The refusal for a fetch that could not reach the provider. */
 function refusalOfFetch(fetched: { readonly kind: 'unavailable'; readonly reason: string; readonly message: string } | { readonly kind: 'not_connected' }): Refused {
   return fetched.kind === 'not_connected' ? refused('not_connected') : { ...refused('external_unavailable'), unavailable: { reason: fetched.reason, message: fetched.message } }
+}
+
+/**
+ * Reads the people at a reference's item, live from the provider (VEL-559).
+ * Reads only: nothing is stored, and no transaction is open while the provider
+ * answers. Any role that reads the record may read its contacts.
+ */
+async function listContacts(
+  dependencies: ExternalRefServiceDependencies,
+  caller: Caller,
+  target: { readonly workspaceSlug: string; readonly recordId: string; readonly refId: string },
+): Promise<ExternalRefOutcome<ExternalRefContacts>> {
+  if (!isStorableId(target.refId)) {
+    return refused('not_found')
+  }
+
+  const reached = await reachRecord(dependencies, caller, target, 'read')
+
+  if (reached.kind === 'refused') {
+    return reached
+  }
+
+  const { scope, workspace, row } = reached.value
+  const located = { workspaceId: workspace.id, recordId: row.id, refId: target.refId }
+  const stored = await findExternalRef(dependencies.db, scope, located)
+
+  if (stored === null) {
+    return refused('not_found')
+  }
+
+  const provider = dependencies.providers.find(stored.provider)
+
+  if (provider === null || provider.contacts === undefined || !provider.objectTypes.some((objectType) => objectType.name === stored.objectType && objectType.contacts === true)) {
+    return refused('contacts_not_supported')
+  }
+
+  const read = await provider.contacts({ workspaceId: workspace.id, objectType: stored.objectType, externalId: stored.externalId, expectedSource: stored.source })
+
+  switch (read.kind) {
+    case 'found':
+      return ok({ contacts: read.contacts, truncated: read.truncated })
+    case 'not_found':
+      return refused('external_not_found')
+    case 'not_connected':
+    case 'unavailable':
+      return refusalOfFetch(read)
+  }
 }
 
 /**

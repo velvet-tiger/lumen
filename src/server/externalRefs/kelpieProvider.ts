@@ -5,8 +5,10 @@ import type { SecretCipher } from '../crypto/secretCipher.ts'
 import type { DatabaseExecutor } from '../db/connection.ts'
 import { kelpieConnection } from '../db/schema/index.ts'
 import { KELPIE_FAILURE_MESSAGES } from '../kelpie/kelpieClient.ts'
-import type { KelpieClient, KelpieCollection, KelpieSearchItem } from '../kelpie/kelpieClient.ts'
+import type { KelpieClient, KelpieCollection, KelpieContact, KelpieSearchItem } from '../kelpie/kelpieClient.ts'
 import type { SearchBudget } from '../kelpie/searchBudget.ts'
+import { createTimedCache } from '../kelpie/timedCache.ts'
+import type { TimedCache } from '../kelpie/timedCache.ts'
 import type { Logger } from '../logger.ts'
 import { stripHiddenCharacters, stripHiddenMultilineCharacters } from '../records/textRules.ts'
 import {
@@ -17,6 +19,9 @@ import {
 } from './provider.ts'
 import type {
   ExternalAddress,
+  ExternalContact,
+  ExternalContactsRequest,
+  ExternalContactsResult,
   ExternalFetchRequest,
   ExternalFetchResult,
   ExternalRefProvider,
@@ -59,24 +64,44 @@ import type {
  * address that creates an item, so the create link opens the collection's
  * list, where Kelpie's Add button is (Source: Kelpie's web app routes, not
  * seen live).
+ *
+ * A contacts read (VEL-559) lists the people at a company, with the titles
+ * they hold there. It reads Kelpie live, on the record page's own request, and
+ * holds a successful answer for one minute in memory. Nothing is stored as a
+ * Lumen record. The connection and source checks run before the cache, so a
+ * connection that has gone never serves a list from it.
  */
 
 export const KELPIE_PROVIDER_NAME = 'kelpie'
 
-/** Each object type and the Kelpie collection it reads from. */
-const KELPIE_OBJECT_TYPES: readonly { readonly name: string; readonly displayName: string; readonly collection: KelpieCollection }[] = [
-  { name: 'company', displayName: 'Company', collection: 'companies' },
-  { name: 'deal', displayName: 'Deal', collection: 'deals' },
-  { name: 'opportunity', displayName: 'Opportunity', collection: 'opportunities' },
-  { name: 'partnership', displayName: 'Partnership', collection: 'partnerships' },
+/** Each object type, the Kelpie collection it reads from, and whether its contacts can be read. */
+const KELPIE_OBJECT_TYPES: readonly { readonly name: string; readonly displayName: string; readonly collection: KelpieCollection; readonly contacts: boolean }[] = [
+  { name: 'company', displayName: 'Company', collection: 'companies', contacts: true },
+  { name: 'deal', displayName: 'Deal', collection: 'deals', contacts: false },
+  { name: 'opportunity', displayName: 'Opportunity', collection: 'opportunities', contacts: false },
+  { name: 'partnership', displayName: 'Partnership', collection: 'partnerships', contacts: false },
 ]
 
 /** What the type registry checks declarations against. */
 export const KELPIE_PROVIDER_DECLARATION: ExternalRefProviderDeclaration = {
   name: KELPIE_PROVIDER_NAME,
   displayName: 'Kelpie',
-  objectTypes: KELPIE_OBJECT_TYPES.map((type) => ({ name: type.name, displayName: type.displayName })),
+  objectTypes: KELPIE_OBJECT_TYPES.map((type) => ({ name: type.name, displayName: type.displayName, contacts: type.contacts })),
   searchable: true,
+}
+
+/** A successful contacts read, as the cache holds it. */
+export type ExternalContactsFound = Extract<ExternalContactsResult, { readonly kind: 'found' }>
+
+/** How long one contacts read is held. A restart empties the cache, and nothing is written to disk. */
+export const KELPIE_CONTACTS_CACHE_TTL_MS = 60_000
+
+/** The most companies whose contacts are held at once. */
+const KELPIE_CONTACTS_CACHE_MAX_ENTRIES = 200
+
+/** A cache of successful contacts reads, each kept for one minute. `now` is the clock the cache expires entries by. */
+export function createKelpieContactsCache(now: () => number): TimedCache<ExternalContactsFound> {
+  return createTimedCache<ExternalContactsFound>({ ttlMs: KELPIE_CONTACTS_CACHE_TTL_MS, maxEntries: KELPIE_CONTACTS_CACHE_MAX_ENTRIES, now })
 }
 
 /**
@@ -101,6 +126,8 @@ export interface KelpieProviderDependencies {
   readonly logger: Logger
   /** Searches each Lumen workspace, and each caller in it, may make a minute. */
   readonly searchBudget: SearchBudget
+  /** Holds successful contacts reads for one minute. Built by `createKelpieContactsCache`. */
+  readonly contactsCache: TimedCache<ExternalContactsFound>
 }
 
 /** The collection an object type reads from, or null for one Kelpie does not have. Pure. */
@@ -165,6 +192,7 @@ export function createKelpieProvider(dependencies: KelpieProviderDependencies): 
     parseAddress: parseKelpieAddress,
     fetch: (request) => fetchKelpieRecord(dependencies, request),
     search: (request) => searchKelpie(dependencies, request),
+    contacts: (request) => readKelpieContacts(dependencies, request),
   }
 }
 
@@ -319,6 +347,99 @@ async function searchKelpie(dependencies: KelpieProviderDependencies, request: E
   }
 
   return { kind: 'found', items: searchItems(found.items), createUrl: `${connection.baseUrl}/${collection}` }
+}
+
+/**
+ * The people at a company, read live and cached for one minute (VEL-559). The
+ * connection and source checks run before the cache, so a cached list is never
+ * served to a connection that has gone or reaches another Kelpie workspace.
+ */
+async function readKelpieContacts(dependencies: KelpieProviderDependencies, request: ExternalContactsRequest): Promise<ExternalContactsResult> {
+  requireContactsType(request.objectType)
+
+  if (!isKelpieId(request.externalId)) {
+    return { kind: 'not_found' }
+  }
+
+  const connection = await usableConnection(dependencies, request.workspaceId)
+
+  if (connection.kind !== 'usable') {
+    return connection
+  }
+
+  if (request.expectedSource !== null && connection.source !== request.expectedSource) {
+    return { kind: 'unavailable', reason: SOURCE_CHANGED, message: SOURCE_CHANGED_MESSAGE }
+  }
+
+  const cacheKey = JSON.stringify([request.workspaceId, connection.source, request.externalId])
+  const cached = dependencies.contactsCache.get(cacheKey)
+
+  if (cached !== null) {
+    return cached
+  }
+
+  const key = openKey(dependencies, connection, request.workspaceId)
+
+  if (key.kind !== 'opened') {
+    return key
+  }
+
+  const read = await dependencies.client.contacts(connection.baseUrl, key.apiKey, request.externalId)
+
+  // Never the names or emails: the log carries ids, codes and counts only.
+  dependencies.logger.info('kelpie: contacts read', {
+    workspaceId: request.workspaceId,
+    objectType: request.objectType,
+    result: read.kind,
+    failure: read.kind === 'failing' ? read.failure : null,
+    count: read.kind === 'found' ? read.contacts.length : null,
+    truncated: read.kind === 'found' ? read.truncated : null,
+  })
+
+  if (read.kind === 'failing') {
+    return { kind: 'unavailable', reason: read.failure, message: KELPIE_FAILURE_MESSAGES[read.failure] }
+  }
+
+  const found: ExternalContactsFound = { kind: 'found', contacts: contactsOf(read.contacts, connection.baseUrl), truncated: read.truncated }
+
+  dependencies.contactsCache.set(cacheKey, found)
+
+  return found
+}
+
+/** Throws for an object type with no contacts. The service refuses those first, so only a bug reaches this. */
+function requireContactsType(objectType: string): void {
+  if (!KELPIE_OBJECT_TYPES.some((type) => type.name === objectType && type.contacts)) {
+    throw new Error(`Kelpie has no contacts for object type "${objectType}"`)
+  }
+}
+
+/**
+ * Kelpie's people as contacts. A person with no usable id or no name is
+ * dropped. Names, emails and titles are cleaned like a snapshot. Pure.
+ */
+function contactsOf(people: readonly KelpieContact[], baseUrl: string): readonly ExternalContact[] {
+  return people.flatMap((person) => {
+    const name = truncateText(cleanName(person.name), EXTERNAL_REF_DISPLAY_NAME_MAX_CHARACTERS)
+
+    if (!isKelpieId(person.personId) || name === '') {
+      return []
+    }
+
+    const email = person.email === null ? '' : truncateText(cleanName(person.email), EXTERNAL_REF_DISPLAY_NAME_MAX_CHARACTERS)
+    const titles = [...new Set(person.titles.map((title) => truncateText(cleanName(title), EXTERNAL_REF_DISPLAY_NAME_MAX_CHARACTERS)).filter((title) => title !== ''))]
+
+    return [
+      {
+        externalId: person.personId,
+        name,
+        email: email === '' ? null : email,
+        titles,
+        // Source: Kelpie's web app routes, not seen live. The person's page is assumed to sit at /people/:id.
+        url: `${baseUrl}/people/${encodeURIComponent(person.personId)}`,
+      },
+    ]
+  })
 }
 
 /**

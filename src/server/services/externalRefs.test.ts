@@ -5,12 +5,12 @@ import { afterAll, beforeAll, describe, expect, it } from 'vitest'
 
 import { createSecretCipher } from '../crypto/secretCipher.ts'
 import { externalRef, recordRevision } from '../db/schema/index.ts'
-import { createKelpieProvider } from '../externalRefs/kelpieProvider.ts'
+import { createKelpieContactsCache, createKelpieProvider, KELPIE_PROVIDER_DECLARATION } from '../externalRefs/kelpieProvider.ts'
 import { createExternalRefProviderRegistry } from '../externalRefs/provider.ts'
 import type { ExternalRefProvider } from '../externalRefs/provider.ts'
 import { createKelpieClient } from '../kelpie/kelpieClient.ts'
 import { createSearchBudget } from '../kelpie/searchBudget.ts'
-import { EXTERNAL_REFS_PER_RECORD_MAX } from '../records/recordTypes.ts'
+import { createRecordTypeRegistry, EXTERNAL_REFS_PER_RECORD_MAX } from '../records/recordTypes.ts'
 import { auditEntriesIn } from '../testing/audit.ts'
 import { testApiKeyService } from '../testing/auth.ts'
 import { connectTestDatabase } from '../testing/database.ts'
@@ -18,7 +18,7 @@ import type { TestDatabase } from '../testing/database.ts'
 import { FAKE_KELPIE_WORKSPACE, fakeKelpie, generousSearchBudget, testExternalRefService, testKelpieService, TEST_SECRET_ENCRYPTION_KEY } from '../testing/kelpie.ts'
 import type { FakeKelpieOptions } from '../testing/kelpie.ts'
 import { silentLogger } from '../testing/logger.ts'
-import { createRecordTeam, okValue, recordCaller, testNote, testRecordService, testRecordTypes } from '../testing/records.ts'
+import { createRecordTeam, okValue, recordCaller, TEST_NOTE_TYPE, testNote, testRecordService, testRecordTypes } from '../testing/records.ts'
 import type { RecordTeam } from '../testing/records.ts'
 import { createExternalRefService } from './externalRefs.ts'
 import type { ExternalRefService } from './externalRefs.ts'
@@ -226,8 +226,10 @@ describe('adding an external reference', () => {
       client: createKelpieClient({ fetch: fake.fetch, timeoutMs: 1_000 }),
       logger: silentLogger,
       searchBudget: generousSearchBudget(),
+      contactsCache: createKelpieContactsCache(() => Date.now()),
     })
-    const withoutParser: ExternalRefProvider = { name: kelpie.name, displayName: kelpie.displayName, objectTypes: kelpie.objectTypes, searchable: false, fetch: kelpie.fetch }
+    const { parseAddress: _parseAddress, search: _search, ...rest } = kelpie
+    const withoutParser: ExternalRefProvider = { ...rest, searchable: false }
     const service = createExternalRefService({
       db: database.db,
       registry: testRecordTypes,
@@ -557,6 +559,7 @@ describe('searching for an item to reference (VEL-558)', () => {
       client: createKelpieClient({ fetch: fakeKelpie({}).fetch, timeoutMs: 1_000 }),
       logger: silentLogger,
       searchBudget: generousSearchBudget(),
+      contactsCache: createKelpieContactsCache(() => Date.now()),
     })
     const { search: _search, ...rest } = kelpie
     const withoutSearch: ExternalRefProvider = { ...rest, searchable: false }
@@ -570,5 +573,62 @@ describe('searching for an item to reference (VEL-558)', () => {
     })
 
     expect(await service.search(team.editor, team.workspace.slug, note.id, search)).toMatchObject({ kind: 'refused', refusal: 'search_not_supported' })
+  })
+})
+
+describe('listing the contacts of a reference (VEL-559)', () => {
+  const PERSON = 'per_01J8ZQ3R9V6Y'
+  const people = { people: [{ id: PERSON, name: 'Dana Smith', email: 'dana@acme.example' }], positions: [{ person_id: PERSON, title: 'CTO' }] }
+
+  it('lists the people at a company reference for any role that reads the record, and writes nothing', async () => {
+    const { team, note } = await connectedWorld('xcon-list')
+    const added = okValue(await serviceWith({ records: KELPIE_RECORDS, ...people }).add(team.editor, team.workspace.slug, note.id, { expectedRevision: note.revision, provider: 'kelpie', objectType: 'company', address: COMPANY }))
+
+    for (const caller of [team.editor, team.viewer]) {
+      expect(okValue(await serviceWith({ records: KELPIE_RECORDS, ...people }).contacts(caller, team.workspace.slug, note.id, added.ref.id))).toEqual({
+        contacts: [{ externalId: PERSON, name: 'Dana Smith', email: 'dana@acme.example', titles: ['CTO'], url: `${ADDRESS}/people/${PERSON}` }],
+        truncated: false,
+      })
+    }
+
+    expect(await revisionsOf(note.id)).toHaveLength(2)
+    expect(await refAudit(team.workspace.id)).toHaveLength(1)
+  })
+
+  it('answers contacts_not_supported for a deal, and not_found for a reference the record does not hold', async () => {
+    const { team, note } = await connectedWorld('xcon-deal')
+    const added = okValue(await serviceWith().add(team.editor, team.workspace.slug, note.id, { expectedRevision: note.revision, provider: 'kelpie', objectType: 'deal', address: DEAL }))
+
+    expect(await serviceWith().contacts(team.editor, team.workspace.slug, note.id, added.ref.id)).toMatchObject({ kind: 'refused', refusal: 'contacts_not_supported' })
+    expect(await serviceWith().contacts(team.editor, team.workspace.slug, note.id, randomUUID())).toMatchObject({ kind: 'refused', refusal: 'not_found' })
+  })
+
+  it('answers external_unavailable with Kelpie’s reason, and never with the key', async () => {
+    const { team, note } = await connectedWorld('xcon-down')
+    const added = okValue(await serviceWith().add(team.editor, team.workspace.slug, note.id, { expectedRevision: note.revision, provider: 'kelpie', objectType: 'company', address: COMPANY }))
+
+    const outcome = await serviceWith({ records: KELPIE_RECORDS, contactsStatus: 429 }).contacts(team.editor, team.workspace.slug, note.id, added.ref.id)
+
+    expect(outcome).toMatchObject({ kind: 'refused', refusal: 'external_unavailable', unavailable: { reason: 'rate_limited' } })
+    expect(JSON.stringify(outcome)).not.toContain(KEY)
+  })
+})
+
+describe('the references a record may hold of one kind (VEL-559)', () => {
+  const COMPANY_TWO = 'com_01J8ZQ3R9V7A'
+  const limitedTypes = createRecordTypeRegistry(
+    [{ ...TEST_NOTE_TYPE, externalRefs: [{ provider: 'kelpie', objectType: 'company', label: 'Kelpie company', limit: 1 }] }],
+    [KELPIE_PROVIDER_DECLARATION],
+  )
+
+  it('refuses a second reference of a kind whose type allows one, and keeps the first', async () => {
+    const { team, note } = await connectedWorld('xref-kind-limit')
+    const limited = testExternalRefService(database.db, limitedTypes, testRecordService(database.db), clientFor({ records: { ...KELPIE_RECORDS, [`companies/${COMPANY_TWO}`]: { id: COMPANY_TWO, name: 'Second Host' } } }))
+    const first = okValue(await limited.add(team.editor, team.workspace.slug, note.id, { expectedRevision: note.revision, provider: 'kelpie', objectType: 'company', address: COMPANY }))
+
+    const second = await limited.add(team.editor, team.workspace.slug, note.id, { expectedRevision: first.revision, provider: 'kelpie', objectType: 'company', address: COMPANY_TWO })
+
+    expect(second).toMatchObject({ kind: 'refused', refusal: 'too_many_of_kind' })
+    expect(await revisionsOf(note.id)).toHaveLength(2)
   })
 })

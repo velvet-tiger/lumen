@@ -2168,9 +2168,9 @@ describe('a field that holds contracting entities (ADR-0025)', () => {
 
 describe('external references (VEL-557)', () => {
   const declared = [
-    { provider: 'kelpie', providerDisplayName: 'Kelpie', objectType: 'company', objectTypeDisplayName: 'Company', label: 'Kelpie company', searchable: true },
-    { provider: 'kelpie', providerDisplayName: 'Kelpie', objectType: 'deal', objectTypeDisplayName: 'Deal', label: 'Kelpie deal', searchable: true },
-    { provider: 'kelpie', providerDisplayName: 'Kelpie', objectType: 'opportunity', objectTypeDisplayName: 'Opportunity', label: 'Kelpie opportunity', searchable: true },
+    { provider: 'kelpie', providerDisplayName: 'Kelpie', objectType: 'company', objectTypeDisplayName: 'Company', label: 'Kelpie company', searchable: true, contacts: true },
+    { provider: 'kelpie', providerDisplayName: 'Kelpie', objectType: 'deal', objectTypeDisplayName: 'Deal', label: 'Kelpie deal', searchable: true, contacts: false },
+    { provider: 'kelpie', providerDisplayName: 'Kelpie', objectType: 'opportunity', objectTypeDisplayName: 'Opportunity', label: 'Kelpie opportunity', searchable: true, contacts: false },
   ]
   const referencingType = { ...widgetType, type: { ...widgetType.type, externalRefs: declared } }
 
@@ -2311,8 +2311,64 @@ describe('external references (VEL-557)', () => {
 
     const panel = within(await screen.findByRole('region', { name: 'External references' }))
     expect(await panel.findByText('Acme Hosting')).toBeInTheDocument()
-    expect(panel.queryByRole('button')).toBeNull()
+    // A viewer may read the people at a company, so "Show contacts" is the one button left.
+    expect(panel.getAllByRole('button').map((button) => button.textContent)).toEqual(['Show contacts'])
     expect(screen.queryByRole('form', { name: 'Add an external reference' })).toBeNull()
+  })
+
+  it('lists the people at a Kelpie company when a person opens them, and drops them when the list closes', async () => {
+    const api = refsApi([externalRef('ref-1')])
+    api.on('GET', `${refsPath}/ref-1/contacts`, () =>
+      Response.json({
+        contacts: [{ externalId: 'per_1', name: 'Dana Smith', email: 'dana@acme.example', titles: ['CTO', 'Board observer'], url: 'https://au.kelpiecrm.com/people/per_1' }],
+        truncated: false,
+      }),
+    )
+    const { user } = renderApp(fakeSessionSource({ session }), '/w/alpha/projects/w-1')
+
+    const panel = within(await screen.findByRole('region', { name: 'External references' }))
+    await user.click(await panel.findByRole('button', { name: 'Show contacts' }))
+
+    expect(await panel.findByText('Dana Smith')).toBeInTheDocument()
+    expect(panel.getByText('CTO · Board observer')).toBeInTheDocument()
+    expect(panel.getByText('dana@acme.example')).toBeInTheDocument()
+    expect(panel.getByText('Read live from Kelpie. Lumen does not keep these people.')).toBeInTheDocument()
+    expect(panel.getAllByRole('link', { name: 'Open in Kelpie' }).map((link) => link.getAttribute('href'))).toContain('https://au.kelpiecrm.com/people/per_1')
+
+    await user.click(panel.getByRole('button', { name: 'Hide contacts' }))
+
+    expect(panel.queryByText('Dana Smith')).toBeNull()
+    expect(panel.getByRole('button', { name: 'Show contacts' })).toHaveAttribute('aria-expanded', 'false')
+  })
+
+  it('says contacts cannot be shown when Kelpie cannot answer, and the references still load', async () => {
+    const api = refsApi([externalRef('ref-1')])
+    api.on('GET', `${refsPath}/ref-1/contacts`, () => Response.json({ error: 'external_unavailable', reason: 'timed_out', message: 'Kelpie did not answer in time.' }, { status: 424 }))
+    const { user } = renderApp(fakeSessionSource({ session }), '/w/alpha/projects/w-1')
+
+    const panel = within(await screen.findByRole('region', { name: 'External references' }))
+    expect(await panel.findByText('Acme Hosting')).toBeInTheDocument()
+
+    await user.click(panel.getByRole('button', { name: 'Show contacts' }))
+
+    expect(await panel.findByText('Contacts can’t be shown right now. Kelpie did not answer in time.')).toBeInTheDocument()
+    expect(panel.getByText('Acme Hosting')).toBeInTheDocument()
+  })
+
+  it('offers contacts only for a kind that has them, and not for an item that is gone', async () => {
+    refsApi([
+      externalRef('ref-1'),
+      externalRef('ref-2', { displayName: 'Old host', goneAt: '2026-11-21T00:00:00.000Z' }),
+      externalRef('ref-3', { objectType: 'deal', label: 'Kelpie deal', displayName: 'Renewal' }),
+    ])
+    renderApp(fakeSessionSource({ session }), '/w/alpha/projects/w-1')
+
+    const panel = within(await screen.findByRole('region', { name: 'External references' }))
+    await panel.findByText('Acme Hosting')
+
+    expect(panel.getAllByRole('button', { name: 'Show contacts' })).toHaveLength(1)
+    expect(within(panel.getByText('Old host').closest('li') as HTMLElement).queryByRole('button', { name: 'Show contacts' })).toBeNull()
+    expect(within(panel.getByText('Renewal').closest('li') as HTMLElement).queryByRole('button', { name: 'Show contacts' })).toBeNull()
   })
 
   describe('finding an item by name (VEL-558)', () => {
