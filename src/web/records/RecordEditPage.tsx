@@ -43,7 +43,10 @@ interface EditProps {
 }
 
 const TEXTAREA_CLASS =
-  'min-h-64 w-full rounded-md border border-input bg-surface px-3 py-2 font-mono text-sm text-ink focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring'
+  'w-full rounded-md border border-input bg-surface px-3 py-2 font-mono text-sm text-ink focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring'
+
+/** The document body. Taller than the notes field, so the main column reads as the page. */
+const BODY_TEXTAREA_CLASS = `${TEXTAREA_CLASS} min-h-[32rem]`
 
 /**
  * Creates or edits a record of any type. The form comes from the type: its
@@ -102,7 +105,7 @@ export function RecordEditPage({ workspace, section, typeName, recordId }: EditP
   })()
 
   return (
-    <div className="mx-auto flex max-w-4xl flex-col gap-6">
+    <div className="flex flex-col gap-6">
       {/* Focusable from script only: the shell moves focus here after navigation. */}
       <h1 tabIndex={-1} className="text-2xl font-medium text-ink outline-none">
         {heading}
@@ -444,106 +447,113 @@ function RecordForm({ workspace, section, type, candidates, tags, base: initialB
     <form className="flex flex-col gap-5" onSubmit={(event) => void save(event)} noValidate>
       <Notice notice={notice} />
 
-      <div className="flex flex-col gap-1">
-        <Label>
-          Title
-          <Input
-            required
-            value={form.title}
-            maxLength={200}
-            onChange={(event) => set({ title: event.target.value })}
-            {...(messagesFor(issues, 'title').length === 0 ? {} : { 'aria-invalid': true, 'aria-describedby': 'problem-title' })}
-          />
-        </Label>
-        <InputProblems id="problem-title" messages={messagesFor(issues, 'title')} />
-      </div>
-
-      <div className="grid gap-4 sm:grid-cols-2">
-        <Label>
-          Status
-          <Select value={form.status} onChange={(event) => set({ status: event.target.value })}>
-            {statuses.map((status) => (
-              <option key={status} value={status}>
-                {editorOnlyStatuses.includes(status) ? editorOnlyStatusLabel(status) : statusLabel(status)}
-              </option>
-            ))}
-          </Select>
-        </Label>
-        <Label>
-          {ownerRequired ? 'Owner' : 'Owner (optional)'}
-          <Select value={form.ownerId} onChange={(event) => set({ ownerId: event.target.value })}>
-            <option value="">{ownerRequired ? 'Choose…' : 'No owner'}</option>
-            {/* An owner the person cannot read still shows, so saving does not change it by accident. */}
-            {form.ownerId !== '' && !candidates.some((candidate) => candidate.id === form.ownerId) ? (
-              <option value={form.ownerId}>{ownerName(candidates, form.ownerId)}</option>
-            ) : null}
-            {candidates.map((candidate) => (
-              <option key={candidate.id} value={candidate.id}>
-                {candidate.title} ({candidate.workspace.name})
-              </option>
-            ))}
-          </Select>
-        </Label>
-        <Label>
-          Review by (optional)
-          <Input type="date" value={form.reviewBy} onChange={(event) => set({ reviewBy: event.target.value })} />
-          {creating ? <span className="text-sm font-normal text-ink-muted">Leave empty to review in {reviewMonthsFor(type, form.values)} months.</span> : null}
-        </Label>
-        {fixedClassification !== null ? (
-          <div className="flex flex-col gap-1 text-sm">
-            <span className="font-medium text-ink">Classification</span>
-            <span className="text-ink">{classificationLabel(fixedClassification)}</span>
-            <span className="text-ink-muted">Every record of this kind has this classification.</span>
+      {/* Title and body are the document. The other fields sit in a rail beside them. */}
+      <div className="grid items-start gap-8 lg:grid-cols-[minmax(0,1fr)_18.5rem]">
+        <div className="flex min-w-0 flex-col gap-5">
+          <div className="flex flex-col gap-1">
+            <Label>
+              Title
+              <Input
+                required
+                value={form.title}
+                maxLength={200}
+                onChange={(event) => set({ title: event.target.value })}
+                {...(messagesFor(issues, 'title').length === 0 ? {} : { 'aria-invalid': true, 'aria-describedby': 'problem-title' })}
+              />
+            </Label>
+            <InputProblems id="problem-title" messages={messagesFor(issues, 'title')} />
           </div>
-        ) : hasClassification ? (
-          <Label>
-            Classification
-            <Select value={form.classification} onChange={(event) => set({ classification: event.target.value })}>
-              <option value="">Choose…</option>
-              {type.described.classifications.map((classification) => (
-                <option key={classification} value={classification}>
-                  {classificationLabel(classification)}
-                </option>
-              ))}
-            </Select>
-          </Label>
-        ) : null}
+
+          <BodyEditor
+            body={form.body}
+            required={bodyRequired}
+            tab={tab}
+            onTab={setTab}
+            onChange={(next) => set({ body: next })}
+            onInsert={(insert) => setForm((previous) => ({ ...previous, body: insert(previous.body) }))}
+            images={
+              !type.described.type.acceptsAttachments
+                ? { kind: 'none' }
+                : base === null
+                  ? { kind: 'after_save' }
+                  : { kind: 'record', target: { workspaceSlug: workspace.slug, recordId: base.id } }
+            }
+            problems={messagesFor(issues, 'body')}
+          />
+        </div>
+
+        <div className="flex min-w-0 flex-col gap-5">
+          <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-1">
+            <Label>
+              Status
+              <Select value={form.status} onChange={(event) => set({ status: event.target.value })}>
+                {statuses.map((status) => (
+                  <option key={status} value={status}>
+                    {editorOnlyStatuses.includes(status) ? editorOnlyStatusLabel(status) : statusLabel(status)}
+                  </option>
+                ))}
+              </Select>
+            </Label>
+            <Label>
+              {ownerRequired ? 'Owner' : 'Owner (optional)'}
+              <Select value={form.ownerId} onChange={(event) => set({ ownerId: event.target.value })}>
+                <option value="">{ownerRequired ? 'Choose…' : 'No owner'}</option>
+                {/* An owner the person cannot read still shows, so saving does not change it by accident. */}
+                {form.ownerId !== '' && !candidates.some((candidate) => candidate.id === form.ownerId) ? (
+                  <option value={form.ownerId}>{ownerName(candidates, form.ownerId)}</option>
+                ) : null}
+                {candidates.map((candidate) => (
+                  <option key={candidate.id} value={candidate.id}>
+                    {candidate.title} ({candidate.workspace.name})
+                  </option>
+                ))}
+              </Select>
+            </Label>
+            <Label>
+              Review by (optional)
+              <Input type="date" value={form.reviewBy} onChange={(event) => set({ reviewBy: event.target.value })} />
+              {creating ? <span className="text-sm font-normal text-ink-muted">Leave empty to review in {reviewMonthsFor(type, form.values)} months.</span> : null}
+            </Label>
+            {fixedClassification !== null ? (
+              <div className="flex flex-col gap-1 text-sm">
+                <span className="font-medium text-ink">Classification</span>
+                <span className="text-ink">{classificationLabel(fixedClassification)}</span>
+                <span className="text-ink-muted">Every record of this kind has this classification.</span>
+              </div>
+            ) : hasClassification ? (
+              <Label>
+                Classification
+                <Select value={form.classification} onChange={(event) => set({ classification: event.target.value })}>
+                  <option value="">Choose…</option>
+                  {type.described.classifications.map((classification) => (
+                    <option key={classification} value={classification}>
+                      {classificationLabel(classification)}
+                    </option>
+                  ))}
+                </Select>
+              </Label>
+            ) : null}
+          </div>
+
+          {placesInTree(type, base) ? <ParentPicker workspaceSlug={workspace.slug} value={form.parentId} onChange={(parentId) => set({ parentId })} /> : null}
+
+          <TagPicker options={options} selected={form.tagIds} onChange={(tagIds) => set({ tagIds })} />
+
+          {type.controls.map((control) => (
+            <FieldInput
+              key={control.key}
+              control={control}
+              value={form.values[control.key]}
+              problems={problems}
+              // A Person cannot be their own manager, so the record being edited is not offered.
+              candidates={base === null ? candidates : candidates.filter((candidate) => candidate.id !== base.id)}
+              onChange={(value) => set({ values: { ...form.values, [control.key]: value } })}
+            />
+          ))}
+
+          <ChangeNotes summary={form.summary} sources={form.sources} issues={issues} onChange={set} />
+        </div>
       </div>
-
-      {placesInTree(type, base) ? <ParentPicker workspaceSlug={workspace.slug} value={form.parentId} onChange={(parentId) => set({ parentId })} /> : null}
-
-      <TagPicker options={options} selected={form.tagIds} onChange={(tagIds) => set({ tagIds })} />
-
-      {type.controls.map((control) => (
-        <FieldInput
-          key={control.key}
-          control={control}
-          value={form.values[control.key]}
-          problems={problems}
-          // A Person cannot be their own manager, so the record being edited is not offered.
-          candidates={base === null ? candidates : candidates.filter((candidate) => candidate.id !== base.id)}
-          onChange={(value) => set({ values: { ...form.values, [control.key]: value } })}
-        />
-      ))}
-
-      <BodyEditor
-        body={form.body}
-        required={bodyRequired}
-        tab={tab}
-        onTab={setTab}
-        onChange={(next) => set({ body: next })}
-        onInsert={(insert) => setForm((previous) => ({ ...previous, body: insert(previous.body) }))}
-        images={
-          !type.described.type.acceptsAttachments
-            ? { kind: 'none' }
-            : base === null
-              ? { kind: 'after_save' }
-              : { kind: 'record', target: { workspaceSlug: workspace.slug, recordId: base.id } }
-        }
-        problems={messagesFor(issues, 'body')}
-      />
-
-      <ChangeNotes summary={form.summary} sources={form.sources} issues={issues} onChange={set} />
 
       {kept === null ? null : <KeptWorkPanel kept={kept} />}
 
@@ -791,7 +801,7 @@ function BodyEditor({
         <textarea
           aria-labelledby="body-label"
           aria-required={required}
-          className={TEXTAREA_CLASS}
+          className={BODY_TEXTAREA_CLASS}
           value={body}
           readOnly={uploading}
           aria-busy={uploading}
@@ -801,7 +811,7 @@ function BodyEditor({
           {...(problems.length === 0 ? {} : { 'aria-invalid': true, 'aria-describedby': 'problem-body' })}
         />
       ) : (
-        <div role="tabpanel" aria-label="Preview" className="min-h-64 rounded-md border border-border p-3">
+        <div role="tabpanel" aria-label="Preview" className="min-h-[32rem] rounded-md border border-border p-3">
           {body.trim() === '' ? <p className="text-ink-muted">Nothing to preview.</p> : <Markdown source={body} shown={target} />}
         </div>
       )}
@@ -854,7 +864,7 @@ function KeptWorkPanel({ kept }: { readonly kept: KeptWork }) {
       {kept.body === null ? null : (
         <Label>
           Your unsaved text, to copy back in
-          <textarea className={TEXTAREA_CLASS} readOnly value={kept.body} />
+          <textarea className={`${TEXTAREA_CLASS} min-h-64`} readOnly value={kept.body} />
         </Label>
       )}
     </section>

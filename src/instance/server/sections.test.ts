@@ -144,11 +144,11 @@ describe("Literad's rail", () => {
     expect(instanceSections.landingSection).toBe('handbook')
   })
 
-  it('holds Vendors, Projects, Systems and People in the data group, in that order', () => {
+  it('holds Projects, Systems, People and Vendors in the data group, in that order', () => {
     const group = instanceSections.sections.find((entry) => entry.slug === 'data')
 
     expect(group).toMatchObject({ slug: 'data', label: 'Data' })
-    expect(group && 'sections' in group ? group.sections.map((section) => section.slug) : []).toEqual(['vendors', 'projects', 'systems', 'people'])
+    expect(group && 'sections' in group ? group.sections.map((section) => section.slug) : []).toEqual(['projects', 'systems', 'people', 'vendors'])
   })
 
   it('holds Frameworks, Obligations, Controls and Evidence in the compliance group, in that order', () => {

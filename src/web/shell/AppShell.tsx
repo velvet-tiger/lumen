@@ -83,10 +83,11 @@ export function AppShell({ workspace, section, children }: AppShellProps) {
   const railProps = { workspaces: session.workspaces, workspace, ...(section === undefined ? {} : { section }) }
 
   return (
-    // The open plane: the top bar, the sidebar and the canvas share one ground
-    // with no line between them, and screens set their white cards straight on
-    // it. On a phone or tablet the top bar is 48px tall, the top menu and the
-    // sidebar fold into a drawer, and the brand gives way to the workspace name.
+    // The open plane: the canvas stays on the page ground, the top bar is a
+    // stronger tint, and the sidebar is a quieter one. Screens set their white
+    // cards on the ground. On a phone or tablet the top bar is 48px tall, the
+    // top menu and the sidebar fold into a drawer, and the brand gives way to
+    // the workspace name.
     <div className="min-h-dvh bg-chrome">
       <a
         href={`#${mainContentId}`}
@@ -96,7 +97,7 @@ export function AppShell({ workspace, section, children }: AppShellProps) {
       </a>
 
       {/* Sticky and in the flow, so the content starts below it and never sits under it. */}
-      <header className="sticky top-0 z-30 flex h-12 shrink-0 items-center gap-2 bg-chrome px-2 min-[68.75rem]:h-14 min-[68.75rem]:px-5">
+      <header className="sticky top-0 z-30 flex h-12 shrink-0 items-center gap-2 border-b border-menu-line bg-menu px-2 min-[68.75rem]:h-14 min-[68.75rem]:px-5">
         <Sheet open={drawerOpen} onOpenChange={setDrawerOpen}>
           <SheetTrigger asChild>
             <Button variant="ghost" size="icon" aria-label="Open navigation" className="min-[68.75rem]:hidden">
@@ -141,7 +142,7 @@ export function AppShell({ workspace, section, children }: AppShellProps) {
         />
       </header>
 
-      <aside className="fixed top-14 bottom-0 left-0 hidden w-60 flex-col bg-sidebar text-sidebar-ink min-[68.75rem]:flex">
+      <aside className="fixed top-14 bottom-0 left-0 hidden w-60 flex-col border-r border-sidebar-border bg-sidebar text-sidebar-ink min-[68.75rem]:flex">
         <SidebarRail {...railProps} />
       </aside>
 

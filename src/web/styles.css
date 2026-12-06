@@ -30,12 +30,13 @@
  * place. Each name becomes a Tailwind utility: `--color-ink-muted` gives
  * `text-ink-muted`, `bg-ink-muted` and so on.
  *
- * The look is an achromatic ledger on an open plane: the sidebar and the
- * canvas share one #f8f8f8 ground with no line between them, and content sits
- * in white cards with a 1px border and an 8px radius. The chrome carries no
- * hue. Lumen's teal (`accent`) marks the main data element only, and the
- * product mark. The primary button is near-black. Every colour that carries
- * words reaches 4.5:1 on the surface it sits on.
+ * The look is a ledger on an open plane. The page ground is #f8f8f8. The top
+ * bar is a stronger cool tint than that ground, and the sidebar is a quieter
+ * tint of the same teal, each with a hairline so the frame separates from the
+ * canvas. Content sits in white cards with a 1px border and an 8px radius.
+ * Lumen's teal (`accent`) marks the main data element only, and the product
+ * mark. The primary button is near-black. Every colour that carries words
+ * reaches 4.5:1 on the surface it sits on.
  */
 @theme {
   --font-sans: "Geist", system-ui, sans-serif;
@@ -45,8 +46,11 @@
   --color-surface: #ffffff;
   --color-surface-raised: #ffffff;
   --color-surface-sunken: #f8f8f8;
-  /* The page ground under the sidebar and the canvas. */
+  /* The page ground under the canvas. */
   --color-chrome: #f8f8f8;
+  /* The top bar. Stronger than the ground, so the menu reads as its own band. */
+  --color-menu: #d5e4e6;
+  --color-menu-line: #b7cdd0;
   /* The selected nav item and the selected row. Neutral, never a hue. */
   --color-active: #e9e9e9;
 
@@ -85,13 +89,13 @@
   --color-neutral-soft: #eeeeee;
   --color-neutral-ink: #3d3d3d;
 
-  /* The sidebar sits on the ground. Its names stay for the rail's code. */
-  --color-sidebar: var(--color-chrome);
+  /* The sidebar. Same teal family as the top bar, closer to the page ground. */
+  --color-sidebar: #e7f0f0;
   --color-sidebar-ink: var(--color-ink);
   --color-sidebar-muted: var(--color-ink-muted);
-  --color-sidebar-hover: #eeeeee;
+  --color-sidebar-hover: #dce8e8;
   --color-sidebar-active: var(--color-active);
-  --color-sidebar-border: #e6e6e6;
+  --color-sidebar-border: #c9dddd;
 
   /*
    * Names that shadcn/ui components expect, mapped onto the tokens above.
