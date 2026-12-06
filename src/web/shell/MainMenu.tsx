@@ -25,7 +25,8 @@ export function MainMenu({ workspaceSlug, section, className }: MainMenuProps) {
 
   return (
     <nav aria-label="Main menu" className={className}>
-      <ul className="flex items-center gap-1">
+      {/* Scrolls sideways when an instance has more items than fit. The padding leaves room for the 2px focus ring, which the scroll would otherwise clip. */}
+      <ul className="flex items-center gap-1 overflow-x-auto p-0.5">
         {mainMenuItems(rail).map((item) => {
           const target = railItemPath(workspaceSlug, item)
           const isCurrent = current?.slug === item.slug
