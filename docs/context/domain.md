@@ -67,7 +67,7 @@ Use these names in code, the API, MCP tools and docs. If a concept is missing, a
 |---|---|
 | **Kelpie** | The CRM that holds external people, companies and relationships. Lumen uses Kelpie Cloud |
 | **Kelpie connection** | One Lumen workspace's link to one Kelpie workspace, with an encrypted Kelpie API key |
-| **Kelpie reference** | A pointer from a Lumen record to a Kelpie record, with a cached name, summary and link. The plan also calls it a KelpieRef |
+| **Kelpie reference** | A pointer from a Lumen record to a Kelpie record, with a cached name, summary and link, and for a deal, opportunity or partnership its pipeline stage label (VEL-560). The plan also calls it a KelpieRef |
 
 In Kelpie, a Person links to a Company only through a **Position**, which holds the title. A **Deal** is the sales pipeline and an **Opportunity** is a non-sales chance. Keep Kelpie's terms when talking about Kelpie objects.
 

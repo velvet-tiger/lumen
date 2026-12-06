@@ -18,7 +18,7 @@ related:
 
 ## Status
 
-Accepted, 2026-12-06. The owner approved the brief for VEL-557 on 2026-12-06. Plan §12 records its decisions as 134 to 138. The owner approved the search for VEL-558 on 2026-12-06; plan §12 records it as decisions 139 to 145.
+Accepted, 2026-12-06. The owner approved the brief for VEL-557 on 2026-12-06. Plan §12 records its decisions as 134 to 138. The owner approved the search for VEL-558 on 2026-12-06; plan §12 records it as decisions 139 to 145. The owner approved the stage for VEL-560 on 2026-12-06; plan §12 records it as decisions 153 to 157.
 
 Amended for contacts by [ADR-0027](0027-contacts-read-live-from-kelpie-and-never-stored.md) (VEL-559). The rule that lists and record pages never call a provider holds for snapshots. Contacts are read on request, held for one minute in memory and never stored.
 
@@ -58,7 +58,7 @@ Added for VEL-558 (decisions 139 to 145).
 
 ### Stage
 
-Added for VEL-560. It amends point 3: the snapshot also keeps a status.
+Added for VEL-560. It amends point 3: the snapshot also keeps a status. It amends point 9: the record read also parses `stage_id`, and a second call reads the stage's label.
 
 1. **A snapshot keeps a status.** `ExternalSnapshot.status` is the item's stage or status, as the outside system names it. It is null when the item has none. It is cleaned like a name and cut to 100 characters. The `external_ref.status` column holds it (migration 0035).
 2. **Kelpie's status is the pipeline stage label.** A deal, opportunity or partnership answers a `stage_id`. The provider reads `GET /v1/pipeline_stages/:id` once per fetch and keeps the label. A company has no stage, so its status is null and no stage is read.

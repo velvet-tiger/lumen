@@ -41,7 +41,7 @@ Lumen is an internal tool. It is not part of the Literad product, and Literad's 
 | **Link** | A named relation between two records. Links may cross workspaces. An owner shows as a derived `owned_by` link |
 | **Revision** | One saved change to a record, with actor, surface, change summary and sources |
 | **Proposal** | An agent's change held for a person's approval (later phase) |
-| **External reference** | A pointer from a Lumen record to an item in an outside system, with a cached snapshot: display name, summary and link. Adding or removing one makes a revision; a refresh does not. An item the outside system no longer has is marked gone |
+| **External reference** | A pointer from a Lumen record to an item in an outside system, with a cached snapshot: display name, summary, link, and status (such as a pipeline stage). Adding or removing one makes a revision; a refresh does not. An item the outside system no longer has is marked gone |
 | **Provider** | The code that knows one outside system for external references: its object types, how to fetch a snapshot, and how to read a pasted id or address. Kelpie is the only provider |
 | **Kelpie reference** | An external reference whose provider is Kelpie. It points at a Kelpie company, deal, opportunity or partnership |
 | **Contracting entity** | Literad or Nextrad. They are separate legal entities. There is no parent entity. A managed list a platform admin keeps (ADR-0025) |

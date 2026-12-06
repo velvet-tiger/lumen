@@ -2233,6 +2233,9 @@ describe('external references (VEL-557)', () => {
     const deal = (await panel.findByText('Acme renewal')).closest('li') as HTMLElement
     const stage = within(deal).getByText('Proposal sent')
     expect(stage).toHaveAttribute('data-slot', 'badge')
+    expect(stage).toHaveClass('bg-neutral-soft', 'text-neutral-ink')
+    const name = within(deal).getByText('Acme renewal')
+    expect(name.compareDocumentPosition(stage) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
 
     const company = panel.getByText('Acme Hosting').closest('li') as HTMLElement
     expect(within(company).queryByText('Proposal sent')).toBeNull()

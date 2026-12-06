@@ -55,7 +55,9 @@ Scopes have three verbs. Write implies read. Delete is separate and implies neit
 | `webhooks:write` | Create, update, delete and rotate webhooks. Implies `webhooks:read` | Source |
 | `write:objects` | The default for a new key with no scopes chosen. Lumen does not need it | Documented |
 
-**The key Lumen needs** is `read:objects`, `members:read`, `pipeline_stages:read` and `webhooks:write`. That reads records, lists members to match Persons, reads the stage of a deal, opportunity or partnership (VEL-560), and registers the webhook. A key without `pipeline_stages:read` fails the connection check with `missing_scope`. A key with only `read:all` cannot register the webhook. It would have to be registered by hand in Kelpie's admin page.
+**The key Lumen needs** is `read:objects`, `members:read`, `pipeline_stages:read` and `webhooks:write`. That reads records, lists members to match Persons, reads the stage of a deal, opportunity or partnership (VEL-560), and registers the webhook. A key without `pipeline_stages:read` fails the connection check with `missing_scope`.
+
+**Release note for VEL-560.** After deploy, each connected workspace's owner extends the Kelpie key with `pipeline_stages:read` and presses Test again. A connection checked before VEL-560 keeps its stored working state, so until then every deal, opportunity or partnership add and refresh fails `missing_scope`. A key with only `read:all` cannot register the webhook. It would have to be registered by hand in Kelpie's admin page.
 
 A key cannot call `/v1/auth/me`. It answers `403 forbidden`, "This endpoint needs a signed-in user" (Verified). To learn its workspace, a key calls the MCP tool `workspace_get` (Verified), or Lumen stores the workspace id when the connection is set up. `GET /v1/workspaces/:id` then answers `{ id, name, timezone }` (Verified).
 

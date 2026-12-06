@@ -298,6 +298,11 @@ async function fetchKelpieRecord(dependencies: KelpieProviderDependencies, reque
     case 'failing':
       return { kind: 'unavailable', reason: read.failure, message: KELPIE_FAILURE_MESSAGES[read.failure] }
     case 'found': {
+      // A name with nothing visible is refused before the stage read, so it costs no second call and reports its own failure.
+      if (snapshotName(read.record.name) === '') {
+        return UNEXPECTED_ANSWER
+      }
+
       const staged = KELPIE_OBJECT_TYPES.some((type) => type.collection === collection && type.staged)
       const status = staged ? await stageLabel(dependencies, { baseUrl: connection.baseUrl, apiKey: key.apiKey, workspaceId: request.workspaceId }, read.record) : NO_STAGE
 
@@ -341,16 +346,24 @@ async function stageLabel(
 }
 
 /** Kelpie's record as a snapshot, with its text cleaned and cut to the stored limits. A name with nothing visible left is an answer Lumen cannot use. Pure. */
+/** Refused: an answer Lumen cannot use. */
+const UNEXPECTED_ANSWER = { kind: 'unavailable', reason: 'unexpected_answer', message: KELPIE_FAILURE_MESSAGES.unexpected_answer } as const
+
+/** Kelpie's name as a snapshot keeps it: cleaned and cut to the stored limit. Empty when nothing visible is left. Pure. */
+function snapshotName(name: string): string {
+  return truncateText(cleanName(name), EXTERNAL_REF_DISPLAY_NAME_MAX_CHARACTERS)
+}
+
 function foundSnapshot(
   record: KelpieRecord,
   status: string | null,
   where: { readonly baseUrl: string; readonly collection: KelpieCollection; readonly source: string },
 ): ExternalFetchResult {
-  const displayName = truncateText(cleanName(record.name), EXTERNAL_REF_DISPLAY_NAME_MAX_CHARACTERS)
+  const displayName = snapshotName(record.name)
   const summary = record.summary === null ? '' : truncateText(cleanMultiline(record.summary), EXTERNAL_REF_SUMMARY_MAX_CHARACTERS)
 
   if (displayName === '') {
-    return { kind: 'unavailable', reason: 'unexpected_answer', message: KELPIE_FAILURE_MESSAGES.unexpected_answer }
+    return UNEXPECTED_ANSWER
   }
 
   return {

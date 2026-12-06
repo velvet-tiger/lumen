@@ -373,7 +373,7 @@ Kelpie built its own OAuth for MCP (`kelpie/docs/plans/features/mcp-oauth.md`). 
 ### How
 
 - One **Kelpie connection** per Lumen workspace: Kelpie base URL and a Kelpie workspace API key, sealed at rest with AES-256-GCM under `SECRET_ENCRYPTION_KEY` (ADR-0024). Key rotation is deferred: the owner decided on 2026-12-05 that nothing needs rotating yet.
-- A Kelpie reference is an **external reference** with provider `kelpie` (built: VEL-557, ADR-0026). It stores the provider, the Kelpie object type and id, plus a small cached snapshot (display name, summary, URL), so lists render without a call to Kelpie. Adding or removing one makes a revision. A refresh updates the snapshot, and clears the gone mark when the item is found again. An item Kelpie no longer has is marked gone, not removed.
+- A Kelpie reference is an **external reference** with provider `kelpie` (built: VEL-557, ADR-0026). It stores the provider, the Kelpie object type and id, plus a small cached snapshot (display name, summary, URL, and since VEL-560 a status: the pipeline stage label of a deal, opportunity or partnership, decision 153), so lists render without a call to Kelpie. Adding or removing one makes a revision. A refresh updates the snapshot, and clears the gone mark when the item is found again. An item Kelpie no longer has is marked gone, not removed.
 - Kelpie **webhooks** refresh snapshots and flag refs whose target was deleted. A nightly job reconciles anything missed.
 - The UI has a picker that searches Kelpie when you link a record.
 - MCP returns external references with their ids (VEL-564). An agent connected to both servers follows them with Kelpie's own tools. Lumen does not proxy Kelpie's MCP in v1.

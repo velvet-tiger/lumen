@@ -253,6 +253,14 @@ describe('fetching a Kelpie record', () => {
       expect(fake.calls.map((call) => new URL(call.url).pathname)).toEqual(['/v1/partnerships/par_1', `/v1/companies/${COMPANY}`])
     })
 
+    it('refuses a name with nothing visible before reading the stage, so a failing stage read is not reported instead', async () => {
+      const workspaceId = await connectedWorkspace('kprov-stage-blank-name')
+      const { fake, provider } = providerWith({ stageStatus: 503, records: { [`deals/${DEAL}`]: { id: DEAL, name: '\u200B\u0000', stage_id: STAGE } } })
+
+      expect(await provider.fetch({ workspaceId, objectType: 'deal', externalId: DEAL, expectedSource: null })).toMatchObject({ kind: 'unavailable', reason: 'unexpected_answer' })
+      expect(fake.calls.map((call) => new URL(call.url).pathname)).toEqual([`/v1/deals/${DEAL}`])
+    })
+
     it.each<[FakeKelpieOptions, string]>([
       [{ stageStatus: 403 }, 'missing_scope'],
       [{ stageStatus: 404 }, 'unexpected_answer'],
