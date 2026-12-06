@@ -345,7 +345,6 @@ async function stageLabel(
   return { kind: 'read', label: label === '' ? null : label }
 }
 
-/** Kelpie's record as a snapshot, with its text cleaned and cut to the stored limits. A name with nothing visible left is an answer Lumen cannot use. Pure. */
 /** Refused: an answer Lumen cannot use. */
 const UNEXPECTED_ANSWER = { kind: 'unavailable', reason: 'unexpected_answer', message: KELPIE_FAILURE_MESSAGES.unexpected_answer } as const
 
@@ -354,6 +353,7 @@ function snapshotName(name: string): string {
   return truncateText(cleanName(name), EXTERNAL_REF_DISPLAY_NAME_MAX_CHARACTERS)
 }
 
+/** Kelpie's record as a snapshot, with its text cleaned and cut to the stored limits. A name with nothing visible left is an answer Lumen cannot use. Pure. */
 function foundSnapshot(
   record: KelpieRecord,
   status: string | null,
