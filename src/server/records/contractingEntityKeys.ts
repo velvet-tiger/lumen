@@ -5,9 +5,9 @@ import { CONTRACTING_ENTITY_PICKER } from './fieldWidgets.ts'
 
 /**
  * A record field that names contracting entities (ADR-0025): a list of their
- * keys, at least one and none twice. The schema checks only the shape. The
- * record service checks each key names an entry in the managed list, which
- * lives in the database, not in code.
+ * keys, at least one and none twice, or a single key (VEL-608). The schema
+ * checks only the shape. The record service checks each key names an entry in
+ * the managed list, which lives in the database, not in code.
  */
 
 /** More than any real company has. It stops a runaway write. */
@@ -29,4 +29,9 @@ export function contractingEntityKeysSchema(meta: { readonly title: string; read
     .max(CONTRACTING_ENTITIES_PER_FIELD_MAX)
     .refine((keys) => new Set(keys).size === keys.length, { message: 'Choose each contracting entity once' })
     .meta(meta)
+}
+
+/** A required single contracting entity key, with the field's title and help text (VEL-608). */
+export function contractingEntityKeyField(meta: { readonly title: string; readonly description: string }) {
+  return contractingEntityKeySchema.meta({ ...CONTRACTING_ENTITY_PICKER, ...meta })
 }

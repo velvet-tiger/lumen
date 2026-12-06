@@ -118,3 +118,23 @@ export async function countLinksForPlatformAdmin(db: DatabaseExecutor, recordId:
 
   return row?.links ?? 0
 }
+
+/**
+ * How many links of `kind` go from `seen` to records of `targetType`, in any
+ * workspace, archived and restricted far ends included (VEL-608). The link
+ * service reads it for a link a type allows only once. Gives back no content.
+ */
+export async function countLinksFromOfKind(
+  db: DatabaseExecutor,
+  scope: WorkspaceScope,
+  seen: VisibleRecord,
+  link: { readonly kind: string; readonly targetType: string },
+): Promise<number> {
+  const [row] = await db
+    .select({ links: count() })
+    .from(recordLink)
+    .innerJoin(record, eq(record.id, recordLink.targetId))
+    .where(and(linksTouching(scope, seen), eq(recordLink.sourceId, seen.id), eq(recordLink.kind, link.kind), eq(record.type, link.targetType)))
+
+  return row?.links ?? 0
+}

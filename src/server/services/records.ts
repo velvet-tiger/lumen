@@ -863,9 +863,17 @@ async function personFieldIssues(
   return issues
 }
 
-/** The keys a contracting entity field holds, with the path of each under `fields`. Anything that is not text is left out. Pure. */
+/**
+ * The keys a contracting entity field holds, with the path of each under
+ * `fields`: each item of a list, or the one key of a single field (VEL-608).
+ * Anything that is not text is left out. Pure.
+ */
 function contractingEntityValues(fields: RecordFields | null, key: string): readonly { readonly path: string; readonly value: string }[] {
   const value = fields?.[key]
+
+  if (typeof value === 'string') {
+    return [{ path: `fields.${key}`, value }]
+  }
 
   return Array.isArray(value) ? value.flatMap((item, index) => (typeof item === 'string' ? [{ path: `fields.${key}.${index}`, value: item }] : [])) : []
 }

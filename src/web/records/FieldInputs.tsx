@@ -137,6 +137,7 @@ function ScalarControlInput({ control, name, value, problems, problemId, candida
 type RowsControl = Extract<FieldControl, { kind: 'rows' }>
 type ListControl = Extract<FieldControl, { kind: 'list' }>
 type ContractingEntitiesControl = Extract<FieldControl, { kind: 'contractingEntities' }>
+type ContractingEntityControl = Extract<FieldControl, { kind: 'contractingEntity' }>
 type Rows = readonly RowValue[]
 
 function RowsInput({
@@ -313,6 +314,52 @@ function ContractingEntitiesInput({
   )
 }
 
+/**
+ * A choice of one current contracting entity (VEL-608). An archived entry, or
+ * a key the list no longer holds, shows only when the record held it when the
+ * form opened, so saving does not change it by accident (ADR-0025).
+ */
+function ContractingEntityInput({
+  control,
+  chosen,
+  problems,
+  onChange,
+}: {
+  readonly control: ContractingEntityControl
+  readonly chosen: string
+  readonly problems: FieldProblems
+  readonly onChange: (key: string) => void
+}) {
+  // What the record held when the form opened. Choosing another keeps it on offer.
+  const [held] = useState(chosen)
+  const options = control.entities
+    .filter((entity) => !entity.archived || entity.key === held)
+    .map((entity) => ({ key: entity.key, label: entity.archived ? `${entity.name} (archived)` : entity.name }))
+  const unknown = held !== '' && !control.entities.some((entity) => entity.key === held)
+  const messages = problems[control.key]
+  const invalid = messages !== undefined && messages.length > 0
+
+  return (
+    <div className="flex flex-col gap-1">
+      <Label>
+        {labelText(control)}
+        <Select value={chosen} onChange={(event) => onChange(event.target.value)} {...(invalid ? { 'aria-invalid': true, 'aria-describedby': `problem-${control.key}` } : {})}>
+          <option value="">{control.required ? 'Choose…' : 'None'}</option>
+          {unknown ? <option value={held}>{`${held} (not in the list)`}</option> : null}
+          {options.map((option) => (
+            <option key={option.key} value={option.key}>
+              {option.label}
+            </option>
+          ))}
+        </Select>
+      </Label>
+      <Problems id={`problem-${control.key}`} messages={messages} />
+      {control.entities.length === 0 ? <span className="text-sm text-ink-muted">No contracting entities yet. A platform admin adds them on the Admin page.</span> : null}
+      {control.description === null ? null : <span className="text-sm text-ink-muted">{control.description}</span>}
+    </div>
+  )
+}
+
 export function FieldInput({
   control,
   value,
@@ -342,6 +389,10 @@ export function FieldInput({
 
   if (control.kind === 'contractingEntities') {
     return <ContractingEntitiesInput control={control} keys={itemsOf(value)} problems={problems} onChange={onChange} />
+  }
+
+  if (control.kind === 'contractingEntity') {
+    return <ContractingEntityInput control={control} chosen={typeof value === 'string' ? value : ''} problems={problems} onChange={onChange} />
   }
 
   if (control.kind === 'list') {

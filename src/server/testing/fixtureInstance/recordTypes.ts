@@ -1,3 +1,4 @@
+import { CONTRACT_TYPE } from '../../records/contractType.ts'
 import { CONTROL_TYPE } from '../../records/controlType.ts'
 import { EVIDENCE_TYPE } from '../../records/evidenceType.ts'
 import { FRAMEWORK_TYPE } from '../../records/frameworkType.ts'
@@ -14,6 +15,7 @@ export const instanceRecordTypes: readonly RecordTypeDefinition[] = [
   PROJECT_TYPE,
   PERSON_TYPE,
   VENDOR_TYPE,
+  CONTRACT_TYPE,
   SYSTEM_TYPE,
   PAGE_TYPE,
   FRAMEWORK_TYPE,

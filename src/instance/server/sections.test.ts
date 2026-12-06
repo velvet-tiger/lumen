@@ -144,11 +144,11 @@ describe("Literad's rail", () => {
     expect(instanceSections.landingSection).toBe('handbook')
   })
 
-  it('holds Projects, Systems, People and Vendors in the data group, in that order', () => {
+  it('holds Projects, Systems, People, Vendors and Contracts in the data group, in that order', () => {
     const group = instanceSections.sections.find((entry) => entry.slug === 'data')
 
     expect(group).toMatchObject({ slug: 'data', label: 'Data' })
-    expect(group && 'sections' in group ? group.sections.map((section) => section.slug) : []).toEqual(['projects', 'systems', 'people', 'vendors'])
+    expect(group && 'sections' in group ? group.sections.map((section) => section.slug) : []).toEqual(['projects', 'systems', 'people', 'vendors', 'contracts'])
   })
 
   it('holds Frameworks, Obligations, Controls and Evidence in the compliance group, in that order', () => {
@@ -162,7 +162,7 @@ describe("Literad's rail", () => {
 describe('the server instance contract', () => {
   it('holds the settings, the record types and the sections, each as its module loads them', () => {
     expect(serverInstanceContract.settings).toBe(serverInstance)
-    expect(serverInstanceContract.recordTypes.map((type) => type.name)).toEqual(['project', 'person', 'vendor', 'system', 'page', 'framework', 'obligation', 'control', 'evidence'])
+    expect(serverInstanceContract.recordTypes.map((type) => type.name)).toEqual(['project', 'person', 'vendor', 'contract', 'system', 'page', 'framework', 'obligation', 'control', 'evidence'])
     expect(serverInstanceContract.sections).toBe(instanceSections)
   })
 })

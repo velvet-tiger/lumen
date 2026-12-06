@@ -23,6 +23,7 @@ export const instanceSections: InstanceSections = parseInstanceSections(
     sections: [
       { slug: 'guides', label: 'Guides', icon: 'book-open', shows: { kind: 'records', recordType: 'page' } },
       { slug: 'suppliers', label: 'Suppliers', icon: 'boxes', shows: { kind: 'records', recordType: 'vendor' } },
+      { slug: 'agreements', label: 'Agreements', icon: 'file-text', shows: { kind: 'records', recordType: 'contract' } },
       { slug: 'programmes', label: 'Programmes', icon: 'folder-kanban', shows: { kind: 'records', recordType: 'project' } },
       { slug: 'platforms', label: 'Platforms', icon: 'server', shows: { kind: 'records', recordType: 'system' } },
       { slug: 'staff', label: 'Staff', icon: 'users', shows: { kind: 'records', recordType: 'person' } },

@@ -87,3 +87,21 @@ export async function lockLinkEndForShare(tx: DatabaseExecutor, scope: Workspace
 
   return row ?? null
 }
+
+/**
+ * Locks a link's source record for update until the transaction ends (VEL-608).
+ * A create of a link its type allows only once takes it before counting the
+ * source's links, so a second create from the same source waits for the
+ * first to commit, then counts the link it made. A row lock, not a constraint,
+ * because the limit depends on the target's type, which `record_link` does not
+ * hold. Null when the scope does not reach the record, or it is gone.
+ */
+export async function lockLinkSourceForUpdate(tx: DatabaseExecutor, scope: WorkspaceScope, recordId: string): Promise<LockedLinkEnd | null> {
+  const [row] = await tx
+    .select({ workspaceId: record.workspaceId, archivedAt: record.archivedAt })
+    .from(record)
+    .where(and(withinScope(scope, record), eq(record.id, recordId)))
+    .for('update')
+
+  return row ?? null
+}
