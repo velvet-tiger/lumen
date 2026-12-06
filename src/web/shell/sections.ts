@@ -18,7 +18,11 @@ export type Section = {
   readonly shows: SectionShows
 }
 
-/** A group of records sections, drawn as one rail item that opens to show them. It has no page of its own. */
+/**
+ * A group of records sections. It has no page of its own. On wide screens it is
+ * one top menu link to its first section, with its sections in the sidebar. In
+ * the drawer it is one item that opens to show its sections.
+ */
 export type RailGroup = {
   readonly slug: string
   readonly label: string

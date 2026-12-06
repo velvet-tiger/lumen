@@ -57,11 +57,6 @@ function useCloseWhenRailFixed(close: () => void): void {
   }, [close])
 }
 
-/** Whether `target` is a combobox showing its list, such as the search box with suggestions open. */
-function isOpenCombobox(target: EventTarget | null): boolean {
-  return target instanceof HTMLElement && target.getAttribute('role') === 'combobox' && target.getAttribute('aria-expanded') === 'true'
-}
-
 /**
  * The frame every signed-in screen sits in. A top bar runs across the top with
  * the search box and the account menu. From 1100px up it also holds the brand
@@ -113,13 +108,6 @@ export function AppShell({ workspace, section, children }: AppShellProps) {
             closeLabel="Close navigation"
             className="bg-sidebar text-sidebar-ink"
             titleClassName="px-5 pt-5 pb-2 text-sm"
-            onEscapeKeyDown={(event) => {
-              // Radix hears Escape on the document before a combobox does. With a
-              // combobox's list open, Escape closes the list, and the drawer stays.
-              if (isOpenCombobox(event.target)) {
-                event.preventDefault()
-              }
-            }}
             onCloseAutoFocus={(event) => {
               if (navigatedFromDrawer.current) {
                 navigatedFromDrawer.current = false
@@ -142,7 +130,7 @@ export function AppShell({ workspace, section, children }: AppShellProps) {
         <MainMenu
           workspaceSlug={workspace.slug}
           {...(section === undefined ? {} : { section })}
-          className="hidden min-w-0 flex-1 overflow-x-auto min-[68.75rem]:block"
+          className="hidden min-w-0 flex-1 min-[68.75rem]:block"
         />
         {search === null ? null : <SearchBox workspaceSlug={workspace.slug} searchSlug={search.slug} className="w-40 shrink-0 sm:w-64" />}
         <AccountMenu
@@ -150,7 +138,6 @@ export function AppShell({ workspace, section, children }: AppShellProps) {
           canViewAuditLog={session.canViewAuditLog}
           platformAdmin={session.platformAdmin}
           onSignOut={signOut}
-          side="bottom"
         />
       </header>
 

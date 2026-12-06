@@ -196,8 +196,8 @@ describe('a group in the served rail', () => {
     expect(router.state.location.pathname).toBe('/w/alpha/suppliers')
   })
 
-  it('marks the group current in the top menu on any of its sections', async () => {
-    render('/w/alpha/staff', groupedRail)
+  it('marks the group as the page on the section its link opens', async () => {
+    render('/w/alpha/suppliers', groupedRail)
 
     const nav = await screen.findByRole('navigation', { name: 'Main menu' })
 
@@ -205,12 +205,25 @@ describe('a group in the served rail', () => {
     expect(within(nav).getByRole('link', { name: 'Guides' })).not.toHaveAttribute('aria-current')
   })
 
-  it('marks no top menu item current on the search or settings section', async () => {
-    render('/w/alpha/admin', groupedRail)
+  it('marks the group current, but not as the page, on its other sections', async () => {
+    render('/w/alpha/staff', groupedRail)
+
+    const nav = await screen.findByRole('navigation', { name: 'Main menu' })
+
+    expect(within(nav).getByRole('link', { name: 'Library' })).toHaveAttribute('aria-current', 'true')
+    expect(within(nav).getByRole('link', { name: 'Guides' })).not.toHaveAttribute('aria-current')
+  })
+
+  it.each([
+    ['search', '/w/alpha/find'],
+    ['settings', '/w/alpha/admin'],
+  ])('marks no top menu item current on the %s section, and shows only settings in the sidebar', async (_kind, path) => {
+    render(path, groupedRail)
 
     const nav = await screen.findByRole('navigation', { name: 'Main menu' })
 
     expect(within(nav).getAllByRole('link').filter((link) => link.hasAttribute('aria-current'))).toEqual([])
+    expect(within(screen.getByRole('navigation', { name: 'Alpha sections' })).getAllByRole('link').map((link) => link.textContent)).toEqual(['Admin'])
   })
 
   it("lists the current group's sections in the sidebar, then settings, and marks the current one", async () => {

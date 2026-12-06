@@ -2,7 +2,7 @@ import { Link } from 'react-router'
 
 import { cn } from '../lib/cn.ts'
 import type { Section } from './sections.ts'
-import { mainMenuItems, railItemPath, topLevelItemFor, useRail } from './sections.ts'
+import { mainMenuItems, railItemPath, sectionPath, topLevelItemFor, useRail } from './sections.ts'
 
 export type MainMenuProps = {
   readonly workspaceSlug: string
@@ -14,8 +14,10 @@ export type MainMenuProps = {
 /**
  * The top menu on wide screens: one link per top-level rail item, except the
  * search and settings sections. A group links to its first section, and its
- * sections show in the sidebar. An item is current when the page is that
- * section or one of the group's sections.
+ * sections show in the sidebar. An item whose link opens the current page is
+ * marked as the page. A group holding the current page on another of its
+ * sections is marked as current, but not as the page, because its link opens
+ * a different one.
  */
 export function MainMenu({ workspaceSlug, section, className }: MainMenuProps) {
   const rail = useRail()
@@ -25,13 +27,15 @@ export function MainMenu({ workspaceSlug, section, className }: MainMenuProps) {
     <nav aria-label="Main menu" className={className}>
       <ul className="flex items-center gap-1">
         {mainMenuItems(rail).map((item) => {
+          const target = railItemPath(workspaceSlug, item)
           const isCurrent = current?.slug === item.slug
+          const isPage = section !== undefined && target === sectionPath(workspaceSlug, section.slug)
 
           return (
             <li key={item.slug}>
               <Link
-                to={railItemPath(workspaceSlug, item)}
-                aria-current={isCurrent ? 'page' : undefined}
+                to={target}
+                aria-current={isPage ? 'page' : isCurrent ? 'true' : undefined}
                 // A 44px hit area, with the visible pill drawn 32px tall inside it.
                 className="group flex min-h-11 items-center rounded-md text-sm text-sidebar-ink focus-visible:outline-2 focus-visible:outline-ring"
               >
