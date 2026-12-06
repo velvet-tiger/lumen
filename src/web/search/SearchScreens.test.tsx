@@ -290,6 +290,7 @@ describe('the search results page (VEL-538)', () => {
 
     expect(await screen.findByText('Nothing matches “acme”.')).toBeInTheDocument()
 
+    await user.click(screen.getByRole('button', { name: 'Filter' }))
     await user.selectOptions(screen.getByRole('combobox', { name: 'Workspace' }), 'alpha')
     await user.selectOptions(screen.getByRole('combobox', { name: 'Kind' }), 'vendor')
     await user.selectOptions(await screen.findByRole('combobox', { name: 'Status' }), 'ended')

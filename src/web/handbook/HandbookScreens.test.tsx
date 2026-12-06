@@ -217,6 +217,7 @@ describe('the handbook tree', () => {
     const { user } = renderApp(fakeSessionSource({ session }), '/w/alpha/handbook')
     await treeList()
 
+    await user.click(screen.getByRole('button', { name: 'Filter' }))
     await user.selectOptions(screen.getByRole('combobox', { name: 'Tag' }), 'tag-garden')
 
     expect(await screen.findByRole('link', { name: 'Page a2' })).toBeInTheDocument()

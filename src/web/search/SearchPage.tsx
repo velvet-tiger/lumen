@@ -1,4 +1,4 @@
-import { useState } from 'react'
+import { useId, useState } from 'react'
 import { Link, useSearchParams } from 'react-router'
 
 import { messageOf } from '../api/request.ts'
@@ -53,11 +53,19 @@ export function SearchPage({ section }: { readonly workspace: Workspace; readonl
   )
 }
 
-/** The text and filters. Each filter change searches again; the text searches on submit. */
+/** How many search limits are on, apart from the text itself. */
+function activeSearchFilters(query: SearchQuery): number {
+  return (query.workspace === null ? 0 : 1) + (query.type === null ? 0 : 1) + (query.status === null ? 0 : 1) + (query.tag === null ? 0 : 1) + (query.includeArchived ? 1 : 0)
+}
+
+/** The text and filters. Each filter change searches again; the text searches on submit. The limits stay closed until asked for. */
 function SearchForm({ query, onChange }: { readonly query: SearchQuery; readonly onChange: (next: SearchQuery) => void }) {
   const { session } = useSignedInSession()
   const rail = useRail()
+  const panelId = useId()
   const [draft, setDraft] = useState(query.q)
+  const [filtersOpen, setFiltersOpen] = useState(false)
+  const active = activeSearchFilters(query)
   // The types a section lists, in rail order. A type no section lists has no screen to open.
   const types = [...new Set(rail.sections.flatMap((item) => (item.shows.kind === 'records' ? [item.shows.recordType] : [])))]
 
@@ -79,7 +87,19 @@ function SearchForm({ query, onChange }: { readonly query: SearchQuery; readonly
         <Button type="submit" className="self-end">
           Search
         </Button>
+        <Button
+          type="button"
+          variant="secondary"
+          className="self-end"
+          aria-expanded={filtersOpen}
+          aria-controls={panelId}
+          onClick={() => setFiltersOpen((current) => !current)}
+        >
+          {active === 0 ? 'Filter' : `Filter (${active})`}
+        </Button>
       </div>
+      {filtersOpen ? (
+      <div id={panelId} className="flex flex-col gap-3">
       <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
         <Label>
           Workspace
@@ -115,6 +135,8 @@ function SearchForm({ query, onChange }: { readonly query: SearchQuery; readonly
         <input type="checkbox" className="size-4 accent-accent" checked={query.includeArchived} onChange={(event) => onChange({ ...query, includeArchived: event.target.checked })} />
         Include archived
       </label>
+      </div>
+      ) : null}
     </form>
   )
 }

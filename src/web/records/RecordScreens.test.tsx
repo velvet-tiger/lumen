@@ -240,6 +240,17 @@ function lastListQuery(api: FakeApi, slug = 'alpha'): URLSearchParams {
   return new URLSearchParams(requests.at(-1)?.query ?? '')
 }
 
+/** The list keeps its filters closed. This opens them and returns the form. */
+async function openListFilters(user: { click: (element: Element) => Promise<void> }): Promise<ReturnType<typeof within>> {
+  const button = await screen.findByRole('button', { name: /^Filter/ })
+
+  if (button.getAttribute('aria-expanded') !== 'true') {
+    await user.click(button)
+  }
+
+  return within(screen.getByRole('form', { name: 'Filter and sort' }))
+}
+
 describe('the record list', () => {
   it('lists records of the section’s type, with status, owner and review date', async () => {
     const api = widgetApi()
@@ -261,7 +272,9 @@ describe('the record list', () => {
         : page([widget()], 'next-1'),
     )
     const { user } = renderApp(fakeSessionSource({ session }), '/w/alpha/projects')
-    const filters = within(await screen.findByRole('form', { name: 'Filter and sort' }))
+    expect(await screen.findByRole('button', { name: 'Filter' })).toHaveAttribute('aria-expanded', 'false')
+    expect(screen.queryByRole('form', { name: 'Filter and sort' })).toBeNull()
+    const filters = await openListFilters(user)
 
     await user.selectOptions(filters.getByRole('combobox', { name: 'Status' }), 'closed')
     await user.selectOptions(filters.getByRole('combobox', { name: 'Owner' }), 'person-1')
@@ -295,7 +308,7 @@ describe('the record list', () => {
   it('saves filters and sort as this browser’s default for the type, and resets them', async () => {
     const api = widgetApi()
     const first = renderApp(fakeSessionSource({ session }), '/w/alpha/projects')
-    const filters = within(await screen.findByRole('form', { name: 'Filter and sort' }))
+    const filters = await openListFilters(first.user)
 
     await first.user.selectOptions(filters.getByRole('combobox', { name: 'Status' }), 'closed')
     await first.user.selectOptions(filters.getByRole('combobox', { name: 'Sort' }), 'review_by')
@@ -311,6 +324,7 @@ describe('the record list', () => {
 
     const second = renderApp(fakeSessionSource({ session }), '/w/alpha/projects')
     await screen.findByRole('link', { name: 'First widget' })
+    await openListFilters(second.user)
     expect(lastListQuery(api).get('status')).toBe('closed')
     expect(lastListQuery(api).get('sort')).toBe('review_by')
     expect(lastListQuery(api).get('field.code')).toBe('AB-1')
@@ -338,7 +352,7 @@ describe('tags in the record list', () => {
     const row = (await screen.findByRole('link', { name: 'First widget' })).closest('tr') as HTMLElement
     expect(within(row).getByText('Gardening, Old area')).toBeInTheDocument()
 
-    const filters = within(screen.getByRole('form', { name: 'Filter and sort' }))
+    const filters = await openListFilters(user)
     const tagFilter = filters.getByRole('combobox', { name: 'Tag' })
     expect(within(tagFilter).getByRole('option', { name: 'Old area (archived)' })).toBeInTheDocument()
     await user.selectOptions(tagFilter, 'tag-old')
@@ -392,7 +406,7 @@ describe('a type with its own sorts and list columns', () => {
 
   it('opens in the type’s default order and shows the type’s columns', async () => {
     const api = datedApi()
-    renderApp(fakeSessionSource({ session }), '/w/alpha/projects')
+    const { user } = renderApp(fakeSessionSource({ session }), '/w/alpha/projects')
 
     const row = (await screen.findByRole('link', { name: 'First widget' })).closest('tr') as HTMLElement
     expect(lastListQuery(api).get('sort')).toBe('field:due')
@@ -401,7 +415,7 @@ describe('a type with its own sorts and list columns', () => {
     expect(within(row).getByText(formatCalendarDate('2027-07-01'))).toBeInTheDocument()
     expect(within(row).getByText('Sea green')).toBeInTheDocument()
 
-    const sort = within(screen.getByRole('form', { name: 'Filter and sort' })).getByRole('combobox', { name: 'Sort' })
+    const sort = (await openListFilters(user)).getByRole('combobox', { name: 'Sort' })
     expect(sort).toHaveValue('field:due')
     expect(within(sort).getByRole('option', { name: 'Due, soonest first' })).toBeInTheDocument()
   })
@@ -417,7 +431,7 @@ describe('a type with its own sorts and list columns', () => {
     await screen.findByRole('link', { name: 'First widget' })
     expect(lastListQuery(api).get('sort')).toBe('field:due')
 
-    await user.selectOptions(within(screen.getByRole('form', { name: 'Filter and sort' })).getByRole('combobox', { name: 'Sort' }), 'title')
+    await user.selectOptions((await openListFilters(user)).getByRole('combobox', { name: 'Sort' }), 'title')
     await waitFor(() => expect(lastListQuery(api).get('sort')).toBe('title'))
     await user.click(screen.getByRole('button', { name: 'Reset' }))
     await waitFor(() => expect(lastListQuery(api).get('sort')).toBe('field:due'))
@@ -431,7 +445,7 @@ describe('a type that hides some statuses from its list', () => {
     const api = widgetApi()
     api.on('GET', '/v1/record-types/test_widget', () => Response.json(hidingType))
     const { user } = renderApp(fakeSessionSource({ session }), '/w/alpha/projects')
-    const filters = within(await screen.findByRole('form', { name: 'Filter and sort' }))
+    const filters = await openListFilters(user)
 
     await screen.findByRole('link', { name: 'First widget' })
     expect(lastListQuery(api).get('includeHidden')).toBeNull()
@@ -454,7 +468,7 @@ describe('a type that hides some statuses from its list', () => {
     const api = widgetApi()
     api.on('GET', '/v1/record-types/test_widget', () => Response.json(hidingType))
     const { user } = renderApp(fakeSessionSource({ session }), '/w/alpha/projects')
-    const filters = within(await screen.findByRole('form', { name: 'Filter and sort' }))
+    const filters = await openListFilters(user)
     const toggle = filters.getByRole('checkbox', { name: 'Show closed' })
 
     expect(toggle).toBeEnabled()
@@ -475,7 +489,7 @@ describe('a type that hides some statuses from its list', () => {
 
     expect(await screen.findByText(/No records match\./u)).toHaveTextContent('No records match. Closed records are hidden. Tick Show closed to see them.')
 
-    await user.click(within(screen.getByRole('form', { name: 'Filter and sort' })).getByRole('checkbox', { name: 'Show closed' }))
+    await user.click((await openListFilters(user)).getByRole('checkbox', { name: 'Show closed' }))
     await waitFor(() => expect(screen.getByText(/No records match\./u)).toHaveTextContent(/^No records match\.$/u))
   })
 

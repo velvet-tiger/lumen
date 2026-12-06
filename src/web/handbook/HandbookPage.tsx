@@ -1,6 +1,6 @@
 import { DndContext, DragOverlay, MeasuringStrategy, PointerSensor, pointerWithin, useDndContext, useDraggable, useDroppable, useSensor, useSensors } from '@dnd-kit/core'
 import type { DragEndEvent, DragStartEvent } from '@dnd-kit/core'
-import { useState } from 'react'
+import { useId, useState } from 'react'
 import { Link } from 'react-router'
 
 import { messageOf } from '../api/request.ts'
@@ -45,8 +45,11 @@ interface HandbookPageProps {
  */
 export function HandbookPage({ workspace, section }: HandbookPageProps) {
   const tags = useWorkspaceTags(workspace.slug)
+  const filtersId = useId()
+  const [filtersOpen, setFiltersOpen] = useState(false)
   const [tagId, setTagId] = useState<string | null>(null)
   const [includeArchived, setIncludeArchived] = useState(false)
+  const activeFilters = (tagId === null ? 0 : 1) + (includeArchived ? 1 : 0)
   const tree = useApiRead(
     (signal) => fetchHandbook(workspace.slug, { tagId, includeArchived }, signal),
     `${workspace.slug}:handbook:${tagId ?? ''}:${String(includeArchived)}`,
@@ -74,7 +77,18 @@ export function HandbookPage({ workspace, section }: HandbookPageProps) {
       {tags.kind !== 'loaded' ? (
         <ReadStatus state={tags} what="the tags" />
       ) : (
-        <TreeFilters tags={tags.value} tagId={tagId} onTag={setTagId} includeArchived={includeArchived} onArchived={setIncludeArchived} />
+        <div className="flex flex-col gap-3">
+          <div>
+            <Button type="button" variant="secondary" size="sm" aria-expanded={filtersOpen} aria-controls={filtersId} onClick={() => setFiltersOpen((current) => !current)}>
+              {activeFilters === 0 ? 'Filter' : `Filter (${activeFilters})`}
+            </Button>
+          </div>
+          {filtersOpen ? (
+            <div id={filtersId}>
+              <TreeFilters tags={tags.value} tagId={tagId} onTag={setTagId} includeArchived={includeArchived} onArchived={setIncludeArchived} />
+            </div>
+          ) : null}
+        </div>
       )}
       {tree.state.kind !== 'loaded' ? (
         <ReadStatus state={tree.state} what="the handbook" />

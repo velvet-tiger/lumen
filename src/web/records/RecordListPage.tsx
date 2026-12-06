@@ -1,4 +1,4 @@
-import { useState } from 'react'
+import { useId, useState } from 'react'
 import { Link } from 'react-router'
 
 import type { Tag } from '../api/tagApi.ts'
@@ -326,15 +326,41 @@ interface ControlsProps {
   readonly resets: number
 }
 
-/** The filters, sort and archived toggle. Each change reads the list again. */
+/** How many choices differ from the type's own list: no filters, in its default order. */
+function activeListFilters(preferences: ListPreferences, defaultSort: RecordSort): number {
+  const fields = Object.values(preferences.fields).filter((value) => value !== '').length
+
+  return (
+    (preferences.status === null ? 0 : 1) +
+    (preferences.ownerId === null ? 0 : 1) +
+    (preferences.tagId === null ? 0 : 1) +
+    fields +
+    (preferences.sort === defaultSort ? 0 : 1) +
+    (preferences.includeArchived ? 1 : 0) +
+    (preferences.includeHidden ? 1 : 0)
+  )
+}
+
+/** The filters, sort and archived toggle. Each change reads the list again. They stay closed until asked for. */
 function ListControls({ type, candidates, tags, preferences, onChange, onSave, onReset, resets }: ControlsProps) {
+  const panelId = useId()
+  const [open, setOpen] = useState(false)
   const { statuses, hiddenStatuses } = type.described.type
   const sorts = sortsFor(type.described.type)
+  const active = activeListFilters(preferences, type.described.type.defaultSort)
   // A status filter on a hidden status shows those records whatever the toggle says.
   const filteringHidden = preferences.status !== null && hiddenStatuses.includes(preferences.status)
 
   return (
+    <div className="flex flex-col gap-3">
+      <div>
+        <Button type="button" variant="secondary" size="sm" aria-expanded={open} aria-controls={panelId} onClick={() => setOpen((current) => !current)}>
+          {active === 0 ? 'Filter' : `Filter (${active})`}
+        </Button>
+      </div>
+      {open ? (
     <form
+      id={panelId}
       aria-label="Filter and sort"
       className="flex flex-col gap-3 rounded-lg border border-border bg-surface p-5"
       onSubmit={(event) => event.preventDefault()}
@@ -444,6 +470,8 @@ function ListControls({ type, candidates, tags, preferences, onChange, onSave, o
         </Button>
       </div>
     </form>
+      ) : null}
+    </div>
   )
 }
 
