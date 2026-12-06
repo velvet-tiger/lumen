@@ -13,5 +13,13 @@
  * reference it. Never re-export a core table from this file: drizzle-kit
  * generates every table a schema file exports, so a re-exported core table
  * would be created a second time in the instance's migrations.
+ *
+ * Start each table's name with the instance's name, so a later core table
+ * cannot clash with it. A table of workspace-owned rows carries a
+ * `workspace_id` and is read and written only through
+ * `src/server/db/workspaceScope.ts`. Instance migrations run as the
+ * application role with no guard, so they must never alter or drop a core
+ * table, column, constraint or trigger: core's append-only audit log,
+ * immutable revisions and owner trigger depend on them.
  */
 export {}

@@ -17,7 +17,7 @@ An adopter changes `src/instance/` and their own docs. An adopter does not chang
 | I want to change | Guide | State |
 |---|---|---|
 | The product name, the mark and the main colours | [`brand.md`](brand.md) | Built (VEL-587) |
-| The seeded workspaces, the workspace that holds every Person, the starter tags, the contracting entities, the record types and the rail | [`server.md`](server.md) | Built (VEL-584, VEL-585, VEL-586) |
+| The seeded workspaces, the workspace that holds every Person, the starter tags, the contracting entities, the record types, the rail and the instance's own tables | [`server.md`](server.md) | Built (VEL-584, VEL-585, VEL-586, VEL-589) |
 
 ## Not yet in `src/instance/`
 

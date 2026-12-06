@@ -1,12 +1,12 @@
 ---
-title: Customise workspaces, people, tags, entities and record types
-description: How to change the seeded workspaces, the workspace that holds every Person, the starter tags, the contracting entities and the record types of a Lumen instance.
+title: Customise workspaces, people, tags, entities, record types and tables
+description: How to change the seeded workspaces, the workspace that holds every Person, the starter tags, the contracting entities, the record types and the instance's own tables of a Lumen instance.
 status: active
 updated: 2026-12-06
 type: Guide
 ---
 
-# Customise workspaces, people, tags, entities and record types
+# Customise workspaces, people, tags, entities, record types and tables
 
 The server reads these choices from `src/instance/server/`. Each change is made there, except the rail, which the web also reads. See [Change the rail](#change-the-rail).
 
@@ -82,14 +82,19 @@ A new icon name needs a core change in three places: `SECTION_ICON_NAMES` in `sr
 
 Instances add record types, not tables. A new type needs no migration, because one `record` table holds every type (ADR-0006). Add a table only when the instance truly needs one that a record type cannot hold.
 
-1. Write the table in `src/instance/server/db/schema.ts` with Drizzle's `pgTable`. To reference a core table, import it from `src/server/db/schema/`. Never re-export a core table from this file. drizzle-kit generates every table the file exports, so a re-exported core table would be created twice.
-2. Run `make db-generate-instance`. It writes a numbered SQL file and a snapshot into `src/instance/server/db/migrations/`. It never touches core's folder, `src/server/db/migrations/`.
-3. Read the SQL file. Check it creates only your tables.
-4. Run `make migrate`.
+1. Write the table in `src/instance/server/db/schema.ts` with Drizzle's `pgTable`. Start its name with your instance's name, such as `acme_contract`. A later core release could add a table with an unprefixed name, and the two would clash.
+2. To reference a core table, import it from `src/server/db/schema/`. Never re-export a core table from this file. drizzle-kit generates every table the file exports, so a re-exported core table would be created twice.
+3. If the table holds rows that belong to a workspace, give it a `workspace_id` column that references `workspace`. Read and write it only through `src/server/db/workspaceScope.ts`, like core's workspace-owned tables.
+4. Run `make db-generate-instance`. It writes a numbered SQL file and a snapshot into `src/instance/server/db/migrations/`. It never touches core's folder, `src/server/db/migrations/`.
+5. Read the SQL file. Check it creates or changes only your tables. Instance migrations run as the application role, and nothing stops them changing core. They must never alter or drop a core table, column, constraint or trigger. Core's guards depend on them: the append-only audit log, the revisions that cannot change, and the trigger that keeps a workspace owner.
+6. Run `make migrate`.
+7. Run `make reset`, then `make test`. `make reset` deletes the local database and migrates a new one. On a new database every instance migration runs after every core migration, so each one must still apply against the newest core schema. A migration written against an older core can pass on your upgraded database and fail on a new one. `src/instance/server/db/migrations.test.ts` also applies your folder to a new database.
 
 `make migrate` applies core's migrations first, then the instance's, then the job queue's schema. Core runs first so an instance table can reference a core table.
 
 The instance's migrations are recorded in their own table, `drizzle.__drizzle_instance_migrations`. Core's stay in `drizzle.__drizzle_migrations`. Drizzle reads only the newest migration in its table and applies every migration newer than it. If both folders shared one table, an instance migration made after a core one would make that core migration look applied. It would then be skipped without an error.
+
+`make migrate` also refuses a folder that holds a migration older than the newest one the database has applied from it, when that older one was never applied. This happens when a migration from another branch is merged with an older timestamp. The error names the folder and the migrations. Regenerate them so they come after the applied ones, then migrate again. It does not detect a migration that was edited after it was applied.
 
 An instance table that references a core table depends on that table's shape. A core release that changes it may need an instance migration too. Read the release's upgrade notes before you upgrade (the release process is VEL-591).
 

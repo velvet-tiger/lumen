@@ -39,7 +39,7 @@ LOCAL_ENV_FILE := .env.local
 
 help: ## Show this help
 	@grep -hE '^[a-zA-Z_-]+:.*?## ' $(MAKEFILE_LIST) \
-		| awk 'BEGIN {FS = ":.*?## "}; {printf "  \033[36m%-12s\033[0m %s\n", $$1, $$2}'
+		| awk 'BEGIN {FS = ":.*?## "}; {printf "  \033[36m%-21s\033[0m %s\n", $$1, $$2}'
 
 setup: ## Install dependencies, create .env with a new SECRET_ENCRYPTION_KEY, start Postgres and object storage, and migrate
 	npm install
