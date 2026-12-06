@@ -633,6 +633,11 @@ L1 and L2 can overlap: an early read-only MCP server helps seed content.
 | 161 | **The unmatched list is for a workspace's owners, and names Persons by name only.** Their emails are not shown, as on the owner-candidate list. Kelpie members are shown with name, email and role (VEL-561) |
 | 162 | **There is no override field for a Person whose Kelpie address differs from their work email.** Owner decision, 2026-12-06. Such a Person shows as unmatched (VEL-561) |
 | 163 | **The link from a Person to what they own in Kelpie waits on Kelpie.** Kelpie has no `owner_id` filter on its deals, opportunities or partnerships lists, and no page for a member's items. Owner decision, 2026-12-06 (VEL-561) |
+| 164 | **Lumen registers the Kelpie webhook itself.** Owner decision, 2026-12-06. A working check registers one webhook per connected workspace for `record.created`, `record.updated` and `record.deleted`, and seals the secret Kelpie gives once. The key needs `webhooks:write`; without it the connection still works for reads and the webhook shows as failing (VEL-562, ADR-0028) |
+| 165 | **A changed key or address, or a disconnect, retires the webhook.** It is deleted in Kelpie with the old key, best effort, and `kelpie_connection.webhook_removed` is audited in the same transaction as the change (VEL-562, ADR-0028) |
+| 166 | **A delivery's signature is its only credential.** The route reads the raw body, at most 64 KiB, and answers 404 with no registered webhook, 401 with no matching signature, 400 for a body that is not a delivery, is outside Kelpie's time window or names another Kelpie workspace, and 202 otherwise (VEL-562, ADR-0028) |
+| 167 | **An accepted delivery queues a refresh job in the same transaction as its row, and answers at once.** A repeat finds the row and queues nothing. Rows are purged after an hour (VEL-562, ADR-0028) |
+| 168 | **The job refreshes every reference to the item in the workspace from one read, with no caller.** A reference with another source is left alone. No revision and no audit entry, as for a manual refresh. Kelpie unavailable means a retry (VEL-562, ADR-0028) |
 
 ### To decide
 

@@ -59,6 +59,8 @@ Scopes have three verbs. Write implies read. Delete is separate and implies neit
 
 **Release note for VEL-560.** After deploy, each connected workspace's owner extends the Kelpie key with `pipeline_stages:read` and presses Test again. A connection checked before VEL-560 keeps its stored working state, so until then every deal, opportunity or partnership add and refresh fails `missing_scope`. A key with only `read:all` cannot register the webhook. It would have to be registered by hand in Kelpie's admin page.
 
+**Release note for VEL-562.** After deploy, each connected workspace's owner extends the Kelpie key with `webhooks:write` and presses Test again. Lumen then registers its webhook. Until then the Kelpie panel shows "Updates from Kelpie" off with `missing_scope`, and references change only on Refresh. Reads keep working. The worker also needs `SECRET_ENCRYPTION_KEY` from this release.
+
 A key cannot call `/v1/auth/me`. It answers `403 forbidden`, "This endpoint needs a signed-in user" (Verified). To learn its workspace, a key calls the MCP tool `workspace_get` (Verified), or Lumen stores the workspace id when the connection is set up. `GET /v1/workspaces/:id` then answers `{ id, name, timezone }` (Verified).
 
 `GET /v1/api-keys?kind=workspace` lists the workspace's keys with their scopes (Verified). The `kind` parameter is required (`422` without it, verified).
@@ -179,6 +181,8 @@ The body carries **only the type and the id**. Lumen must fetch the record again
 
 No webhook was registered in this spike. Signing and delivery were not tested live.
 
+**Lumen's receiver (VEL-562).** Built as above, against a fake Kelpie that follows Kelpie's source: list, register and delete, and deliveries signed with the fake's secret. The route answers 404, 401, 400 or 202, and queues the refresh in the worker (ADR-0028). Not yet tested live (VEL-517).
+
 ## 9. MCP
 
 `POST /mcp` speaks the `2026-07-28` revision and the two before it (Documented). With `2026-07-28`, a `tools/call` request needs these headers and fields, or it answers `400` (Verified):
@@ -211,7 +215,7 @@ OAuth discovery for Kelpie's MCP is live at `/.well-known/oauth-protected-resour
 ## 11. Open questions
 
 1. Which Kelpie Cloud workspace each Lumen workspace connects to. This is Q11, VEL-554. The live key belongs to a Kelpie workspace named NextRad.
-2. Whether Lumen registers the webhook itself, which needs `webhooks:write`, or a person registers it by hand in Kelpie. Recommendation: Lumen registers it, so the secret goes straight into Lumen's encrypted store and is never copied by hand.
+2. ~~Whether Lumen registers the webhook itself, which needs `webhooks:write`, or a person registers it by hand in Kelpie.~~ Answered by the owner on 2026-12-06: Lumen registers it, so the secret goes straight into Lumen's encrypted store and is never copied by hand (VEL-562, ADR-0028).
 3. ~~Whether the record UI paths for people, deals, opportunities and partnerships follow the `/companies/<id>` pattern.~~ Answered in VEL-557, read in Kelpie's source, not seen live: Kelpie's web app routes `people/:id`, `companies/:id`, `deals/:id`, `opportunities/:id` and `partnerships/:id` at the root, inside its shell (`kelpie-crm/packages/ui/src/app/KelpieApp.tsx`). Lumen builds a reference's link as `<connection origin>/<collection>/<id>` (ADR-0026). The record reads are `GET /v1/<collection>/:id`, which answer the object itself, not wrapped in `data`.
 
 ## 12. Live check of Lumen's connection (VEL-556)
