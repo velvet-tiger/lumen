@@ -120,7 +120,7 @@ The vendor's contacts take two calls. `GET /v1/people?company_id=` returns the p
 
 Each item has `id`, `title`, `subtitle`, `snippet`, `target_type` and `target_id` (Source). Search covers fifteen collections. Positions are not one of them. Every word matches as a prefix (Documented in the MCP tool's description).
 
-**Owners.** `owner_id` on a Deal, Opportunity or Partnership is a Kelpie **member id** (`mem_…`), not a user id (Documented: bulk actions take "a member id"). Lumen maps it to a Person through the members list.
+**Owners.** `owner_id` on a Deal, Opportunity or Partnership is a Kelpie **member id** (`mem_…`), not a user id (Documented: bulk actions take "a member id"). Mapping it to a Person through the members list is future work. It waits on a Kelpie `owner_id` filter (decision 163).
 
 **Links to Kelpie's UI.** No record carries a URL. Kelpie's web app links a company as `/companies/<id>` (Source: the UI package). Lumen can build `https://au.kelpiecrm.com/companies/<id>` for the snapshot's URL. The same pattern for people, deals, opportunities and partnerships is an assumption to confirm in VEL-557.
 
@@ -136,7 +136,7 @@ The route needs `members:read`. `read:objects` does not include it (Source). An 
 
 A Kelpie member's email is their Kelpie sign-in address. It may not be the same as their Google Workspace address in Lumen. VEL-561 must handle a Person with no matching member.
 
-**Matching in Lumen (VEL-561).** Lumen reads the list for each connected workspace and matches each current Person's work email to a member's email, after trimming and lower-casing both. The match is worked out on each read and never stored. A successful read is held for 60 seconds in memory. An email two or more members share matches none of them, and the owner's list shows it. A Person whose Kelpie address differs from their work email shows as unmatched; there is no override field (decision 162). Lumen reads one page. An answer with a `next_cursor` fails as `too_many_members`, so no member is dropped silently. Only one page has been seen live.
+**Matching in Lumen (VEL-561).** Lumen reads the list for each connected workspace. It matches a Person's work email to a member's email, after trimming and lower-casing both. The Person page shows a match for any Person, including one who has left. The owner's unmatched list covers current Persons only: active and not archived. Matching uses the address as Kelpie sent it. An address with an invisible or control character counts as no address. Only the copy shown is cleaned. The match is worked out on each read and never stored. A successful read is held for 60 seconds in memory, and a failed read for 15 seconds. Reads that start together share one call. An email two or more members share matches none of them, and the owner's list shows it. A Person whose Kelpie address differs from their work email shows as unmatched; there is no override field (decision 162). Lumen reads one page. An answer with a `next_cursor` fails as `too_many_members`, so no member is dropped silently. Only one page has been seen live.
 
 **What a member owns.** Kelpie has no `owner_id` filter on the deals, opportunities or partnerships lists, and its web app has no page for one member's items (Source). So Lumen does not link a Person to what they own in Kelpie yet (decision 163).
 

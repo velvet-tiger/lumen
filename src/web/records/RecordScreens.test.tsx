@@ -1461,6 +1461,8 @@ describe('the people directory', () => {
           kelpie: [
             { workspace: { slug: 'alpha', name: 'Alpha' }, kelpieWorkspaceName: 'Garden Works', match: { kind: 'matched', member: { name: 'Alex in Kelpie', role: 'admin' } } },
             { workspace: { slug: 'beta', name: 'Beta' }, kelpieWorkspaceName: null, match: { kind: 'unavailable', reason: 'not_checked', message: 'Lumen does not know which Kelpie workspace this connection reaches.' } },
+            { workspace: { slug: 'gamma', name: 'Gamma' }, kelpieWorkspaceName: 'Gamma Kelpie', match: { kind: 'no_match' } },
+            { workspace: { slug: 'delta', name: 'Delta' }, kelpieWorkspaceName: 'Delta Kelpie', match: { kind: 'ambiguous' } },
           ],
         }),
     })
@@ -1506,6 +1508,8 @@ describe('the people directory', () => {
     const kelpie = within(owns.getByRole('list', { name: 'Kelpie users' }))
     expect(kelpie.getByText('Kelpie (Garden Works, for Alpha): Alex in Kelpie, admin.')).toBeInTheDocument()
     expect(kelpie.getByText(/^Kelpie for Beta: Lumen cannot read the Kelpie users\. Lumen does not know/u)).toBeInTheDocument()
+    expect(kelpie.getByText('Kelpie (Gamma Kelpie, for Gamma): No Kelpie user with this email.')).toBeInTheDocument()
+    expect(kelpie.getByText('Kelpie (Delta Kelpie, for Delta): More than one Kelpie user has this email, so Lumen matches none of them.')).toBeInTheDocument()
   })
 
   it('names an owned record whose type no served section lists, with no link to it', async () => {

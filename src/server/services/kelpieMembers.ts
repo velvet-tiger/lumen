@@ -28,7 +28,11 @@ import { isStorableId } from '../records/textRules.ts'
  * A Person matches a member of a connected Kelpie workspace by work email,
  * ignoring case and spaces (`kelpie/memberMatch.ts`). The match is worked out
  * on every read. Nothing is stored, as for contacts (ADR-0027). Each
- * connection's members list is held in memory for one minute.
+ * connection's members list is held in memory for one minute, and a failed
+ * read for 15 seconds. Reads of one connection that start together share one
+ * call to Kelpie. So a slow or limited Kelpie costs one call per connection
+ * at a time, however many Person pages open. Matching uses the addresses as
+ * Kelpie sent them. Only the copies shown are cleaned.
  *
  * A Person's matches follow the Person page's access: Company membership.
  * They cover the connections of the workspaces the caller reaches only. A
@@ -98,7 +102,7 @@ export interface KelpieMemberService {
   readonly unmatched: (caller: Caller, workspaceSlug: string) => Promise<KelpieMemberOutcome<UnmatchedMembersView>>
 }
 
-/** A successful members read, cleaned, as the cache holds it. */
+/** A successful members read, as Kelpie sent it, as the cache holds it. Clean a member before showing them. */
 export interface KelpieMembersFound {
   readonly kind: 'found'
   readonly members: readonly KelpieMember[]
@@ -110,8 +114,18 @@ export interface KelpieMemberServiceDependencies {
   readonly cipher: SecretCipher
   readonly client: KelpieClient
   readonly logger: Logger
-  /** Holds successful members reads for one minute. Built by `createKelpieMembersCache`. */
-  readonly membersCache: TimedCache<KelpieMembersFound>
+  /** Holds members reads and the reads in flight. Built by `createKelpieMembersCache`. */
+  readonly membersCache: KelpieMembersCache
+}
+
+/** What the service holds between reads, in process memory only. */
+export interface KelpieMembersCache {
+  /** Successful reads, for one minute. */
+  readonly found: TimedCache<KelpieMembersFound>
+  /** Reads Kelpie failed, for 15 seconds, so a failing Kelpie is not called on every page. */
+  readonly failed: TimedCache<KelpieMembersUnavailable>
+  /** The read in flight for each cache key, so reads that start together make one call. */
+  readonly inFlight: Map<string, Promise<KelpieMembersFound | KelpieMembersUnavailable>>
 }
 
 /** How long one members read is held. A restart empties the cache, and nothing is written to disk. */
@@ -120,9 +134,16 @@ export const KELPIE_MEMBERS_CACHE_TTL_MS = 60_000
 /** The most connections whose members are held at once. One per Lumen workspace, so far more than there are. */
 const KELPIE_MEMBERS_CACHE_MAX_ENTRIES = 100
 
-/** A cache of successful members reads, each kept for one minute. `now` is the clock the cache expires entries by. */
-export function createKelpieMembersCache(now: () => number): TimedCache<KelpieMembersFound> {
-  return createTimedCache<KelpieMembersFound>({ ttlMs: KELPIE_MEMBERS_CACHE_TTL_MS, maxEntries: KELPIE_MEMBERS_CACHE_MAX_ENTRIES, now })
+/** How long a read Kelpie failed is held: short, so a fixed key or a recovered Kelpie shows soon. */
+export const KELPIE_MEMBERS_FAILURE_TTL_MS = 15_000
+
+/** A members cache: successful reads for one minute, failed reads for 15 seconds. `now` is the clock entries expire by. */
+export function createKelpieMembersCache(now: () => number): KelpieMembersCache {
+  return {
+    found: createTimedCache<KelpieMembersFound>({ ttlMs: KELPIE_MEMBERS_CACHE_TTL_MS, maxEntries: KELPIE_MEMBERS_CACHE_MAX_ENTRIES, now }),
+    failed: createTimedCache<KelpieMembersUnavailable>({ ttlMs: KELPIE_MEMBERS_FAILURE_TTL_MS, maxEntries: KELPIE_MEMBERS_CACHE_MAX_ENTRIES, now }),
+    inFlight: new Map(),
+  }
 }
 
 const NOT_CONNECTED: KelpieMembersUnavailable = {
@@ -204,7 +225,13 @@ async function matchesForPerson(dependencies: KelpieMemberServiceDependencies, c
 }
 
 function personMatchOf(found: PersonMemberMatch<KelpieMember>): PersonKelpieMatchState {
-  return found.kind === 'matched' ? { kind: 'matched', member: { name: found.member.name, role: found.member.role } } : found
+  if (found.kind !== 'matched') {
+    return found
+  }
+
+  const shown = cleanMember(found.member)
+
+  return { kind: 'matched', member: { name: shown.name, role: shown.role } }
 }
 
 async function unmatched(dependencies: KelpieMemberServiceDependencies, caller: Caller, workspaceSlug: string): Promise<KelpieMemberOutcome<UnmatchedMembersView>> {
@@ -240,12 +267,14 @@ async function unmatched(dependencies: KelpieMemberServiceDependencies, caller: 
     // Never the email: an owner outside the directory sees Persons' names only.
     people: result.unmatchedPeople.map((person) => ({ id: person.id, name: person.title })),
     members: result.unmatchedMembers.map(memberView),
-    ambiguous: result.ambiguous.map((group) => ({ email: group.email, members: group.members.map(memberView) })),
+    ambiguous: result.ambiguous.map((group) => ({ email: cleanText(group.email), members: group.members.map(memberView) })),
   })
 }
 
 function memberView(member: KelpieMember): KelpieMemberView {
-  return { name: member.name, email: member.email, role: member.role }
+  const shown = cleanMember(member)
+
+  return { name: shown.name, email: shown.email, role: shown.role }
 }
 
 /** The Kelpie connections of every workspace the scope reaches, in workspace name order. Includes those with no saved key. */
@@ -271,9 +300,9 @@ function connectionRows(db: Database, scope: WorkspaceScope, workspaceId: string
 }
 
 /**
- * The connection's members, from the cache or read live. The connection
- * checks run before the cache, so a connection that has gone or not been
- * checked never serves a list from it.
+ * The connection's members, from the cache, from a read already in flight,
+ * or read live. The connection checks run before the cache, so a connection
+ * that has gone or not been checked never serves a list from it.
  */
 async function readMembers(dependencies: KelpieMemberServiceDependencies, connection: ConnectionRow): Promise<KelpieMembersFound | KelpieMembersUnavailable> {
   if (connection.sealedKey === null) {
@@ -286,12 +315,30 @@ async function readMembers(dependencies: KelpieMemberServiceDependencies, connec
 
   // The Kelpie workspace is part of the key, so a connection that now reaches another one never reads the old list.
   const cacheKey = JSON.stringify([connection.workspaceId, connection.kelpieWorkspaceId])
-  const cached = dependencies.membersCache.get(cacheKey)
+  const cache = dependencies.membersCache
+  const held = cache.found.get(cacheKey) ?? cache.failed.get(cacheKey) ?? cache.inFlight.get(cacheKey) ?? null
 
-  if (cached !== null) {
-    return cached
+  if (held !== null) {
+    return held
   }
 
+  const reading = readLive(dependencies, { ...connection, sealedKey: connection.sealedKey, kelpieWorkspaceId: connection.kelpieWorkspaceId }, cacheKey)
+
+  cache.inFlight.set(cacheKey, reading)
+
+  try {
+    return await reading
+  } finally {
+    cache.inFlight.delete(cacheKey)
+  }
+}
+
+/** One live read of a connection's members, held in the cache by its outcome. A key that will not open is not held: it is local, and costs Kelpie nothing. */
+async function readLive(
+  dependencies: KelpieMemberServiceDependencies,
+  connection: ConnectionRow & { readonly sealedKey: string; readonly kelpieWorkspaceId: string },
+  cacheKey: string,
+): Promise<KelpieMembersFound | KelpieMembersUnavailable> {
   let apiKey: string
 
   try {
@@ -316,21 +363,29 @@ async function readMembers(dependencies: KelpieMemberServiceDependencies, connec
   })
 
   if (read.kind === 'failing') {
-    return { kind: 'unavailable', reason: read.failure, message: KELPIE_FAILURE_MESSAGES[read.failure] }
+    const failed: KelpieMembersUnavailable = { kind: 'unavailable', reason: read.failure, message: KELPIE_FAILURE_MESSAGES[read.failure] }
+
+    dependencies.membersCache.failed.set(cacheKey, failed)
+
+    return failed
   }
 
-  const found: KelpieMembersFound = { kind: 'found', members: read.members.map(cleanMember) }
+  const found: KelpieMembersFound = { kind: 'found', members: read.members }
 
-  dependencies.membersCache.set(cacheKey, found)
+  dependencies.membersCache.found.set(cacheKey, found)
 
   return found
 }
 
-/** A member with their name, email and role cleaned like a snapshot's name. Pure. */
-function cleanMember(member: KelpieMember): KelpieMember {
-  const clean = (text: string): string => truncateText(cleanName(text), EXTERNAL_REF_DISPLAY_NAME_MAX_CHARACTERS)
-  const email = member.email === null ? '' : clean(member.email)
-  const role = member.role === null ? '' : clean(member.role)
+/** Text from Kelpie as Lumen shows it: hidden characters removed, on one line, cut to the snapshot name limit. Pure. */
+function cleanText(text: string): string {
+  return truncateText(cleanName(text), EXTERNAL_REF_DISPLAY_NAME_MAX_CHARACTERS)
+}
 
-  return { id: member.id, name: clean(member.name), email: email === '' ? null : email, role: role === '' ? null : role }
+/** A member with their name, email and role cleaned for display. Never used for matching. Pure. */
+function cleanMember(member: KelpieMember): KelpieMember {
+  const email = member.email === null ? '' : cleanText(member.email)
+  const role = member.role === null ? '' : cleanText(member.role)
+
+  return { id: member.id, name: cleanText(member.name), email: email === '' ? null : email, role: role === '' ? null : role }
 }

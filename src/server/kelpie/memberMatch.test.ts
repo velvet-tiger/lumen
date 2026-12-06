@@ -17,6 +17,18 @@ describe('normalising an email for matching', () => {
     expect(normaliseEmail('   ')).toBeNull()
     expect(normaliseEmail(null)).toBeNull()
   })
+
+  it('reads an address with an invisible or control character as none', () => {
+    expect(normaliseEmail('alex\u200b@example.com')).toBeNull()
+    expect(normaliseEmail('alex@example.com\u0000')).toBeNull()
+    expect(normaliseEmail('alex@exa\u202emple.com')).toBeNull()
+  })
+
+  it('keeps a long address whole, so a valid address over 200 characters can match', () => {
+    const long = `${'a'.repeat(240)}@example.com`
+
+    expect(matchPerson({ email: long }, [{ email: long.toUpperCase() }])).toEqual({ kind: 'matched', member: { email: long.toUpperCase() } })
+  })
 })
 
 describe('matching Persons to Kelpie members (VEL-561)', () => {
@@ -55,6 +67,15 @@ describe('matching Persons to Kelpie members (VEL-561)', () => {
     const two = { id: 'mem_2', name: 'Two', email: 'shared@example.com', role: null }
 
     expect(matchMembers([], [one, two])).toEqual({ matched: [], unmatchedPeople: [], unmatchedMembers: [], ambiguous: [{ email: 'shared@example.com', members: [one, two] }] })
+  })
+
+  it('matches no one to a member whose address hides a character, and leaves the real member matched', () => {
+    const hidden = { id: 'mem_hidden', name: 'Hidden', email: 'alex\u200b@example.com', role: null }
+    const result = matchMembers([ALEX], [ALEX_MEMBER, hidden])
+
+    expect(result.matched).toEqual([{ person: ALEX, member: ALEX_MEMBER }])
+    expect(result.ambiguous).toEqual([])
+    expect(result.unmatchedMembers).toEqual([hidden])
   })
 
   it('never matches a Person with no email', () => {

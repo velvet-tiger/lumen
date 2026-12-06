@@ -219,6 +219,15 @@ describe('unmatched people, for an owner (VEL-561)', () => {
     expect(await section.findByText('Lumen cannot read the Kelpie users. The key lacks a scope Lumen needs.')).toBeInTheDocument()
   })
 
+  it('says to connect when the server finds no saved key', async () => {
+    ownerApi(WORKING, { kind: 'not_connected' })
+    const { user } = renderApp(fakeSessionSource({ session: ownerSession }), '/w/alpha/handbook')
+    await openSettings(user)
+
+    const section = within(await screen.findByRole('region', { name: 'Unmatched people' }))
+    expect(await section.findByText('Connect Kelpie Cloud to match people.')).toBeInTheDocument()
+  })
+
   it('is not shown, and not read, before a connection is made', async () => {
     const { api } = ownerApi(DISCONNECTED)
     const { user } = renderApp(fakeSessionSource({ session: ownerSession }), '/w/alpha/handbook')

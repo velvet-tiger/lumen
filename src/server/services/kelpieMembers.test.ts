@@ -16,7 +16,7 @@ import { okValue, recordCaller } from '../testing/records.ts'
 import type { AccountRecordCaller } from '../testing/records.ts'
 import { addMembership, createTestWorkspace, ensureDirectoryWorkspace } from '../testing/workspaces.ts'
 import type { TestWorkspace } from '../testing/workspaces.ts'
-import { KELPIE_MEMBERS_CACHE_TTL_MS } from './kelpieMembers.ts'
+import { KELPIE_MEMBERS_CACHE_TTL_MS, KELPIE_MEMBERS_FAILURE_TTL_MS } from './kelpieMembers.ts'
 import type { KelpieMemberService, PersonKelpieMatch, UnmatchedMembersView } from './kelpieMembers.ts'
 import { createRecordService } from './records.ts'
 
@@ -211,14 +211,72 @@ describe("a Person's Kelpie matches", () => {
     expect(memberCalls(fake)).toBe(2)
   })
 
-  it('does not hold a failed read', async () => {
-    const s = await setup('kelpie-cache-failure')
-    const alex = await createPerson(s, 'kelpie-cache-failure-alex')
-    const { service, fake } = serviceWith({ membersStatus: 503 })
+  it.each([429, 503])('holds a read Kelpie failed with %i for 15 seconds, then reads Kelpie again', async (status) => {
+    const s = await setup(`kelpie-cache-failure-${status}`)
+    const alex = await createPerson(s, `kelpie-cache-failure-${status}-alex`)
+    let now = 1_000_000
+    const { service, fake } = serviceWith({ membersStatus: status }, () => now)
 
     await service.matchesForPerson(s.owner, alex.id)
+    const again = await service.matchesForPerson(s.owner, alex.id)
+    expect(memberCalls(fake)).toBe(1)
+    expect(entryFor(okValue(again), s.workspace.slug)?.match).toMatchObject({ kind: 'unavailable', reason: status === 429 ? 'rate_limited' : 'kelpie_error' })
+
+    now += KELPIE_MEMBERS_FAILURE_TTL_MS
     await service.matchesForPerson(s.owner, alex.id)
     expect(memberCalls(fake)).toBe(2)
+  })
+
+  it('makes one call for reads that start together, and holds a Kelpie that does not answer as timed out', async () => {
+    const s = await setup('kelpie-hanging')
+    const alex = await createPerson(s, 'kelpie-hanging-alex')
+    let calls = 0
+    const hanging = (_input: string | URL | Request, init?: RequestInit): Promise<Response> => {
+      calls += 1
+      return new Promise<Response>((_resolve, reject) => {
+        const signal = init?.signal
+
+        signal?.addEventListener('abort', () => reject(signal.reason))
+      })
+    }
+    const service = testKelpieMemberService(database.db, RECORD_TYPES, createKelpieClient({ fetch: hanging, timeoutMs: 50 }))
+
+    const pages = await Promise.all([1, 2, 3, 4, 5].map(() => service.matchesForPerson(s.owner, alex.id)))
+
+    expect(calls).toBe(1)
+    for (const page of pages) {
+      expect(entryFor(okValue(page), s.workspace.slug)?.match).toMatchObject({ kind: 'unavailable', reason: 'timed_out' })
+    }
+
+    await service.matchesForPerson(s.owner, alex.id)
+    expect(calls).toBe(1)
+  })
+
+  it('makes one call for reads that start together when Kelpie answers', async () => {
+    const s = await setup('kelpie-together')
+    const alex = await createPerson(s, 'kelpie-together-alex')
+    const { service, fake } = serviceWith({ members: [{ id: 'mem_1', name: 'Alex', email: alex.email, role: 'member' }] })
+
+    const pages = await Promise.all([1, 2, 3].map(() => service.matchesForPerson(s.owner, alex.id)))
+
+    expect(memberCalls(fake)).toBe(1)
+    for (const page of pages) {
+      expect(entryFor(okValue(page), s.workspace.slug)?.match).toMatchObject({ kind: 'matched' })
+    }
+  })
+
+  it('matches on the address Kelpie sent: a hidden character spoils no match, and the name shown is cleaned', async () => {
+    const s = await setup('kelpie-hidden-character')
+    const alex = await createPerson(s, 'kelpie-hidden-character-alex')
+    const [local, domain] = alex.email.split('@')
+    const { service } = serviceWith({
+      members: [
+        { id: 'mem_1', name: 'Alex\u202e Real', email: alex.email, role: 'member' },
+        { id: 'mem_2', name: 'Impostor', email: `${local ?? ''}\u200b@${domain ?? ''}`, role: 'member' },
+      ],
+    })
+
+    expect(entryFor(okValue(await service.matchesForPerson(s.owner, alex.id)), s.workspace.slug)?.match).toEqual({ kind: 'matched', member: { name: 'Alex Real', role: 'member' } })
   })
 })
 

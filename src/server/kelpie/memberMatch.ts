@@ -1,8 +1,13 @@
+import { hasInvisibleCharacter } from '../records/textRules.ts'
+
 /**
  * Matching Lumen Persons to Kelpie members by work email (VEL-561,
  * docs/architecture/kelpie-api.md §7). Pure: nothing here reads or stores.
  *
  * Two addresses match when they are the same after trimming and lower-casing.
+ * Matching uses the address as Kelpie sent it, never a copy cleaned for
+ * display. An address holding an invisible or control character counts as no
+ * address, so a hidden character can neither make a match nor spoil one.
  * Kelpie has no email filter on its members list, so Lumen reads the whole
  * list and matches here. A match is computed on every read and never stored
  * (ADR-0027's pattern).
@@ -45,11 +50,11 @@ export type PersonMemberMatch<Member> =
   | { readonly kind: 'ambiguous' }
   | { readonly kind: 'no_match' }
 
-/** An address as matching compares it: trimmed and in lower case. Null for none or an empty one. */
+/** An address as matching compares it: trimmed and in lower case. Null for none, an empty one, or one with an invisible or control character. */
 export function normaliseEmail(email: string | null): string | null {
   const normal = email?.trim().toLowerCase() ?? ''
 
-  return normal === '' ? null : normal
+  return normal === '' || hasInvisibleCharacter(normal) ? null : normal
 }
 
 /** The members under each normalised email, in the order the members came. Members with no email are left out. */
