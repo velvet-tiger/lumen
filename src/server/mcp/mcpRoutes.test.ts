@@ -13,6 +13,7 @@ import { createWorkspaceService } from '../services/workspaces.ts'
 import { createTestApp, createTestAuth, FROM_COMMAND_LINE, testApiKeyService, testAuthConfig, testOAuthConnectionService, noAttachments, noContractingEntities, noCoverage, noRateLimits, noSearch } from '../testing/auth.ts'
 import { connectTestDatabase } from '../testing/database.ts'
 import type { TestDatabase } from '../testing/database.ts'
+import { testExternalRefService } from '../testing/kelpie.ts'
 import { createRecordingLogger, silentLogger } from '../testing/logger.ts'
 import { recordCaller, testLinkService, testRecordService } from '../testing/records.ts'
 import type { AccountRecordCaller } from '../testing/records.ts'
@@ -462,10 +463,12 @@ describe('the tool runner (VEL-543)', () => {
       attachments: noAttachments,
       contractingEntities: noContractingEntities,
       coverage: noCoverage,
+      externalRefs: testExternalRefService(database.db, RECORD_TYPES, testRecordService(database.db)),
     }
 
     expect(shippedMcpTools(services).map((tool) => tool.name)).toEqual([
       'workspaces_list',
+      'lumen_guide',
       'types_list',
       'type_describe',
       'contracting_entities_list',
@@ -480,6 +483,8 @@ describe('the tool runner (VEL-543)', () => {
       'record_archive',
       'link_create',
       'link_delete',
+      'external_ref_add',
+      'external_ref_remove',
     ])
     // Every write tool counts against the write limit (VEL-549), and every read tool does not.
     expect(shippedMcpTools(services).filter((tool) => !tool.readOnly).map((tool) => tool.name)).toEqual([
@@ -488,6 +493,8 @@ describe('the tool runner (VEL-543)', () => {
       'record_archive',
       'link_create',
       'link_delete',
+      'external_ref_add',
+      'external_ref_remove',
     ])
   })
 })

@@ -273,8 +273,9 @@ describe('the read tools describe themselves from the registry (VEL-544)', () =>
     const typeNames = RECORD_TYPES.types.map((type) => type.name)
 
     // The write tools (VEL-545) follow the read tools.
-    expect([...byName.keys()].slice(0, 10)).toEqual([
+    expect([...byName.keys()].slice(0, 11)).toEqual([
       'workspaces_list',
+      'lumen_guide',
       'types_list',
       'type_describe',
       'contracting_entities_list',

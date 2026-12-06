@@ -11,10 +11,12 @@ import { describeRecordType, listRecordTypes } from '../records/recordTypes.ts'
 import type { RecordTypeRegistry } from '../records/recordTypes.ts'
 import { RECORD_CURSOR_MAX_CHARACTERS } from '../services/records.ts'
 import type { ListRecordsInput, PersonPage, RecordCaller, RecordRefusal, RecordService, RecordView, RecordWriteOutcome } from '../services/records.ts'
+import type { ExternalRefService } from '../services/externalRefs.ts'
 import type { KelpieMemberService, PersonKelpieMatch } from '../services/kelpieMembers.ts'
 import { REVISION_CURSOR_MAX_CHARACTERS } from '../services/revisionHistory.ts'
 import type { RevisionSummaryView, RevisionView } from '../services/revisionHistory.ts'
 import { isAttachmentPath } from './attachments.ts'
+import { externalRefJson, refusal as externalRefRefusal } from './externalRefs.ts'
 import { requireCaller, requireSession, surfaceOf } from './requireSession.ts'
 import type { SessionCheckDependencies, SessionVariables } from './requireSession.ts'
 import { idSchema, invalidRequest, noStore, readBody, requireSameOriginForCookies, slugSchema } from './requestRules.ts'
@@ -74,6 +76,8 @@ export interface RecordRouteDependencies extends SessionCheckDependencies {
   readonly registry: RecordTypeRegistry
   /** A Person's Kelpie matches, for the Person page (VEL-561). */
   readonly kelpieMembers: Pick<KelpieMemberService, 'matchesForPerson'>
+  /** A record's external references, read with the record (VEL-564). */
+  readonly externalRefs: Pick<ExternalRefService, 'list'>
   /** The public origin. Changes made with a session cookie must come from it. */
   readonly publicOrigin: string
 }
@@ -451,7 +455,7 @@ function recordTarget(c: Context): Target {
 
 export function recordRoutes(dependencies: RecordRouteDependencies): Hono<Env> {
   const routes = new Hono<Env>()
-  const { records, registry } = dependencies
+  const { records, registry, externalRefs } = dependencies
   const recordBodyLimit = bodyLimit({ maxSize: RECORD_REQUEST_MAX_BYTES, onError: (c) => c.json({ error: 'too_large' }, 413) })
   // Attachments sit under the record paths, and their own routes cap a body at the attachment limit (VEL-530).
   const limitBody = createMiddleware(async (c, next) => (isAttachmentPath(c.req.path) ? next() : recordBodyLimit(c, next)))
@@ -551,7 +555,19 @@ export function recordRoutes(dependencies: RecordRouteDependencies): Hono<Env> {
 
     const outcome = await records.get(caller(c), target.slug, target.id)
 
-    return outcome.kind === 'refused' ? refusal(c, outcome.refusal, outcome.issues) : recordResponse(c, outcome.value, 200)
+    if (outcome.kind === 'refused') {
+      return refusal(c, outcome.refusal, outcome.issues)
+    }
+
+    const references = await externalRefs.list(caller(c), target.slug, target.id)
+
+    if (references.kind === 'refused') {
+      return externalRefRefusal(c, references)
+    }
+
+    // The record and its references in one answer, so an agent reads both together (VEL-564).
+    c.header('ETag', etag(outcome.value.revision))
+    return c.json({ record: { ...recordJson(outcome.value), externalRefs: references.value.refs.map(externalRefJson) } }, 200)
   })
 
   routes.patch(`${RECORDS_PATH}/:id`, async (c) => {

@@ -2,7 +2,7 @@
 title: Lumen plan
 description: What Lumen is, its information model, surfaces, phases, and every decision so far.
 status: draft
-updated: 2026-12-01
+updated: 2026-12-06
 type: Plan
 ---
 
@@ -334,15 +334,16 @@ Proposed tools:
 
 | Tool | Does |
 |---|---|
-| `lumen_guide` | Returns how to use Lumen: types, conventions, what not to store, how to cite sources. Also exposed as an MCP resource |
+| `lumen_guide` | Returns how to use Lumen: types, conventions, what not to store, how to cite sources. Also exposed as an MCP resource. The first version is the Kelpie section only (VEL-564) |
 | `workspaces_list` | Workspaces this credential can reach |
 | `types_list`, `type_describe` | Record types, what each is for, and their field schemas. Built (VEL-544) |
 | `search` | Full-text search with filters, across every workspace the credential reaches or one. Built (VEL-538, decisions 103 to 110) |
 | `records_list` | Filtered list of one type, including by part of the title and by tag name. Built (VEL-544) |
-| `record_get` | One record, with links and Kelpie refs. Built with links (VEL-544); Kelpie refs come with VEL-564 |
+| `record_get` | One record, with links and Kelpie refs. Built with links (VEL-544); Kelpie refs built with VEL-564 |
 | `record_create`, `record_update` | Update needs `expected_revision`. Both take `change_summary` and `sources` |
 | `record_archive` | Soft delete only. No hard delete over MCP |
 | `link_create`, `link_delete` | |
+| `external_ref_add`, `external_ref_remove` | Add or remove a reference to an item in another system, such as a Kelpie company. Both take `expected_revision`, `change_summary` and `sources`. Built (VEL-564) |
 | `record_history` | Revisions of a record. Built (VEL-544) |
 | `record_link_history` | Links made and removed from or to a record, with who, where from, why and from what. Built (VEL-581) |
 | `review_queue` | Records past review date, renewals due, pending proposals |
@@ -633,6 +634,7 @@ L1 and L2 can overlap: an early read-only MCP server helps seed content.
 | 161 | **The unmatched list is for a workspace's owners, and names Persons by name only.** Their emails are not shown, as on the owner-candidate list. Kelpie members are shown with name, email and role (VEL-561) |
 | 162 | **There is no override field for a Person whose Kelpie address differs from their work email.** Owner decision, 2026-12-06. Such a Person shows as unmatched (VEL-561) |
 | 163 | **The link from a Person to what they own in Kelpie waits on Kelpie.** Kelpie has no `owner_id` filter on its deals, opportunities or partnerships lists, and no page for a member's items. Owner decision, 2026-12-06 (VEL-561) |
+| 164 | **The first `lumen_guide` covers Kelpie references only.** It is a tool and the resource `lumen://guide`. The full guide stays with VEL-546 (VEL-564, decided 2026-12-06) |
 
 ### To decide
 

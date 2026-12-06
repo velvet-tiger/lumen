@@ -2,10 +2,12 @@ import { z } from 'zod'
 
 import type { Caller } from '../../actor.ts'
 import type { AttachmentService, RecordAttachments } from '../../services/attachments.ts'
+import type { ExternalRefService } from '../../services/externalRefs.ts'
 import type { LinkService, RecordLinks } from '../../services/links.ts'
 import type { RecordService, RecordView } from '../../services/records.ts'
 import { defineMcpTool } from '../mcpServer.ts'
 import type { McpTool, McpToolOutcome } from '../mcpServer.ts'
+import { externalRefRefusalText, externalRefsAnswerOf } from './externalRefAnswers.ts'
 import { linkGroups, ownerAnswer, refusalText, tagNames } from './recordAnswers.ts'
 
 /**
@@ -15,7 +17,9 @@ import { linkGroups, ownerAnswer, refusalText, tagNames } from './recordAnswers.
  * Person, the name. Never its title (ADR-0008).
  *
  * It also lists the record's attachments, as metadata only (VEL-530,
- * ADR-0023). No MCP tool uploads or downloads a file yet.
+ * ADR-0023). No MCP tool uploads or downloads a file yet. And it lists its
+ * external references, such as Kelpie items, with the kinds its type takes
+ * (VEL-564, ADR-0026).
  */
 
 const RECORD_GET_TOOL = 'record_get'
@@ -114,13 +118,14 @@ export function recordGetTool(
   records: Pick<RecordService, 'get' | 'ownerNames'>,
   links: Pick<LinkService, 'listForRecord'>,
   attachments: Pick<AttachmentService, 'list'>,
+  externalRefs: Pick<ExternalRefService, 'list'>,
 ): McpTool {
   return defineMcpTool({
     name: RECORD_GET_TOOL,
     scope: 'workspace',
     title: 'Get a record',
     description:
-      'Gets one record: its envelope, typed fields, markdown body, links and attachments. Attachments are listed by id, file name, content type, size and upload time; their files cannot be read or added over MCP. Links are grouped by kind, label and direction (out from this record, in to it). A far end in a workspace this credential cannot reach is restricted: its workspace and, for a Person, the name, nothing more. A stored link whose source record this credential can read carries its link_id, which link_delete takes on that source. revision is the current revision. Next: record_history for who changed it and why, or record_get on a linked record with its workspace_id.',
+      'Gets one record: its envelope, typed fields, markdown body, links, attachments and external references. Attachments are listed by id, file name, content type, size and upload time; their files cannot be read or added over MCP. Links are grouped by kind, label and direction (out from this record, in to it). A far end in a workspace this credential cannot reach is restricted: its workspace and, for a Person, the name, nothing more. A stored link whose source record this credential can read carries its link_id, which link_delete takes on that source. External references name an item in another system, such as a Kelpie company, with a snapshot of it; gone set to true means the item is no longer there. external_ref_kinds lists the kinds this record takes, and lumen_guide explains how to follow one. revision is the current revision. Next: record_history for who changed it and why, or record_get on a linked record with its workspace_id.',
     inputShape: { record_id: z.string().min(1).max(200).describe('The record’s id, from records_list or a link.') },
     readOnly: true,
     run: async ({ caller, workspace }, args) => {
@@ -143,7 +148,13 @@ export function recordGetTool(
         return { kind: 'refused', message: refusalText(listed.refusal, listed.issues) }
       }
 
-      return { kind: 'ok', value: { ...answer.value, ...attachmentsAnswerOf(listed.value) } }
+      const references = await externalRefs.list(caller, workspace.slug, found.value.id)
+
+      if (references.kind === 'refused') {
+        return { kind: 'refused', message: externalRefRefusalText(references) }
+      }
+
+      return { kind: 'ok', value: { ...answer.value, ...attachmentsAnswerOf(listed.value), ...externalRefsAnswerOf(references.value) } }
     },
   })
 }
