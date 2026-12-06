@@ -89,19 +89,22 @@ export async function lockLinkEndForShare(tx: DatabaseExecutor, scope: Workspace
 }
 
 /**
- * Locks a link's source record for update until the transaction ends (VEL-608).
- * A create of a link its type allows only once takes it before counting the
- * source's links, so a second create from the same source waits for the
- * first to commit, then counts the link it made. A row lock, not a constraint,
- * because the limit depends on the target's type, which `record_link` does not
- * hold. Null when the scope does not reach the record, or it is gone.
+ * Locks a link's source record `for no key update` until the transaction ends
+ * (VEL-608). A create of a link its type allows only once takes it before
+ * counting the source's links. The lock conflicts with itself, so a second
+ * such create from the same source waits for the first to commit, then counts
+ * the link it made. It leaves the key-share locks that foreign key checks take
+ * free, so an insert naming the record, such as a revision or a link to it,
+ * neither waits nor deadlocks with it. A row lock, not a constraint, because
+ * the limit depends on the target's type, which `record_link` does not hold.
+ * Null when the scope does not reach the record, or it is gone.
  */
-export async function lockLinkSourceForUpdate(tx: DatabaseExecutor, scope: WorkspaceScope, recordId: string): Promise<LockedLinkEnd | null> {
+export async function lockLinkSourceForNoKeyUpdate(tx: DatabaseExecutor, scope: WorkspaceScope, recordId: string): Promise<LockedLinkEnd | null> {
   const [row] = await tx
     .select({ workspaceId: record.workspaceId, archivedAt: record.archivedAt })
     .from(record)
     .where(and(withinScope(scope, record), eq(record.id, recordId)))
-    .for('update')
+    .for('no key update')
 
   return row ?? null
 }

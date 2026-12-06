@@ -191,6 +191,23 @@ describe('the record type registry', () => {
     expect(build(z.object({ party: z.string() }).strict().meta(CONTRACTING_ENTITY_PICKER))).toThrow(InvalidRecordTypeError)
   })
 
+  it('refuses a single link to a type with editor-only statuses, so a refusal cannot reveal a hidden record (VEL-608, ADR-0011)', () => {
+    const singleTo = (targetType: string): RecordTypeDefinition => ({
+      ...TEST_PERSON_TYPE,
+      name: 'test_contract',
+      links: [{ kind: 'for', targetType, label: 'For', inverseLabel: 'Contracts', single: true }],
+    })
+    const hidden: RecordTypeDefinition = { ...TEST_PERSON_TYPE, name: 'test_hidden', statuses: ['draft', 'live'], editorOnlyStatuses: ['draft'] }
+    const shown: RecordTypeDefinition = { ...TEST_PERSON_TYPE, name: 'test_shown' }
+
+    expect(() => createRecordTypeRegistry([singleTo('test_hidden'), hidden])).toThrow(/is single, but "test_hidden" has statuses only editors see/u)
+    // Declared after the target or before it, the check is the same.
+    expect(() => createRecordTypeRegistry([hidden, singleTo('test_hidden')])).toThrow(InvalidRecordTypeError)
+    expect(() => createRecordTypeRegistry([singleTo('test_shown'), shown])).not.toThrow()
+    // Without `single`, a link to such a type is allowed.
+    expect(() => createRecordTypeRegistry([{ ...singleTo('test_hidden'), links: [{ kind: 'for', targetType: 'test_hidden', label: 'For', inverseLabel: 'Contracts' }] }, hidden])).not.toThrow()
+  })
+
   it('names the contracting entity fields of the production types, and whether each is a list', () => {
     expect(contractingEntityFields(RECORD_TYPES.find('vendor') ?? TEST_NOTE_TYPE)).toEqual([{ key: 'contractingEntities', list: true }])
     expect(contractingEntityFields(RECORD_TYPES.find('contract') ?? TEST_NOTE_TYPE)).toEqual([{ key: 'contractingEntity', list: false }])

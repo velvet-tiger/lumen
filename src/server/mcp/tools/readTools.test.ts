@@ -313,6 +313,10 @@ describe('the read tools describe themselves from the registry (VEL-544)', () =>
       .parse(await answer(w.app, w.viewerKey, 'types_list'))
     expect(types.types.map((type) => type.name)).toEqual(RECORD_TYPES.types.map((type) => type.name))
     expect(types.types.find((type) => type.name === 'system')?.links).toContainEqual({ kind: 'hosted_on', to: 'vendor', label: 'Hosted on' })
+    // A link a type makes once says so; others leave `single` out (VEL-608).
+    expect(types.types.find((type) => type.name === 'contract')?.links).toEqual([{ kind: 'for', to: 'vendor', label: 'For', single: true }])
+    const contract = z.record(z.string(), z.unknown()).parse(await answer(w.app, w.viewerKey, 'type_describe', { type: 'contract' }))
+    expect(contract.links).toEqual([{ kind: 'for', to: 'vendor', label: 'For', single: true }])
 
     const described = z.record(z.string(), z.unknown()).parse(await answer(w.app, w.viewerKey, 'type_describe', { type: 'vendor' }))
     expect(described).toMatchObject({
@@ -325,6 +329,7 @@ describe('the read tools describe themselves from the registry (VEL-544)', () =>
     })
     expect(described.sorts).toEqual(expect.arrayContaining(['updated', 'title', 'field:renewalDate']))
     expect(described.linked_from).toContainEqual({ kind: 'hosted_on', from: 'system', label: 'Hosts' })
+    expect(described.linked_from).toContainEqual({ kind: 'for', from: 'contract', label: 'Contracts' })
     expect(described.fields).not.toHaveProperty('$schema')
     expect(described.description).toBe(RECORD_TYPES.find('vendor')?.description)
     // A date field keeps its format and drops the long pattern that says the same.

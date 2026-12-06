@@ -67,6 +67,20 @@ describe('a single contracting entity field (VEL-608)', () => {
     expect(screen.getByRole('combobox', { name: 'Holder' })).toHaveValue('gone')
   })
 
+  it('offers an archived or unknown value that arrives after the form opened, such as from a newer version', () => {
+    const input = (value: string) => <FieldInput control={control} value={value} problems={{}} candidates={[]} onChange={() => undefined} />
+    const { rerender } = render(input('north'))
+    expect(optionTexts()).toEqual(['Choose…', 'North'])
+
+    rerender(input('east'))
+    expect(optionTexts()).toEqual(['Choose…', 'North', 'East (archived)'])
+    expect(screen.getByRole('combobox', { name: 'Holder' })).toHaveValue('east')
+
+    rerender(input('gone'))
+    expect(optionTexts()).toEqual(['Choose…', 'gone (not in the list)', 'North'])
+    expect(screen.getByRole('combobox', { name: 'Holder' })).toHaveValue('gone')
+  })
+
   it('shows the entry’s name on the record, falling back to the key', () => {
     const { unmount } = render(<FieldValue control={control} value="south" candidates={[]} />)
     expect(screen.getByText('South')).toBeInTheDocument()
@@ -74,5 +88,23 @@ describe('a single contracting entity field (VEL-608)', () => {
 
     render(<FieldValue control={control} value="gone" candidates={[]} />)
     expect(screen.getByText('gone')).toBeInTheDocument()
+  })
+})
+
+describe('a list of contracting entities, after the form opened (ADR-0025)', () => {
+  const listControl: FieldControl = { key: 'parties', label: 'Parties', description: null, required: false, kind: 'contractingEntities', entities }
+
+  it('offers an archived or unknown key that a newer version holds, ticked', () => {
+    const input = (keys: readonly string[]) => <FieldInput control={listControl} value={keys} problems={{}} candidates={[]} onChange={() => undefined} />
+    const { rerender } = render(input(['north']))
+    const boxes = () =>
+      within(screen.getByRole('group', { name: 'Parties (optional)' }))
+        .getAllByRole('checkbox')
+        .map((box) => `${box.parentElement?.textContent ?? ''}${(box as HTMLInputElement).checked ? ' ticked' : ''}`)
+
+    expect(boxes()).toEqual(['North ticked'])
+
+    rerender(input(['north', 'east', 'gone']))
+    expect(boxes()).toEqual(['North ticked', 'East (archived) ticked', 'gone (not in the list) ticked'])
   })
 })

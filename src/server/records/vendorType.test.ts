@@ -6,7 +6,7 @@ import { CONTRACTING_ENTITY_PICKER_KEYWORD, PERSON_PICKER_KEYWORD } from './fiel
 import { checkFields, envelopeRefusal } from './recordRules.ts'
 import { describeRecordType } from './recordTypes.ts'
 import { RECORD_TYPES } from './registry.ts'
-import { holdsCardNumber, VENDOR_TYPE } from './vendorType.ts'
+import { VENDOR_TYPE } from './vendorType.ts'
 
 /** The smallest vendor the type accepts. */
 const minimal = { contractingEntities: ['acme'], renewalDate: '2027-07-01' } as const
@@ -18,28 +18,7 @@ function issuesOf(fields: unknown): readonly string[] | 'valid' | 'too_large' {
 }
 
 describe('a payment method', () => {
-  it('refuses a card number, written with spaces, dashes or neither, and keeps text that only mentions a card', () => {
-    for (const text of [
-      '4111111111111111',
-      '4111 1111 1111 1111',
-      '4111-1111-1111-1111',
-      'Amex 3782 822463 10005',
-      'Visa 4222222222222 expires soon',
-      '4111.1111.1111.1111',
-      '4111  1111  1111  1111',
-      '4111_1111/1111 - 1111',
-      '４１１１ １１１１ １１１１ １１１１',
-    ]) {
-      expect(holdsCardNumber(text), text).toBe(true)
-    }
-
-    for (const text of ['Corporate card', 'Invoice, 30 days', 'Card ending 1234', 'Direct debit from account ending 987654', 'PO 2026-11-30', '123 456 789 012']) {
-      expect(holdsCardNumber(text), text).toBe(false)
-    }
-
-    // Accepted: two dates written together read as one long number, and are refused.
-    expect(holdsCardNumber('2026-11-30 2027-01-01')).toBe(true)
-
+  it('refuses a card number (the rule is tested in contractTerms.test.ts)', () => {
     const checked = checkFields(VENDOR_TYPE, { ...minimal, paymentMethod: '5555-5555-5555-4444' })
     expect(checked).toMatchObject({ kind: 'invalid', issues: [{ path: 'fields.paymentMethod', message: 'Name how we pay, not the card number' }] })
   })

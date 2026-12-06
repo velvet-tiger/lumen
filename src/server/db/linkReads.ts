@@ -120,21 +120,22 @@ export async function countLinksForPlatformAdmin(db: DatabaseExecutor, recordId:
 }
 
 /**
- * How many links of `kind` go from `seen` to records of `targetType`, in any
- * workspace, archived and restricted far ends included (VEL-608). The link
- * service reads it for a link a type allows only once. Gives back no content.
+ * The targets of the links of `kind` from `seen` to records of `targetType`,
+ * in any workspace, archived far ends and far ends hidden from the caller
+ * included (VEL-608). The link service reads them for a link a type allows
+ * only once. Gives back ids only, which the caller compares and never shows.
  */
-export async function countLinksFromOfKind(
+export async function listLinkTargetsFromOfKind(
   db: DatabaseExecutor,
   scope: WorkspaceScope,
   seen: VisibleRecord,
   link: { readonly kind: string; readonly targetType: string },
-): Promise<number> {
-  const [row] = await db
-    .select({ links: count() })
+): Promise<readonly string[]> {
+  const rows = await db
+    .select({ targetId: recordLink.targetId })
     .from(recordLink)
     .innerJoin(record, eq(record.id, recordLink.targetId))
     .where(and(linksTouching(scope, seen), eq(recordLink.sourceId, seen.id), eq(recordLink.kind, link.kind), eq(record.type, link.targetType)))
 
-  return row?.links ?? 0
+  return rows.map((row) => row.targetId)
 }

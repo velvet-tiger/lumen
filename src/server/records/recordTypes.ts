@@ -574,6 +574,24 @@ function checkDefinition(definition: RecordTypeDefinition, providers: readonly E
 }
 
 /**
+ * Refuses a link a type allows only once (`single`) to a type with
+ * editor-only statuses. The link service counts every link of the kind,
+ * hidden far ends included, so a refusal there could tell a viewer that a
+ * record hidden from them exists (ADR-0011).
+ */
+function checkSingleLinkTargets(definitions: readonly RecordTypeDefinition[], byName: ReadonlyMap<string, RecordTypeDefinition>): void {
+  for (const definition of definitions) {
+    for (const link of definition.links) {
+      if (link.single === true && (byName.get(link.targetType)?.editorOnlyStatuses ?? []).length > 0) {
+        throw new InvalidRecordTypeError(
+          `Record type "${definition.name}": the link "${link.kind}" to "${link.targetType}" is single, but "${link.targetType}" has statuses only editors see`,
+        )
+      }
+    }
+  }
+}
+
+/**
  * Builds a registry from definitions, checking each one against the
  * external reference providers given. Throws for a malformed definition or a
  * repeated name, so a bad type fails at start-up, not on the first write.
@@ -593,6 +611,8 @@ export function createRecordTypeRegistry(
 
     byName.set(definition.name, definition)
   }
+
+  checkSingleLinkTargets(definitions, byName)
 
   return { types: [...definitions], find: (name) => byName.get(name) ?? null, providers: [...providers] }
 }

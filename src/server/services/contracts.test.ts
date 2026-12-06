@@ -204,6 +204,49 @@ describe('contracts with the production types (VEL-608)', () => {
     expect(okValue(await links().create(w.editor, w.workspace.slug, plan.id, { targetId: second.id, kind: 'for' }))).toMatchObject({ far: { id: second.id } })
   })
 
+  it('answers link_exists for the same link made again, and archived for an archived contract, before the limit', async () => {
+    const w = await world('contract-single-order')
+    const hosting = await vendor(w, 'Hosting')
+    const other = await vendor(w, 'Other')
+    const plan = okValue(await records().create(w.editor, w.workspace.slug, contract(w, 'Plan')))
+
+    okValue(await links().create(w.editor, w.workspace.slug, plan.id, { targetId: hosting.id, kind: 'for' }))
+    expect(refusalOf(await links().create(w.editor, w.workspace.slug, plan.id, { targetId: hosting.id, kind: 'for' }))).toBe('link_exists')
+
+    okValue(await records().archive(w.editor, w.workspace.slug, plan.id, { expectedRevision: plan.revision }))
+    expect(refusalOf(await links().create(w.editor, w.workspace.slug, plan.id, { targetId: other.id, kind: 'for' }))).toBe('archived')
+  })
+
+  it('counts a "For" link whose Vendor is in a workspace the caller cannot reach, and shows that Vendor as restricted', async () => {
+    const w = await world('contract-single-scope')
+    const elsewhere = await createTestWorkspace(database.db, 'contract-single-scope-elsewhere')
+    const elsewhereOwner = await member(elsewhere, 'contract-single-scope-elsewhere-owner', 'owner')
+    // An editor here who can also see the other workspace makes the first link.
+    const cross = await member(w.workspace, 'contract-single-scope-cross', 'editor')
+    await addMembership(database.db, elsewhere.id, cross.actor.account.id, 'viewer')
+
+    const remote = okValue(
+      await records().create(elsewhereOwner, elsewhere.slug, {
+        type: 'vendor',
+        title: 'Remote vendor',
+        status: 'active',
+        ownerId: w.person.id,
+        body: '',
+        fields: { contractingEntities: [TEST_CONTRACTING_ENTITY], renewalDate: '2027-07-01' },
+        classification: 'internal',
+      }),
+    )
+    const local = await vendor(w, 'Local vendor')
+    const plan = okValue(await records().create(w.editor, w.workspace.slug, contract(w, 'Plan')))
+
+    okValue(await links().create(cross, w.workspace.slug, plan.id, { targetId: remote.id, kind: 'for' }))
+
+    // The editor here cannot see the remote Vendor, and still cannot add a second "For" link.
+    expect(refusalOf(await links().create(w.editor, w.workspace.slug, plan.id, { targetId: local.id, kind: 'for' }))).toBe('link_limit_reached')
+    const onPlan = okValue(await links().listForRecord(w.editor, w.workspace.slug, plan.id))
+    expect(onPlan.outgoing.filter((outgoing) => !outgoing.derived)).toMatchObject([{ kind: 'for', far: { restricted: true } }])
+  })
+
   it('lets exactly one of two "For" links to different Vendors through when they are made at once', async () => {
     const w = await world('contract-single-race')
     const first = await vendor(w, 'First vendor')

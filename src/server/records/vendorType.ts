@@ -45,8 +45,6 @@ const ADDRESS_MAX_CHARACTERS = 2_000
 const DATA_LOCATIONS_MAX = 50
 const CERTIFICATIONS_MAX = 20
 const SUB_PROCESSORS_MAX = 100
-// The contract terms are shared with the Contract type (VEL-608). Kept importable from here for existing readers.
-export { BILLING_FREQUENCIES, holdsCardNumber } from './contractTerms.ts'
 
 const addressSchema = webAddressSchema(ADDRESS_MAX_CHARACTERS)
 
