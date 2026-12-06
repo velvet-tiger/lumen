@@ -1,4 +1,5 @@
 import { KELPIE_PROVIDER_NAME } from '../../server/externalRefs/kelpieProvider.ts'
+import { CONTRACT_TYPE } from '../../server/records/contractType.ts'
 import { CONTROL_TYPE } from '../../server/records/controlType.ts'
 import { EVIDENCE_TYPE } from '../../server/records/evidenceType.ts'
 import { FRAMEWORK_TYPE } from '../../server/records/frameworkType.ts'
@@ -34,6 +35,7 @@ export const instanceRecordTypes: readonly RecordTypeDefinition[] = [
   },
   PERSON_TYPE,
   { ...VENDOR_TYPE, externalRefs: [{ provider: KELPIE_PROVIDER_NAME, objectType: 'company', label: 'Kelpie company', limit: 1 }] },
+  CONTRACT_TYPE,
   SYSTEM_TYPE,
   PAGE_TYPE,
   FRAMEWORK_TYPE,

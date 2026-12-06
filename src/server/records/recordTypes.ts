@@ -47,6 +47,12 @@ export interface RecordLinkDefinition {
   readonly label: string
   /** What the target record shows, such as "People on it". */
   readonly inverseLabel: string
+  /**
+   * True: a record makes at most one link of this kind to a record of the
+   * target type, such as a Contract "For" one Vendor (VEL-608). The link
+   * service refuses a second as `link_limit_reached`. Left out: no limit.
+   */
+  readonly single?: boolean
 }
 
 /**
@@ -310,33 +316,37 @@ function keywordPaths(node: unknown, path: string, keyword: string): readonly st
   return Object.entries(node).flatMap(([key, child]) => (key === keyword ? [path] : keywordPaths(child, path === '' ? key : `${path}.${key}`, keyword)))
 }
 
-/** A top-level list field that holds contracting entity keys (ADR-0025). */
+/**
+ * A top-level field that holds contracting entity keys (ADR-0025): a list of
+ * them, or one key (VEL-608).
+ */
 export interface ContractingEntityField {
   readonly key: string
+  /** True for a list of keys, false for a single key. */
+  readonly list: boolean
 }
 
 /**
- * The top-level list fields whose text items a fields schema marks as
- * holding contracting entity keys. A hint anywhere else, a single text
- * field included, is left out; the registry refuses it. Pure.
+ * The top-level fields a fields schema marks as holding contracting entity
+ * keys: a list field whose text items carry the hint, or a text field that
+ * carries it itself. A hint anywhere else is left out; the registry refuses
+ * it. Pure.
  */
 export function contractingEntityFieldsOf(schema: z.core.JSONSchema.BaseSchema): readonly ContractingEntityField[] {
   const fields = topLevelFields(schema)
 
   return keywordPaths(schema, '', CONTRACTING_ENTITY_PICKER_KEYWORD).flatMap((path): ContractingEntityField[] => {
-    const key = /^properties\.([^.]+)\.items$/u.exec(path)?.[1]
+    const listKey = /^properties\.([^.]+)\.items$/u.exec(path)?.[1]
 
-    if (key === undefined) {
-      return []
+    if (listKey !== undefined) {
+      const field = fields.get(listKey)
+
+      return field?.type === 'array' && textItemsSchema.safeParse(field.items).success ? [{ key: listKey, list: true }] : []
     }
 
-    const field = fields.get(key)
+    const singleKey = /^properties\.([^.]+)$/u.exec(path)?.[1]
 
-    if (field?.type !== 'array' || !textItemsSchema.safeParse(field.items).success) {
-      return []
-    }
-
-    return [{ key }]
+    return singleKey !== undefined && fields.get(singleKey)?.type === 'string' ? [{ key: singleKey, list: false }] : []
   })
 }
 
@@ -358,15 +368,15 @@ const contractingEntityFieldsByType = new WeakMap<RecordTypeDefinition, readonly
 
 /**
  * Refuses the contracting entity hint anywhere but on the text items of a
- * top-level list field. The service checks only those, and the generic form
- * shows only those, so a hint anywhere else would name an entry nothing
- * checks or shows.
+ * top-level list field or on a top-level text field. The service checks only
+ * those, and the generic form shows only those, so a hint anywhere else would
+ * name an entry nothing checks or shows.
  */
 function checkContractingEntityPickers(schema: z.core.JSONSchema.BaseSchema, problem: (message: string) => InvalidRecordTypeError): void {
   const paths = keywordPaths(schema, '', CONTRACTING_ENTITY_PICKER_KEYWORD)
 
   if (paths.length !== contractingEntityFieldsOf(schema).length) {
-    throw problem(`a contracting entity picker must be on the text items of a top-level list field: found at ${paths.join(', ')}`)
+    throw problem(`a contracting entity picker must be on the text items of a top-level list field, or on a top-level text field: found at ${paths.join(', ')}`)
   }
 }
 
@@ -564,6 +574,24 @@ function checkDefinition(definition: RecordTypeDefinition, providers: readonly E
 }
 
 /**
+ * Refuses a link a type allows only once (`single`) to a type with
+ * editor-only statuses. The link service counts every link of the kind,
+ * hidden far ends included, so a refusal there could tell a viewer that a
+ * record hidden from them exists (ADR-0011).
+ */
+function checkSingleLinkTargets(definitions: readonly RecordTypeDefinition[], byName: ReadonlyMap<string, RecordTypeDefinition>): void {
+  for (const definition of definitions) {
+    for (const link of definition.links) {
+      if (link.single === true && (byName.get(link.targetType)?.editorOnlyStatuses ?? []).length > 0) {
+        throw new InvalidRecordTypeError(
+          `Record type "${definition.name}": the link "${link.kind}" to "${link.targetType}" is single, but "${link.targetType}" has statuses only editors see`,
+        )
+      }
+    }
+  }
+}
+
+/**
  * Builds a registry from definitions, checking each one against the
  * external reference providers given. Throws for a malformed definition or a
  * repeated name, so a bad type fails at start-up, not on the first write.
@@ -583,6 +611,8 @@ export function createRecordTypeRegistry(
 
     byName.set(definition.name, definition)
   }
+
+  checkSingleLinkTargets(definitions, byName)
 
   return { types: [...definitions], find: (name) => byName.get(name) ?? null, providers: [...providers] }
 }

@@ -107,6 +107,35 @@ describe('a list of contracting entities (ADR-0025)', () => {
   })
 })
 
+describe('a single contracting entity (VEL-608)', () => {
+  const entitySchema = {
+    type: 'object',
+    properties: {
+      holder: { type: 'string', title: 'Holder', pattern: '^[a-z0-9]+$', 'x-lumen-contracting-entity': true },
+      backup: { type: 'string', 'x-lumen-contracting-entity': true },
+    },
+    required: ['holder'],
+  }
+  const entities = [{ key: 'north', name: 'North', archived: false }]
+
+  it('gives a text field that carries the marker its own control, empty until the list is read', () => {
+    const controls = fieldControls(entitySchema)
+
+    expect(controls[0]).toEqual({ key: 'holder', label: 'Holder', description: null, required: true, kind: 'contractingEntity', entities: [] })
+    expect(controls[1]).toMatchObject({ key: 'backup', required: false, kind: 'contractingEntity' })
+    expect(needsContractingEntities(controls)).toBe(true)
+    expect(withContractingEntities(controls, entities)[0]).toMatchObject({ kind: 'contractingEntity', entities })
+  })
+
+  it('round-trips the key, leaves an empty optional one out, and sends an empty required one so the server names it', () => {
+    const controls = fieldControls(entitySchema)
+
+    expect(valuesFromFields(controls, { holder: 'north', backup: ['south'] })).toEqual({ holder: 'north', backup: '' })
+    expect(fieldsFromValues(controls, { holder: 'north', backup: 'south' })).toEqual({ holder: 'north', backup: 'south' })
+    expect(fieldsFromValues(controls, { holder: '', backup: '' })).toEqual({ holder: '' })
+  })
+})
+
 describe('controls from a type’s JSON Schema', () => {
   it('gives each kind of field its control, in the order declared, with labels from titles or names', () => {
     const controls = fieldControls(schema)

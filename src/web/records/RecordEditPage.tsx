@@ -285,6 +285,10 @@ function controlValueText(control: FieldControl, value: ControlValue | undefined
     return value ? 'Yes' : 'No'
   }
 
+  if (control.kind === 'contractingEntity' && typeof value === 'string') {
+    return contractingEntityName(control.entities, value)
+  }
+
   if (typeof value === 'string') {
     return value
   }

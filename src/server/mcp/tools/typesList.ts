@@ -31,7 +31,7 @@ export function typesListTool(registry: RecordTypeRegistry): McpTool {
             // The description is in the tool's own description, so the answer leaves it out.
             name: type.name,
             statuses: type.statuses,
-            links: type.links.map((link) => ({ kind: link.kind, to: link.targetType, label: link.label })),
+            links: type.links.map((link) => ({ kind: link.kind, to: link.targetType, label: link.label, ...(link.single === true ? { single: true } : {}) })),
           })),
         },
       }),

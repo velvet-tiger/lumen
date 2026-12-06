@@ -448,6 +448,32 @@ describe('record_update and record_archive (VEL-545)', () => {
 })
 
 describe('link_create and link_delete (VEL-545)', () => {
+  it('refuses a second "For" link from a contract with words that say how to fix it (VEL-608)', async () => {
+    const w = await world('mcpwrite-single-link')
+    const first = createAnswerSchema.parse(await answer(w.app, w.editorKey.secret, 'record_create', vendorArgs(w, 'First Supplier')))
+    const second = createAnswerSchema.parse(await answer(w.app, w.editorKey.secret, 'record_create', vendorArgs(w, 'Second Supplier')))
+    const contract = createAnswerSchema.parse(
+      await answer(w.app, w.editorKey.secret, 'record_create', {
+        workspace_id: w.home.id,
+        type: 'contract',
+        title: 'Supply agreement',
+        status: 'active',
+        owner_id: w.owner.id,
+        fields: { contractingEntity: TEST_CONTRACTING_ENTITY, renewalDate: '2027-07-01' },
+        change_summary: 'Add the supply agreement',
+        sources: [...SOURCES],
+        idempotency_key: randomUUID(),
+      }),
+    )
+    const provenance = { change_summary: 'The agreement is with this supplier', sources: ['https://example.com/contracts/supply'] }
+    const link = (targetId: string) => ({ workspace_id: w.home.id, record_id: contract.id, target_id: targetId, kind: 'for', ...provenance })
+
+    linkAnswerSchema.parse(await answer(w.app, w.editorKey.secret, 'link_create', link(first.id)))
+    expect(await refusal(w.app, w.editorKey.secret, 'link_create', link(second.id))).toBe(
+      'link_limit_reached: The source record’s type allows one link of that kind to that type, and the record already has one. record_get lists its links; link_delete removes one first.',
+    )
+  })
+
   it('links a system to its vendor and removes the link, each with a change row', async () => {
     const w = await world('mcpwrite-links')
     const vendor = createAnswerSchema.parse(await answer(w.app, w.editorKey.secret, 'record_create', vendorArgs(w, 'Acme Hosting')))

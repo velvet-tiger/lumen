@@ -64,6 +64,7 @@ export const LINK_REFUSAL_STATUSES = {
   invalid_input: 400,
   unknown_link_kind: 422,
   link_exists: 409,
+  link_limit_reached: 409,
   self_link: 422,
   archived: 409,
   provenance_required: 422,

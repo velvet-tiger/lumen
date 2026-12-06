@@ -45,6 +45,7 @@ const REFUSAL_WORDS: Readonly<Partial<Record<ServiceRefusal, string>>> = {
   unknown_type: 'That is not a record type. types_list lists them.',
   unknown_link_kind: 'The source record’s type declares no link of that kind to the target’s type. type_describe lists each type’s links.',
   link_exists: 'These two records are already linked with that kind.',
+  link_limit_reached: 'The source record’s type allows one link of that kind to that type, and the record already has one. record_get lists its links; link_delete removes one first.',
   self_link: 'A record cannot link to itself.',
   invalid_owner: `The owner must be the id of a current Person in ${serverInstance.personDirectory.name}. records_list with type person finds them, in a workspace where they can be read.`,
   owner_required: `This type needs an owner_id: the id of a current Person in ${serverInstance.personDirectory.name}.`,

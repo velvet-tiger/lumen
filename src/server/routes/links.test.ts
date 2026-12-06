@@ -11,7 +11,10 @@ import { createTestApp, noRateLimits, testAuthConfig } from '../testing/auth.ts'
 import { connectTestDatabase } from '../testing/database.ts'
 import type { TestDatabase } from '../testing/database.ts'
 import { silentLogger } from '../testing/logger.ts'
-import { steppingClock, testRecordTypes } from '../testing/records.ts'
+import { KELPIE_PROVIDER_DECLARATION } from '../externalRefs/kelpieProvider.ts'
+import { createRecordTypeRegistry } from '../records/recordTypes.ts'
+import type { RecordTypeRegistry } from '../records/recordTypes.ts'
+import { steppingClock, TEST_EVENT_TYPE, TEST_NOTE_TYPE, TEST_PERSON_TYPE, testRecordTypes } from '../testing/records.ts'
 import { addMembership, as, createTestWorkspace, ensureDirectoryWorkspace, signInPerson } from '../testing/workspaces.ts'
 import type { SignedInPerson, TestWorkspace } from '../testing/workspaces.ts'
 import { LINK_REQUEST_MAX_BYTES } from './links.ts'
@@ -93,8 +96,8 @@ async function createRecord(app: Hono, person: SignedInPerson, slug: string, bod
   return createdRecordSchema.parse(await response.json()).record.id
 }
 
-async function world(label: string, linkClock: () => Date = () => new Date()): Promise<World> {
-  const app = createTestApp(database.db, silentLogger, testAuthConfig, testRecordTypes, noRateLimits, linkClock)
+async function world(label: string, linkClock: () => Date = () => new Date(), registry: RecordTypeRegistry = testRecordTypes): Promise<World> {
+  const app = createTestApp(database.db, silentLogger, testAuthConfig, registry, noRateLimits, linkClock)
   // One at a time: each sign-in stubs Google's token endpoint with its own claims.
   const editor = await signInPerson(database.db, app, `${label}-editor`)
   const viewer = await signInPerson(database.db, app, `${label}-viewer`)
@@ -253,6 +256,34 @@ describe('link refusals', () => {
 
     const unreachable = await w.app.request(linksPath(w.other.slug, w.noteB), as(w.editor))
     await expectRefusal(unreachable, 404, 'not_found')
+  })
+
+  it('answers 409 link_limit_reached for a second link of a kind the type allows once (VEL-608)', async () => {
+    // The test note with one more link kind, which a note makes once.
+    const registry = createRecordTypeRegistry(
+      [
+        { ...TEST_NOTE_TYPE, links: [...TEST_NOTE_TYPE.links, { kind: 'follows', targetType: 'test_note', label: 'Follows', inverseLabel: 'Followed by', single: true }] },
+        TEST_PERSON_TYPE,
+        TEST_EVENT_TYPE,
+      ],
+      [KELPIE_PROVIDER_DECLARATION],
+    )
+    const w = await world('link-single', () => new Date(), registry)
+    const third = await createRecord(w.app, w.editor, w.workspace.slug, {
+      type: 'test_note',
+      title: 'Third A',
+      status: 'draft',
+      ownerId: w.personId,
+      body: '',
+      fields: { topic: 'backups' },
+      classification: 'internal',
+    })
+    const post = (targetId: string) => w.app.request(linksPath(w.workspace.slug, w.noteA), as(w.editor, { method: 'POST', body: { targetId, kind: 'follows' } }))
+
+    expect((await post(w.secondA)).status).toBe(201)
+    const refused = await post(third)
+    expect(refused.status).toBe(409)
+    expect(await refused.json()).toMatchObject({ error: 'link_limit_reached' })
   })
 
   it('refuses a body far larger than any link with 413', async () => {

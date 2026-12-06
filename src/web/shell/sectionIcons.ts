@@ -2,6 +2,7 @@ import {
   BookOpenIcon,
   BoxesIcon,
   FileCheckIcon,
+  FileTextIcon,
   FolderKanbanIcon,
   ListChecksIcon,
   ScaleIcon,
@@ -32,4 +33,5 @@ export const SECTION_ICONS: Readonly<Record<SectionIconName, LucideIcon>> = {
   'list-checks': ListChecksIcon,
   'shield-check': ShieldCheckIcon,
   'file-check': FileCheckIcon,
+  'file-text': FileTextIcon,
 }

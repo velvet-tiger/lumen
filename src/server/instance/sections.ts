@@ -30,6 +30,7 @@ export const SECTION_ICON_NAMES = [
   'list-checks',
   'shield-check',
   'file-check',
+  'file-text',
 ] as const
 
 export type SectionIconName = (typeof SECTION_ICON_NAMES)[number]

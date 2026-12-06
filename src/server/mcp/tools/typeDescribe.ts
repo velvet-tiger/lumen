@@ -56,7 +56,7 @@ export function typeDescribeTool(registry: RecordTypeRegistry): McpTool {
     name: TYPE_DESCRIBE_TOOL,
     scope: 'global',
     title: 'Describe a record type',
-    description: `Describes one record type (${typeNames(registry)}): its fields as JSON Schema, statuses, which statuses a list hides and which only editors see, owner and classification rules, the links it makes and receives, and the sorts its list takes. A field marked ${PERSON_PICKER_KEYWORD} holds a Person's record id. A list item marked ${CONTRACTING_ENTITY_PICKER_KEYWORD} holds a key from contracting_entities_list. Next: records_list to find records of the type.`,
+    description: `Describes one record type (${typeNames(registry)}): its fields as JSON Schema, statuses, which statuses a list hides and which only editors see, owner and classification rules, the links it makes (a link marked single is made at most once) and receives, and the sorts its list takes. A field marked ${PERSON_PICKER_KEYWORD} holds a Person's record id. A field or list item marked ${CONTRACTING_ENTITY_PICKER_KEYWORD} holds a key from contracting_entities_list. Next: records_list to find records of the type.`,
     inputShape: { type: recordTypeArgument(registry).describe('The record type. types_list says what each is for.') },
     readOnly: true,
     run: (_context, args) => {
@@ -84,7 +84,7 @@ export function typeDescribeTool(registry: RecordTypeRegistry): McpTool {
           sorts: [...RECORD_SORTS, ...described.sortableDateFields.map(fieldSort)],
           default_sort: described.defaultSort,
           list_columns: described.listColumns,
-          links: described.links.map((link) => ({ kind: link.kind, to: link.targetType, label: link.label })),
+          links: described.links.map((link) => ({ kind: link.kind, to: link.targetType, label: link.label, ...(link.single === true ? { single: true } : {}) })),
           linked_from: linkedFrom(registry, described.name),
           fields: withoutNoise(described.fieldsSchema),
         },

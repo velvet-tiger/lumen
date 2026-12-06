@@ -115,6 +115,10 @@ export function FieldValue({
     return keys.length === 0 ? EMPTY : <span>{keys.map((key) => contractingEntityName(control.entities, key)).join(', ')}</span>
   }
 
+  if (control.kind === 'contractingEntity') {
+    return typeof value === 'string' && value !== '' ? <span>{contractingEntityName(control.entities, value)}</span> : EMPTY
+  }
+
   if (control.kind === 'list') {
     const items = Array.isArray(value) ? value.filter((item: unknown): item is string => typeof item === 'string') : []
 

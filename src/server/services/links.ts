@@ -8,9 +8,9 @@ import { drizzleAuditWriter } from '../db/auditWrites.ts'
 import type { Database, DatabaseExecutor } from '../db/connection.ts'
 import { insertLinkChange } from '../db/linkChangeWrites.ts'
 import { classifyLinkConstraint } from '../db/linkConstraints.ts'
-import { findOwnerEnd, listLinkEnds, listOwnedEnds } from '../db/linkReads.ts'
+import { findOwnerEnd, listLinkTargetsFromOfKind, listLinkEnds, listOwnedEnds } from '../db/linkReads.ts'
 import type { LinkDirection, LinkEndRow, LinkFarEnd, LinkRow } from '../db/linkReads.ts'
-import { deleteLinkFromSource, insertLink, lockLinkEndForShare, lockLinkTargetForShare } from '../db/linkWrites.ts'
+import { deleteLinkFromSource, insertLink, lockLinkEndForShare, lockLinkSourceForNoKeyUpdate, lockLinkTargetForShare } from '../db/linkWrites.ts'
 import { findRecord, findRecordInScope, listRecordSummaries } from '../db/recordReads.ts'
 import type { RecordRow, RecordSummaryRow } from '../db/recordReads.ts'
 import { RECORD_LINK_NOTE_MAX_CHARACTERS } from '../db/schema/index.ts'
@@ -84,6 +84,8 @@ export type LinkRefusal =
   | 'unknown_link_kind'
   /** The same link, with the same kind, already joins the two records. */
   | 'link_exists'
+  /** The source's type allows one link of this kind to the target's type, and the source already makes one (VEL-608). Remove it first. */
+  | 'link_limit_reached'
   /** A record cannot link to itself. */
   | 'self_link'
   /** One end is archived. Restore it first. On a removal, only a target the caller can see is checked. */
@@ -597,6 +599,46 @@ async function endsRefusal(tx: DatabaseExecutor, caller: RecordCaller, prepared:
   return null
 }
 
+/**
+ * For a link the source's type allows only once (`single`), locks the source
+ * record inside the create's transaction, before `endsRefusal` locks it for
+ * share, so two such creates from one source run one after the other. Null
+ * when the lock is taken, or the type sets no limit.
+ */
+async function singleLinkLock(tx: DatabaseExecutor, prepared: PreparedLink): Promise<LinkRefusal | null> {
+  if (prepared.declared.single !== true) {
+    return null
+  }
+
+  const { scope, record } = prepared.reached
+
+  return (await lockLinkSourceForNoKeyUpdate(tx, scope, record.id)) === null ? 'not_found' : null
+}
+
+/**
+ * For a link the source's type allows only once, checks that the source makes
+ * no such link yet. Runs after `singleLinkLock` and `endsRefusal`, so an
+ * archived end answers `archived` first, and the same link made again answers
+ * `link_exists`, as for any repeat. Every far end counts, archived or out of
+ * the caller's sight; the registry keeps a single link off a type with
+ * editor-only statuses, so the refusal never tells a viewer about a record
+ * hidden from them (ADR-0011). Null when the link may be made.
+ */
+async function singleLinkRefusal(tx: DatabaseExecutor, prepared: PreparedLink): Promise<LinkRefusal | null> {
+  if (prepared.declared.single !== true) {
+    return null
+  }
+
+  const { scope, record } = prepared.reached
+  const targets = await listLinkTargetsFromOfKind(tx, scope, record, { kind: prepared.declared.kind, targetType: prepared.declared.targetType })
+
+  if (targets.includes(prepared.target.id)) {
+    return 'link_exists'
+  }
+
+  return targets.length === 0 ? null : 'link_limit_reached'
+}
+
 /** The audit entry for a link: the kind and both ends' ids. Never a title or the note. */
 function auditEntryFor(caller: RecordCaller, action: 'link.created' | 'link.deleted', link: LinkRow) {
   return {
@@ -638,7 +680,11 @@ async function createLink(
   const write = (): Promise<Committed<LinkRow>> =>
     refusingOnConstraint(() =>
       db.transaction(async (tx): Promise<Committed<LinkRow>> => {
-        const denied = (await writeAccessRefusal(tx, caller, reached.record.workspaceId)) ?? (await endsRefusal(tx, caller, prepared.value))
+        const denied =
+          (await writeAccessRefusal(tx, caller, reached.record.workspaceId)) ??
+          (await singleLinkLock(tx, prepared.value)) ??
+          (await endsRefusal(tx, caller, prepared.value)) ??
+          (await singleLinkRefusal(tx, prepared.value))
 
         if (denied !== null) {
           return { kind: 'refused', refusal: denied }

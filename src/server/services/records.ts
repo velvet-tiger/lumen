@@ -66,6 +66,7 @@ import type { Provenance } from '../records/provenance.ts'
 import { bodyMissing, checkFields, defaultReviewDate, envelopeRefusal, RECORD_BODY_MAX_CHARACTERS, recordCheckIssues, toRecordIssues } from '../records/recordRules.ts'
 import type { EnvelopeRefusal, RecordIssue } from '../records/recordRules.ts'
 import { fieldSort, fieldSortKey, isRecordSort } from '../records/recordSorts.ts'
+import { addedContractingEntityKeys } from '../records/contractingEntityKeys.ts'
 import { contractingEntityFields, editorOnlyStatusesOf, PERSON_RECORD_TYPE } from '../records/recordTypes.ts'
 import type { RecordFields, RecordTypeDefinition, RecordTypeRegistry } from '../records/recordTypes.ts'
 import { calendarDate } from '../records/reviewDate.ts'
@@ -863,13 +864,6 @@ async function personFieldIssues(
   return issues
 }
 
-/** The keys a contracting entity field holds, with the path of each under `fields`. Anything that is not text is left out. Pure. */
-function contractingEntityValues(fields: RecordFields | null, key: string): readonly { readonly path: string; readonly value: string }[] {
-  const value = fields?.[key]
-
-  return Array.isArray(value) ? value.flatMap((item, index) => (typeof item === 'string' ? [{ path: `fields.${key}.${index}`, value: item }] : [])) : []
-}
-
 /**
  * Issues with the contracting entity fields of `fields` (ADR-0025): a key
  * new to the field must name a current entry. A key the field already held
@@ -882,11 +876,7 @@ async function contractingEntityFieldIssues(
   fields: RecordFields,
   before: RecordFields | null,
 ): Promise<readonly RecordIssue[]> {
-  const added = contractingEntityFields(definition).flatMap(({ key }) => {
-    const held = new Set(contractingEntityValues(before, key).map((entry) => entry.value))
-
-    return contractingEntityValues(fields, key).filter((entry) => !held.has(entry.value))
-  })
+  const added = addedContractingEntityKeys(contractingEntityFields(definition), fields, before)
 
   if (added.length === 0) {
     return []

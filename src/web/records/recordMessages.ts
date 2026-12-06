@@ -75,6 +75,7 @@ const LINK_MESSAGE_TABLE: Readonly<Record<string, string>> = {
   invalid_input: 'Lumen could not use that link. Choose a kind and a record, and keep the note to 500 characters.',
   unknown_link_kind: 'This kind of record cannot link to that record with that kind of link.',
   link_exists: 'These records are already linked that way.',
+  link_limit_reached: 'This record can have only one link of this kind. Remove the one it has first.',
   self_link: 'A record cannot link to itself.',
   archived: 'One of the two records is archived. Restore it before changing its links.',
   too_large: 'That note is too long. Keep it to 500 characters.',
