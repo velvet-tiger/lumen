@@ -191,7 +191,7 @@ describe("a Person's Kelpie matches", () => {
     await database.db.update(kelpieConnection).set({ kelpieWorkspaceId: null, kelpieWorkspaceName: null }).where(eq(kelpieConnection.workspaceId, s.workspace.id))
     expect(entryFor(okValue(await service.matchesForPerson(s.owner, alex.id)), s.workspace.slug)?.match).toMatchObject({ kind: 'unavailable', reason: 'not_checked' })
 
-    okValue(await testKelpieService(database.db).disconnect(s.owner, s.workspace.slug))
+    okValue(await testKelpieService(database.db, createKelpieClient({ fetch: fakeKelpie().fetch, timeoutMs: 1_000 })).disconnect(s.owner, s.workspace.slug))
     expect(entryFor(okValue(await service.matchesForPerson(s.owner, alex.id)), s.workspace.slug)?.match).toMatchObject({ kind: 'unavailable', reason: 'not_connected' })
     expect(memberCalls(fake)).toBe(0)
   })
@@ -355,7 +355,7 @@ describe('the unmatched list for a workspace owner', () => {
     expect(okValue(await service.unmatched(owner, workspace.slug))).toEqual({ kind: 'not_connected' })
 
     const s = await setup('kelpie-unmatched-removed')
-    okValue(await testKelpieService(database.db).disconnect(s.owner, s.workspace.slug))
+    okValue(await testKelpieService(database.db, createKelpieClient({ fetch: fakeKelpie().fetch, timeoutMs: 1_000 })).disconnect(s.owner, s.workspace.slug))
     expect(okValue(await service.unmatched(s.owner, s.workspace.slug))).toEqual({ kind: 'not_connected' })
   })
 

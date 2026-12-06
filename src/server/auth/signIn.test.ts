@@ -11,7 +11,7 @@ import {
   noCoverage,
   noExternalRefs,
   noSearch,
-  noPlatformAdmins, noHandbook, noAttachments, instanceRail, noTags, noContractingEntities, noKelpie, noKelpieMembers, noRecords, noRecordTypes,
+  noPlatformAdmins, noHandbook, noAttachments, instanceRail, noTags, noContractingEntities, noKelpie, noKelpieMembers, noKelpieWebhooks, noRecords, noRecordTypes,
   noSessionAccess,
   noWorkspaces,
   signInWithGoogle,
@@ -330,7 +330,7 @@ describe('Google sign-in', () => {
         },
         now: () => new Date(),
       }),
-      sessionAccess: noSessionAccess, workspaces: noWorkspaces, audit: noAuditLog, admin: noPlatformAdmins, contractingEntities: noContractingEntities, records: noRecords, recordTypes: noRecordTypes, links: noLinks, coverage: noCoverage, externalRefs: noExternalRefs, search: noSearch, tags: noTags, kelpie: noKelpie, kelpieMembers: noKelpieMembers, handbook: noHandbook, attachments: noAttachments, attachmentMaxBytes: 1, ...instanceRail, apiKeys: noApiKeys, oauthConnections: noOAuthConnections, rateLimits: noRateLimits, publicOrigin: testAuthConfig.url,
+      sessionAccess: noSessionAccess, workspaces: noWorkspaces, audit: noAuditLog, admin: noPlatformAdmins, contractingEntities: noContractingEntities, records: noRecords, recordTypes: noRecordTypes, links: noLinks, coverage: noCoverage, externalRefs: noExternalRefs, search: noSearch, tags: noTags, kelpie: noKelpie, kelpieMembers: noKelpieMembers, kelpieWebhooks: noKelpieWebhooks, handbook: noHandbook, attachments: noAttachments, attachmentMaxBytes: 1, ...instanceRail, apiKeys: noApiKeys, oauthConnections: noOAuthConnections, rateLimits: noRateLimits, publicOrigin: testAuthConfig.url,
       webDirectory: null,
     })
 

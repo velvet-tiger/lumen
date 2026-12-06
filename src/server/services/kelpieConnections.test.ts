@@ -78,8 +78,11 @@ describe('connecting a workspace to Kelpie Cloud', () => {
       kelpieWorkspace: FAKE_KELPIE_WORKSPACE,
       lastError: null,
       lastCheckedAt: expect.any(Date),
+      webhookStatus: 'registered',
+      webhookFailure: null,
     })
-    expect(fake.calls).toHaveLength(4)
+    // The four checked reads, then the webhook list and the registration.
+    expect(fake.calls).toHaveLength(6)
   })
 
   it('never returns the key, and stores it sealed rather than in clear', async () => {
@@ -99,7 +102,7 @@ describe('connecting a workspace to Kelpie Cloud', () => {
 
     const entries = await kelpieAudit(team.workspace.id)
 
-    expect(entries.map((entry) => entry.action)).toEqual(['kelpie_connection.connected'])
+    expect(entries.map((entry) => entry.action)).toEqual(['kelpie_connection.connected', 'kelpie_connection.webhook_registered'])
     expect(entries[0]).toMatchObject({ targetType: 'kelpie_connection', workspaceId: team.workspace.id, surface: 'api', actorKind: 'account', details: {} })
   })
 
@@ -126,7 +129,7 @@ describe('changing a workspace’s Kelpie connection', () => {
 
     expect(view).toMatchObject({ status: 'working', keyLastFour: '5678', kelpieWorkspace: FAKE_KELPIE_WORKSPACE })
 
-    const entries = await kelpieAudit(team.workspace.id)
+    const entries = (await kelpieAudit(team.workspace.id)).filter((entry) => !entry.action.startsWith('kelpie_connection.webhook_'))
     expect(entries.map((entry) => entry.action)).toEqual(['kelpie_connection.connected', 'kelpie_connection.changed'])
     expect(entries[1]?.details).toEqual({ baseUrlChanged: false, keyReplaced: true })
   })
@@ -138,7 +141,7 @@ describe('changing a workspace’s Kelpie connection', () => {
 
     expect(view).toMatchObject({ status: 'working', baseUrl: 'http://localhost:3000', keyLastFour: '1234' })
 
-    const entries = await kelpieAudit(team.workspace.id)
+    const entries = (await kelpieAudit(team.workspace.id)).filter((entry) => !entry.action.startsWith('kelpie_connection.webhook_'))
     expect(entries[1]?.details).toEqual({ baseUrlChanged: true, keyReplaced: false })
   })
 
@@ -158,12 +161,21 @@ describe('changing a workspace’s Kelpie connection', () => {
     await connectWorking(team)
     const view = valueOf(await serviceWith().disconnect(team.owner, team.workspace.slug))
 
-    expect(view).toEqual({ status: 'disconnected', baseUrl: ADDRESS, keyLastFour: null, kelpieWorkspace: null, lastError: null, lastCheckedAt: null })
+    expect(view).toEqual({
+      status: 'disconnected',
+      baseUrl: ADDRESS,
+      keyLastFour: null,
+      kelpieWorkspace: null,
+      lastError: null,
+      lastCheckedAt: null,
+      webhookStatus: 'none',
+      webhookFailure: null,
+    })
     expect((await storedRow(team.workspace.id))?.sealedKey).toBeNull()
 
     valueOf(await serviceWith().disconnect(team.owner, team.workspace.slug))
 
-    const entries = await kelpieAudit(team.workspace.id)
+    const entries = (await kelpieAudit(team.workspace.id)).filter((entry) => !entry.action.startsWith('kelpie_connection.webhook_'))
     expect(entries.map((entry) => entry.action)).toEqual(['kelpie_connection.connected', 'kelpie_connection.removed'])
   })
 })
@@ -219,6 +231,9 @@ describe('testing a saved key', () => {
       search: () => Promise.reject(new Error('This test searches no Kelpie collection')),
       contacts: () => Promise.reject(new Error('This test lists no Kelpie contacts')),
       members: () => Promise.reject(new Error('This test lists no Kelpie members')),
+      listWebhooks: () => Promise.reject(new Error('This test lists no Kelpie webhooks')),
+      createWebhook: () => Promise.reject(new Error('This test registers no Kelpie webhook')),
+      deleteWebhook: () => Promise.reject(new Error('This test deletes no Kelpie webhook')),
     }
     const view = valueOf(await testKelpieService(database.db, replacingKeyMidCheck).test(team.owner, team.workspace.slug))
 

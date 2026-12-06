@@ -1,4 +1,5 @@
-import { and, eq, sql } from 'drizzle-orm'
+import { and, count, eq, sql } from 'drizzle-orm'
+import type { PgUpdateSetSource } from 'drizzle-orm/pg-core'
 
 import type { DatabaseExecutor } from './connection.ts'
 import type { ExternalRefRow } from './externalRefReads.ts'
@@ -52,6 +53,18 @@ export type ExternalRefRefresh =
   /** The provider says the item is gone. The first time sets `gone_at`; a later one keeps it. */
   | { readonly kind: 'gone'; readonly at: Date }
 
+/** The columns a refresh sets. The same for one reference and for every reference to an item. Pure. */
+function refreshChanges(refresh: ExternalRefRefresh): PgUpdateSetSource<typeof externalRef> {
+  if (refresh.kind === 'gone') {
+    // The first time sets `gone_at`; a later one keeps it.
+    return { goneAt: sql`coalesce(${externalRef.goneAt}, ${refresh.at.toISOString()}::timestamptz)` }
+  }
+
+  // The item is there now, so it is no longer gone, even if an earlier refresh found it missing.
+  // The source stays as stored: the provider checked it matches before reading.
+  return { displayName: refresh.displayName, summary: refresh.summary, status: refresh.status, url: refresh.url, refreshedAt: refresh.at, goneAt: null }
+}
+
 /** Applies a refresh to one reference, and gives back the row. Null when the reference is gone from Lumen. */
 export async function refreshExternalRef(
   db: DatabaseExecutor,
@@ -59,25 +72,62 @@ export async function refreshExternalRef(
   target: { readonly workspaceId: string; readonly recordId: string; readonly refId: string },
   refresh: ExternalRefRefresh,
 ): Promise<ExternalRefRow | null> {
-  const where = and(withinScope(scope, externalRef, target.workspaceId), eq(externalRef.recordId, target.recordId), eq(externalRef.id, target.refId))
-
-  if (refresh.kind === 'gone') {
-    const [row] = await db
-      .update(externalRef)
-      .set({ goneAt: sql`coalesce(${externalRef.goneAt}, ${refresh.at.toISOString()}::timestamptz)` })
-      .where(where)
-      .returning()
-
-    return row ?? null
-  }
-
-  // The item is there now, so it is no longer gone, even if an earlier refresh found it missing.
-  // The source stays as stored: the provider checked it matches before reading.
   const [row] = await db
     .update(externalRef)
-    .set({ displayName: refresh.displayName, summary: refresh.summary, status: refresh.status, url: refresh.url, refreshedAt: refresh.at, goneAt: null })
-    .where(where)
+    .set(refreshChanges(refresh))
+    .where(and(withinScope(scope, externalRef, target.workspaceId), eq(externalRef.recordId, target.recordId), eq(externalRef.id, target.refId)))
     .returning()
 
   return row ?? null
+}
+
+/** One outside item, as the references in one workspace name it. */
+export interface ExternalItemInWorkspace {
+  readonly workspaceId: string
+  readonly provider: string
+  readonly objectType: string
+  readonly externalId: string
+  /** Where in the provider the item lives, such as a Kelpie workspace id. Only references with this source change. */
+  readonly source: string
+}
+
+/**
+ * Applies a refresh to every reference in one workspace to one outside item,
+ * and gives back the rows changed (VEL-562). For the webhook refresh job,
+ * which has no caller and so no scope: Kelpie's signed delivery named the
+ * workspace. The workspace id is in the query, so no other workspace's
+ * reference changes, and no record is read.
+ */
+export async function refreshExternalRefsOfItem(db: DatabaseExecutor, item: ExternalItemInWorkspace, refresh: ExternalRefRefresh): Promise<readonly ExternalRefRow[]> {
+  return db
+    .update(externalRef)
+    .set(refreshChanges(refresh))
+    .where(
+      and(
+        eq(externalRef.workspaceId, item.workspaceId),
+        eq(externalRef.provider, item.provider),
+        eq(externalRef.objectType, item.objectType),
+        eq(externalRef.externalId, item.externalId),
+        eq(externalRef.source, item.source),
+      ),
+    )
+    .returning()
+}
+
+/** How many references in one workspace name one outside item. Reads only. For the webhook refresh job, which skips the provider when there are none. */
+export async function countExternalRefsOfItem(db: DatabaseExecutor, item: ExternalItemInWorkspace): Promise<number> {
+  const [row] = await db
+    .select({ total: count() })
+    .from(externalRef)
+    .where(
+      and(
+        eq(externalRef.workspaceId, item.workspaceId),
+        eq(externalRef.provider, item.provider),
+        eq(externalRef.objectType, item.objectType),
+        eq(externalRef.externalId, item.externalId),
+        eq(externalRef.source, item.source),
+      ),
+    )
+
+  return row?.total ?? 0
 }

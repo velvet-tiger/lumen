@@ -33,6 +33,10 @@ import { createSearchService } from './services/search.ts'
 import { postgresSearchIndex } from './search/postgresSearchIndex.ts'
 import { createTagService } from './services/tags.ts'
 import { createKelpieConnectionService } from './services/kelpieConnections.ts'
+import { createKelpieWebhookService } from './services/kelpieWebhooks.ts'
+import { pgBossJobSender } from './jobs/jobSender.ts'
+import { KELPIE_WEBHOOK_REFRESH_JOB, KELPIE_WEBHOOK_REFRESH_QUEUE } from './jobs/kelpieWebhookRefresh.ts'
+import { ensureQueue, JobQueueStartError, startJobQueue } from './jobs/queue.ts'
 import { createKelpieMemberService, createKelpieMembersCache } from './services/kelpieMembers.ts'
 import { createKelpieClient, KELPIE_CHECK_TIMEOUT_MS } from './kelpie/kelpieClient.ts'
 import { createSearchBudget, KELPIE_SEARCHES_PER_CALLER_PER_MINUTE, KELPIE_SEARCHES_PER_MINUTE } from './kelpie/searchBudget.ts'
@@ -46,7 +50,7 @@ import { WebBundleError } from './webBundle.ts'
 const WEB_BUILD_DIRECTORY = fileURLToPath(new URL('../../dist/web', import.meta.url))
 
 /** Entry point for the web service: REST, the health check, and the built UI when there is one. */
-function main(): void {
+async function main(): Promise<void> {
   const config = parseServerConfig(process.env)
   const logger = createLogger(config.logLevel, stdoutSink)
   logger.info('instance loaded', {
@@ -74,6 +78,9 @@ function main(): void {
   const searchBudget = createSearchBudget({ perWindow: KELPIE_SEARCHES_PER_MINUTE, perCallerPerWindow: KELPIE_SEARCHES_PER_CALLER_PER_MINUTE, now: () => performance.timeOrigin + performance.now() })
   // Contacts are held in memory only, and the cache's clock is the same monotonic clock as the search budget.
   const contactsCache = createKelpieContactsCache(() => performance.timeOrigin + performance.now())
+  // The web service only sends jobs: the worker runs maintenance and processes them.
+  const boss = await startJobQueue({ databaseUrl: config.databaseUrl, logger, maintenance: false })
+  await ensureQueue(boss, KELPIE_WEBHOOK_REFRESH_JOB, KELPIE_WEBHOOK_REFRESH_QUEUE)
   const providers = createExternalRefProviderRegistry([createKelpieProvider({ db: connection.db, cipher, client: kelpieClient, logger, searchBudget, contactsCache })])
   const app = createApp({
     logger,
@@ -127,7 +134,9 @@ function main(): void {
       client: kelpieClient,
       logger,
       now,
+      publicOrigin: config.auth.url,
     }),
+    kelpieWebhooks: createKelpieWebhookService({ db: connection.db, cipher, jobs: pgBossJobSender(boss), logger, now }),
     kelpieMembers: createKelpieMemberService({
       db: connection.db,
       registry: RECORD_TYPES,
@@ -155,14 +164,15 @@ function main(): void {
 
   onShutdown(logger, async () => {
     await new Promise<void>((resolve, reject) => server.close((error) => (error ? reject(error) : resolve())))
+    await boss.stop({ graceful: true, close: true })
     await connection.close()
   })
 }
 
 try {
-  main()
+  await main()
 } catch (error: unknown) {
-  if (error instanceof ConfigError || error instanceof WebBundleError) {
+  if (error instanceof ConfigError || error instanceof WebBundleError || error instanceof JobQueueStartError) {
     process.stderr.write(`${error.message}\n`)
     process.exit(1)
   }

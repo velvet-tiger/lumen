@@ -15,6 +15,7 @@ import {
   externalRef,
   idempotencyKey,
   kelpieConnection,
+  kelpieWebhookDelivery,
   oauthConnection,
   oauthConnectionWorkspace,
   pageTree,
@@ -63,6 +64,15 @@ import type { ApiKeyRole, OAuthAccessLevel } from './schema/index.ts'
  * credential's rows. The record a replay answers with is then read through
  * the scope, so a key never shows a record the caller cannot reach.
  *
+ * The Kelpie webhook path (VEL-562, ADR-0028) has no caller: Kelpie signs
+ * each delivery, and the signature is the credential. The route reads one
+ * workspace's Kelpie connection by the workspace id in its path, to check
+ * the signature, and records the delivery's id in that workspace
+ * (`services/kelpieWebhooks.ts`). The refresh job it queues updates the
+ * snapshots of that one workspace's references to one outside item
+ * (`db/externalRefWrites.ts`, `refreshExternalRefsOfItem`). Every one of
+ * these queries names the workspace id. None reads a record.
+ *
  * The attachment orphan sweep (`jobs/attachmentOrphanSweep.ts`, ADR-0023)
  * reads every attachment's storage key, in every workspace, to tell which
  * stored objects no row names. It is a job with no caller, and it reads keys
@@ -99,6 +109,8 @@ export const WORKSPACE_OWNED_TABLES = [
   kelpieConnection,
   // A record's external references (VEL-557, ADR-0026). Read after the record itself, through the scope.
   externalRef,
+  // Kelpie webhook deliveries already accepted (VEL-562, ADR-0028). Written and purged by the webhook path, which has no caller.
+  kelpieWebhookDelivery,
 ] as const
 
 export type WorkspaceOwnedTable = (typeof WORKSPACE_OWNED_TABLES)[number]

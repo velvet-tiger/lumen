@@ -8,7 +8,8 @@ import { z } from 'zod'
  * pipeline stages once each. Those answer 403 when the key lacks
  * `members:read`, `read:objects` or `pipeline_stages:read`. Kelpie's
  * `read:objects` does not include `pipeline_stages:read` (VEL-560).
- * `webhooks:write` is not checked here, because checking it would write. VEL-562 checks it.
+ * `webhooks:write` is not checked here, because checking it would write. The
+ * connection service checks it when it registers Lumen's webhook (VEL-562).
  *
  * The key goes only to the origin the owner saved. Redirects are not followed,
  * so the key never reaches a second host. Every failure becomes a value, so the
@@ -20,6 +21,11 @@ import { z } from 'zod'
  * hold there, for a Vendor's contacts (VEL-559). It also reads one pipeline
  * stage by id, for a reference's stage (VEL-560). It also lists the members
  * of the key's Kelpie workspace, to match them to Lumen Persons (VEL-561).
+ *
+ * It also lists, registers and deletes webhooks (VEL-562, ADR-0028), under
+ * the same rules. Registering is the one write Lumen makes in Kelpie. Its
+ * answer holds the webhook's signing secret, once. The client hands it to the
+ * caller, which seals it, and never logs it.
  */
 
 /**
@@ -40,6 +46,7 @@ export const KELPIE_FAILURES = [
   'unreachable',
   'unexpected_answer',
   'too_many_members',
+  'webhook_refused',
 ] as const
 
 export type KelpieFailure = (typeof KELPIE_FAILURES)[number]
@@ -48,7 +55,7 @@ export const KELPIE_FAILURE_MESSAGES: Record<KelpieFailure, string> = {
   not_checked: 'Lumen has not checked this key yet.',
   key_unreadable: 'The saved key cannot be opened. Connect again with the key.',
   key_refused: 'Kelpie refused the key. Check that it is a workspace key and has not been revoked.',
-  missing_scope: 'The key lacks a scope Lumen needs. It needs members:read, read:objects and pipeline_stages:read.',
+  missing_scope: 'The key lacks a scope Lumen needs. It needs members:read, read:objects and pipeline_stages:read, and webhooks:write to keep references fresh.',
   workspace_not_found: 'Kelpie did not find the workspace the key belongs to.',
   rate_limited: 'Kelpie is limiting this key. Test again in a minute.',
   kelpie_error: 'Kelpie answered with a server error. Test again later.',
@@ -57,6 +64,7 @@ export const KELPIE_FAILURE_MESSAGES: Record<KelpieFailure, string> = {
   unreachable: 'Kelpie could not be reached at that address.',
   unexpected_answer: 'Kelpie answered in a way Lumen does not recognise.',
   too_many_members: 'The Kelpie workspace has more members than Lumen reads in one page, so Lumen cannot match them all.',
+  webhook_refused: 'Kelpie refused to register Lumen’s webhook. The Kelpie workspace may already have as many webhooks as it allows.',
 }
 
 export interface KelpieWorkspace {
@@ -162,6 +170,38 @@ export interface KelpieMember {
 /** What listing a Kelpie workspace's members found. Every failure is a code, more than one page included. */
 export type KelpieMembersRead = { readonly kind: 'found'; readonly members: readonly KelpieMember[] } | { readonly kind: 'failing'; readonly failure: KelpieFailure }
 
+/** The events Lumen's webhook asks for: a change to any record. `form.submitted` is not needed. */
+export const KELPIE_WEBHOOK_EVENTS = ['record.created', 'record.updated', 'record.deleted'] as const
+
+export type KelpieWebhookEvent = (typeof KELPIE_WEBHOOK_EVENTS)[number]
+
+/** A webhook registered in a Kelpie workspace. Only the fields Lumen reads. */
+export interface KelpieWebhook {
+  readonly id: string
+  readonly url: string
+}
+
+/** What listing a Kelpie workspace's webhooks found. Every failure is a code. */
+export type KelpieWebhooksRead = { readonly kind: 'found'; readonly webhooks: readonly KelpieWebhook[] } | { readonly kind: 'failing'; readonly failure: KelpieFailure }
+
+/** A webhook Kelpie just registered, with the signing secret it gives out once. */
+export interface KelpieCreatedWebhook {
+  readonly id: string
+  readonly secret: string
+}
+
+/** What registering a webhook came to. Every failure is a code. */
+export type KelpieWebhookCreate = { readonly kind: 'created'; readonly webhook: KelpieCreatedWebhook } | { readonly kind: 'failing'; readonly failure: KelpieFailure }
+
+/** What deleting a webhook came to. A webhook Kelpie does not have is `not_found`, which leaves the same end state. */
+export type KelpieWebhookDelete = { readonly kind: 'deleted' } | { readonly kind: 'not_found' } | { readonly kind: 'failing'; readonly failure: KelpieFailure }
+
+/** The most webhooks one list page asks for: Kelpie's `?limit=` ceiling. Kelpie allows 20 per workspace. */
+export const KELPIE_WEBHOOKS_PAGE_SIZE = 200
+
+/** The most pages a webhook list reads. More is an answer Lumen does not expect. */
+const KELPIE_WEBHOOK_PAGES_MAX = 5
+
 export interface KelpieClient {
   /** Checks `apiKey` against the Kelpie origin. Returns a value for every answer, including a network fault. */
   check(origin: string, apiKey: string): Promise<KelpieCheck>
@@ -199,6 +239,21 @@ export interface KelpieClient {
    * for every answer.
    */
   members(origin: string, apiKey: string, kelpieWorkspaceId: string): Promise<KelpieMembersRead>
+  /**
+   * Lists the key's Kelpie workspace's webhooks, `GET /v1/webhooks`, every
+   * page, with the same rules as a check. Needs `webhooks:read`, which
+   * `webhooks:write` implies. Returns a value for every answer.
+   */
+  listWebhooks(origin: string, apiKey: string): Promise<KelpieWebhooksRead>
+  /**
+   * Registers a webhook, `POST /v1/webhooks` with `{ url, events }`, with
+   * the same rules as a check. The answer holds the signing secret, which
+   * Kelpie gives out only here. Needs `webhooks:write`. Not idempotent: the
+   * caller deletes any webhook at `url` first. Returns a value for every answer.
+   */
+  createWebhook(origin: string, apiKey: string, webhook: { readonly url: string; readonly events: readonly KelpieWebhookEvent[] }): Promise<KelpieWebhookCreate>
+  /** Deletes one webhook, `DELETE /v1/webhooks/:id`, with the same rules as a check. Needs `webhooks:write`. Returns a value for every answer. */
+  deleteWebhook(origin: string, apiKey: string, id: string): Promise<KelpieWebhookDelete>
 }
 
 export interface KelpieClientOptions {
@@ -252,6 +307,12 @@ const personItemSchema = z.object({ id: z.string().min(1), name: z.string().null
 
 // Only the fields Lumen matches and shows. A member's `user_id` and `joined_at` are not read.
 const memberItemSchema = z.object({ id: z.string().min(1), name: z.string().nullish(), email: z.string().nullish(), role: z.string().nullish() })
+
+// Only the id and the address. A webhook's events, status and secret prefix are not read.
+const webhookItemSchema = z.object({ id: z.string().min(1), url: z.string() })
+
+// The one answer that holds the secret. Only the id and the secret are read.
+const createdWebhookSchema = z.object({ id: z.string().min(1), secret: z.string().min(1) })
 
 // A position links one person to the company, and holds the title they have there.
 const positionItemSchema = z.object({ person_id: z.string().min(1), title: z.string().nullish() })
@@ -311,7 +372,147 @@ export function createKelpieClient(options: KelpieClientOptions): KelpieClient {
     search: (origin, apiKey, collection, query, limit) => search(options, { origin, apiKey, collection, query, limit }),
     contacts: (origin, apiKey, companyId) => contacts(options, { origin, apiKey, companyId }),
     members: (origin, apiKey, kelpieWorkspaceId) => members(options, { origin, apiKey, kelpieWorkspaceId }),
+    listWebhooks: (origin, apiKey) => listWebhooks(options, { origin, apiKey }),
+    createWebhook: (origin, apiKey, webhook) => createWebhook(options, { origin, apiKey, ...webhook }),
+    deleteWebhook: (origin, apiKey, id) => deleteWebhook(options, { origin, apiKey, id }),
   }
+}
+
+/** A 404 on the webhooks collection is not the workspace check's 404, so it is not reported as a missing workspace. */
+function failureForWebhooksStatus(status: number): KelpieFailure | null {
+  return status === 404 ? 'unexpected_answer' : failureForStatus(status)
+}
+
+async function listWebhooks(options: KelpieClientOptions, request: { readonly origin: string; readonly apiKey: string }): Promise<KelpieWebhooksRead> {
+  const webhooks: KelpieWebhook[] = []
+  let cursor: string | null = null
+
+  for (let page = 0; page < KELPIE_WEBHOOK_PAGES_MAX; page += 1) {
+    const query = new URLSearchParams({ limit: String(KELPIE_WEBHOOKS_PAGE_SIZE), ...(cursor === null ? {} : { cursor }) })
+    const read = await webhooksPage(options, `${request.origin}/v1/webhooks?${query.toString()}`, request.apiKey)
+
+    if (read.kind === 'failing') {
+      return read
+    }
+
+    webhooks.push(...read.webhooks)
+
+    if (read.next === null) {
+      return { kind: 'found', webhooks }
+    }
+
+    cursor = read.next
+  }
+
+  // Kelpie allows 20 webhooks a workspace, one page. A list longer than this is not one Lumen understands.
+  return { kind: 'failing', failure: 'unexpected_answer' }
+}
+
+async function webhooksPage(
+  options: KelpieClientOptions,
+  url: string,
+  apiKey: string,
+): Promise<{ readonly kind: 'found'; readonly webhooks: readonly KelpieWebhook[]; readonly next: string | null } | { readonly kind: 'failing'; readonly failure: KelpieFailure }> {
+  const sent = await send(options, url, bearerGet(apiKey))
+
+  if (sent.kind === 'failed') {
+    return { kind: 'failing', failure: sent.failure }
+  }
+
+  const statusFailure = failureForWebhooksStatus(sent.response.status)
+
+  if (statusFailure !== null) {
+    await sent.response.body?.cancel()
+    return { kind: 'failing', failure: statusFailure }
+  }
+
+  const body = await readCappedJson(sent.response, ANSWER_MAX_BYTES)
+
+  if (body.kind === 'failed') {
+    return { kind: 'failing', failure: body.failure }
+  }
+
+  const answer = listAnswerSchema.safeParse(body.value)
+
+  if (!answer.success) {
+    return { kind: 'failing', failure: 'unexpected_answer' }
+  }
+
+  // An item that does not read is dropped. It cannot be one Lumen made, because Lumen reads its own by address.
+  const webhooks = answer.data.data.flatMap((item) => {
+    const webhook = webhookItemSchema.safeParse(item)
+    return webhook.success ? [{ id: webhook.data.id, url: webhook.data.url }] : []
+  })
+
+  return { kind: 'found', webhooks, next: typeof answer.data.next_cursor === 'string' ? answer.data.next_cursor : null }
+}
+
+async function createWebhook(
+  options: KelpieClientOptions,
+  request: { readonly origin: string; readonly apiKey: string; readonly url: string; readonly events: readonly KelpieWebhookEvent[] },
+): Promise<KelpieWebhookCreate> {
+  const sent = await send(options, `${request.origin}/v1/webhooks`, {
+    method: 'POST',
+    headers: { authorization: `Bearer ${request.apiKey}`, 'content-type': 'application/json', accept: 'application/json' },
+    // Kelpie's body is strict: an unknown field is refused, so only these two go.
+    body: JSON.stringify({ url: request.url, events: request.events }),
+  })
+
+  if (sent.kind === 'failed') {
+    return { kind: 'failing', failure: sent.failure }
+  }
+
+  const statusFailure = failureForCreateStatus(sent.response.status)
+
+  if (statusFailure !== null) {
+    await sent.response.body?.cancel()
+    return { kind: 'failing', failure: statusFailure }
+  }
+
+  const body = await readCappedJson(sent.response, ANSWER_MAX_BYTES)
+
+  if (body.kind === 'failed') {
+    return { kind: 'failing', failure: body.failure }
+  }
+
+  const answer = createdWebhookSchema.safeParse(body.value)
+
+  return answer.success ? { kind: 'created', webhook: { id: answer.data.id, secret: answer.data.secret } } : { kind: 'failing', failure: 'unexpected_answer' }
+}
+
+/**
+ * The failure for a registration's answer. Kelpie answers 409 for a workspace
+ * at its webhook limit, and 422 for an address or event it will not take
+ * (Documented and Source). Both are `webhook_refused`.
+ */
+function failureForCreateStatus(status: number): KelpieFailure | null {
+  return status === 409 || status === 422 ? 'webhook_refused' : failureForWebhooksStatus(status)
+}
+
+async function deleteWebhook(options: KelpieClientOptions, request: { readonly origin: string; readonly apiKey: string; readonly id: string }): Promise<KelpieWebhookDelete> {
+  // The id came from Kelpie's own answer. One Lumen cannot put safely in a path is an answer it cannot use.
+  if (!STAGE_ID_PATTERN.test(request.id)) {
+    return { kind: 'failing', failure: 'unexpected_answer' }
+  }
+
+  const sent = await send(options, `${request.origin}/v1/webhooks/${encodeURIComponent(request.id)}`, {
+    method: 'DELETE',
+    headers: { authorization: `Bearer ${request.apiKey}`, accept: 'application/json' },
+  })
+
+  if (sent.kind === 'failed') {
+    return { kind: 'failing', failure: sent.failure }
+  }
+
+  await sent.response.body?.cancel()
+
+  if (sent.response.status === 404) {
+    return { kind: 'not_found' }
+  }
+
+  const statusFailure = failureForStatus(sent.response.status)
+
+  return statusFailure === null ? { kind: 'deleted' } : { kind: 'failing', failure: statusFailure }
 }
 
 async function members(

@@ -9,8 +9,8 @@ import { drizzleAuditWriter } from '../db/auditWrites.ts'
 import type { Database, DatabaseExecutor } from '../db/connection.ts'
 import { externalRefsForRevision, findExternalRef, listExternalRefs } from '../db/externalRefReads.ts'
 import type { ExternalRefRow } from '../db/externalRefReads.ts'
-import { deleteExternalRef, insertExternalRef, refreshExternalRef } from '../db/externalRefWrites.ts'
-import type { NewExternalRefRow } from '../db/externalRefWrites.ts'
+import { countExternalRefsOfItem, deleteExternalRef, insertExternalRef, refreshExternalRef, refreshExternalRefsOfItem } from '../db/externalRefWrites.ts'
+import type { ExternalItemInWorkspace, ExternalRefRefresh, NewExternalRefRow } from '../db/externalRefWrites.ts'
 import { findRecord } from '../db/recordReads.ts'
 import type { RecordRow } from '../db/recordReads.ts'
 import { updateRecordAtRevision } from '../db/recordWrites.ts'
@@ -65,6 +65,13 @@ import { writeRoute } from './writeRoute.ts'
  * or owner on an active record whose type takes that kind of item. Results
  * are never stored, and each says whether the record already points at it.
  * Picking one adds it through `add`, like a paste.
+ *
+ * `refreshItem` (VEL-562, ADR-0028) is the one call with no caller. The
+ * Kelpie webhook refresh job runs it when Kelpie says an item changed. It
+ * fetches the item once and refreshes every reference to it in one
+ * workspace, with the same snapshot rules as `refresh`. Kelpie's signed
+ * delivery named the workspace, so the queries name it, and nothing else is
+ * read. No revision and no audit entry, as for any refresh.
  */
 
 export type ExternalRefRefusal =
@@ -202,6 +209,21 @@ export const EXTERNAL_SEARCH_QUERY_MAX_CHARACTERS = 200
 /** The most results one search gives. A picker shows a short list; a better query finds the rest. */
 export const EXTERNAL_SEARCH_RESULTS_MAX = 10
 
+export type { ExternalItemInWorkspace } from '../db/externalRefWrites.ts'
+
+/** What refreshing every reference to one outside item came to. */
+export type ExternalItemRefreshed =
+  /** The references now hold a new snapshot, or are marked gone. `count` is how many changed. */
+  | { readonly kind: 'refreshed'; readonly result: 'refreshed' | 'gone'; readonly count: number }
+  /** No reference in the workspace names the item, so the provider was not asked. */
+  | { readonly kind: 'no_references' }
+  /** No provider Lumen has knows this kind of item. Nothing was asked. */
+  | { readonly kind: 'not_supported' }
+  /** The workspace has no working connection to the provider. */
+  | { readonly kind: 'not_connected' }
+  /** The provider could not answer. Nothing changed. */
+  | { readonly kind: 'unavailable'; readonly reason: string }
+
 export interface ExternalRefService {
   readonly list: (caller: Caller, workspaceSlug: string, recordId: string) => Promise<ExternalRefOutcome<RecordExternalRefs>>
   readonly add: (caller: Caller, workspaceSlug: string, recordId: string, input: AddExternalRefInput) => Promise<ExternalRefWriteOutcome<ExternalRefChange>>
@@ -215,6 +237,8 @@ export interface ExternalRefService {
   readonly refresh: (caller: Caller, workspaceSlug: string, recordId: string, refId: string) => Promise<ExternalRefOutcome<ExternalRefRefreshed>>
   readonly search: (caller: Caller, workspaceSlug: string, recordId: string, input: SearchExternalRefsInput) => Promise<ExternalRefOutcome<ExternalSearchResults>>
   readonly contacts: (caller: Caller, workspaceSlug: string, recordId: string, refId: string) => Promise<ExternalRefOutcome<ExternalRefContacts>>
+  /** Refreshes every reference in one workspace to one outside item, for the webhook refresh job. No caller: see the module comment. */
+  readonly refreshItem: (item: ExternalItemInWorkspace) => Promise<ExternalItemRefreshed>
 }
 
 export interface ExternalRefServiceDependencies {
@@ -366,6 +390,7 @@ export function createExternalRefService(dependencies: ExternalRefServiceDepende
     refresh: (caller, workspaceSlug, recordId, refId) => refreshRef(dependencies, caller, { workspaceSlug, recordId, refId }),
     search: (caller, workspaceSlug, recordId, input) => searchRefs(dependencies, caller, { workspaceSlug, recordId }, input),
     contacts: (caller, workspaceSlug, recordId, refId) => listContacts(dependencies, caller, { workspaceSlug, recordId, refId }),
+    refreshItem: (item) => refreshItem(dependencies, item),
   }
 }
 
@@ -818,15 +843,7 @@ async function refreshRef(
     return refusalOfFetch(fetched)
   }
 
-  const now = dependencies.now()
-  const refreshed = await refreshExternalRef(
-    dependencies.db,
-    scope,
-    located,
-    fetched.kind === 'found'
-      ? { kind: 'found', displayName: fetched.snapshot.displayName, summary: fetched.snapshot.summary, status: fetched.snapshot.status, url: fetched.snapshot.url, at: now }
-      : { kind: 'gone', at: now },
-  )
+  const refreshed = await refreshExternalRef(dependencies.db, scope, located, refreshOf(fetched, dependencies.now()))
 
   // Removed while the provider answered.
   if (refreshed === null) {
@@ -838,6 +855,48 @@ async function refreshRef(
   dependencies.logger.info('external refs: refreshed', { workspaceId: workspace.id, recordId: row.id, refId: refreshed.id, provider: refreshed.provider, result, by: actorId(caller.actor) })
 
   return ok({ ref: toView(refreshed, declaredFor(dependencies.registry, row), dependencies.providers), result })
+}
+
+/** What a fetch that answered means for a stored snapshot. Pure. */
+function refreshOf(fetched: Extract<Awaited<ReturnType<ExternalRefProvider['fetch']>>, { readonly kind: 'found' | 'not_found' }>, at: Date): ExternalRefRefresh {
+  return fetched.kind === 'found'
+    ? { kind: 'found', displayName: fetched.snapshot.displayName, summary: fetched.snapshot.summary, status: fetched.snapshot.status, url: fetched.snapshot.url, at }
+    : { kind: 'gone', at }
+}
+
+/**
+ * Fetches one outside item once, and refreshes every reference to it in one
+ * workspace. Asks the provider nothing when no reference names the item. The
+ * fetch names the source the references came from, so a connection that now
+ * reaches another source answers `unavailable`, and nothing is marked gone.
+ */
+async function refreshItem(dependencies: ExternalRefServiceDependencies, item: ExternalItemInWorkspace): Promise<ExternalItemRefreshed> {
+  const provider = dependencies.providers.find(item.provider)
+
+  if (provider === null || !provider.objectTypes.some((objectType) => objectType.name === item.objectType)) {
+    return { kind: 'not_supported' }
+  }
+
+  if ((await countExternalRefsOfItem(dependencies.db, item)) === 0) {
+    return { kind: 'no_references' }
+  }
+
+  const fetched = await provider.fetch({ workspaceId: item.workspaceId, objectType: item.objectType, externalId: item.externalId, expectedSource: item.source })
+
+  if (fetched.kind === 'not_connected') {
+    return { kind: 'not_connected' }
+  }
+
+  if (fetched.kind === 'unavailable') {
+    return { kind: 'unavailable', reason: fetched.reason }
+  }
+
+  const rows = await refreshExternalRefsOfItem(dependencies.db, item, refreshOf(fetched, dependencies.now()))
+  const result = fetched.kind === 'found' ? 'refreshed' : 'gone'
+
+  dependencies.logger.info('external refs: item refreshed', { workspaceId: item.workspaceId, provider: item.provider, objectType: item.objectType, result, count: rows.length })
+
+  return { kind: 'refreshed', result, count: rows.length }
 }
 
 /** The refusal for a fetch that could not reach the provider. */

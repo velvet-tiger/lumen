@@ -1,8 +1,8 @@
 import { describe, expect, it } from 'vitest'
 
-import { FAKE_KELPIE_WORKSPACE, fakeKelpie } from '../testing/kelpie.ts'
+import { FAKE_KELPIE_WORKSPACE, FAKE_WEBHOOK_SECRET, fakeKelpie } from '../testing/kelpie.ts'
 import type { FakeKelpieOptions } from '../testing/kelpie.ts'
-import { ANSWER_MAX_BYTES, createKelpieClient, KELPIE_CONTACTS_PAGE_SIZE } from './kelpieClient.ts'
+import { ANSWER_MAX_BYTES, createKelpieClient, KELPIE_CONTACTS_PAGE_SIZE, KELPIE_WEBHOOK_EVENTS } from './kelpieClient.ts'
 import type { KelpieContactsRead, KelpieFailure, KelpieMembersRead } from './kelpieClient.ts'
 
 function foundOf(result: KelpieContactsRead): Extract<KelpieContactsRead, { kind: 'found' }> {
@@ -787,5 +787,96 @@ describe('listing the members of a Kelpie workspace (VEL-561)', () => {
     for (const result of results) {
       expect(JSON.stringify(result)).not.toContain(KEY)
     }
+  })
+})
+
+describe('listing, registering and deleting Kelpie webhooks (VEL-562)', () => {
+  const HOOK_URL = 'https://lumen.example/v1/kelpie/webhooks/ws_1'
+
+  it('lists the webhooks with the key as a bearer token, keeping only the id and address', async () => {
+    const fake = fakeKelpie({ webhooks: [{ id: 'whk_1', url: HOOK_URL }] })
+
+    expect(await createKelpieClient({ fetch: fake.fetch, timeoutMs: 1_000 }).listWebhooks(ORIGIN, KEY)).toEqual({ kind: 'found', webhooks: [{ id: 'whk_1', url: HOOK_URL }] })
+    expect(fake.calls).toEqual([{ method: 'GET', url: `${ORIGIN}/v1/webhooks?limit=200`, authorization: `Bearer ${KEY}` }])
+  })
+
+  it('follows the cursor to the next page', async () => {
+    const urls: string[] = []
+    const pages = [
+      { data: [{ id: 'whk_1', url: HOOK_URL }], next_cursor: 'c2' },
+      { data: [{ id: 'whk_2', url: 'https://example.com/hook' }], next_cursor: null },
+    ]
+    const fetch = (input: string | URL | Request): Promise<Response> => {
+      urls.push(String(input))
+      return Promise.resolve(Response.json(pages[urls.length - 1]))
+    }
+
+    const read = await createKelpieClient({ fetch, timeoutMs: 1_000 }).listWebhooks(ORIGIN, KEY)
+
+    expect(read).toEqual({ kind: 'found', webhooks: [{ id: 'whk_1', url: HOOK_URL }, { id: 'whk_2', url: 'https://example.com/hook' }] })
+    expect(urls[1]).toBe(`${ORIGIN}/v1/webhooks?limit=200&cursor=c2`)
+  })
+
+  it.each<[number, KelpieFailure]>([
+    [401, 'key_refused'],
+    [403, 'missing_scope'],
+    [404, 'unexpected_answer'],
+    [429, 'rate_limited'],
+    [503, 'kelpie_error'],
+  ])('reports a list answered %i as %s', async (status, failure) => {
+    const client = createKelpieClient({ fetch: fakeKelpie({ webhooksStatus: status }).fetch, timeoutMs: 1_000 })
+
+    expect(await client.listWebhooks(ORIGIN, KEY)).toEqual({ kind: 'failing', failure })
+  })
+
+  it('registers a webhook with only the address and events, and returns the secret Kelpie gives once', async () => {
+    const fake = fakeKelpie()
+    const created = await createKelpieClient({ fetch: fake.fetch, timeoutMs: 1_000 }).createWebhook(ORIGIN, KEY, { url: HOOK_URL, events: KELPIE_WEBHOOK_EVENTS })
+
+    expect(created).toEqual({ kind: 'created', webhook: { id: 'whk_fake_1', secret: FAKE_WEBHOOK_SECRET } })
+    expect(fake.webhooks).toEqual([{ id: 'whk_fake_1', url: HOOK_URL, events: [...KELPIE_WEBHOOK_EVENTS] }])
+    expect(fake.calls[0]).toEqual({ method: 'POST', url: `${ORIGIN}/v1/webhooks`, authorization: `Bearer ${KEY}` })
+  })
+
+  it.each<[number, KelpieFailure]>([
+    [403, 'missing_scope'],
+    [409, 'webhook_refused'],
+    [422, 'webhook_refused'],
+    [503, 'kelpie_error'],
+  ])('reports a registration answered %i as %s', async (status, failure) => {
+    const client = createKelpieClient({ fetch: fakeKelpie({ createWebhookStatus: status }).fetch, timeoutMs: 1_000 })
+
+    expect(await client.createWebhook(ORIGIN, KEY, { url: HOOK_URL, events: KELPIE_WEBHOOK_EVENTS })).toEqual({ kind: 'failing', failure })
+  })
+
+  it('refuses a registration answer with no secret', async () => {
+    const fetch = (): Promise<Response> => Promise.resolve(Response.json({ id: 'whk_1', url: HOOK_URL }, { status: 201 }))
+
+    expect(await createKelpieClient({ fetch, timeoutMs: 1_000 }).createWebhook(ORIGIN, KEY, { url: HOOK_URL, events: KELPIE_WEBHOOK_EVENTS })).toEqual({
+      kind: 'failing',
+      failure: 'unexpected_answer',
+    })
+  })
+
+  it('deletes a webhook, and reports one Kelpie does not have as not found', async () => {
+    const fake = fakeKelpie({ webhooks: [{ id: 'whk_1', url: HOOK_URL }] })
+    const client = createKelpieClient({ fetch: fake.fetch, timeoutMs: 1_000 })
+
+    expect(await client.deleteWebhook(ORIGIN, KEY, 'whk_1')).toEqual({ kind: 'deleted' })
+    expect(await client.deleteWebhook(ORIGIN, KEY, 'whk_1')).toEqual({ kind: 'not_found' })
+    expect(fake.calls[0]).toEqual({ method: 'DELETE', url: `${ORIGIN}/v1/webhooks/whk_1`, authorization: `Bearer ${KEY}` })
+  })
+
+  it('never sends a webhook id that is not safe in a path', async () => {
+    const fake = fakeKelpie()
+
+    expect(await createKelpieClient({ fetch: fake.fetch, timeoutMs: 1_000 }).deleteWebhook(ORIGIN, KEY, '../companies')).toEqual({ kind: 'failing', failure: 'unexpected_answer' })
+    expect(fake.calls).toEqual([])
+  })
+
+  it('reports a delete Kelpie refuses', async () => {
+    const client = createKelpieClient({ fetch: fakeKelpie({ deleteWebhookStatus: 403 }).fetch, timeoutMs: 1_000 })
+
+    expect(await client.deleteWebhook(ORIGIN, KEY, 'whk_1')).toEqual({ kind: 'failing', failure: 'missing_scope' })
   })
 })

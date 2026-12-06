@@ -20,6 +20,7 @@ import { externalRefRoutes } from './routes/externalRefs.ts'
 import { handbookRoutes } from './routes/handbook.ts'
 import { healthRoutes } from './routes/health.ts'
 import { kelpieRoutes } from './routes/kelpieConnections.ts'
+import { kelpieWebhookRoutes } from './routes/kelpieWebhooks.ts'
 import { linkRoutes } from './routes/links.ts'
 import { oauthRoutes } from './routes/oauth.ts'
 import { recordRoutes } from './routes/records.ts'
@@ -40,6 +41,7 @@ import type { HandbookService } from './services/handbook.ts'
 import type { DatabaseProbe } from './services/health.ts'
 import type { KelpieConnectionService } from './services/kelpieConnections.ts'
 import type { KelpieMemberService } from './services/kelpieMembers.ts'
+import type { KelpieWebhookService } from './services/kelpieWebhooks.ts'
 import type { LinkService } from './services/links.ts'
 import type { OAuthConnectionService } from './services/oauthConnections.ts'
 import type { PlatformAdminService } from './services/platformAdmin.ts'
@@ -96,6 +98,8 @@ export interface AppDependencies {
   readonly kelpie: KelpieConnectionService
   /** Persons matched to the members of each connected Kelpie workspace, read live (VEL-561). */
   readonly kelpieMembers: KelpieMemberService
+  /** Signed deliveries from Lumen's webhook in Kelpie, which queue reference refreshes (VEL-562, ADR-0028). No session: the signature is the credential. */
+  readonly kelpieWebhooks: KelpieWebhookService
   /** Each workspace's handbook tree. A Page's content changes through `records`. */
   readonly handbook: HandbookService
   /** The instance's rail sections, which `/v1/sections` serves to the UI (VEL-586). */
@@ -190,6 +194,8 @@ export function createApp(dependencies: AppDependencies): Hono {
   app.route('/', coverageRoutes({ ...sessionChecks, coverage: dependencies.coverage, publicOrigin: dependencies.publicOrigin }))
   app.route('/', externalRefRoutes({ ...sessionChecks, externalRefs: dependencies.externalRefs, publicOrigin: dependencies.publicOrigin }))
   app.route('/', tagRoutes({ ...sessionChecks, tags: dependencies.tags, publicOrigin: dependencies.publicOrigin }))
+  // Kelpie's deliveries carry a signature, not a session or key, so this group takes none of the checks the others do.
+  app.route('/', kelpieWebhookRoutes({ kelpieWebhooks: dependencies.kelpieWebhooks }))
   app.route('/', kelpieRoutes({ ...sessionChecks, kelpie: dependencies.kelpie, kelpieMembers: dependencies.kelpieMembers, publicOrigin: dependencies.publicOrigin }))
   app.route('/', handbookRoutes({ ...sessionChecks, handbook: dependencies.handbook, publicOrigin: dependencies.publicOrigin }))
   // MCP takes a bearer token only, never the session cookie (ADR-0016).

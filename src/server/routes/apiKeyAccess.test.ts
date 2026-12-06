@@ -44,6 +44,13 @@ const KEY_ROUTE_PREFIXES = [
   '/v1/contracting-entities',
 ] as const
 
+/**
+ * The paths that take no credential at all, so a key is neither admitted nor
+ * refused with 401. Kelpie's signature is the webhook's only credential
+ * (ADR-0028); with no registered webhook it answers 404.
+ */
+const CREDENTIAL_FREE_PATHS: ReadonlyMap<string, number> = new Map([['/v1/kelpie/webhooks/:workspaceId', 404]])
+
 const MODIFYING_METHODS = ['POST', 'PUT', 'PATCH', 'DELETE'] as const
 
 function reachesKeys(path: string): boolean {
@@ -93,7 +100,11 @@ describe('workspace API keys over HTTP (VEL-542)', () => {
       const headers = bearer(created.value.secret)
       const response = body === undefined ? await app.request(path, { method: route.method, headers }) : await app.request(path, { method: route.method, headers, body })
 
-      if (reachesKeys(route.path)) {
+      const credentialFree = CREDENTIAL_FREE_PATHS.get(route.path)
+
+      if (credentialFree !== undefined) {
+        expect(response.status, `${route.method} ${route.path}`).toBe(credentialFree)
+      } else if (reachesKeys(route.path)) {
         expect(response.status, `${route.method} ${route.path}`).not.toBe(401)
       } else {
         expect(response.status, `${route.method} ${route.path}`).toBe(401)

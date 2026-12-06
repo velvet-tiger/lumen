@@ -1,8 +1,16 @@
 import { ConfigError, parseWorkerConfig } from './config.ts'
+import { createSecretCipher } from './crypto/secretCipher.ts'
 import { connectDatabase } from './db/connection.ts'
+import { createKelpieContactsCache, createKelpieProvider } from './externalRefs/kelpieProvider.ts'
+import { createExternalRefProviderRegistry } from './externalRefs/provider.ts'
 import { jobDefinitions } from './jobs/definitions.ts'
 import { JobQueueStartError, registerJob, startJobQueue } from './jobs/queue.ts'
+import { createKelpieClient, KELPIE_CHECK_TIMEOUT_MS } from './kelpie/kelpieClient.ts'
+import { createSearchBudget, KELPIE_SEARCHES_PER_CALLER_PER_MINUTE, KELPIE_SEARCHES_PER_MINUTE } from './kelpie/searchBudget.ts'
 import { createLogger, stdoutSink } from './logger.ts'
+import { RECORD_TYPES } from './records/registry.ts'
+import { createExternalRefService } from './services/externalRefs.ts'
+import { createRecordService } from './services/records.ts'
 import { onShutdown } from './shutdown.ts'
 import { createS3ObjectStore } from './storage/s3ObjectStore.ts'
 
@@ -15,7 +23,27 @@ async function main(): Promise<void> {
   const logger = createLogger(config.logLevel, stdoutSink)
   const database = connectDatabase(config.databaseUrl)
   const boss = await startJobQueue({ databaseUrl: config.databaseUrl, logger, maintenance: true })
-  const definitions = jobDefinitions({ db: database.db, logger, now: () => new Date(), store: createS3ObjectStore(config.storage) })
+  const now = () => new Date()
+  // The webhook refresh reads Kelpie through the same provider the web service uses. The worker never searches,
+  // so its search budget is never drawn on, and its contacts cache is never read; both are here because the provider needs them.
+  const monotonicNow = () => performance.timeOrigin + performance.now()
+  const provider = createKelpieProvider({
+    db: database.db,
+    cipher: createSecretCipher(config.secretEncryptionKey),
+    client: createKelpieClient({ fetch, timeoutMs: KELPIE_CHECK_TIMEOUT_MS }),
+    logger,
+    searchBudget: createSearchBudget({ perWindow: KELPIE_SEARCHES_PER_MINUTE, perCallerPerWindow: KELPIE_SEARCHES_PER_CALLER_PER_MINUTE, now: monotonicNow }),
+    contactsCache: createKelpieContactsCache(monotonicNow),
+  })
+  const externalRefs = createExternalRefService({
+    db: database.db,
+    registry: RECORD_TYPES,
+    providers: createExternalRefProviderRegistry([provider]),
+    records: createRecordService({ db: database.db, registry: RECORD_TYPES, logger, now }),
+    logger,
+    now,
+  })
+  const definitions = jobDefinitions({ db: database.db, logger, now, store: createS3ObjectStore(config.storage), externalRefs })
 
   for (const definition of definitions) {
     await registerJob(boss, definition, { pollingIntervalSeconds: POLLING_INTERVAL_SECONDS })

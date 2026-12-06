@@ -16,6 +16,9 @@ const kelpieSchema = z.object({
   kelpieWorkspace: z.object({ id: z.string().min(1), name: z.string().min(1) }).nullable(),
   lastError: z.string().min(1).nullable(),
   lastCheckedAt: z.iso.datetime().nullable(),
+  // Whether Kelpie tells Lumen when items change (VEL-562). The webhook's secret is never sent.
+  webhookStatus: z.enum(['registered', 'failing', 'none']),
+  webhookFailure: z.string().min(1).nullable(),
 })
 
 export type KelpieConnection = Readonly<z.infer<typeof kelpieSchema>>

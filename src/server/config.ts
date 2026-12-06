@@ -166,7 +166,8 @@ const serverSchema = databaseSchema
     SECRET_ENCRYPTION_KEY: secretEncryptionKey,
   })
 
-const workerSchema = databaseSchema.extend(storageShape)
+// The worker opens the sealed Kelpie keys too, to refresh references when Kelpie's webhook says an item changed (VEL-562).
+const workerSchema = databaseSchema.extend(storageShape).extend({ SECRET_ENCRYPTION_KEY: secretEncryptionKey })
 
 const testStorageSchema = z.object({ ...storageShape, S3_BUCKET: z.string().optional(), S3_TEST_BUCKET: bucketName })
 
@@ -222,9 +223,10 @@ export interface ServerConfig extends DatabaseConfig {
   readonly secretEncryptionKey: Buffer
 }
 
-/** Config for the worker: the database, and the bucket the attachment orphan sweep reads. */
+/** Config for the worker: the database, the bucket the attachment orphan sweep reads, and the key that opens saved Kelpie keys. */
 export interface WorkerConfig extends DatabaseConfig {
   readonly storage: ObjectStorageConfig
+  readonly secretEncryptionKey: Buffer
 }
 
 /** Config for `make invite`: the database, and the domains an invitation may name. */
@@ -311,11 +313,11 @@ function storageOf(parsed: {
   }
 }
 
-/** Config for the background worker. It refuses to start without the bucket, which the orphan sweep needs. */
+/** Config for the background worker. It refuses to start without the bucket, which the orphan sweep needs, or the key that opens saved Kelpie keys. */
 export function parseWorkerConfig(source: EnvironmentSource): WorkerConfig {
   const parsed = parse(workerSchema, source)
 
-  return { databaseUrl: parsed.DATABASE_URL, logLevel: parsed.LOG_LEVEL, storage: storageOf(parsed, parsed.S3_BUCKET) }
+  return { databaseUrl: parsed.DATABASE_URL, logLevel: parsed.LOG_LEVEL, storage: storageOf(parsed, parsed.S3_BUCKET), secretEncryptionKey: parsed.SECRET_ENCRYPTION_KEY }
 }
 
 /**

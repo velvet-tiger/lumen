@@ -35,6 +35,10 @@ import { createPlatformAdminService } from '../services/platformAdmin.ts'
 import type { PlatformAdminService } from '../services/platformAdmin.ts'
 import type { KelpieConnectionService } from '../services/kelpieConnections.ts'
 import type { KelpieMemberService } from '../services/kelpieMembers.ts'
+import { createKelpieWebhookService } from '../services/kelpieWebhooks.ts'
+import type { KelpieWebhookService } from '../services/kelpieWebhooks.ts'
+import type { JobSender } from '../jobs/jobSender.ts'
+import { createSecretCipher } from '../crypto/secretCipher.ts'
 import type { ExternalRefService } from '../services/externalRefs.ts'
 import { createHandbookService } from '../services/handbook.ts'
 import type { HandbookService } from '../services/handbook.ts'
@@ -57,7 +61,7 @@ import type { WorkspaceService } from '../services/workspaces.ts'
 import { createMemoryObjectStore } from '../storage/memoryObjectStore.ts'
 import type { ObjectStore } from '../storage/objectStore.ts'
 import type { KelpieClient } from '../kelpie/kelpieClient.ts'
-import { refusingKelpieClient, testExternalRefService, testKelpieMemberService, testKelpieService } from './kelpie.ts'
+import { refusingKelpieClient, TEST_SECRET_ENCRYPTION_KEY, testExternalRefService, testKelpieMemberService, testKelpieService } from './kelpie.ts'
 import { silentLogger } from './logger.ts'
 
 /**
@@ -234,6 +238,11 @@ export function testRateLimits(
   return { limiter: createCredentialLimiter({ limits, now }), recordExceeded: databaseRateLimitRecorder(db) }
 }
 
+/** A job sender for tests that queue no job. Queuing one here is a test bug, so it rejects. */
+export const refusingJobSender: JobSender = {
+  send: () => Promise.reject(new Error('refusingJobSender: a test queued a job without passing a sender for it')),
+}
+
 /**
  * The app with real sign-in over a test database, serving the API only.
  * Record routes run with `recordTypes`, the production registry unless a test
@@ -252,6 +261,10 @@ export function createTestApp(
   attachmentOptions: TestAppAttachments = {},
   /** The client Kelpie keys are checked and records read with. Left out: one that fails any call, so no test reaches Kelpie. */
   kelpieClient: KelpieClient = refusingKelpieClient,
+  /** Queues the jobs Kelpie webhook deliveries ask for. Left out: one that fails, so no test queues a job it did not ask for. */
+  kelpieJobs: JobSender = refusingJobSender,
+  /** The clock the webhook route checks a delivery's time against. */
+  kelpieWebhookClock: () => Date = () => new Date(),
 ): Hono {
   const auth = createTestAuth(db, logger, config)
   const records = createRecordService({ db, registry: recordTypes, logger, now: () => new Date() })
@@ -283,6 +296,7 @@ export function createTestApp(
     tags: createTagService({ db, registry: recordTypes, logger, now: () => new Date() }),
     kelpie: testKelpieService(db, kelpieClient),
     kelpieMembers: testKelpieMemberService(db, recordTypes, kelpieClient),
+    kelpieWebhooks: createKelpieWebhookService({ db, cipher: createSecretCipher(TEST_SECRET_ENCRYPTION_KEY), jobs: kelpieJobs, logger, now: kelpieWebhookClock }),
     handbook: createHandbookService({ db, registry: recordTypes, logger, now: () => new Date() }),
     attachments: createAttachmentService({
       db,
@@ -498,6 +512,7 @@ export const noExternalRefs: ExternalRefService = {
   refresh: () => Promise.resolve(externalRefNotFound),
   search: () => Promise.resolve(externalRefNotFound),
   contacts: () => Promise.resolve(externalRefNotFound),
+  refreshItem: () => Promise.resolve({ kind: 'no_references' }),
 }
 
 /** A contracting entity service for tests that never reach one: every call answers not found. */
@@ -581,6 +596,11 @@ export const noKelpie: KelpieConnectionService = {
 export const noKelpieMembers: KelpieMemberService = {
   matchesForPerson: () => Promise.resolve(notFound),
   unmatched: () => Promise.resolve(notFound),
+}
+
+/** A Kelpie webhook service for tests that never send a delivery: every delivery is not_found. */
+export const noKelpieWebhooks: KelpieWebhookService = {
+  receive: () => Promise.resolve({ kind: 'refused', refusal: 'not_found' }),
 }
 
 /** A handbook service for tests that never reach a page: every call is not_found. */

@@ -275,6 +275,26 @@ function StatusLine({ connection }: { readonly connection: KelpieConnection }) {
   }
 }
 
+/**
+ * Whether Lumen's webhook in Kelpie is registered (VEL-562). With it, Kelpie
+ * tells Lumen when an item changes, and references refresh on their own. A
+ * working check registers it; a failure says why, and Test connection tries again.
+ */
+function WebhookState({ connection }: { readonly connection: KelpieConnection }) {
+  switch (connection.webhookStatus) {
+    case 'registered':
+      return <span>On. Kelpie tells Lumen when an item changes.</span>
+    case 'failing':
+      return (
+        <span className="text-danger-ink">
+          Off. {connection.webhookFailure ?? 'Lumen could not register its webhook.'} Test the connection to try again.
+        </span>
+      )
+    case 'none':
+      return <span className="text-ink-muted">Off. A working check turns it on.</span>
+  }
+}
+
 function ConnectionDetails({ connection }: { readonly connection: KelpieConnection }) {
   return (
     <dl className="grid grid-cols-[max-content_1fr] gap-x-4 gap-y-2 text-sm">
@@ -286,6 +306,10 @@ function ConnectionDetails({ connection }: { readonly connection: KelpieConnecti
       <dd>Ends in {connection.keyLastFour}</dd>
       <dt className="text-ink-muted">Last checked</dt>
       <dd>{connection.lastCheckedAt === null ? 'Never' : formatDate(connection.lastCheckedAt)}</dd>
+      <dt className="text-ink-muted">Updates from Kelpie</dt>
+      <dd>
+        <WebhookState connection={connection} />
+      </dd>
       {connection.status === 'failing' ? (
         <>
           <dt className="text-ink-muted">Last error</dt>

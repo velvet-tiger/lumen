@@ -1,5 +1,5 @@
 import { sql } from 'drizzle-orm'
-import { check, pgTable, text, timestamp } from 'drizzle-orm/pg-core'
+import { check, index, pgTable, primaryKey, text, timestamp } from 'drizzle-orm/pg-core'
 
 import { workspace } from './workspaces.ts'
 
@@ -14,6 +14,13 @@ import { workspace } from './workspaces.ts'
  *
  * `status` is what the last check found. `last_failure` holds the code of the
  * last failed check, never a message or the key.
+ *
+ * The webhook columns (VEL-562, ADR-0028) hold the webhook Lumen registered in
+ * Kelpie, so Kelpie tells Lumen when an item changes. `webhook_status` is
+ * `registered` while Lumen holds a webhook's id and its signing secret, sealed
+ * like the key. It is `failing` when the last registration failed, with the
+ * failure's code in `webhook_last_failure`, and `none` before any registration
+ * and after a disconnect.
  */
 
 export const KELPIE_CONNECTION_STATUSES = ['working', 'failing', 'disconnected'] as const
@@ -22,6 +29,12 @@ export type KelpieConnectionStatus = (typeof KELPIE_CONNECTION_STATUSES)[number]
 
 /** The characters of the workspace key that the connection shows, so an owner can tell keys apart. */
 export const KELPIE_KEY_LAST_FOUR_LENGTH = 4
+
+export const KELPIE_WEBHOOK_STATUSES = ['registered', 'failing', 'none'] as const
+
+export type KelpieWebhookStatus = (typeof KELPIE_WEBHOOK_STATUSES)[number]
+
+const oneOfWebhookStatuses = sql.raw(`webhook_status in (${KELPIE_WEBHOOK_STATUSES.map((status) => `'${status}'`).join(', ')})`)
 
 const oneOfStatuses = sql.raw(`status in (${KELPIE_CONNECTION_STATUSES.map((status) => `'${status}'`).join(', ')})`)
 
@@ -40,6 +53,10 @@ export const kelpieConnection = pgTable(
     kelpieWorkspaceName: text(),
     lastFailure: text(),
     lastCheckedAt: timestamp({ withTimezone: true }),
+    kelpieWebhookId: text(),
+    sealedWebhookSecret: text(),
+    webhookStatus: text().$type<KelpieWebhookStatus>().default('none').notNull(),
+    webhookLastFailure: text(),
     updatedAt: timestamp({ withTimezone: true }).defaultNow().notNull(),
   },
   (table) => [
@@ -49,5 +66,39 @@ export const kelpieConnection = pgTable(
     check('kelpie_connection_last_four_check', sql`(${table.sealedKey} is null) = (${table.keyLastFour} is null)`),
     check('kelpie_connection_last_four_length_check', sql.raw(`key_last_four is null or length(key_last_four) = ${KELPIE_KEY_LAST_FOUR_LENGTH}`)),
     check('kelpie_connection_kelpie_workspace_check', sql`(${table.kelpieWorkspaceId} is null) = (${table.kelpieWorkspaceName} is null)`),
+    check('kelpie_connection_webhook_status_check', oneOfWebhookStatuses),
+    // A registered webhook has both its id and its sealed secret, and nothing else has either.
+    check('kelpie_connection_webhook_secret_check', sql`(${table.webhookStatus} = 'registered') = (${table.sealedWebhookSecret} is not null)`),
+    check('kelpie_connection_webhook_id_check', sql`(${table.webhookStatus} = 'registered') = (${table.kelpieWebhookId} is not null)`),
+    check('kelpie_connection_webhook_failure_check', sql`(${table.webhookStatus} = 'failing') = (${table.webhookLastFailure} is not null)`),
+    // A disconnected workspace holds no webhook state: a disconnect removes it.
+    check('kelpie_connection_webhook_connected_check', sql`${table.status} <> 'disconnected' or ${table.webhookStatus} = 'none'`),
+  ],
+)
+
+/**
+ * The Kelpie webhook deliveries a workspace has accepted (VEL-562, ADR-0028),
+ * by the id inside each signed body. Kelpie sends a failed delivery again
+ * with the same id, so a repeat finds its row and queues nothing. The row is
+ * written in the same transaction as the refresh job it queues.
+ *
+ * Kelpie retries for about four minutes, and Lumen refuses a body older than
+ * five, so a row is only needed for a few minutes. A job deletes rows older
+ * than an hour.
+ */
+export const kelpieWebhookDelivery = pgTable(
+  'kelpie_webhook_delivery',
+  {
+    workspaceId: text()
+      .notNull()
+      .references(() => workspace.id, { onDelete: 'restrict' }),
+    deliveryId: text().notNull(),
+    receivedAt: timestamp({ withTimezone: true }).notNull(),
+  },
+  (table) => [
+    primaryKey({ name: 'kelpie_webhook_delivery_pkey', columns: [table.workspaceId, table.deliveryId] }),
+    // The purge job deletes by age.
+    index('kelpie_webhook_delivery_received_at_idx').on(table.receivedAt),
+    check('kelpie_webhook_delivery_id_check', sql`length(${table.deliveryId}) between 1 and 200`),
   ],
 )

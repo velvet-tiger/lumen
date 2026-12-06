@@ -1,5 +1,5 @@
 import { PgBoss } from 'pg-boss'
-import type { Job } from 'pg-boss'
+import type { Job, QueueOptions } from 'pg-boss'
 
 import type { Logger } from '../logger.ts'
 
@@ -18,7 +18,12 @@ export interface JobDefinition<Data extends object> {
   readonly handle: (data: Data, job: Job<Data>) => Promise<void>
   /** A cron expression, in UTC, for a job pg-boss sends on a schedule. Left out: only when something sends it. */
   readonly schedule?: string
+  /** Retry and expiry settings for the queue. Left out: pg-boss's defaults. */
+  readonly queue?: JobQueueSettings
 }
+
+/** The queue settings a definition may set. Each one pg-boss can also change on an existing queue. */
+export type JobQueueSettings = Pick<QueueOptions, 'retryLimit' | 'retryDelay' | 'retryBackoff' | 'expireInSeconds'>
 
 export interface JobQueueOptions {
   readonly databaseUrl: string
@@ -63,6 +68,20 @@ export async function startJobQueue(options: JobQueueOptions): Promise<PgBoss> {
   return boss
 }
 
+/**
+ * Creates the queue if it is missing, and sets its options. Safe to run again.
+ * The web service runs it too, for a queue it sends to, so a send never waits
+ * on the worker having started once.
+ */
+export async function ensureQueue(boss: PgBoss, name: string, options: JobQueueSettings | undefined): Promise<void> {
+  await boss.createQueue(name, options)
+
+  // createQueue leaves an existing queue's options alone, so a changed setting needs the update.
+  if (options !== undefined) {
+    await boss.updateQueue(name, options)
+  }
+}
+
 export interface WorkOptions {
   /** How often an idle worker polls. pg-boss's minimum is 0.5 seconds. */
   readonly pollingIntervalSeconds: number
@@ -78,7 +97,7 @@ export async function registerJob<Data extends object>(
   definition: JobDefinition<Data>,
   options: WorkOptions,
 ): Promise<void> {
-  await boss.createQueue(definition.name)
+  await ensureQueue(boss, definition.name, definition.queue)
 
   if (definition.schedule !== undefined) {
     await boss.schedule(definition.name, definition.schedule)

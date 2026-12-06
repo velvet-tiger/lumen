@@ -165,18 +165,25 @@ describe('parseDatabaseConfig', () => {
 })
 
 describe('parseWorkerConfig', () => {
-  it('needs the database and the bucket, and nothing about sign-in', () => {
-    const { DATABASE_URL, LOG_LEVEL, S3_ENDPOINT, S3_REGION, S3_BUCKET, S3_ACCESS_KEY_ID, S3_SECRET_ACCESS_KEY, S3_FORCE_PATH_STYLE } = valid
+  it('needs the database, the bucket and the secret key, and nothing about sign-in', () => {
+    const { DATABASE_URL, LOG_LEVEL, S3_ENDPOINT, S3_REGION, S3_BUCKET, S3_ACCESS_KEY_ID, S3_SECRET_ACCESS_KEY, S3_FORCE_PATH_STYLE, SECRET_ENCRYPTION_KEY } = valid
 
-    expect(parseWorkerConfig({ DATABASE_URL, LOG_LEVEL, S3_ENDPOINT, S3_REGION, S3_BUCKET, S3_ACCESS_KEY_ID, S3_SECRET_ACCESS_KEY, S3_FORCE_PATH_STYLE })).toEqual({
+    expect(
+      parseWorkerConfig({ DATABASE_URL, LOG_LEVEL, S3_ENDPOINT, S3_REGION, S3_BUCKET, S3_ACCESS_KEY_ID, S3_SECRET_ACCESS_KEY, S3_FORCE_PATH_STYLE, SECRET_ENCRYPTION_KEY }),
+    ).toEqual({
       databaseUrl: DATABASE_URL,
       logLevel: 'info',
       storage,
+      secretEncryptionKey,
     })
   })
 
   it('refuses to start without the bucket settings', () => {
-    expect(() => parseWorkerConfig({ DATABASE_URL: valid.DATABASE_URL, LOG_LEVEL: 'info' })).toThrow(/S3_ENDPOINT: is not set/u)
+    expect(() => parseWorkerConfig({ DATABASE_URL: valid.DATABASE_URL, LOG_LEVEL: 'info', SECRET_ENCRYPTION_KEY: valid.SECRET_ENCRYPTION_KEY })).toThrow(/S3_ENDPOINT: is not set/u)
+  })
+
+  it('refuses to start without SECRET_ENCRYPTION_KEY, which opens saved Kelpie keys for the webhook refresh (VEL-562)', () => {
+    expect(() => parseWorkerConfig({ ...valid, SECRET_ENCRYPTION_KEY: undefined })).toThrow(/SECRET_ENCRYPTION_KEY: is not set/u)
   })
 })
 

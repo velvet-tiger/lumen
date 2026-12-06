@@ -1,3 +1,5 @@
+import { z } from 'zod'
+
 import { createSecretCipher } from '../crypto/secretCipher.ts'
 import type { Database } from '../db/connection.ts'
 import { createKelpieContactsCache, createKelpieProvider } from '../externalRefs/kelpieProvider.ts'
@@ -33,7 +35,16 @@ export const refusingKelpieClient: KelpieClient = {
   search: () => Promise.reject(new Error('refusingKelpieClient: a test searched Kelpie without passing a client for it')),
   contacts: () => Promise.reject(new Error('refusingKelpieClient: a test listed Kelpie contacts without passing a client for it')),
   members: () => Promise.reject(new Error('refusingKelpieClient: a test listed Kelpie members without passing a client for it')),
+  listWebhooks: () => Promise.reject(new Error('refusingKelpieClient: a test listed Kelpie webhooks without passing a client for it')),
+  createWebhook: () => Promise.reject(new Error('refusingKelpieClient: a test registered a Kelpie webhook without passing a client for it')),
+  deleteWebhook: () => Promise.reject(new Error('refusingKelpieClient: a test deleted a Kelpie webhook without passing a client for it')),
 }
+
+/** Lumen's public origin in tests. Kelpie webhooks registered in tests point under it. */
+export const TEST_PUBLIC_ORIGIN = 'http://lumen.test'
+
+/** The signing secret a fake Kelpie gives each webhook it registers. A test value, not a secret. */
+export const FAKE_WEBHOOK_SECRET = 'whsec_fake_test_secret_0001'
 
 /** A search budget no test reaches, for tests that are not about the budget. */
 export function generousSearchBudget(): SearchBudget {
@@ -48,6 +59,7 @@ export function testKelpieService(db: Database, client: KelpieClient = refusingK
     client,
     logger: silentLogger,
     now: () => new Date(),
+    publicOrigin: TEST_PUBLIC_ORIGIN,
   })
 }
 
@@ -137,6 +149,14 @@ export interface FakeKelpieOptions {
   readonly positions?: readonly unknown[]
   /** Answers every people and positions list with this status and an error body. */
   readonly contactsStatus?: number
+  /** The webhooks Kelpie holds at the start. A registration adds one, and a delete removes it. Defaults to none. */
+  readonly webhooks?: readonly { readonly id: string; readonly url: string }[]
+  /** Answers every webhook list with this status and an error body. */
+  readonly webhooksStatus?: number
+  /** Answers every webhook registration with this status and an error body. */
+  readonly createWebhookStatus?: number
+  /** Answers every webhook delete with this status and an error body. */
+  readonly deleteWebhookStatus?: number
 }
 
 /** One request a fake Kelpie received. */
@@ -149,10 +169,20 @@ export interface KelpieCall {
 export interface FakeKelpie {
   readonly fetch: typeof fetch
   readonly calls: readonly KelpieCall[]
+  /** The webhooks the fake holds now, with the body each registration sent. */
+  readonly webhooks: readonly FakeWebhook[]
+}
+
+/** A webhook a fake Kelpie holds. */
+export interface FakeWebhook {
+  readonly id: string
+  readonly url: string
+  readonly events: readonly string[]
 }
 
 const RECORD_PATH = /^\/v1\/(companies|deals|opportunities|partnerships)\/([^/]+)$/u
 const STAGE_PATH = /^\/v1\/pipeline_stages\/([^/]+)$/u
+const WEBHOOK_PATH = /^\/v1\/webhooks\/([^/]+)$/u
 
 /**
  * A stand-in for Kelpie Cloud's four checked endpoints, its record and stage
@@ -161,6 +191,8 @@ const STAGE_PATH = /^\/v1\/pipeline_stages\/([^/]+)$/u
  */
 export function fakeKelpie(options: FakeKelpieOptions = {}): FakeKelpie {
   const calls: KelpieCall[] = []
+  const webhooks: FakeWebhook[] = (options.webhooks ?? []).map((webhook) => ({ ...webhook, events: [] }))
+  let registered = 0
 
   const answer = (input: string | URL | Request, init?: RequestInit): Promise<Response> => {
     const url = input instanceof Request ? input.url : input.toString()
@@ -187,6 +219,43 @@ export function fakeKelpie(options: FakeKelpieOptions = {}): FakeKelpie {
       return Promise.resolve(listAnswer(options, pathname === '/v1/people' ? options.people : options.positions, new URL(url).searchParams))
     }
 
+    if (pathname === '/v1/webhooks' && method === 'GET') {
+      return Promise.resolve(
+        options.webhooksStatus === undefined ? Response.json({ data: webhooks.map((webhook) => ({ id: webhook.id, url: webhook.url })), next_cursor: null }) : errorAnswer(options.webhooksStatus),
+      )
+    }
+
+    if (pathname === '/v1/webhooks' && method === 'POST') {
+      if (options.createWebhookStatus !== undefined) {
+        return Promise.resolve(errorAnswer(options.createWebhookStatus))
+      }
+
+      const body = webhookBodySchema.parse(JSON.parse(typeof init?.body === 'string' ? init.body : '{}'))
+      registered += 1
+      const webhook = { id: `whk_fake_${registered}`, url: body.url, events: body.events }
+      webhooks.push(webhook)
+
+      return Promise.resolve(Response.json({ id: webhook.id, url: webhook.url, events: webhook.events, status: 'active', secret: FAKE_WEBHOOK_SECRET }, { status: 201 }))
+    }
+
+    const webhookPath = WEBHOOK_PATH.exec(pathname)
+
+    if (webhookPath !== null && method === 'DELETE') {
+      if (options.deleteWebhookStatus !== undefined) {
+        return Promise.resolve(errorAnswer(options.deleteWebhookStatus))
+      }
+
+      const at = webhooks.findIndex((webhook) => webhook.id === decodeURIComponent(webhookPath[1] ?? ''))
+
+      if (at === -1) {
+        return Promise.resolve(errorAnswer(404))
+      }
+
+      webhooks.splice(at, 1)
+
+      return Promise.resolve(new Response(null, { status: 204 }))
+    }
+
     if (pathname === '/v1/companies') {
       return Promise.resolve(Response.json({ data: [] }, { status: options.companiesStatus ?? 200 }))
     }
@@ -210,7 +279,13 @@ export function fakeKelpie(options: FakeKelpieOptions = {}): FakeKelpie {
     return Promise.reject(new Error(`fakeKelpie: no answer for ${method} ${url}`))
   }
 
-  return { fetch: answer, calls }
+  return { fetch: answer, calls, webhooks }
+}
+
+const webhookBodySchema = z.object({ url: z.string(), events: z.array(z.string()) }).strict()
+
+function errorAnswer(status: number): Response {
+  return Response.json({ error: { code: 'fake', message: 'Fake Kelpie error' } }, { status })
 }
 
 function searchAnswer(options: FakeKelpieOptions, params: URLSearchParams): Response {

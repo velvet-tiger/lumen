@@ -71,6 +71,8 @@ export function kelpieJson(view: KelpieConnectionView) {
     kelpieWorkspace: view.kelpieWorkspace,
     lastError: view.lastError,
     lastCheckedAt: view.lastCheckedAt === null ? null : view.lastCheckedAt.toISOString(),
+    webhookStatus: view.webhookStatus,
+    webhookFailure: view.webhookFailure,
   }
 }
 

@@ -24,7 +24,16 @@ const editorSession: Session = {
   workspaces: [{ id: 'ws-1', slug: 'alpha', name: 'Alpha', role: 'editor' }],
 }
 
-const DISCONNECTED = { status: 'disconnected', baseUrl: null, keyLastFour: null, kelpieWorkspace: null, lastError: null, lastCheckedAt: null }
+const DISCONNECTED = {
+  status: 'disconnected',
+  baseUrl: null,
+  keyLastFour: null,
+  kelpieWorkspace: null,
+  lastError: null,
+  lastCheckedAt: null,
+  webhookStatus: 'none',
+  webhookFailure: null,
+}
 
 const WORKING = {
   status: 'working',
@@ -33,6 +42,8 @@ const WORKING = {
   kelpieWorkspace: { id: 'kelpie-ws-1', name: 'Garden Works' },
   lastError: null,
   lastCheckedAt: '2026-12-01T10:00:00.000Z',
+  webhookStatus: 'registered',
+  webhookFailure: null,
 }
 
 afterEach(() => {
@@ -171,6 +182,38 @@ describe('the Kelpie Cloud connection, for an owner', () => {
     expect(await screen.findByRole('heading', { level: 1, name: 'Settings for Alpha' })).toBeInTheDocument()
     expect(screen.queryByRole('region', { name: 'Kelpie Cloud' })).toBeNull()
     expect(api.sent('GET', '/v1/workspaces/alpha/kelpie')).toHaveLength(0)
+  })
+})
+
+describe('updates from Kelpie, for an owner (VEL-562)', () => {
+  it('says Kelpie tells Lumen about changes when the webhook is registered', async () => {
+    ownerApi(WORKING)
+    const { user } = renderApp(fakeSessionSource({ session: ownerSession }), '/w/alpha/handbook')
+    await openSettings(user)
+
+    const panel = await kelpiePanel()
+    expect(panel.getByText('On. Kelpie tells Lumen when an item changes.')).toBeInTheDocument()
+  })
+
+  it('shows why the webhook is off, and says a test tries again, with no new controls', async () => {
+    const webhookFailure = 'The key lacks a scope Lumen needs. It needs members:read, read:objects and pipeline_stages:read, and webhooks:write to keep references fresh.'
+    ownerApi({ ...WORKING, webhookStatus: 'failing', webhookFailure })
+    const { user } = renderApp(fakeSessionSource({ session: ownerSession }), '/w/alpha/handbook')
+    await openSettings(user)
+
+    const panel = await kelpiePanel()
+    expect(panel.getByText(`Off. ${webhookFailure} Test the connection to try again.`)).toBeInTheDocument()
+    expect(panel.getByText('Working')).toBeInTheDocument()
+    expect(panel.getAllByRole('button').map((button) => button.textContent)).toEqual(['Save and check', 'Test connection', 'Disconnect'])
+  })
+
+  it('says a working check turns it on before one has', async () => {
+    ownerApi({ ...WORKING, status: 'failing', lastError: 'Lumen has not checked this key yet.', webhookStatus: 'none' })
+    const { user } = renderApp(fakeSessionSource({ session: ownerSession }), '/w/alpha/handbook')
+    await openSettings(user)
+
+    const panel = await kelpiePanel()
+    expect(panel.getByText('Off. A working check turns it on.')).toBeInTheDocument()
   })
 })
 

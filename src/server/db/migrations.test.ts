@@ -354,3 +354,44 @@ describe('the stage of an external reference (migration 0035, VEL-560)', () => {
     expect(check?.definition).toContain('length(status) <= 100')
   })
 })
+
+describe('Kelpie webhooks (migration 0036, VEL-562)', () => {
+  it('gives each connection a webhook status of none by default, with checks that keep the id, secret and failure in step with it', async () => {
+    const [column] = await database.db.execute<{ defaultValue: string; nullable: string }>(
+      sql`select column_default as "defaultValue", is_nullable as nullable from information_schema.columns where table_name = 'kelpie_connection' and column_name = 'webhook_status'`,
+    )
+    const rows = await database.db.execute<{ conname: string; definition: string }>(
+      sql`select conname, pg_get_constraintdef(oid) as definition from pg_constraint where conrelid = 'kelpie_connection'::regclass and contype = 'c' and conname like 'kelpie_connection_webhook_%' order by conname`,
+    )
+
+    expect(column).toEqual({ defaultValue: "'none'::text", nullable: 'NO' })
+    expect(rows.map((row) => row.conname)).toEqual([
+      'kelpie_connection_webhook_connected_check',
+      'kelpie_connection_webhook_failure_check',
+      'kelpie_connection_webhook_id_check',
+      'kelpie_connection_webhook_secret_check',
+      'kelpie_connection_webhook_status_check',
+    ])
+  })
+
+  it('keeps one delivery row per workspace and delivery id, tied to its workspace', async () => {
+    const rows = await database.db.execute<{ conname: string; definition: string }>(
+      sql`select conname, pg_get_constraintdef(oid) as definition from pg_constraint where conrelid = 'kelpie_webhook_delivery'::regclass order by conname`,
+    )
+    const byName = new Map(rows.map((row) => [row.conname, row.definition]))
+
+    expect(byName.get('kelpie_webhook_delivery_pkey')).toBe('PRIMARY KEY (workspace_id, delivery_id)')
+    expect(byName.get('kelpie_webhook_delivery_workspace_id_workspace_id_fk')).toContain('REFERENCES workspace(id) ON DELETE RESTRICT')
+    expect(byName.get('kelpie_webhook_delivery_id_check')).toContain('length(delivery_id)')
+  })
+
+  it('refuses a registered webhook with no secret', async () => {
+    const workspace = await createTestWorkspace(database.db, 'migration-0036')
+
+    await expect(
+      database.db.execute(
+        sql`insert into kelpie_connection (workspace_id, base_url, status, webhook_status, kelpie_webhook_id) values (${workspace.id}, 'https://au.kelpiecrm.com', 'disconnected', 'registered', 'whk_1')`,
+      ),
+    ).rejects.toThrow()
+  })
+})

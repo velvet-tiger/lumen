@@ -238,6 +238,14 @@ export const AUDIT_EVENTS = {
     details: z.object({ baseUrlChanged: z.boolean(), keyReplaced: z.boolean() }).strict(),
   },
   'kelpie_connection.removed': { target: 'kelpie_connection', details: z.object({}).strict() },
+  // Lumen's webhook in Kelpie (VEL-562, ADR-0028). Details hold Kelpie's id for
+  // the webhook, never its secret. A removal says why: the key or address
+  // changed, or the workspace was disconnected.
+  'kelpie_connection.webhook_registered': { target: 'kelpie_connection', details: z.object({ kelpieWebhookId: z.string().min(1) }).strict() },
+  'kelpie_connection.webhook_removed': {
+    target: 'kelpie_connection',
+    details: z.object({ kelpieWebhookId: z.string().min(1), reason: z.enum(['connection_changed', 'disconnected']) }).strict(),
+  },
 
   // A credential went over its request or write limit (VEL-549). The actor is
   // the credential. Written once per credential, per limit, per one-minute

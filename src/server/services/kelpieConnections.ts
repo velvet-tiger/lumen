@@ -1,4 +1,4 @@
-import { and, eq } from 'drizzle-orm'
+import { and, eq, ne } from 'drizzle-orm'
 import { z } from 'zod'
 
 import type { Caller } from '../actor.ts'
@@ -9,13 +9,13 @@ import { recordAuditEntry } from '../audit/record.ts'
 import { drizzleAuditWriter } from '../db/auditWrites.ts'
 import type { Database, DatabaseExecutor } from '../db/connection.ts'
 import { KELPIE_KEY_LAST_FOUR_LENGTH, kelpieConnection } from '../db/schema/index.ts'
-import type { KelpieConnectionStatus } from '../db/schema/index.ts'
+import type { KelpieConnectionStatus, KelpieWebhookStatus } from '../db/schema/index.ts'
 import { findReachableWorkspace, loadWorkspaceScope, withinScope } from '../db/workspaceScope.ts'
 import type { ScopedWorkspace, WorkspaceScope } from '../db/workspaceScope.ts'
 import { lockActorForShare } from '../db/workspaceWrites.ts'
 import { kelpieOriginOf } from '../kelpie/kelpieAddress.ts'
-import { KELPIE_FAILURE_MESSAGES, KELPIE_FAILURES } from '../kelpie/kelpieClient.ts'
-import type { KelpieCheck, KelpieClient, KelpieWorkspace } from '../kelpie/kelpieClient.ts'
+import { KELPIE_FAILURE_MESSAGES, KELPIE_FAILURES, KELPIE_WEBHOOK_EVENTS } from '../kelpie/kelpieClient.ts'
+import type { KelpieCheck, KelpieClient, KelpieFailure, KelpieWorkspace } from '../kelpie/kelpieClient.ts'
 import type { Logger } from '../logger.ts'
 
 /**
@@ -34,6 +34,20 @@ import type { Logger } from '../logger.ts'
  *
  * The key never leaves this service in a value. Callers get its last four
  * characters.
+ *
+ * A check that finds the key working also registers Lumen's webhook in
+ * Kelpie, when none is held (VEL-562, ADR-0028). It first deletes any webhook
+ * in Kelpie already pointing at Lumen's address, because Kelpie gives out a
+ * webhook's secret only once: a webhook whose secret Lumen lost is no use. So
+ * a registration that failed half way is safe to run again. The secret is
+ * sealed like the key, and never leaves this service either. A key without
+ * `webhooks:write` keeps reads working, and the webhook shows as failing.
+ *
+ * A changed key or address, or a disconnect, removes the held webhook: its
+ * row is cleared with an audit entry, then the webhook is deleted in Kelpie
+ * with the old key, best effort. A failed delete is logged; the next
+ * registration in that Kelpie workspace deletes it, as it points at Lumen's
+ * address.
  */
 
 export type KelpieRefusal = 'not_found' | 'forbidden' | 'invalid_input' | 'invalid_address' | 'invalid_key' | 'not_connected'
@@ -52,6 +66,10 @@ export interface KelpieConnectionView {
   /** The message for the last failed check. Null when the last check worked, or none has run. */
   readonly lastError: string | null
   readonly lastCheckedAt: Date | null
+  /** Whether Kelpie tells Lumen when items change (VEL-562). Never the webhook's secret. */
+  readonly webhookStatus: KelpieWebhookStatus
+  /** The message for the last failed webhook registration. Null unless the webhook is failing. */
+  readonly webhookFailure: string | null
 }
 
 export interface ConnectKelpieInput {
@@ -75,6 +93,23 @@ export interface KelpieConnectionServiceDependencies {
   readonly client: KelpieClient
   readonly logger: Logger
   readonly now: () => Date
+  /** Lumen's public origin (BETTER_AUTH_URL). Kelpie sends webhook deliveries to a path under it. */
+  readonly publicOrigin: string
+}
+
+/** Where Kelpie delivers one Lumen workspace's webhook events. The route serves `/v1/kelpie/webhooks/:workspaceId`. */
+export function kelpieWebhookPath(workspaceId: string): string {
+  return `/v1/kelpie/webhooks/${encodeURIComponent(workspaceId)}`
+}
+
+/** The webhook's full address in Kelpie. Lumen finds its own webhooks in Kelpie by this address. Pure. */
+export function kelpieWebhookUrl(publicOrigin: string, workspaceId: string): string {
+  return `${publicOrigin.replace(/\/+$/u, '')}${kelpieWebhookPath(workspaceId)}`
+}
+
+/** The sealing context of a workspace's webhook secret. Not the key's context, so a sealed key and a sealed secret cannot stand in for each other. */
+export function kelpieWebhookSecretContext(workspaceId: string): string {
+  return `kelpie-webhook:${workspaceId}`
 }
 
 /** Kelpie's workspace key format: its `kp_` prefix, then at least 8 characters. Verified on Kelpie Cloud (VEL-555). */
@@ -101,6 +136,14 @@ interface SavedKey {
   readonly workspaceId: string
   readonly baseUrl: string
   readonly sealedKey: string
+}
+
+/** A webhook whose row was cleared, still to delete in Kelpie with the key that registered it. */
+interface RetiredWebhook {
+  readonly workspaceId: string
+  readonly baseUrl: string
+  readonly sealedKey: string
+  readonly kelpieWebhookId: string
 }
 
 type Refused = { readonly kind: 'refused'; readonly refusal: KelpieRefusal }
@@ -157,7 +200,11 @@ async function connect(
     return saved
   }
 
-  await checkAndRecord(dependencies, saved.value)
+  if (saved.value.retired !== null) {
+    await deleteRetiredWebhook(dependencies, saved.value.retired)
+  }
+
+  await checkAndRecord(dependencies, caller, saved.value.key)
 
   return ok(viewOf(await storedConnection(dependencies.db, reached.value.scope, reached.value.workspace.id)))
 }
@@ -176,7 +223,7 @@ async function test(dependencies: KelpieConnectionServiceDependencies, caller: C
     return refused('not_connected')
   }
 
-  await checkAndRecord(dependencies, { workspaceId: workspace.id, baseUrl: stored.baseUrl, sealedKey: stored.sealedKey })
+  await checkAndRecord(dependencies, caller, { workspaceId: workspace.id, baseUrl: stored.baseUrl, sealedKey: stored.sealedKey })
 
   return ok(viewOf(await storedConnection(dependencies.db, scope, workspace.id)))
 }
@@ -192,6 +239,10 @@ async function disconnect(dependencies: KelpieConnectionServiceDependencies, cal
 
   if (removed.kind === 'refused') {
     return removed
+  }
+
+  if (removed.value !== null) {
+    await deleteRetiredWebhook(dependencies, removed.value)
   }
 
   return ok(viewOf(await storedConnection(dependencies.db, reached.value.scope, reached.value.workspace.id)))
@@ -248,6 +299,8 @@ const DISCONNECTED: KelpieConnectionView = {
   kelpieWorkspace: null,
   lastError: null,
   lastCheckedAt: null,
+  webhookStatus: 'none',
+  webhookFailure: null,
 }
 
 function viewOf(row: StoredConnection | undefined): KelpieConnectionView {
@@ -263,6 +316,8 @@ function viewOf(row: StoredConnection | undefined): KelpieConnectionView {
       row.kelpieWorkspaceId === null || row.kelpieWorkspaceName === null ? null : { id: row.kelpieWorkspaceId, name: row.kelpieWorkspaceName },
     lastError: lastErrorOf(row.lastFailure),
     lastCheckedAt: row.lastCheckedAt,
+    webhookStatus: row.webhookStatus,
+    webhookFailure: row.webhookStatus === 'failing' ? lastErrorOf(row.webhookLastFailure) : null,
   }
 }
 
@@ -287,7 +342,7 @@ async function saveConnection(
   caller: Caller,
   workspace: ScopedWorkspace,
   connect: ParsedConnect,
-): Promise<KelpieOutcome<SavedKey>> {
+): Promise<KelpieOutcome<{ readonly key: SavedKey; readonly retired: RetiredWebhook | null }>> {
   const role = await lockActorForShare(tx, workspace.id, caller.actor)
 
   if (role === null) {
@@ -304,6 +359,9 @@ async function saveConnection(
   const keyReplaced = previousKey === null || !keyMatches(dependencies.cipher, previousKey, workspace.id, connect.apiKey)
   const baseUrlChanged = existing?.baseUrl !== connect.origin
   const sealedKey = dependencies.cipher.seal(connect.apiKey, workspace.id)
+  // A new key or address may reach another Kelpie workspace, so the held webhook goes, and the next working check registers one.
+  const retired = keyReplaced || baseUrlChanged ? retiredWebhookOf(existing) : null
+  const webhook = retired === null ? keptWebhookOf(existing, keyReplaced || baseUrlChanged) : NO_WEBHOOK
 
   // A Kelpie workspace found with the same key is still the one it reaches. A new key may reach another.
   const values: typeof kelpieConnection.$inferInsert = {
@@ -316,6 +374,7 @@ async function saveConnection(
     kelpieWorkspaceName: keyReplaced ? null : (existing?.kelpieWorkspaceName ?? null),
     lastFailure: 'not_checked',
     lastCheckedAt: null,
+    ...webhook,
     updatedAt: dependencies.now(),
   }
 
@@ -323,6 +382,17 @@ async function saveConnection(
 
   const writer = drizzleAuditWriter(tx)
   const actor = auditActorOf(caller.actor)
+
+  if (retired !== null) {
+    await recordAuditEntry(writer, {
+      action: 'kelpie_connection.webhook_removed',
+      actor,
+      surface: caller.surface,
+      workspaceId: workspace.id,
+      targetId: workspace.id,
+      details: { kelpieWebhookId: retired.kelpieWebhookId, reason: 'connection_changed' },
+    })
+  }
 
   if (wasConnected) {
     await recordAuditEntry(writer, {
@@ -339,7 +409,37 @@ async function saveConnection(
 
   dependencies.logger.info('kelpie: connection saved', { workspaceId: workspace.id, by: actorId(caller.actor), changed: wasConnected })
 
-  return ok({ workspaceId: workspace.id, baseUrl: connect.origin, sealedKey })
+  return ok({ key: { workspaceId: workspace.id, baseUrl: connect.origin, sealedKey }, retired })
+}
+
+/** The webhook columns with no webhook held. */
+const NO_WEBHOOK = { kelpieWebhookId: null, sealedWebhookSecret: null, webhookStatus: 'none', webhookLastFailure: null } as const satisfies Partial<typeof kelpieConnection.$inferInsert>
+
+/** The held webhook, to delete in Kelpie with the key that registered it, or null when none is held. Pure. */
+function retiredWebhookOf(existing: StoredConnection | undefined): RetiredWebhook | null {
+  if (existing === undefined || existing.sealedKey === null || existing.webhookStatus !== 'registered' || existing.kelpieWebhookId === null) {
+    return null
+  }
+
+  return { workspaceId: existing.workspaceId, baseUrl: existing.baseUrl, sealedKey: existing.sealedKey, kelpieWebhookId: existing.kelpieWebhookId }
+}
+
+/**
+ * The webhook columns a save keeps. With the same key and address, the held
+ * state stays as it is. A changed connection with no webhook held starts again
+ * from none, so an old failure does not outlive the key it was about. Pure.
+ */
+function keptWebhookOf(existing: StoredConnection | undefined, changed: boolean): Partial<typeof kelpieConnection.$inferInsert> {
+  if (existing === undefined || existing.sealedKey === null || changed) {
+    return NO_WEBHOOK
+  }
+
+  return {
+    kelpieWebhookId: existing.kelpieWebhookId,
+    sealedWebhookSecret: existing.sealedWebhookSecret,
+    webhookStatus: existing.webhookStatus,
+    webhookLastFailure: existing.webhookLastFailure,
+  }
 }
 
 /** Clears the saved key in its own transaction, with its audit entry. A connection with no key changes nothing and writes nothing. */
@@ -348,7 +448,7 @@ async function removeConnection(
   dependencies: KelpieConnectionServiceDependencies,
   caller: Caller,
   workspace: ScopedWorkspace,
-): Promise<KelpieOutcome<null>> {
+): Promise<KelpieOutcome<RetiredWebhook | null>> {
   const role = await lockActorForShare(tx, workspace.id, caller.actor)
 
   if (role === null) {
@@ -365,6 +465,8 @@ async function removeConnection(
     return ok(null)
   }
 
+  const retired = retiredWebhookOf(existing)
+
   await tx
     .update(kelpieConnection)
     .set({
@@ -375,9 +477,21 @@ async function removeConnection(
       kelpieWorkspaceName: null,
       lastFailure: null,
       lastCheckedAt: null,
+      ...NO_WEBHOOK,
       updatedAt: dependencies.now(),
     })
     .where(eq(kelpieConnection.workspaceId, workspace.id))
+
+  if (retired !== null) {
+    await recordAuditEntry(drizzleAuditWriter(tx), {
+      action: 'kelpie_connection.webhook_removed',
+      actor: auditActorOf(caller.actor),
+      surface: caller.surface,
+      workspaceId: workspace.id,
+      targetId: workspace.id,
+      details: { kelpieWebhookId: retired.kelpieWebhookId, reason: 'disconnected' },
+    })
+  }
 
   await recordAuditEntry(drizzleAuditWriter(tx), {
     action: 'kelpie_connection.removed',
@@ -390,7 +504,7 @@ async function removeConnection(
 
   dependencies.logger.info('kelpie: connection removed', { workspaceId: workspace.id, by: actorId(caller.actor) })
 
-  return ok(null)
+  return ok(retired)
 }
 
 /** Whether `apiKey` is the key sealed in `sealed`. A value that will not open is not the same key. */
@@ -411,7 +525,7 @@ function keyMatches(cipher: SecretCipher, sealed: string, workspaceId: string, a
  * applies while the saved key is still the one checked, so a result for an
  * old key cannot overwrite the status of a newer one.
  */
-async function checkAndRecord(dependencies: KelpieConnectionServiceDependencies, saved: SavedKey): Promise<void> {
+async function checkAndRecord(dependencies: KelpieConnectionServiceDependencies, caller: Caller, saved: SavedKey): Promise<void> {
   const check = await checkStored(dependencies, saved)
   const now = dependencies.now()
 
@@ -439,6 +553,10 @@ async function checkAndRecord(dependencies: KelpieConnectionServiceDependencies,
     failure: check.kind === 'failing' ? check.failure : null,
     recorded: recorded.length === 1,
   })
+
+  if (check.kind === 'working' && recorded.length === 1) {
+    await registerWebhook(dependencies, caller, saved)
+  }
 }
 
 async function checkStored(dependencies: KelpieConnectionServiceDependencies, saved: SavedKey): Promise<KelpieCheck> {
@@ -456,4 +574,158 @@ async function checkStored(dependencies: KelpieConnectionServiceDependencies, sa
   }
 
   return dependencies.client.check(saved.baseUrl, apiKey)
+}
+
+/** The saved key, opened, or null when it will not open. A check has just opened it, so null is rare: the key changed meanwhile. */
+function openKey(dependencies: KelpieConnectionServiceDependencies, sealedKey: string, workspaceId: string): string | null {
+  try {
+    return dependencies.cipher.open(sealedKey, workspaceId)
+  } catch (error: unknown) {
+    // A key that will not open cannot register or delete anything. The check reports it.
+    if (error instanceof SecretOpenError) {
+      return null
+    }
+
+    throw error
+  }
+}
+
+/**
+ * Registers Lumen's webhook in Kelpie when the saved key is working and no
+ * webhook is held. Runs after the check's result is saved, with no
+ * transaction open while Kelpie answers. Deletes any webhook already at
+ * Lumen's address first, so a retry never leaves two. Every outcome is saved
+ * only while the key checked is still the saved one.
+ */
+async function registerWebhook(dependencies: KelpieConnectionServiceDependencies, caller: Caller, saved: SavedKey): Promise<void> {
+  const [row] = await dependencies.db.select().from(kelpieConnection).where(eq(kelpieConnection.workspaceId, saved.workspaceId))
+
+  if (row === undefined || row.sealedKey !== saved.sealedKey || row.status !== 'working' || row.webhookStatus === 'registered') {
+    return
+  }
+
+  const apiKey = openKey(dependencies, saved.sealedKey, saved.workspaceId)
+
+  if (apiKey === null) {
+    return
+  }
+
+  const url = kelpieWebhookUrl(dependencies.publicOrigin, saved.workspaceId)
+  const cleared = await deleteWebhooksAt(dependencies, saved, apiKey, url)
+
+  if (cleared !== null) {
+    await recordWebhookFailure(dependencies, saved, cleared)
+    return
+  }
+
+  const created = await dependencies.client.createWebhook(saved.baseUrl, apiKey, { url, events: KELPIE_WEBHOOK_EVENTS })
+
+  if (created.kind === 'failing') {
+    await recordWebhookFailure(dependencies, saved, created.failure)
+    return
+  }
+
+  const sealedSecret = dependencies.cipher.seal(created.webhook.secret, kelpieWebhookSecretContext(saved.workspaceId))
+  const kept = await dependencies.db.transaction((tx) => saveRegisteredWebhook(tx, caller, saved, { kelpieWebhookId: created.webhook.id, sealedSecret }))
+
+  dependencies.logger.info('kelpie: webhook registered', { workspaceId: saved.workspaceId, kelpieWebhookId: created.webhook.id, kept })
+
+  // The key changed, or another registration won, while Kelpie answered. This webhook's secret is not kept, so it is deleted.
+  if (!kept) {
+    await deleteWebhookBestEffort(dependencies, { workspaceId: saved.workspaceId, baseUrl: saved.baseUrl, apiKey, kelpieWebhookId: created.webhook.id })
+  }
+}
+
+/** Deletes every webhook in Kelpie at Lumen's address. Null when that worked, or the failure that stopped it. */
+async function deleteWebhooksAt(dependencies: KelpieConnectionServiceDependencies, saved: SavedKey, apiKey: string, url: string): Promise<KelpieFailure | null> {
+  const listed = await dependencies.client.listWebhooks(saved.baseUrl, apiKey)
+
+  if (listed.kind === 'failing') {
+    return listed.failure
+  }
+
+  for (const webhook of listed.webhooks.filter((candidate) => candidate.url === url)) {
+    const deleted = await dependencies.client.deleteWebhook(saved.baseUrl, apiKey, webhook.id)
+
+    dependencies.logger.info('kelpie: stale webhook deleted', { workspaceId: saved.workspaceId, kelpieWebhookId: webhook.id, result: deleted.kind })
+
+    if (deleted.kind === 'failing') {
+      return deleted.failure
+    }
+  }
+
+  return null
+}
+
+/** Saves a registered webhook with its audit entry, while the key is still the one checked and no webhook is held. True when it was saved. */
+async function saveRegisteredWebhook(
+  tx: DatabaseExecutor,
+  caller: Caller,
+  saved: SavedKey,
+  webhook: { readonly kelpieWebhookId: string; readonly sealedSecret: string },
+): Promise<boolean> {
+  const updated = await tx
+    .update(kelpieConnection)
+    .set({ kelpieWebhookId: webhook.kelpieWebhookId, sealedWebhookSecret: webhook.sealedSecret, webhookStatus: 'registered', webhookLastFailure: null })
+    .where(
+      and(
+        eq(kelpieConnection.workspaceId, saved.workspaceId),
+        eq(kelpieConnection.sealedKey, saved.sealedKey),
+        eq(kelpieConnection.status, 'working'),
+        ne(kelpieConnection.webhookStatus, 'registered'),
+      ),
+    )
+    .returning({ workspaceId: kelpieConnection.workspaceId })
+
+  if (updated.length === 0) {
+    return false
+  }
+
+  await recordAuditEntry(drizzleAuditWriter(tx), {
+    action: 'kelpie_connection.webhook_registered',
+    actor: auditActorOf(caller.actor),
+    surface: caller.surface,
+    workspaceId: saved.workspaceId,
+    targetId: saved.workspaceId,
+    details: { kelpieWebhookId: webhook.kelpieWebhookId },
+  })
+
+  return true
+}
+
+/** Saves why a registration failed, while the key is still the one checked. No audit entry, as for a failed check. */
+async function recordWebhookFailure(dependencies: KelpieConnectionServiceDependencies, saved: SavedKey, failure: KelpieFailure): Promise<void> {
+  const recorded = await dependencies.db
+    .update(kelpieConnection)
+    .set({ webhookStatus: 'failing', webhookLastFailure: failure })
+    .where(and(eq(kelpieConnection.workspaceId, saved.workspaceId), eq(kelpieConnection.sealedKey, saved.sealedKey), ne(kelpieConnection.webhookStatus, 'registered')))
+    .returning({ workspaceId: kelpieConnection.workspaceId })
+
+  dependencies.logger.info('kelpie: webhook registration failed', { workspaceId: saved.workspaceId, failure, recorded: recorded.length === 1 })
+}
+
+/** Deletes a webhook whose row was cleared, with the key that registered it. Best effort: a failure is logged, and the next registration deletes it by address. */
+async function deleteRetiredWebhook(dependencies: KelpieConnectionServiceDependencies, retired: RetiredWebhook): Promise<void> {
+  const apiKey = openKey(dependencies, retired.sealedKey, retired.workspaceId)
+
+  if (apiKey === null) {
+    dependencies.logger.warn('kelpie: retired webhook not deleted, the old key will not open', { workspaceId: retired.workspaceId, kelpieWebhookId: retired.kelpieWebhookId })
+    return
+  }
+
+  await deleteWebhookBestEffort(dependencies, { workspaceId: retired.workspaceId, baseUrl: retired.baseUrl, apiKey, kelpieWebhookId: retired.kelpieWebhookId })
+}
+
+async function deleteWebhookBestEffort(
+  dependencies: KelpieConnectionServiceDependencies,
+  webhook: { readonly workspaceId: string; readonly baseUrl: string; readonly apiKey: string; readonly kelpieWebhookId: string },
+): Promise<void> {
+  const deleted = await dependencies.client.deleteWebhook(webhook.baseUrl, webhook.apiKey, webhook.kelpieWebhookId)
+  const fields = { workspaceId: webhook.workspaceId, kelpieWebhookId: webhook.kelpieWebhookId, result: deleted.kind, failure: deleted.kind === 'failing' ? deleted.failure : null }
+
+  if (deleted.kind === 'failing') {
+    dependencies.logger.warn('kelpie: webhook not deleted', fields)
+  } else {
+    dependencies.logger.info('kelpie: webhook deleted', fields)
+  }
 }

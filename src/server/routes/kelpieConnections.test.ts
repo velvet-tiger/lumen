@@ -43,6 +43,8 @@ const kelpieSchema = z
     kelpieWorkspace: z.object({ id: z.string(), name: z.string() }).strict().nullable(),
     lastError: z.string().nullable(),
     lastCheckedAt: z.iso.datetime().nullable(),
+    webhookStatus: z.enum(['registered', 'failing', 'none']),
+    webhookFailure: z.string().nullable(),
   })
   .strict()
 const oneKelpieSchema = z.object({ kelpie: kelpieSchema }).strict()
@@ -92,6 +94,8 @@ describe('the Kelpie connection routes', () => {
       kelpieWorkspace: null,
       lastError: null,
       lastCheckedAt: null,
+      webhookStatus: 'none',
+      webhookFailure: null,
     })
   })
 
