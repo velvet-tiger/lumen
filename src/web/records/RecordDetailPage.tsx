@@ -39,8 +39,8 @@ interface DetailProps {
 }
 
 /**
- * One record of any type: the markdown body in the middle, its fields on the
- * side, and links, external references, attachments and history below. Editors and owners can revert to an
+ * One record of any type: its fields, then the markdown body, then links,
+ * external references, attachments and history below. Editors and owners can revert to an
  * earlier revision from the history. The owner reads from the owner
  * candidates, or from the record's owner link when the candidates leave the
  * owner out, as they do an archived Person. Editors and owners can edit, archive
@@ -226,10 +226,7 @@ function RecordDetail({
 
   return (
     <>
-      <div className="grid gap-6 lg:grid-cols-[minmax(0,1fr)_18rem]">
-        <section aria-label="Body" className="min-w-0 rounded-lg border border-border bg-surface p-5">
-          {record.body.trim() === '' ? <p className="text-ink-muted">No body yet.</p> : <Markdown source={record.body} shown={{ workspaceSlug: workspace.slug, recordId: record.id }} />}
-        </section>
+      <div className="flex flex-col gap-6">
         <section aria-labelledby="fields-heading" className="flex flex-col gap-3">
           <h2 id="fields-heading" className="sr-only">
             Fields
@@ -253,6 +250,9 @@ function RecordDetail({
             ))}
             <Item term="Updated">{formatTime(record.updatedAt)}</Item>
           </dl>
+        </section>
+        <section aria-label="Body" className="min-w-0 rounded-lg border border-border bg-surface p-5">
+          {record.body.trim() === '' ? <p className="text-ink-muted">No body yet.</p> : <Markdown source={record.body} shown={{ workspaceSlug: workspace.slug, recordId: record.id }} />}
         </section>
       </div>
 

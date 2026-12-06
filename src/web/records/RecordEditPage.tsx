@@ -1,8 +1,9 @@
-import { useState } from 'react'
+import { useId, useState } from 'react'
 import type { ClipboardEvent, DragEvent, FormEvent } from 'react'
 import { useNavigate, useSearchParams } from 'react-router'
 
 import { messageOf } from '../api/request.ts'
+import { createTag } from '../api/tagApi.ts'
 import type { Tag } from '../api/tagApi.ts'
 import { useApiRead } from '../api/useApiRead.ts'
 import { Notice } from '../components/Notice.tsx'
@@ -29,7 +30,7 @@ import { actorLabel, surfaceLabel } from './historyLabels.ts'
 import { createRecord, fetchRecord, fetchRevisions, updateRecord } from './recordApi.ts'
 import type { LumenRecord, OwnerCandidate, RecordDraft, RecordIssue, WriteResult } from './recordApi.ts'
 import { classificationLabel, editorOnlyStatusLabel, formatTime, statusLabel } from './recordLabels.ts'
-import { attachmentRefusalMessage, recordRefusalMessage } from './recordMessages.ts'
+import { attachmentRefusalMessage, recordRefusalMessage, tagRefusalMessage } from './recordMessages.ts'
 import { PAGE_TYPE_NAME, recordPath } from './recordSections.ts'
 import type { LoadedType } from './useRecordType.ts'
 import { canWriteIn, ownerName, useOwnerCandidates, useRecordType, useWorkspaceTags } from './useRecordType.ts'
@@ -43,10 +44,7 @@ interface EditProps {
 }
 
 const TEXTAREA_CLASS =
-  'w-full rounded-md border border-input bg-surface px-3 py-2 font-mono text-sm text-ink focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring'
-
-/** The document body. Taller than the notes field, so the main column reads as the page. */
-const BODY_TEXTAREA_CLASS = `${TEXTAREA_CLASS} min-h-[32rem]`
+  'min-h-64 w-full rounded-md border border-input bg-surface px-3 py-2 font-mono text-sm text-ink focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring'
 
 /**
  * Creates or edits a record of any type. The form comes from the type: its
@@ -105,7 +103,7 @@ export function RecordEditPage({ workspace, section, typeName, recordId }: EditP
   })()
 
   return (
-    <div className="flex flex-col gap-6">
+    <div className="mx-auto flex max-w-4xl flex-col gap-6">
       {/* Focusable from script only: the shell moves focus here after navigation. */}
       <h1 tabIndex={-1} className="text-2xl font-medium text-ink outline-none">
         {heading}
@@ -447,43 +445,21 @@ function RecordForm({ workspace, section, type, candidates, tags, base: initialB
     <form className="flex flex-col gap-5" onSubmit={(event) => void save(event)} noValidate>
       <Notice notice={notice} />
 
-      {/* Title and body are the document. The other fields sit in a rail beside them. */}
-      <div className="grid items-start gap-8 lg:grid-cols-[minmax(0,1fr)_18.5rem]">
-        <div className="flex min-w-0 flex-col gap-5">
-          <div className="flex flex-col gap-1">
-            <Label>
-              Title
-              <Input
-                required
-                value={form.title}
-                maxLength={200}
-                onChange={(event) => set({ title: event.target.value })}
-                {...(messagesFor(issues, 'title').length === 0 ? {} : { 'aria-invalid': true, 'aria-describedby': 'problem-title' })}
-              />
-            </Label>
-            <InputProblems id="problem-title" messages={messagesFor(issues, 'title')} />
-          </div>
-
-          <BodyEditor
-            body={form.body}
-            required={bodyRequired}
-            tab={tab}
-            onTab={setTab}
-            onChange={(next) => set({ body: next })}
-            onInsert={(insert) => setForm((previous) => ({ ...previous, body: insert(previous.body) }))}
-            images={
-              !type.described.type.acceptsAttachments
-                ? { kind: 'none' }
-                : base === null
-                  ? { kind: 'after_save' }
-                  : { kind: 'record', target: { workspaceSlug: workspace.slug, recordId: base.id } }
-            }
-            problems={messagesFor(issues, 'body')}
+      <div className="flex flex-col gap-1">
+        <Label>
+          Title
+          <Input
+            required
+            value={form.title}
+            maxLength={200}
+            onChange={(event) => set({ title: event.target.value })}
+            {...(messagesFor(issues, 'title').length === 0 ? {} : { 'aria-invalid': true, 'aria-describedby': 'problem-title' })}
           />
-        </div>
+        </Label>
+        <InputProblems id="problem-title" messages={messagesFor(issues, 'title')} />
+      </div>
 
-        <div className="flex min-w-0 flex-col gap-5">
-          <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-1">
+      <div className="grid gap-4 sm:grid-cols-2">
             <Label>
               Status
               <Select value={form.status} onChange={(event) => set({ status: event.target.value })}>
@@ -533,27 +509,42 @@ function RecordForm({ workspace, section, type, candidates, tags, base: initialB
                 </Select>
               </Label>
             ) : null}
-          </div>
-
-          {placesInTree(type, base) ? <ParentPicker workspaceSlug={workspace.slug} value={form.parentId} onChange={(parentId) => set({ parentId })} /> : null}
-
-          <TagPicker options={options} selected={form.tagIds} onChange={(tagIds) => set({ tagIds })} />
-
-          {type.controls.map((control) => (
-            <FieldInput
-              key={control.key}
-              control={control}
-              value={form.values[control.key]}
-              problems={problems}
-              // A Person cannot be their own manager, so the record being edited is not offered.
-              candidates={base === null ? candidates : candidates.filter((candidate) => candidate.id !== base.id)}
-              onChange={(value) => set({ values: { ...form.values, [control.key]: value } })}
-            />
-          ))}
-
-          <ChangeNotes summary={form.summary} sources={form.sources} issues={issues} onChange={set} />
-        </div>
       </div>
+
+      {placesInTree(type, base) ? <ParentPicker workspaceSlug={workspace.slug} value={form.parentId} onChange={(parentId) => set({ parentId })} /> : null}
+
+      <TagPicker workspaceSlug={workspace.slug} options={options} selected={form.tagIds} onChange={(tagIds) => set({ tagIds })} />
+
+      {type.controls.map((control) => (
+        <FieldInput
+          key={control.key}
+          control={control}
+          value={form.values[control.key]}
+          problems={problems}
+          // A Person cannot be their own manager, so the record being edited is not offered.
+          candidates={base === null ? candidates : candidates.filter((candidate) => candidate.id !== base.id)}
+          onChange={(value) => set({ values: { ...form.values, [control.key]: value } })}
+        />
+      ))}
+
+      <BodyEditor
+        body={form.body}
+        required={bodyRequired}
+        tab={tab}
+        onTab={setTab}
+        onChange={(next) => set({ body: next })}
+        onInsert={(insert) => setForm((previous) => ({ ...previous, body: insert(previous.body) }))}
+        images={
+          !type.described.type.acceptsAttachments
+            ? { kind: 'none' }
+            : base === null
+              ? { kind: 'after_save' }
+              : { kind: 'record', target: { workspaceSlug: workspace.slug, recordId: base.id } }
+        }
+        problems={messagesFor(issues, 'body')}
+      />
+
+      <ChangeNotes summary={form.summary} sources={form.sources} issues={issues} onChange={set} />
 
       {kept === null ? null : <KeptWorkPanel kept={kept} />}
 
@@ -625,35 +616,214 @@ function ChangeNotes({
   )
 }
 
-/** Ticks for the record's tags. Each workspace has its own list, managed in Settings. */
+/** A tag the picker can show. Archived ones stay only while the record still has them. */
+type TagChoice = { readonly id: string; readonly name: string; readonly archived: boolean }
+
+/** One row of the suggestion list: an existing tag, or a name to add to the workspace. */
+type TagRow = { readonly kind: 'existing'; readonly tag: TagChoice } | { readonly kind: 'add'; readonly name: string }
+
+/** The longest tag name the server takes. */
+const TAG_NAME_MAX_LENGTH = 80
+
+/**
+ * Suggestions for what is typed: current tags not already chosen whose name
+ * contains it, then a row to add the name when no tag already has it.
+ */
+function tagRows(known: readonly TagChoice[], selected: readonly string[], query: string): readonly TagRow[] {
+  const needle = query.trim().toLocaleLowerCase()
+  const existing = known.filter(
+    (tag) => !tag.archived && !selected.includes(tag.id) && (needle === '' || tag.name.toLocaleLowerCase().includes(needle)),
+  )
+  const taken = needle !== '' && known.some((tag) => tag.name.toLocaleLowerCase() === needle)
+
+  return [...existing.map((tag) => ({ kind: 'existing' as const, tag })), ...(needle !== '' && !taken ? [{ kind: 'add' as const, name: query.trim() }] : [])]
+}
+
+function tagRowLabel(row: TagRow): string {
+  return row.kind === 'existing' ? row.tag.name : `Add ${row.name}`
+}
+
+/**
+ * The record's tags. Typing offers the workspace's current tags. A name none
+ * of them has is added to the workspace, then chosen. An archived tag the
+ * record already has stays until it is removed, and is not offered again.
+ */
 function TagPicker({
+  workspaceSlug,
   options,
   selected,
   onChange,
 }: {
-  readonly options: readonly { readonly id: string; readonly name: string; readonly archived: boolean }[]
+  readonly workspaceSlug: string
+  readonly options: readonly TagChoice[]
   readonly selected: readonly string[]
   readonly onChange: (tagIds: readonly string[]) => void
 }) {
+  const listId = useId()
+  const [query, setQuery] = useState('')
+  const [open, setOpen] = useState(false)
+  const [active, setActive] = useState(0)
+  const [created, setCreated] = useState<readonly TagChoice[]>([])
+  const [adding, setAdding] = useState(false)
+  const [problem, setProblem] = useState<string | null>(null)
+  const known = [...options, ...created.filter((tag) => !options.some((option) => option.id === tag.id))]
+  const chosen = selected.flatMap((id) => {
+    const tag = known.find((option) => option.id === id)
+
+    return tag === undefined ? [] : [tag]
+  })
+  const rows = tagRows(known, selected, query)
+  const shown = open && rows.length > 0
+  const current = shown ? Math.min(active, rows.length - 1) : 0
+
+  const chooseExisting = (tag: TagChoice): void => {
+    if (!selected.includes(tag.id)) {
+      onChange([...selected, tag.id])
+    }
+
+    setQuery('')
+    setProblem(null)
+    setActive(0)
+  }
+
+  const addName = async (name: string): Promise<void> => {
+    setAdding(true)
+    setProblem(null)
+
+    try {
+      const result = await createTag(workspaceSlug, name)
+
+      if (result.kind === 'refused') {
+        setProblem(tagRefusalMessage(result.error))
+        return
+      }
+
+      setCreated((previous) => [...previous, { id: result.value.id, name: result.value.name, archived: result.value.archived }])
+      onChange([...selected, result.value.id])
+      setQuery('')
+      setActive(0)
+    } catch (error: unknown) {
+      setProblem(messageOf(error))
+    } finally {
+      setAdding(false)
+    }
+  }
+
+  const pick = (row: TagRow): void => {
+    if (row.kind === 'existing') {
+      chooseExisting(row.tag)
+      return
+    }
+
+    if (!adding) {
+      void addName(row.name)
+    }
+  }
+
   return (
     <fieldset className="flex flex-col gap-2">
       <legend className="text-sm font-medium text-ink">Tags (optional)</legend>
-      {options.length === 0 ? (
-        <p className="text-sm text-ink-muted">This workspace has no tags yet. Editors and owners add them in Settings.</p>
-      ) : (
-        <div className="flex flex-wrap gap-x-4 gap-y-2">
-          {options.map((option) => (
-            <label key={option.id} className="flex items-center gap-2 text-sm text-ink">
-              <input
-                type="checkbox"
-                className="size-4 accent-accent"
-                checked={selected.includes(option.id)}
-                onChange={(event) => onChange(event.target.checked ? [...selected, option.id] : selected.filter((id) => id !== option.id))}
-              />
-              {option.archived ? `${option.name} (archived)` : option.name}
-            </label>
+      {chosen.length === 0 ? null : (
+        <ul className="flex flex-wrap gap-2">
+          {chosen.map((tag) => (
+            <li key={tag.id} className="inline-flex items-center gap-1 rounded-full bg-neutral-soft px-2 py-1 text-xs text-neutral-ink">
+              {tag.archived ? `${tag.name} (archived)` : tag.name}
+              <button
+                type="button"
+                className="rounded-full px-1 text-ink-muted hover:text-ink focus-visible:outline-2 focus-visible:outline-ring"
+                aria-label={`Remove ${tag.name}`}
+                onClick={() => onChange(selected.filter((id) => id !== tag.id))}
+              >
+                ×
+              </button>
+            </li>
           ))}
-        </div>
+        </ul>
+      )}
+      <div className="relative">
+        <Input
+          role="combobox"
+          aria-label="Tags"
+          aria-expanded={shown}
+          aria-controls={listId}
+          aria-autocomplete="list"
+          aria-activedescendant={shown ? `${listId}-${current}` : undefined}
+          placeholder="Find or add a tag"
+          autoComplete="off"
+          maxLength={TAG_NAME_MAX_LENGTH}
+          disabled={adding}
+          value={query}
+          onChange={(event) => {
+            setQuery(event.target.value)
+            setOpen(true)
+            setActive(0)
+            setProblem(null)
+          }}
+          onFocus={() => setOpen(true)}
+          onBlur={() => setOpen(false)}
+          onKeyDown={(event) => {
+            if (event.key === 'ArrowDown' || event.key === 'ArrowUp') {
+              event.preventDefault()
+
+              if (!shown || rows.length === 0) {
+                setOpen(true)
+                setActive(0)
+                return
+              }
+
+              const step = event.key === 'ArrowDown' ? 1 : -1
+              setActive((current + step + rows.length) % rows.length)
+              return
+            }
+
+            if (event.key === 'Escape') {
+              setOpen(false)
+              return
+            }
+
+            if (event.key === 'Enter' && shown) {
+              event.preventDefault()
+              const row = rows[current]
+
+              if (row !== undefined) {
+                pick(row)
+              }
+
+              return
+            }
+
+            if (event.key === 'Backspace' && query === '' && selected.length > 0) {
+              const last = selected.at(-1)
+
+              if (last !== undefined) {
+                onChange(selected.filter((id) => id !== last))
+              }
+            }
+          }}
+        />
+        {shown ? (
+          <ul id={listId} role="listbox" aria-label="Tags" className="absolute z-20 mt-1 max-h-60 w-full overflow-auto rounded-md border border-border bg-surface py-1 shadow-lg">
+            {rows.map((row, index) => (
+              <li
+                key={row.kind === 'existing' ? row.tag.id : `add:${row.name}`}
+                id={`${listId}-${index}`}
+                role="option"
+                aria-selected={index === current}
+                className={`cursor-pointer px-3 py-2 text-sm ${index === current ? 'bg-accent-soft' : ''}`}
+                onMouseDown={(event) => event.preventDefault()}
+                onClick={() => pick(row)}
+                onMouseEnter={() => setActive(index)}
+              >
+                {tagRowLabel(row)}
+              </li>
+            ))}
+          </ul>
+        ) : null}
+      </div>
+      {problem === null ? null : (
+        <p role="alert" className="text-sm text-danger">
+          {problem}
+        </p>
       )}
     </fieldset>
   )
@@ -801,7 +971,7 @@ function BodyEditor({
         <textarea
           aria-labelledby="body-label"
           aria-required={required}
-          className={BODY_TEXTAREA_CLASS}
+          className={TEXTAREA_CLASS}
           value={body}
           readOnly={uploading}
           aria-busy={uploading}
@@ -811,7 +981,7 @@ function BodyEditor({
           {...(problems.length === 0 ? {} : { 'aria-invalid': true, 'aria-describedby': 'problem-body' })}
         />
       ) : (
-        <div role="tabpanel" aria-label="Preview" className="min-h-[32rem] rounded-md border border-border p-3">
+        <div role="tabpanel" aria-label="Preview" className="min-h-64 rounded-md border border-border p-3">
           {body.trim() === '' ? <p className="text-ink-muted">Nothing to preview.</p> : <Markdown source={body} shown={target} />}
         </div>
       )}
@@ -864,7 +1034,7 @@ function KeptWorkPanel({ kept }: { readonly kept: KeptWork }) {
       {kept.body === null ? null : (
         <Label>
           Your unsaved text, to copy back in
-          <textarea className={`${TEXTAREA_CLASS} min-h-64`} readOnly value={kept.body} />
+          <textarea className={TEXTAREA_CLASS} readOnly value={kept.body} />
         </Label>
       )}
     </section>

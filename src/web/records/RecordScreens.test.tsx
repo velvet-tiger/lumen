@@ -623,8 +623,9 @@ describe('creating and editing', () => {
     await user.click(screen.getByRole('checkbox', { name: 'Urgent (optional)' }))
     // Only current tags are offered on a new record.
     const tagPicker = within(screen.getByRole('group', { name: 'Tags (optional)' }))
-    expect(tagPicker.queryByRole('checkbox', { name: /Old area/u })).toBeNull()
-    await user.click(tagPicker.getByRole('checkbox', { name: 'Gardening' }))
+    await user.click(tagPicker.getByRole('combobox', { name: 'Tags' }))
+    expect(tagPicker.queryByRole('option', { name: /Old area/u })).toBeNull()
+    await user.click(tagPicker.getByRole('option', { name: 'Gardening' }))
     await user.click(screen.getByRole('button', { name: 'Add to aliases' }))
     await user.type(screen.getByRole('textbox', { name: 'Aliases 1' }), 'Gadget')
     await user.click(screen.getByRole('button', { name: 'Add to links' }))
@@ -777,8 +778,9 @@ describe('creating and editing', () => {
     const { user, unmount } = renderApp(fakeSessionSource({ session }), '/w/alpha/projects/w-1/edit')
 
     const picker = within(await screen.findByRole('group', { name: 'Tags (optional)' }))
-    expect(picker.getByRole('checkbox', { name: 'Old area (archived)' })).toBeChecked()
-    expect(picker.getByRole('checkbox', { name: 'Gardening' })).not.toBeChecked()
+    expect(picker.getByRole('button', { name: 'Remove Old area' })).toBeInTheDocument()
+    await user.click(picker.getByRole('combobox', { name: 'Tags' }))
+    expect(picker.getByRole('option', { name: 'Gardening' })).toBeInTheDocument()
 
     // A save that leaves the tags alone does not send them.
     await user.type(screen.getByRole('textbox', { name: 'Title' }), ' again')
@@ -789,8 +791,9 @@ describe('creating and editing', () => {
 
     const second = renderApp(fakeSessionSource({ session }), '/w/alpha/projects/w-1/edit')
     const again = within(await screen.findByRole('group', { name: 'Tags (optional)' }))
-    await second.user.click(again.getByRole('checkbox', { name: 'Old area (archived)' }))
-    await second.user.click(again.getByRole('checkbox', { name: 'Catering' }))
+    await second.user.click(again.getByRole('button', { name: 'Remove Old area' }))
+    await second.user.click(again.getByRole('combobox', { name: 'Tags' }))
+    await second.user.click(again.getByRole('option', { name: 'Catering' }))
     await second.user.click(screen.getByRole('button', { name: 'Save' }))
 
     await waitFor(() => expect(api.sent('PATCH', '/v1/workspaces/alpha/records/w-1')).toHaveLength(2))
@@ -803,10 +806,39 @@ describe('creating and editing', () => {
     const { user } = renderApp(fakeSessionSource({ session }), '/w/alpha/projects/new')
 
     await user.type(await screen.findByRole('textbox', { name: 'Title' }), 'Tagged')
-    await user.click(within(screen.getByRole('group', { name: 'Tags (optional)' })).getByRole('checkbox', { name: 'Catering' }))
+    const tags = within(screen.getByRole('group', { name: 'Tags (optional)' }))
+    await user.click(tags.getByRole('combobox', { name: 'Tags' }))
+    await user.click(tags.getByRole('option', { name: 'Catering' }))
     await user.click(screen.getByRole('button', { name: 'Save' }))
 
     expect(await screen.findByRole('alert')).toHaveTextContent('One of the tags is not in this workspace’s list, or is archived.')
+  })
+
+  it('adds a tag the workspace does not have yet, then sends it with the record', async () => {
+    const api = widgetApi()
+    api.on('POST', '/v1/workspaces/alpha/tags', () => Response.json({ tag: workspaceTag('tag-new', 'Facilities') }, { status: 201 }))
+    api.on('POST', '/v1/workspaces/alpha/records', () => {
+      api.on('GET', '/v1/workspaces/alpha/records/w-new', () => Response.json({ record: widget({ id: 'w-new', title: 'Tagged', revision: 1 }) }))
+      return Response.json({ record: widget({ id: 'w-new', title: 'Tagged', revision: 1 }) }, { status: 201 })
+    })
+    const { user } = renderApp(fakeSessionSource({ session }), '/w/alpha/projects/new')
+
+    await user.type(await screen.findByRole('textbox', { name: 'Title' }), 'Tagged')
+    const tags = within(screen.getByRole('group', { name: 'Tags (optional)' }))
+    await user.type(tags.getByRole('combobox', { name: 'Tags' }), 'fac')
+    expect(tags.getByRole('option', { name: 'Add fac' })).toBeInTheDocument()
+    expect(tags.queryByRole('option', { name: 'Gardening' })).toBeNull()
+    await user.clear(tags.getByRole('combobox', { name: 'Tags' }))
+    await user.type(tags.getByRole('combobox', { name: 'Tags' }), 'Facilities')
+    await user.click(tags.getByRole('option', { name: 'Add Facilities' }))
+
+    expect(tags.getByRole('button', { name: 'Remove Facilities' })).toBeInTheDocument()
+    expect(api.sent('POST', '/v1/workspaces/alpha/tags').map((request) => request.body)).toEqual([{ name: 'Facilities' }])
+
+    await user.click(screen.getByRole('button', { name: 'Save' }))
+
+    expect(await screen.findByRole('heading', { level: 1, name: 'Tagged' })).toBeInTheDocument()
+    expect(api.sent('POST', '/v1/workspaces/alpha/records')[0]?.body).toMatchObject({ title: 'Tagged', tagIds: ['tag-new'] })
   })
 
   it('never overwrites a newer save: it shows the newer version, and loads it on request keeping everything the person typed', async () => {
@@ -1556,7 +1588,9 @@ describe('the people directory', () => {
     await user.type(screen.getByRole('textbox', { name: 'Work email' }), 'alex@example.com')
     // The old free-text field is gone: tags replace it.
     expect(screen.queryByRole('button', { name: 'Add to capabilities' })).toBeNull()
-    await user.click(within(screen.getByRole('group', { name: 'Tags (optional)' })).getByRole('checkbox', { name: 'On-call' }))
+    const tags = within(screen.getByRole('group', { name: 'Tags (optional)' }))
+    await user.click(tags.getByRole('combobox', { name: 'Tags' }))
+    await user.click(tags.getByRole('option', { name: 'On-call' }))
     await user.selectOptions(screen.getByRole('combobox', { name: 'Manager (optional)' }), 'person-2')
     await user.click(screen.getByRole('button', { name: 'Save' }))
 
