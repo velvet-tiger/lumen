@@ -136,6 +136,11 @@
     height: 100%;
   }
 
+  /* Keeps a focused or scrolled-to element clear of the sticky top bar, which is 3.5rem at its tallest. */
+  html {
+    scroll-padding-top: 3.5rem;
+  }
+
   body {
     background-color: var(--color-chrome);
     color: var(--color-ink);

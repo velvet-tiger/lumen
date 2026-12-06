@@ -144,7 +144,7 @@ describe('invitations for the person invited', () => {
     expect(screen.getByRole('navigation', { name: 'Westfield sections' })).toBeInTheDocument()
     expect(screen.queryByRole('link', { name: `Back to ${brand.name}` })).not.toBeInTheDocument()
 
-    await user.click(within(screen.getByRole('navigation', { name: 'Westfield sections' })).getByRole('link', { name: 'Handbook' }))
+    await user.click(within(screen.getByRole('navigation', { name: 'Main menu' })).getByRole('link', { name: 'Handbook' }))
     expect(await screen.findByRole('heading', { level: 1, name: 'Handbook in Westfield' })).toBeInTheDocument()
   })
 })

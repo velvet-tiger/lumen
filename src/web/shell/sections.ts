@@ -104,3 +104,42 @@ export function sectionForRecordType(rail: Rail, typeName: string): Section | un
 export function sectionPath(workspaceSlug: string, sectionSlug: string): string {
   return `/w/${encodeURIComponent(workspaceSlug)}/${encodeURIComponent(sectionSlug)}`
 }
+
+/** True for a section the top menu leaves out: search has the search box, and settings sits at the foot of the sidebar. */
+function isUtilitySection(item: RailItem): boolean {
+  return !isRailGroup(item) && (item.shows.kind === 'search' || item.shows.kind === 'settings')
+}
+
+/** The top-level rail items the top menu shows, in rail order: every item except the search and settings sections. */
+export function mainMenuItems(rail: Rail): readonly RailItem[] {
+  return rail.items.filter((item) => !isUtilitySection(item))
+}
+
+/**
+ * The top-level rail item that holds a section: the section itself, or the
+ * group it sits in. Undefined when no section is given, as on an account page,
+ * or when the rail does not hold it.
+ */
+export function topLevelItemFor(rail: Rail, sectionSlug: string | undefined): RailItem | undefined {
+  if (sectionSlug === undefined) {
+    return undefined
+  }
+
+  return rail.items.find((item) => (isRailGroup(item) ? item.sections.some((section) => section.slug === sectionSlug) : item.slug === sectionSlug))
+}
+
+/** The URL a top-level item opens in one workspace. A group has no page of its own, so it opens its first section. */
+export function railItemPath(workspaceSlug: string, item: RailItem): string {
+  if (!isRailGroup(item)) {
+    return sectionPath(workspaceSlug, item.slug)
+  }
+
+  const [first] = item.sections
+
+  // The served rail's parser refuses an empty group, so this is a bug.
+  if (first === undefined) {
+    throw new RailError(`The group "${item.slug}" has no sections.`)
+  }
+
+  return sectionPath(workspaceSlug, first.slug)
+}

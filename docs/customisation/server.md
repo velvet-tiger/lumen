@@ -72,9 +72,9 @@ The registry checks every definition when the server starts (ADR-0006). A new ty
 1. Open `src/instance/server/sections.ts` and change `instanceSections`. Keep the entries in rail order.
 2. Restart the server. The web reads the rail from `GET /v1/sections` after sign-in, so it needs no change of its own. A browser tab that was already open keeps the old rail until the page is reloaded.
 
-To group sections, give an entry a `slug`, a `label` and a `sections` list of `records` sections, in place of `icon` and `shows`. The rail shows the group as one item that opens to show its sections. Each section keeps its own slug, so its URL does not change.
+To group sections, give an entry a `slug`, a `label` and a `sections` list of `records` sections, in place of `icon` and `shows`. The top menu shows the group as one item that opens its first section, and the sidebar lists its sections while one of them is open. The phone drawer shows the group as one item that opens to show its sections. Each section keeps its own slug, so its URL does not change.
 
-The section that lists Persons opens in the person directory from `settings.ts`. Every other section shows each workspace's own records. The section that lists Pages opens on the handbook tree. The search box in the rail links to the section whose `shows.kind` is `search`, and is hidden when there is none.
+The section that lists Persons opens in the person directory from `settings.ts`. Every other section shows each workspace's own records. The section that lists Pages opens on the handbook tree. The search box in the top bar links to the section whose `shows.kind` is `search`, and is hidden when there is none. The search section has no menu link of its own. The settings section sits at the foot of the sidebar. Every other top-level entry is an item of the top menu.
 
 A new icon name needs a core change in three places: `SECTION_ICON_NAMES` in `src/server/instance/sections.ts`, `SECTION_ICON_NAMES` in `src/web/api/sectionsApi.ts`, and its Lucide icon in `src/web/shell/sectionIcons.ts`. The web refuses a rail that names an icon it cannot draw.
 

@@ -19,8 +19,9 @@ export type {
  * A section that lists a record type names it in `shows`. `instanceRecordTypes`
  * in `recordTypes.ts` must list that type, and only one section may list it.
  *
- * A group holds records sections and opens as one item with a sub-menu. Its
- * sections keep their own slugs and URLs. Search and settings stay at the top.
+ * A group holds records sections and shows as one item in the top menu, with
+ * its sections in the sidebar. Its sections keep their own slugs and URLs.
+ * Search and settings stay at the top level of the rail.
  *
  * No section names a home workspace. A section that lists the Person type opens
  * in the person directory from `settings.ts`, so an instance sets that once.
@@ -36,10 +37,16 @@ export const instanceSections: InstanceSections = parseInstanceSections(
   {
     sections: [
       { slug: 'handbook', label: 'Handbook', icon: 'book-open', shows: { kind: 'records', recordType: 'page' } },
-      { slug: 'vendors', label: 'Vendors', icon: 'boxes', shows: { kind: 'records', recordType: 'vendor' } },
-      { slug: 'projects', label: 'Projects', icon: 'folder-kanban', shows: { kind: 'records', recordType: 'project' } },
-      { slug: 'systems', label: 'Systems', icon: 'server', shows: { kind: 'records', recordType: 'system' } },
-      { slug: 'people', label: 'People', icon: 'users', shows: { kind: 'records', recordType: 'person' } },
+      {
+        slug: 'data',
+        label: 'Data',
+        sections: [
+          { slug: 'vendors', label: 'Vendors', icon: 'boxes', shows: { kind: 'records', recordType: 'vendor' } },
+          { slug: 'projects', label: 'Projects', icon: 'folder-kanban', shows: { kind: 'records', recordType: 'project' } },
+          { slug: 'systems', label: 'Systems', icon: 'server', shows: { kind: 'records', recordType: 'system' } },
+          { slug: 'people', label: 'People', icon: 'users', shows: { kind: 'records', recordType: 'person' } },
+        ],
+      },
       {
         slug: 'compliance',
         label: 'Compliance',

@@ -311,7 +311,8 @@ All three surfaces call the same service layer. There are no UI-only endpoints. 
 
 ### 7.1 Web UI
 
-- Left rail: workspace switcher, then Handbook, Vendors, Projects, Systems, People, Search.
+- Top bar across the page: the brand, then the top menu (Handbook, Data and Compliance), then the search box and the account menu. Data groups Vendors, Projects, Systems and People. Compliance groups Frameworks, Obligations, Controls and Evidence.
+- Sidebar below the top bar: the workspace switcher, then the current group's sections, with Settings at the foot. On a phone or tablet the top menu and the sidebar fold into one drawer.
 - List views with filters and saved sorts. Vendors default to "renewal soonest".
 - Detail view: fields on the right, markdown body in the middle, links and history below.
 - Markdown editor with preview and paste-to-upload images. No real-time co-editing; optimistic concurrency warns on a conflicting save.

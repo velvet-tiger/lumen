@@ -4,45 +4,80 @@ import { NavLink } from 'react-router'
 
 import { Separator } from '../components/ui/separator.tsx'
 import { cn } from '../lib/cn.ts'
-import { SearchBox } from '../search/SearchBox.tsx'
-import type { Session, Workspace } from '../session/session.ts'
-import { AccountMenu } from './AccountMenu.tsx'
+import type { Workspace } from '../session/session.ts'
 import type { RailGroup, Section } from './sections.ts'
-import { isRailGroup, sectionPath, useRail } from './sections.ts'
+import { isRailGroup, mainMenuItems, sectionPath, topLevelItemFor, useRail } from './sections.ts'
 import { WorkspaceSwitcher } from './WorkspaceSwitcher.tsx'
 
 export type RailProps = {
-  readonly session: Session
+  /** The session's workspaces, for the switcher. */
+  readonly workspaces: readonly Workspace[]
   readonly workspace: Workspace
   /** Absent on account pages, which belong to the person rather than a section. */
   readonly section?: Section
-  readonly onSignOut: () => void
   /** Called after any navigation, so a mobile drawer can close. */
   readonly onNavigate?: (() => void) | undefined
 }
 
 /**
- * The left rail's contents: workspace switcher, section links and the account
- * menu. The same component fills the fixed rail on wide screens and the
- * drawer on phones.
+ * The sidebar on wide screens, under the top bar: the workspace switcher, the
+ * sub-menu of the top menu's current item, and the settings section at the
+ * foot. Only a group has a sub-menu. A plain section, or an account page,
+ * shows the switcher and settings only.
  */
-export function Rail({ session, workspace, section, onSignOut, onNavigate }: RailProps) {
+export function SidebarRail({ workspaces, workspace, section }: RailProps) {
+  const rail = useRail()
+  const current = topLevelItemFor(rail, section?.slug)
+  const group = current !== undefined && isRailGroup(current) ? current : undefined
+
+  return (
+    <div className="flex min-h-0 flex-1 flex-col gap-2 px-3 pt-3 pb-3">
+      <WorkspaceSwitcher workspaces={workspaces} current={workspace} {...(section === undefined ? {} : { section })} />
+      <nav aria-label={`${workspace.name} sections`} className="flex min-h-0 flex-1 flex-col gap-2">
+        <div className="min-h-0 flex-1 overflow-y-auto">
+          {group === undefined ? null : (
+            <>
+              <p className="px-3 pt-2 pb-1 text-xs font-medium text-sidebar-muted">{group.label}</p>
+              <ul className="flex flex-col">
+                {group.sections.map((item) => (
+                  <li key={item.slug}>
+                    <RailLink section={item} workspaceSlug={workspace.slug} onNavigate={undefined} />
+                  </li>
+                ))}
+              </ul>
+            </>
+          )}
+        </div>
+        <Separator className="bg-sidebar-border" />
+        <ul className="flex flex-col">
+          <li>
+            <RailLink section={rail.settings} workspaceSlug={workspace.slug} onNavigate={undefined} />
+          </li>
+        </ul>
+      </nav>
+    </div>
+  )
+}
+
+/**
+ * The drawer on narrow screens: the workspace switcher, then every item of the
+ * top menu with each group's sections beneath it, then the settings section.
+ * The search box and account menu stay in the header.
+ */
+export function DrawerRail({ workspaces, workspace, section, onNavigate }: RailProps) {
   const rail = useRail()
 
   return (
     <div className="flex min-h-0 flex-1 flex-col gap-2 px-3 pb-3">
       <WorkspaceSwitcher
-        workspaces={session.workspaces}
+        workspaces={workspaces}
         current={workspace}
         {...(section === undefined ? {} : { section })}
         {...(onNavigate === undefined ? {} : { onNavigate })}
       />
-      {rail.search === null ? null : (
-        <SearchBox workspaceSlug={workspace.slug} searchSlug={rail.search.slug} className="py-1" {...(onNavigate === undefined ? {} : { onNavigate })} />
-      )}
-      <nav aria-label={`${workspace.name} sections`} className="min-h-0 flex-1 overflow-y-auto">
-        <ul className="flex flex-col">
-          {rail.items.map((item) =>
+      <nav aria-label={`${workspace.name} sections`} className="flex min-h-0 flex-1 flex-col gap-2">
+        <ul className="flex min-h-0 flex-1 flex-col overflow-y-auto">
+          {mainMenuItems(rail).map((item) =>
             isRailGroup(item) ? (
               <RailGroupItem key={item.slug} group={item} workspaceSlug={workspace.slug} current={section} onNavigate={onNavigate} />
             ) : (
@@ -52,14 +87,13 @@ export function Rail({ session, workspace, section, onSignOut, onNavigate }: Rai
             ),
           )}
         </ul>
+        <Separator className="bg-sidebar-border" />
+        <ul className="flex flex-col">
+          <li>
+            <RailLink section={rail.settings} workspaceSlug={workspace.slug} onNavigate={onNavigate} />
+          </li>
+        </ul>
       </nav>
-      <Separator className="bg-sidebar-border" />
-      <AccountMenu
-        account={session.account}
-        canViewAuditLog={session.canViewAuditLog}
-        platformAdmin={session.platformAdmin}
-        onSignOut={onSignOut}
-      />
     </div>
   )
 }
@@ -70,7 +104,7 @@ type RailLinkProps = {
   readonly onNavigate: (() => void) | undefined
 }
 
-/** One section's link in the rail. The top level and a group's sub-menu both draw it. */
+/** One section's link in the sidebar or the drawer. */
 function RailLink({ section, workspaceSlug, onNavigate }: RailLinkProps) {
   return (
     <NavLink
@@ -104,7 +138,7 @@ type RailGroupItemProps = {
 }
 
 /**
- * A group as one rail item: a button that shows or hides its sections. The
+ * A group as one drawer item: a button that shows or hides its sections. The
  * group opens by itself when the page is one of its sections, so the current
  * page is never hidden. Otherwise the person decides.
  */

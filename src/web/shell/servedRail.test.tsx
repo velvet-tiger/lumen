@@ -75,18 +75,44 @@ afterEach(() => {
 })
 
 describe('the served rail', () => {
-  it('lists the served sections in rail order, with their labels', async () => {
+  it('lists the served sections in rail order in the top menu, without search or settings', async () => {
     render('/w/alpha/find')
 
-    const nav = await screen.findByRole('navigation', { name: 'Alpha sections' })
+    const nav = await screen.findByRole('navigation', { name: 'Main menu' })
 
     expect(within(nav).getAllByRole('link').map((link) => [link.textContent, link.getAttribute('href')])).toEqual([
       ['Guides', '/w/alpha/guides'],
       ['Suppliers', '/w/alpha/suppliers'],
       ['Staff', '/w/alpha/staff'],
-      ['Find', '/w/alpha/find'],
-      ['Admin', '/w/alpha/admin'],
     ])
+  })
+
+  it('pins the settings section to the sidebar, and gives the search section no link', async () => {
+    render('/w/alpha/guides')
+
+    const sidebar = await screen.findByRole('navigation', { name: 'Alpha sections' })
+
+    expect(within(sidebar).getAllByRole('link').map((link) => [link.textContent, link.getAttribute('href')])).toEqual([['Admin', '/w/alpha/admin']])
+    expect(screen.queryByRole('link', { name: 'Find' })).not.toBeInTheDocument()
+  })
+
+  it('puts the search box and the account menu in the top bar, in that order', async () => {
+    render('/w/alpha/guides')
+
+    const bar = await screen.findByRole('banner')
+    const box = within(bar).getByRole('combobox', { name: 'Search' })
+    const account = within(bar).getByRole('button', { name: 'Account menu for Test Person' })
+
+    expect(box.compareDocumentPosition(account) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
+    expect(within(screen.getByRole('navigation', { name: 'Alpha sections' })).queryByRole('button', { name: /Account menu/u })).not.toBeInTheDocument()
+  })
+
+  it('opens the account menu below its trigger in the top bar', async () => {
+    const { user } = render('/w/alpha/guides')
+
+    await user.click(await within(await screen.findByRole('banner')).findByRole('button', { name: 'Account menu for Test Person' }))
+
+    expect(await screen.findByRole('menu')).toHaveAttribute('data-side', 'bottom')
   })
 
   it('opens the served landing section from the root and from a workspace', async () => {
@@ -155,19 +181,82 @@ describe('the served rail', () => {
 })
 
 describe('a group in the served rail', () => {
-  it('draws a group as one item whose sections stay hidden until it opens', async () => {
-    render('/w/alpha/find', groupedRail)
+  it('shows a group as one top menu item that opens its first section', async () => {
+    const { user, router } = render('/w/alpha/find', groupedRail)
 
-    const nav = await screen.findByRole('navigation', { name: 'Alpha sections' })
+    const nav = await screen.findByRole('navigation', { name: 'Main menu' })
 
-    expect(within(nav).getAllByRole('link').map((link) => link.textContent)).toEqual(['Guides', 'Find', 'Admin'])
+    expect(within(nav).getAllByRole('link').map((link) => [link.textContent, link.getAttribute('href')])).toEqual([
+      ['Guides', '/w/alpha/guides'],
+      ['Library', '/w/alpha/suppliers'],
+    ])
+
+    await user.click(within(nav).getByRole('link', { name: 'Library' }))
+
+    expect(router.state.location.pathname).toBe('/w/alpha/suppliers')
+  })
+
+  it('marks the group current in the top menu on any of its sections', async () => {
+    render('/w/alpha/staff', groupedRail)
+
+    const nav = await screen.findByRole('navigation', { name: 'Main menu' })
+
+    expect(within(nav).getByRole('link', { name: 'Library' })).toHaveAttribute('aria-current', 'page')
+    expect(within(nav).getByRole('link', { name: 'Guides' })).not.toHaveAttribute('aria-current')
+  })
+
+  it('marks no top menu item current on the search or settings section', async () => {
+    render('/w/alpha/admin', groupedRail)
+
+    const nav = await screen.findByRole('navigation', { name: 'Main menu' })
+
+    expect(within(nav).getAllByRole('link').filter((link) => link.hasAttribute('aria-current'))).toEqual([])
+  })
+
+  it("lists the current group's sections in the sidebar, then settings, and marks the current one", async () => {
+    render('/w/alpha/staff', groupedRail)
+
+    const sidebar = await screen.findByRole('navigation', { name: 'Alpha sections' })
+
+    expect(within(sidebar).getAllByRole('link').map((link) => [link.textContent, link.getAttribute('href')])).toEqual([
+      ['Suppliers', '/w/alpha/suppliers'],
+      ['Staff', '/w/alpha/staff'],
+      ['Admin', '/w/alpha/admin'],
+    ])
+    expect(within(sidebar).getByRole('link', { name: 'Staff' })).toHaveAttribute('aria-current', 'page')
+    expect(within(sidebar).queryByRole('button', { name: 'Library' })).not.toBeInTheDocument()
+  })
+
+  it('shows only settings in the sidebar on a section outside any group', async () => {
+    render('/w/alpha/guides', groupedRail)
+
+    const sidebar = await screen.findByRole('navigation', { name: 'Alpha sections' })
+
+    expect(within(sidebar).getAllByRole('link').map((link) => link.textContent)).toEqual(['Admin'])
+  })
+})
+
+describe('a group in the navigation drawer', () => {
+  async function openDrawer(user: ReturnType<typeof render>['user']): Promise<HTMLElement> {
+    await user.click(await screen.findByRole('button', { name: 'Open navigation' }))
+
+    return within(await screen.findByRole('dialog', { name: brand.name })).getByRole('navigation', { name: 'Alpha sections' })
+  }
+
+  it('lists every top menu item and then settings, with a group as one item whose sections stay hidden until it opens', async () => {
+    const { user } = render('/w/alpha/find', groupedRail)
+
+    const nav = await openDrawer(user)
+
+    expect(within(nav).getAllByRole('link').map((link) => link.textContent)).toEqual(['Guides', 'Admin'])
     expect(within(nav).getByRole('button', { name: 'Library' })).toHaveAttribute('aria-expanded', 'false')
+    expect(within(nav).queryByRole('link', { name: 'Find' })).not.toBeInTheDocument()
   })
 
   it('opens a group when the person opens it, and the page does not change', async () => {
     const { user, router } = render('/w/alpha/find', groupedRail)
 
-    const nav = await screen.findByRole('navigation', { name: 'Alpha sections' })
+    const nav = await openDrawer(user)
     const toggle = within(nav).getByRole('button', { name: 'Library' })
     await user.click(toggle)
 
@@ -177,22 +266,23 @@ describe('a group in the served rail', () => {
   })
 
   it('opens a group by itself when the page is one of its sections, and marks that link as the current page', async () => {
-    render('/w/alpha/suppliers', groupedRail)
+    const { user } = render('/w/alpha/suppliers', groupedRail)
 
-    const nav = await screen.findByRole('navigation', { name: 'Alpha sections' })
+    const nav = await openDrawer(user)
 
     expect(within(nav).getByRole('button', { name: 'Library' })).toHaveAttribute('aria-expanded', 'true')
     expect(within(nav).getByRole('link', { name: 'Suppliers' })).toHaveAttribute('aria-current', 'page')
   })
 
-  it('opens a section in a group from its link', async () => {
+  it('opens a section in a group from its link, and closes', async () => {
     const { user, router } = render('/w/alpha/find', groupedRail)
 
-    const nav = await screen.findByRole('navigation', { name: 'Alpha sections' })
+    const nav = await openDrawer(user)
     await user.click(within(nav).getByRole('button', { name: 'Library' }))
     await user.click(within(nav).getByRole('link', { name: 'Suppliers' }))
 
     expect(router.state.location.pathname).toBe('/w/alpha/suppliers')
+    await vi.waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument())
   })
 })
 

@@ -47,15 +47,9 @@ afterEach(() => {
   vi.unstubAllGlobals()
 })
 
-/** The rail's search box: the fixed rail and the phone header each have one, and both work alike. */
+/** The search box in the top bar. Every screen width has the one box. */
 function searchBox(): HTMLElement {
-  const [box] = screen.getAllByRole('combobox', { name: 'Search' })
-
-  if (box === undefined) {
-    throw new Error('There is no search box.')
-  }
-
-  return box
+  return screen.getByRole('combobox', { name: 'Search' })
 }
 
 describe('the search box (VEL-538)', () => {
@@ -186,24 +180,25 @@ describe('the search box (VEL-538)', () => {
     expect(box).toHaveValue('kanji')
   })
 
-  it('closes only the suggestions on Escape in the navigation drawer, and keeps the drawer and the text', async () => {
+  it('keeps the search box in the top bar, outside the navigation drawer, and Escape in the box leaves the page alone', async () => {
     stubApi({ 'GET /v1/search/suggest': () => Response.json({ suggestions: [suggestion('v-1', 'Acme Hosting', 'vendor')] }) })
-    const { user } = renderApp(fakeSessionSource({ session }), '/w/alpha/settings')
+    const { user, router } = renderApp(fakeSessionSource({ session }), '/w/alpha/settings')
     await user.click(await screen.findByRole('button', { name: 'Open navigation' }))
     const drawer = await screen.findByRole('dialog')
-    const box = within(drawer).getByRole('combobox', { name: 'Search' })
 
-    await user.type(box, 'acme')
-    await within(drawer).findByRole('listbox', { name: 'Suggestions' })
-    await user.keyboard('{Escape}')
+    expect(within(drawer).queryByRole('combobox', { name: 'Search' })).not.toBeInTheDocument()
 
-    expect(screen.getByRole('dialog')).toBeInTheDocument()
-    expect(box).toHaveAttribute('aria-expanded', 'false')
-    expect(box).toHaveValue('acme')
-
-    // With the list closed, Escape closes the drawer as before.
     await user.keyboard('{Escape}')
     await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument())
+
+    const box = within(screen.getByRole('banner')).getByRole('combobox', { name: 'Search' })
+    await user.type(box, 'acme')
+    await screen.findByRole('listbox', { name: 'Suggestions' })
+    await user.keyboard('{Escape}')
+
+    expect(box).toHaveAttribute('aria-expanded', 'false')
+    expect(box).toHaveValue('acme')
+    expect(router.state.location.pathname).toBe('/w/alpha/settings')
   })
 
   it('says when suggestions could not load', async () => {

@@ -139,13 +139,20 @@ describe('parseInstanceSections', () => {
 })
 
 describe("Literad's rail", () => {
-  it('lists the entries in rail order, with the compliance sections in one group, and lands on the handbook', () => {
-    expect(instanceSections.sections.map((entry) => entry.slug)).toEqual(['handbook', 'vendors', 'projects', 'systems', 'people', 'compliance', 'search', 'settings'])
+  it('lists the entries in rail order, with the data and compliance sections in groups, and lands on the handbook', () => {
+    expect(instanceSections.sections.map((entry) => entry.slug)).toEqual(['handbook', 'data', 'compliance', 'search', 'settings'])
     expect(instanceSections.landingSection).toBe('handbook')
   })
 
+  it('holds Vendors, Projects, Systems and People in the data group, in that order', () => {
+    const group = instanceSections.sections.find((entry) => entry.slug === 'data')
+
+    expect(group).toMatchObject({ slug: 'data', label: 'Data' })
+    expect(group && 'sections' in group ? group.sections.map((section) => section.slug) : []).toEqual(['vendors', 'projects', 'systems', 'people'])
+  })
+
   it('holds Frameworks, Obligations, Controls and Evidence in the compliance group, in that order', () => {
-    const group = instanceSections.sections.find((entry) => 'sections' in entry)
+    const group = instanceSections.sections.find((entry) => entry.slug === 'compliance')
 
     expect(group).toMatchObject({ slug: 'compliance', label: 'Compliance' })
     expect(group && 'sections' in group ? group.sections.map((section) => section.slug) : []).toEqual(['frameworks', 'obligations', 'controls', 'evidence'])

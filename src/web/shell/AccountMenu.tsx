@@ -16,6 +16,7 @@ import {
 import { CONNECTED_APPS_PAGE_PATH } from '../connect/connectPaths.ts'
 import { API_KEYS_PAGE_PATH } from '../keys/apiKeysPaths.ts'
 import { INVITATIONS_PAGE_PATH } from '../invitations/invitationsPaths.ts'
+import { cn } from '../lib/cn.ts'
 import { initialsOf } from '../lib/initials.ts'
 import { carriedFromState } from '../pages/statusPageState.ts'
 import type { Account } from '../session/session.ts'
@@ -27,13 +28,28 @@ export type AccountMenuProps = {
   /** Platform admins get a link to the admin screens. */
   readonly platformAdmin: boolean
   readonly onSignOut: () => void
+  /**
+   * Where the menu opens from its trigger. `top` suits a trigger at the foot of
+   * a column: a full-width row. `bottom` suits a trigger in a top bar: a
+   * compact one that shows only the avatar on narrow screens.
+   */
+  readonly side: AccountMenuSide
+}
+
+export type AccountMenuSide = 'top' | 'bottom'
+
+/** The trigger's look and the menu's alignment for each side. */
+const placements: Readonly<Record<AccountMenuSide, { readonly trigger: string; readonly name: string; readonly align: 'start' | 'end' }>> = {
+  top: { trigger: 'w-full rounded-lg px-2', name: 'min-w-0 flex-1', align: 'start' },
+  bottom: { trigger: 'shrink-0 rounded-md px-1.5 min-[68.75rem]:px-2', name: 'hidden max-w-40 min-[68.75rem]:inline', align: 'end' },
 }
 
 /**
  * The signed-in person, with their email, their invitations, their API keys,
  * the service status, the audit log and admin screens if allowed, and sign-out.
  */
-export function AccountMenu({ account, canViewAuditLog, platformAdmin, onSignOut }: AccountMenuProps) {
+export function AccountMenu({ account, canViewAuditLog, platformAdmin, onSignOut, side }: AccountMenuProps) {
+  const placement = placements[side]
   const { pathname, state } = useLocation()
   // Each link carries the workspace the rail shows, so the next account page keeps it.
   const linkState = carriedFromState(pathname, state)
@@ -50,16 +66,19 @@ export function AccountMenu({ account, canViewAuditLog, platformAdmin, onSignOut
     <DropdownMenu>
       <DropdownMenuTrigger
         aria-label={`Account menu for ${account.name}`}
-        className="flex min-h-11 w-full items-center gap-2.5 rounded-lg px-2 text-left hover:bg-sidebar-hover focus-visible:outline-2 focus-visible:outline-ring data-[state=open]:bg-sidebar-hover"
+        className={cn(
+          'flex min-h-11 items-center gap-2.5 text-left hover:bg-sidebar-hover focus-visible:outline-2 focus-visible:outline-ring data-[state=open]:bg-sidebar-hover',
+          placement.trigger,
+        )}
       >
         <Avatar aria-hidden="true" className="size-7">
           <AvatarFallback>{initialsOf(account.name)}</AvatarFallback>
         </Avatar>
-        <span className="min-w-0 flex-1 truncate text-sm font-medium">{account.name}</span>
+        <span className={cn('truncate text-sm font-medium', placement.name)}>{account.name}</span>
       </DropdownMenuTrigger>
       <DropdownMenuContent
-        side="top"
-        align="start"
+        side={side}
+        align={placement.align}
         className="w-60"
         onCloseAutoFocus={(event) => {
           if (followed.current) {

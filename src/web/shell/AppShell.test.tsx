@@ -79,7 +79,7 @@ describe('the app shell', () => {
     expect(within(menu).getByRole('menuitemradio', { name: 'Alpha' })).toHaveAttribute('aria-checked', 'true')
   })
 
-  it('moves to the same section in another workspace, and the rail follows', async () => {
+  it('moves to the same section in another workspace, and the menus follow', async () => {
     const { user, router } = renderApp(fakeSessionSource({ session }), '/w/alpha/vendors')
 
     expect(await screen.findByRole('heading', { level: 1, name: 'Vendors in Alpha' })).toBeInTheDocument()
@@ -90,35 +90,28 @@ describe('the app shell', () => {
     expect(await screen.findByRole('heading', { level: 1, name: 'Vendors in Beta' })).toBeInTheDocument()
     expect(router.state.location.pathname).toBe('/w/beta/vendors')
 
-    const nav = screen.getByRole('navigation', { name: 'Beta sections' })
-    const hrefs = within(nav)
-      .getAllByRole('link')
-      .map((link) => link.getAttribute('href'))
+    const hrefsIn = (name: string) =>
+      within(screen.getByRole('navigation', { name }))
+        .getAllByRole('link')
+        .map((link) => link.getAttribute('href'))
 
-    expect(hrefs).toEqual([
-      '/w/beta/handbook',
-      '/w/beta/vendors',
-      '/w/beta/projects',
-      '/w/beta/systems',
-      '/w/beta/people',
-      '/w/beta/search',
-      '/w/beta/settings',
-    ])
+    expect(hrefsIn('Main menu')).toEqual(['/w/beta/handbook', '/w/beta/vendors', '/w/beta/projects', '/w/beta/systems', '/w/beta/people'])
+    expect(hrefsIn('Beta sections')).toEqual(['/w/beta/settings'])
   })
 
-  it('marks the current section in the rail', async () => {
+  it('marks the current section in the top menu', async () => {
     renderApp(fakeSessionSource({ session }), '/w/beta/systems')
 
-    const nav = await screen.findByRole('navigation', { name: 'Beta sections' })
+    const nav = await screen.findByRole('navigation', { name: 'Main menu' })
 
     expect(within(nav).getByRole('link', { name: 'Systems' })).toHaveAttribute('aria-current', 'page')
     expect(within(nav).getByRole('link', { name: 'Handbook' })).not.toHaveAttribute('aria-current')
   })
 
-  it('changes section from the rail', async () => {
+  it('changes section from the top menu', async () => {
     const { user } = renderApp(fakeSessionSource({ session }), '/w/alpha/handbook')
 
-    const nav = await screen.findByRole('navigation', { name: 'Alpha sections' })
+    const nav = await screen.findByRole('navigation', { name: 'Main menu' })
     await user.click(within(nav).getByRole('link', { name: 'People' }))
 
     expect(await screen.findByRole('heading', { level: 1, name: 'People in Alpha' })).toBeInTheDocument()
@@ -263,7 +256,7 @@ describe('the app shell', () => {
 
     expect(await screen.findByRole('heading', { level: 1, name: 'Handbook in Alpha' })).not.toHaveFocus()
 
-    await user.click(within(screen.getByRole('navigation', { name: 'Alpha sections' })).getByRole('link', { name: 'Vendors' }))
+    await user.click(within(screen.getByRole('navigation', { name: 'Main menu' })).getByRole('link', { name: 'Vendors' }))
 
     await waitFor(() => expect(screen.getByRole('heading', { level: 1, name: 'Vendors in Alpha' })).toHaveFocus())
 
@@ -367,13 +360,27 @@ describe('focus after navigation', () => {
     await expectFocusToSettle('Invitations')
   })
 
-  it('moves focus from an account page to a rail section', async () => {
+  it('moves focus from an account page to a section in the top menu', async () => {
     stubAccountApi()
     const { user } = renderApp(fakeSessionSource({ session }), '/account/api-keys', { from: '/w/beta/handbook' })
 
-    await user.click(within(await screen.findByRole('navigation', { name: 'Beta sections' })).getByRole('link', { name: 'Vendors' }))
+    await user.click(within(await screen.findByRole('navigation', { name: 'Main menu' })).getByRole('link', { name: 'Vendors' }))
 
     await expectFocusToSettle('Vendors in Beta')
+  })
+
+  it('shows the switcher and settings in the sidebar of an account page, and marks no top menu item', async () => {
+    stubAccountApi()
+    renderApp(fakeSessionSource({ session }), '/account/api-keys', { from: '/w/beta/handbook' })
+
+    const sidebar = await screen.findByRole('navigation', { name: 'Beta sections' })
+
+    expect(within(sidebar).getAllByRole('link').map((link) => link.getAttribute('href'))).toEqual(['/w/beta/settings'])
+    expect(
+      within(screen.getByRole('navigation', { name: 'Main menu' }))
+        .getAllByRole('link')
+        .filter((link) => link.hasAttribute('aria-current')),
+    ).toEqual([])
   })
 
   it('does not move focus on first load of an account page', async () => {
