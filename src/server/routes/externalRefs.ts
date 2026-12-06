@@ -119,7 +119,8 @@ const removeBodySchema = z
 
 type Refused = Extract<ExternalRefOutcome<unknown>, { readonly kind: 'refused' }>
 
-function refusal(c: Context, outcome: Pick<Refused, 'refusal' | 'issues' | 'unavailable'>): Response {
+/** The answer for a refused reference change or read, with the status its refusal names. */
+export function refusal(c: Context, outcome: Pick<Refused, 'refusal' | 'issues' | 'unavailable'>): Response {
   const body: { error: ExternalRefRefusal; issues?: readonly RecordIssue[]; reason?: string; message?: string } = { error: outcome.refusal }
 
   if (outcome.issues.length > 0) {

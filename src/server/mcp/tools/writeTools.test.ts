@@ -218,7 +218,15 @@ describe('the write tools describe themselves (VEL-545)', () => {
       .parse(await rpc(w.app, w.viewerKey.secret, JSON.stringify({ jsonrpc: '2.0', id: nextId++, method: 'tools/list', params: {} })))
     const writes = listed.tools.filter((tool) => !tool.annotations.readOnlyHint)
 
-    expect(writes.map((tool) => tool.name)).toEqual(['record_create', 'record_update', 'record_archive', 'link_create', 'link_delete'])
+    expect(writes.map((tool) => tool.name)).toEqual([
+      'record_create',
+      'record_update',
+      'record_archive',
+      'link_create',
+      'link_delete',
+      'external_ref_add',
+      'external_ref_remove',
+    ])
 
     for (const tool of writes) {
       expect(tool.inputSchema.required, tool.name).toEqual(expect.arrayContaining(['workspace_id', 'change_summary', 'sources']))

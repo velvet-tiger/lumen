@@ -5,6 +5,7 @@ import { REVISION_SOURCE_MAX_CHARACTERS, REVISION_SOURCES_MAX } from '../../reco
 import type { RecordIssue } from '../../records/recordRules.ts'
 import type { RecordTypeRegistry } from '../../records/recordTypes.ts'
 import type { AttachmentRefusal } from '../../services/attachments.ts'
+import type { ExternalRefRefusal } from '../../services/externalRefs.ts'
 import type { LinkEndView, LinkRefusal, LinkView, RecordLinks } from '../../services/links.ts'
 import { RECORD_TITLE_MAX_CHARACTERS } from '../../services/records.ts'
 import type { RecordRefusal, RecordTagView } from '../../services/records.ts'
@@ -29,8 +30,8 @@ export function typeNames(registry: RecordTypeRegistry): string {
   return registry.types.map((type) => type.name).join(', ')
 }
 
-/** A refusal from the record, link or attachment service. */
-export type ServiceRefusal = RecordRefusal | LinkRefusal | AttachmentRefusal
+/** A refusal from the record, link, attachment or external reference service. */
+export type ServiceRefusal = RecordRefusal | LinkRefusal | AttachmentRefusal | ExternalRefRefusal
 
 /** Words for the refusals an agent can act on. Any other refusal is sent as its code. */
 const REFUSAL_WORDS: Readonly<Partial<Record<ServiceRefusal, string>>> = {
@@ -39,7 +40,7 @@ const REFUSAL_WORDS: Readonly<Partial<Record<ServiceRefusal, string>>> = {
   provenance_required: 'Every write over MCP needs change_summary, saying what the change does, and sources, at least one real URL, file path or ticket id it is based on.',
   cancelled: 'The request was cancelled or ran out of time before the change was saved, so nothing was saved. Check with record_get before trying again.',
   idempotency_key_reused: 'This idempotency_key was used in the last 24 hours for a different create. Use a new key for each new record.',
-  archived: 'An archived record cannot be changed, and gains or loses no links. A person can restore it in Lumen.',
+  archived: 'An archived record cannot be changed. It gains or loses no links or references. A person can restore it in Lumen.',
   already_archived: 'The record is already archived.',
   unknown_type: 'That is not a record type. types_list lists them.',
   unknown_link_kind: 'The source record’s type declares no link of that kind to the target’s type. type_describe lists each type’s links.',
@@ -52,6 +53,14 @@ const REFUSAL_WORDS: Readonly<Partial<Record<ServiceRefusal, string>>> = {
   invalid_cursor: 'Pass back a next_cursor from the same list, with the same type and sort.',
   invalid_title: `The title filter needs 1 to ${RECORD_TITLE_MAX_CHARACTERS} characters besides spaces.`,
   tag_invalid: 'This workspace has no tag with that name. Tag names match ignoring case.',
+  duplicate: 'The record already points at this item. record_get lists its external_refs.',
+  too_many: 'The record already holds as many references as one record may. Remove one first.',
+  too_many_of_kind: 'The record already holds as many references of this kind as its type allows. Remove one first.',
+  invalid_address: 'That is not an id or an address the provider reads. Pass the item’s id, or its web address in the other system.',
+  object_type_not_allowed: 'This kind of record takes no references from that provider or of that object type. record_get lists the kinds in external_ref_kinds.',
+  not_connected: 'This workspace has no working connection to that provider. A workspace owner can connect it in the workspace’s settings.',
+  external_not_found: 'The provider says no such item exists. Check the id or address.',
+  external_unavailable: 'The provider could not answer, so nothing was saved.',
 }
 
 /**

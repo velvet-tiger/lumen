@@ -2,13 +2,17 @@ import type { RecordTypeRegistry } from '../../records/recordTypes.ts'
 import type { AttachmentService } from '../../services/attachments.ts'
 import type { ContractingEntityService } from '../../services/contractingEntities.ts'
 import type { CoverageService } from '../../services/coverage.ts'
+import type { ExternalRefService } from '../../services/externalRefs.ts'
 import type { LinkService } from '../../services/links.ts'
 import type { RecordService } from '../../services/records.ts'
 import type { SearchService } from '../../services/search.ts'
 import type { WorkspaceService } from '../../services/workspaces.ts'
 import type { McpTool } from '../mcpServer.ts'
 import { contractingEntitiesListTool } from './contractingEntitiesList.ts'
+import { externalRefAddTool } from './externalRefAdd.ts'
+import { externalRefRemoveTool } from './externalRefRemove.ts'
 import { frameworkCoverageTool } from './frameworkCoverage.ts'
+import { lumenGuideTool } from './lumenGuide.ts'
 import { linkCreateTool } from './linkCreate.ts'
 import { linkDeleteTool } from './linkDelete.ts'
 import { recordArchiveTool } from './recordArchive.ts'
@@ -33,17 +37,22 @@ export interface ShippedToolServices {
   readonly search: Pick<SearchService, 'search'>
   readonly attachments: Pick<AttachmentService, 'list'>
   readonly contractingEntities: Pick<ContractingEntityService, 'list'>
+  readonly externalRefs: Pick<ExternalRefService, 'list' | 'add' | 'remove'>
 }
 
 /** Every tool `/mcp` offers. Add a new tool here. */
 export function shippedMcpTools(services: ShippedToolServices): readonly McpTool[] {
+  // The reference write tools answer a stale change with the record, so they read it the way record_get does.
+  const referenceAnswers = { records: services.records, links: services.links }
+
   return [
     workspacesListTool(services.workspaces),
+    lumenGuideTool(),
     typesListTool(services.registry),
     typeDescribeTool(services.registry),
     contractingEntitiesListTool(services.contractingEntities),
     recordsListTool(services.registry, services.records),
-    recordGetTool(services.records, services.links, services.attachments),
+    recordGetTool(services.records, services.links, services.attachments, services.externalRefs),
     recordHistoryTool(services.records),
     recordLinkHistoryTool(services.links),
     frameworkCoverageTool(services.coverage),
@@ -54,5 +63,7 @@ export function shippedMcpTools(services: ShippedToolServices): readonly McpTool
     recordArchiveTool(services.records, services.links),
     linkCreateTool(services.links),
     linkDeleteTool(services.links),
+    externalRefAddTool(services.externalRefs, referenceAnswers),
+    externalRefRemoveTool(services.externalRefs, referenceAnswers),
   ]
 }

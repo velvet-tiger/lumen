@@ -2,7 +2,7 @@
 title: Lumen plan
 description: What Lumen is, its information model, surfaces, phases, and every decision so far.
 status: draft
-updated: 2026-12-01
+updated: 2026-12-06
 type: Plan
 ---
 
@@ -334,15 +334,16 @@ Proposed tools:
 
 | Tool | Does |
 |---|---|
-| `lumen_guide` | Returns how to use Lumen: types, conventions, what not to store, how to cite sources. Also exposed as an MCP resource |
+| `lumen_guide` | Returns how to use Lumen: types, conventions, what not to store, how to cite sources. Also exposed as an MCP resource. The first version is the Kelpie section only (VEL-564) |
 | `workspaces_list` | Workspaces this credential can reach |
 | `types_list`, `type_describe` | Record types, what each is for, and their field schemas. Built (VEL-544) |
 | `search` | Full-text search with filters, across every workspace the credential reaches or one. Built (VEL-538, decisions 103 to 110) |
 | `records_list` | Filtered list of one type, including by part of the title and by tag name. Built (VEL-544) |
-| `record_get` | One record, with links and Kelpie refs. Built with links (VEL-544); Kelpie refs come with VEL-564 |
+| `record_get` | One record, with links and Kelpie refs. Built with links (VEL-544); Kelpie refs built with VEL-564 |
 | `record_create`, `record_update` | Update needs `expected_revision`. Both take `change_summary` and `sources` |
 | `record_archive` | Soft delete only. No hard delete over MCP |
 | `link_create`, `link_delete` | |
+| `external_ref_add`, `external_ref_remove` | Add or remove a reference to an item in another system, such as a Kelpie company. Both take `expected_revision`, `change_summary` and `sources`. Built (VEL-564) |
 | `record_history` | Revisions of a record. Built (VEL-544) |
 | `record_link_history` | Links made and removed from or to a record, with who, where from, why and from what. Built (VEL-581) |
 | `review_queue` | Records past review date, renewals due, pending proposals |
@@ -639,6 +640,7 @@ L1 and L2 can overlap: an early read-only MCP server helps seed content.
 | 167 | **An accepted delivery queues a refresh job in the same transaction as its row, and answers at once.** A repeat finds the row and queues nothing. Rows are purged after an hour (VEL-562, ADR-0028) |
 | 168 | **The job refreshes every reference to the item in the workspace from one read, with no caller.** A reference with another source is left alone. No revision and no audit entry, as for a manual refresh. Only reasons that can pass (`rate_limited`, `kelpie_error`, `timed_out`, `unreachable`) are retried; any other is logged and the job dropped (VEL-562, ADR-0028) |
 | 169 | **A registration is claimed before Lumen calls Kelpie, and every working check confirms the held webhook.** The claim is a conditional update to `registering`, taken over after 2 minutes. The check confirms that the secret opens and that `GET /v1/webhooks/:id` finds the webhook at Lumen's address, and registers again when either fails. When Kelpie cannot answer, the held state stays (VEL-562 review, ADR-0028) |
+| 170 | **The first `lumen_guide` covers Kelpie references only.** It is a tool and the resource `lumen://guide`. The full guide stays with VEL-546 (VEL-564, decided 2026-12-06) |
 
 ### To decide
 

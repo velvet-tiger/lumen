@@ -169,6 +169,16 @@ describe('external reference routes', () => {
     expect(rows.records.find((row) => row.id === w.noteId)?.externalRefs).toEqual([{ provider: 'kelpie', objectType: 'company', displayName: 'Acme Hosting', gone: false }])
   })
 
+  it('show the references on the single-record GET to a viewer, as the record list does', async () => {
+    const w = await world('xref-route-get', { records })
+    expect((await addCompany(w)).status).toBe(201)
+
+    const response = await w.app.request(`/v1/workspaces/${w.workspace.slug}/records/${w.noteId}`, as(w.viewer))
+    expect(response.status).toBe(200)
+    const body = z.object({ record: z.object({ externalRefs: z.array(refSchema) }).passthrough() }).parse(await response.json())
+    expect(body.record.externalRefs).toMatchObject([{ objectType: 'company', displayName: 'Acme Hosting', goneAt: null }])
+  })
+
   it('need If-Match to add or remove, and answer a stale one with 409 and the record as it is now', async () => {
     const w = await world('xref-route-stale', { records })
 

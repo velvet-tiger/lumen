@@ -177,6 +177,7 @@ export function createApp(dependencies: AppDependencies): Hono {
       records: dependencies.records,
       registry: dependencies.recordTypes,
       kelpieMembers: dependencies.kelpieMembers,
+      externalRefs: dependencies.externalRefs,
       publicOrigin: dependencies.publicOrigin,
     }),
   )
@@ -215,6 +216,7 @@ export function createApp(dependencies: AppDependencies): Hono {
         search: dependencies.search,
         attachments: dependencies.attachments,
         contractingEntities: dependencies.contractingEntities,
+        externalRefs: dependencies.externalRefs,
       }),
       publicOrigin: dependencies.publicOrigin,
       requestTimeoutMs: MCP_REQUEST_TIMEOUT_MS,

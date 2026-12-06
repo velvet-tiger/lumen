@@ -5,6 +5,7 @@ import { z } from 'zod'
 import type { Caller } from '../actor.ts'
 import { safeErrorMessage } from '../safeErrorMessage.ts'
 import type { WorkspaceService, WorkspaceView } from '../services/workspaces.ts'
+import { LUMEN_GUIDE_MARKDOWN, LUMEN_GUIDE_URI } from './lumenGuideText.ts'
 import type { ToolCallLog } from './toolCallLog.ts'
 import { WORKSPACE_ID_ARGUMENT, resolveWorkspaceArgument, workspaceArgumentShape } from './workspaceArgument.ts'
 
@@ -248,6 +249,14 @@ export function createLumenMcpServer(tools: readonly McpTool[], context: McpRequ
   const server = new McpServer(MCP_SERVER_INFO, { instructions: MCP_INSTRUCTIONS, capabilities: { tools: { listChanged: false } } })
 
   server.server.onerror = onError
+
+  // The guide reads the same for every caller, so the resource needs no context (VEL-564).
+  server.registerResource(
+    'lumen_guide',
+    LUMEN_GUIDE_URI,
+    { title: 'How to use Lumen', description: 'How to use Lumen, starting with its Kelpie references.', mimeType: 'text/markdown' },
+    (uri) => ({ contents: [{ uri: uri.href, mimeType: 'text/markdown', text: LUMEN_GUIDE_MARKDOWN }] }),
+  )
 
   for (const tool of tools) {
     tool.register(server, context)
