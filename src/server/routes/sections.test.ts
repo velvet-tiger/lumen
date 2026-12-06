@@ -3,6 +3,7 @@ import { afterAll, beforeAll, describe, expect, it } from 'vitest'
 import { serverInstanceContract } from '../../instance/server/instance.ts'
 import { SECTION_ICON_NAMES as SERVER_ICON_NAMES, parseInstanceSections } from '../../instance/server/sections.ts'
 import { SECTION_ICON_NAMES as WEB_ICON_NAMES, parseServedSections } from '../../web/api/sectionsApi.ts'
+import type { ServedRailEntry, ServedSection } from '../../web/api/sectionsApi.ts'
 import { NEW_RECORD_SEGMENT } from '../../web/records/recordSections.ts'
 import { PERSON_RECORD_TYPE } from '../records/recordTypes.ts'
 import { createTestApp, testApiKeyService, testAuthConfig } from '../testing/auth.ts'
@@ -28,6 +29,20 @@ afterAll(async () => {
   await database.close()
 })
 
+/** A rail's entries as slugs, labels and icons, with a group's sections nested under it. */
+type OutlineEntry = { readonly slug: string; readonly label: string; readonly icon?: unknown; readonly sections?: readonly OutlineEntry[] }
+
+function outline(entries: readonly OutlineEntry[]): unknown {
+  return entries.map((entry) =>
+    entry.sections === undefined ? [entry.slug, entry.label, entry.icon] : { slug: entry.slug, label: entry.label, sections: outline(entry.sections) },
+  )
+}
+
+/** Every section of a served rail, a group's sections in its place. */
+function allSections(entries: readonly ServedRailEntry[]): readonly ServedSection[] {
+  return entries.flatMap((entry): readonly ServedSection[] => ('sections' in entry ? entry.sections : [entry]))
+}
+
 describe('GET /v1/sections', () => {
   it('serves the instance rail to a session, uncached, with the People section at home in the person directory', async () => {
     const app = createTestApp(database.db, silentLogger)
@@ -40,19 +55,17 @@ describe('GET /v1/sections', () => {
     expect(response.status).toBe(200)
     expect(response.headers.get('cache-control')).toBe('no-store')
     const served = parseServedSections(await response.json())
-    expect(served.sections.map((section) => [section.slug, section.label, section.icon])).toEqual(
-      serverInstanceContract.sections.sections.map((section) => [section.slug, section.label, section.icon]),
-    )
+    expect(outline(served.sections)).toEqual(outline(serverInstanceContract.sections.sections))
     expect(served.landingSection).toBe(serverInstanceContract.sections.landingSection)
 
-    for (const section of served.sections) {
+    for (const section of allSections(served.sections)) {
       if (section.shows.kind === 'records') {
         const expected = section.shows.recordType === PERSON_RECORD_TYPE ? serverInstanceContract.settings.personDirectory.slug : null
         expect(section.shows.homeWorkspace, section.slug).toBe(expected)
       }
     }
 
-    expect(served.sections.some((section) => section.shows.kind === 'records' && section.shows.recordType === PERSON_RECORD_TYPE)).toBe(true)
+    expect(allSections(served.sections).some((section) => section.shows.kind === 'records' && section.shows.recordType === PERSON_RECORD_TYPE)).toBe(true)
   })
 
   it('serves the same rail to an API key', async () => {

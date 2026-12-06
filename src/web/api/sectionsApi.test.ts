@@ -13,6 +13,15 @@ const served = {
   landingSection: 'guides',
 }
 
+// The same rail with its first two sections in a group, which is how the server serves a group.
+const grouped = {
+  sections: [
+    { slug: 'library', label: 'Library', sections: [served.sections[0], served.sections[1]] },
+    served.sections[2],
+  ],
+  landingSection: 'guides',
+}
+
 function serve(body: unknown, status = 200) {
   return stubApi({ [`GET ${SECTIONS_URL}`]: () => Response.json(body, { status }) })
 }
@@ -31,6 +40,12 @@ describe('the API sections source', () => {
     expect(api.sent('GET', SECTIONS_URL)).toHaveLength(1)
   })
 
+  it('reads a served rail with a group in it', async () => {
+    serve(grouped)
+
+    await expect(read()).resolves.toEqual(grouped)
+  })
+
   it.each([
     ['an icon the web cannot draw', { ...served, sections: [{ ...served.sections[0], icon: 'rocket' }, served.sections[2]] }],
     ['a kind the web does not know', { ...served, sections: [served.sections[0], { slug: 'feed', label: 'Feed', icon: 'boxes', shows: { kind: 'feed' } }, served.sections[2]] }],
@@ -39,6 +54,12 @@ describe('the API sections source', () => {
     ['a landing section that is not served', { ...served, landingSection: 'missing' }],
     ['no settings section', { ...served, sections: served.sections.slice(0, 2) }],
     ['two sections with one slug', { ...served, sections: [...served.sections, served.sections[0]] }],
+    ['an empty group', { ...grouped, sections: [{ slug: 'library', label: 'Library', sections: [] }, served.sections[2]] }],
+    ['a group holding a search section', { ...grouped, sections: [{ slug: 'library', label: 'Library', sections: [served.sections[0], { slug: 'find', label: 'Find', icon: 'search', shows: { kind: 'search' } }] }, served.sections[2]] }],
+    ['a group inside a group', { ...grouped, sections: [{ slug: 'library', label: 'Library', sections: [{ slug: 'inner', label: 'Inner', sections: [served.sections[0]] }] }, served.sections[2]] }],
+    ['a group slug that a section also uses', { ...grouped, sections: [{ slug: 'guides', label: 'Library', sections: [served.sections[0]] }, served.sections[2]] }],
+    ['a group as the landing section', { ...grouped, landingSection: 'library' }],
+    ['a group with an icon the web cannot draw', { ...grouped, sections: [{ ...grouped.sections[0], icon: 'rocket' }, served.sections[2]] }],
   ])('refuses %s', async (_name, body) => {
     serve(body)
 
@@ -63,8 +84,17 @@ describe('parseServedSections', () => {
     expect(parseServedSections(served)).toEqual(served)
   })
 
+  it('returns a valid rail with a group as it is', () => {
+    expect(parseServedSections(grouped)).toEqual(grouped)
+  })
+
   it('names the problem in a rail it refuses', () => {
     expect(() => parseServedSections({ ...served, landingSection: 'missing' })).toThrow(SectionsParseError)
     expect(() => parseServedSections({ ...served, landingSection: 'missing' })).toThrow('The landing section must be one of the sections')
+  })
+
+  it('names the problem in a group it refuses', () => {
+    expect(() => parseServedSections({ ...grouped, landingSection: 'library' })).toThrow('The landing section must be one of the sections')
+    expect(() => parseServedSections({ ...grouped, sections: [{ slug: 'library', label: 'Library', sections: [] }, served.sections[2]] })).toThrow(SectionsParseError)
   })
 })

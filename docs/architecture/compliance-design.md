@@ -245,7 +245,7 @@ VEL-567 says the build should need no new routes or tools, and to record why if 
 
 ## 8. Other screens
 
-- An instance registers the four types in `src/instance/server/recordTypes.ts` and gives them rail sections in `src/instance/server/sections.ts`. An instance that wants no compliance records leaves them out, and the coverage read then has nothing to serve.
+- An instance registers the four types in `src/instance/server/recordTypes.ts` and gives them rail sections in one Compliance group in `src/instance/server/sections.ts`. An instance that wants no compliance records leaves them out, and the coverage read then has nothing to serve.
 - The types get the generic list, detail and edit screens, with no type-specific screen code (VEL-532).
 - The needs-attention view (VEL-539, not built yet) shows:
   - Evidence whose `expires on` is past, or within the longest `warn before` of the `in_place` controls it supports (60 days when it supports none). The view reads that field, as it reads a Vendor's renewal date

@@ -4,10 +4,10 @@ import { refusalMessage } from './refusalMessages.ts'
 import { callApiFor } from './request.ts'
 
 /**
- * The instance's rail sections, as `GET /v1/sections` serves them
+ * The instance's rail, as `GET /v1/sections` serves it
  * (`src/server/routes/sections.ts`, VEL-586). The web keeps no list of its
- * own: every section, its icon, what it shows and the landing section come
- * from here.
+ * own: every entry, its icon, what it shows and the landing section come from
+ * here. An entry is a section, or a group of records sections (no icon).
  */
 
 export const SECTIONS_URL = '/v1/sections'
@@ -36,51 +36,93 @@ export type SectionIconName = (typeof SECTION_ICON_NAMES)[number]
 
 const slugSchema = z.string().regex(/^[a-z0-9]+(?:-[a-z0-9]+)*$/u)
 
+const recordsShowsSchema = z.object({ kind: z.literal('records'), recordType: z.string().min(1), homeWorkspace: slugSchema.nullable() }).strict()
+
 const showsSchema = z.discriminatedUnion('kind', [
-  z.object({ kind: z.literal('records'), recordType: z.string().min(1), homeWorkspace: slugSchema.nullable() }).strict(),
+  recordsShowsSchema,
   z.object({ kind: z.literal('search') }).strict(),
   z.object({ kind: z.literal('settings') }).strict(),
 ])
 
-const sectionSchema = z
+const sectionFields = {
+  slug: slugSchema,
+  label: z.string().min(1),
+  icon: z.enum(SECTION_ICON_NAMES),
+}
+
+const sectionSchema = z.object({ ...sectionFields, shows: showsSchema }).strict()
+
+/** A group holds records sections only, as the server's rail check requires. */
+const groupSchema = z
   .object({
     slug: slugSchema,
     label: z.string().min(1),
-    icon: z.enum(SECTION_ICON_NAMES),
-    shows: showsSchema,
+    sections: z.array(z.object({ ...sectionFields, shows: recordsShowsSchema }).strict()).min(1).readonly(),
   })
   .strict()
+
+function isGroupShape(value: unknown): boolean {
+  return typeof value === 'object' && value !== null && 'sections' in value
+}
+
+/**
+ * Picks the schema from the entry's shape, because a group is the only entry
+ * with a `sections` list. A union would report only "Invalid input", so each
+ * schema reports its own problems, with their paths.
+ */
+const railEntrySchema = z.unknown().transform((value, context) => {
+  const result = isGroupShape(value) ? groupSchema.safeParse(value) : sectionSchema.safeParse(value)
+
+  if (result.success) {
+    return result.data
+  }
+
+  for (const issue of result.error.issues) {
+    context.addIssue({ code: 'custom', path: issue.path, message: issue.message, input: issue.input })
+  }
+
+  return z.NEVER
+})
 
 /** The rules the screens rely on: unique slugs, a landing section that exists, one settings section, at most one search section. */
 const sectionsSchema = z
   .object({
-    sections: z.array(sectionSchema).min(1).readonly(),
+    sections: z.array(railEntrySchema).min(1).readonly(),
     landingSection: slugSchema,
   })
   .strict()
   .superRefine((answer, context) => {
-    const slugs = answer.sections.map((section) => section.slug)
+    const slugs = answer.sections.flatMap((entry) => ('sections' in entry ? [entry.slug, ...entry.sections.map((section) => section.slug)] : [entry.slug]))
 
     if (new Set(slugs).size !== slugs.length) {
       context.addIssue({ code: 'custom', path: ['sections'], message: 'Section slugs must be unique' })
     }
 
-    if (!slugs.includes(answer.landingSection)) {
+    const sections = servedSectionsOf(answer.sections)
+
+    if (!sections.some((section) => section.slug === answer.landingSection)) {
       context.addIssue({ code: 'custom', path: ['landingSection'], message: 'The landing section must be one of the sections' })
     }
 
-    if (answer.sections.filter((section) => section.shows.kind === 'settings').length !== 1) {
+    if (sections.filter((section) => section.shows.kind === 'settings').length !== 1) {
       context.addIssue({ code: 'custom', path: ['sections'], message: 'There must be exactly one settings section' })
     }
 
-    if (answer.sections.filter((section) => section.shows.kind === 'search').length > 1) {
+    if (sections.filter((section) => section.shows.kind === 'search').length > 1) {
       context.addIssue({ code: 'custom', path: ['sections'], message: 'There must be at most one search section' })
     }
   })
 
 export type ServedSection = Readonly<z.infer<typeof sectionSchema>>
+export type ServedGroup = Readonly<z.infer<typeof groupSchema>>
+export type ServedRailEntry = ServedSection | ServedGroup
 export type SectionShows = ServedSection['shows']
 export type ServedSections = Readonly<z.infer<typeof sectionsSchema>>
+
+/** Every section of a served rail in rail order, a group's sections in the group's place. */
+function servedSectionsOf(entries: readonly ServedRailEntry[]): readonly ServedSection[] {
+  return entries.flatMap((entry): readonly ServedSection[] => ('sections' in entry ? entry.sections : [entry]))
+}
 
 /** Thrown when a rail is not in the shape the screens need. */
 export class SectionsParseError extends Error {

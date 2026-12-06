@@ -41,6 +41,12 @@ describe('parseInstanceSections', () => {
     expect(parse(sectionsWith(guides, suppliers, settings)).sections.map((section) => section.slug)).toEqual(['guides', 'suppliers', 'settings'])
   })
 
+  it('accepts a group of records sections in place of sections, and keeps its sections in order', () => {
+    const rail = { sections: [{ slug: 'library', label: 'Library', sections: [guides, suppliers] }, find, settings], landingSection: 'guides' }
+
+    expect(parse(rail)).toEqual(rail)
+  })
+
   it.each([
     ['no sections', { ...valid, sections: [] }, 'sections is empty'],
     ['no sections field', { landingSection: 'guides' }, 'sections is not set'],
@@ -50,7 +56,7 @@ describe('parseInstanceSections', () => {
     ['a slug named twice', sectionsWith(guides, { ...suppliers, slug: 'guides' }, find, settings), 'sections names "guides" twice'],
     ['an empty label', sectionsWith({ ...guides, label: '  ' }, suppliers, find, settings), 'sections.0.label Enter a name'],
     ['a label longer than 40 characters', sectionsWith({ ...guides, label: 'x'.repeat(41) }, suppliers, find, settings), 'sections.0.label is longer than 40 characters'],
-    ['a label with a text-direction override', sectionsWith({ ...guides, label: 'Gui\u202Ede' }, suppliers, find, settings), 'sections.0.label Use visible characters only'],
+    ['a label with a text-direction override', sectionsWith({ ...guides, label: 'Gui‮de' }, suppliers, find, settings), 'sections.0.label Use visible characters only'],
     ['a label that is not set', sectionsWith({ slug: 'guides', icon: 'book-open', shows: guides.shows }, suppliers, find, settings), 'sections.0.label is not set'],
     ['a label that is a number', sectionsWith({ ...guides, label: 40 }, suppliers, find, settings), 'sections.0.label has the wrong type'],
     ['an icon the web does not map', sectionsWith({ ...guides, icon: 'home' }, suppliers, find, settings), 'sections.0.icon must be one of book-open, boxes'],
@@ -89,6 +95,43 @@ describe('parseInstanceSections', () => {
     ],
     // A top-level issue has no path, so the message has an empty path before its space.
     ['an unknown top-level key', { ...valid, brand: 'Acme' }, 'invalid:  Unrecognized key: "brand"'],
+    ['an empty group', sectionsWith({ slug: 'library', label: 'Library', sections: [] }, find, settings), 'sections.0.sections is empty'],
+    ['a group with no label', sectionsWith({ slug: 'library', sections: [guides] }, find, settings), 'sections.0.label is not set'],
+    [
+      'a group inside a group',
+      sectionsWith({ slug: 'library', label: 'Library', sections: [{ slug: 'inner', label: 'Inner', sections: [guides] }] }, find, settings),
+      'sections.0.sections.0 Unrecognized key: "sections"',
+    ],
+    [
+      'a search section inside a group',
+      sectionsWith({ slug: 'library', label: 'Library', sections: [guides, find] }, settings),
+      'sections.0.sections.1.shows.kind must be records, because a group holds records sections only',
+    ],
+    [
+      'a settings section inside a group',
+      sectionsWith({ slug: 'library', label: 'Library', sections: [guides, { ...settings, slug: 'account' }] }, find),
+      'sections.0.sections.1.shows.kind must be records, because a group holds records sections only',
+    ],
+    [
+      'a record type inside a group that the instance does not register',
+      sectionsWith({ slug: 'library', label: 'Library', sections: [{ ...guides, shows: { kind: 'records', recordType: 'contract' } }] }, find, settings),
+      'sections.0.sections.0.shows.recordType names a record type the instance does not register: "contract"',
+    ],
+    [
+      'a record type inside a group and again at the top',
+      sectionsWith({ slug: 'library', label: 'Library', sections: [guides] }, { ...suppliers, shows: { kind: 'records', recordType: 'page' } }, find, settings),
+      'sections lists the record type "page" in two sections',
+    ],
+    [
+      'a group slug that a section also uses',
+      sectionsWith({ slug: 'find', label: 'Library', sections: [guides] }, find, settings),
+      'sections names "find" twice',
+    ],
+    [
+      'a group slug as the landing section',
+      { sections: [{ slug: 'library', label: 'Library', sections: [guides] }, find, settings], landingSection: 'library' },
+      'landingSection must be the slug of one of the sections',
+    ],
   ])('refuses %s, naming the file and the field', (_case, input, message) => {
     expect(() => parse(input)).toThrow('src/instance/server/sections.ts')
     expect(() => parse(input)).toThrow(message)
@@ -96,9 +139,16 @@ describe('parseInstanceSections', () => {
 })
 
 describe("Literad's rail", () => {
-  it('lists the sections in rail order and lands on the handbook', () => {
-    expect(instanceSections.sections.map((section) => section.slug)).toEqual(['handbook', 'vendors', 'projects', 'systems', 'people', 'frameworks', 'obligations', 'controls', 'evidence', 'search', 'settings'])
+  it('lists the entries in rail order, with the compliance sections in one group, and lands on the handbook', () => {
+    expect(instanceSections.sections.map((entry) => entry.slug)).toEqual(['handbook', 'vendors', 'projects', 'systems', 'people', 'compliance', 'search', 'settings'])
     expect(instanceSections.landingSection).toBe('handbook')
+  })
+
+  it('holds Frameworks, Obligations, Controls and Evidence in the compliance group, in that order', () => {
+    const group = instanceSections.sections.find((entry) => 'sections' in entry)
+
+    expect(group).toMatchObject({ slug: 'compliance', label: 'Compliance' })
+    expect(group && 'sections' in group ? group.sections.map((section) => section.slug) : []).toEqual(['frameworks', 'obligations', 'controls', 'evidence'])
   })
 })
 

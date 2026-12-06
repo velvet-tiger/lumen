@@ -1,7 +1,7 @@
 import type { LucideIcon } from 'lucide-react'
 import { createContext, useContext } from 'react'
 
-import type { SectionShows, ServedSections } from '../api/sectionsApi.ts'
+import type { SectionShows, ServedSection, ServedSections } from '../api/sectionsApi.ts'
 import { SECTION_ICONS } from './sectionIcons.ts'
 
 /**
@@ -18,10 +18,22 @@ export type Section = {
   readonly shows: SectionShows
 }
 
+/** A group of records sections, drawn as one rail item that opens to show them. It has no page of its own. */
+export type RailGroup = {
+  readonly slug: string
+  readonly label: string
+  readonly sections: readonly Section[]
+}
+
+/** One item of the rail as drawn, in rail order: a section or a group. */
+export type RailItem = Section | RailGroup
+
 /** The loaded rail, with the sections the screens look up by role. */
 export type Rail = {
-  /** In rail order: the first is at the top. */
+  /** Every section in rail order, a group's sections in the group's place. The lookups use this list. */
   readonly sections: readonly Section[]
+  /** The rail as drawn: sections and groups, in rail order. */
+  readonly items: readonly RailItem[]
   /** The section a person lands on when they open a workspace. */
   readonly landing: Section
   /** Members and invitations. Every member sees it; only owners change anything. */
@@ -35,9 +47,21 @@ export class RailError extends Error {
   override readonly name = 'RailError'
 }
 
+/** True for a group. Only a group has a `sections` list. */
+export function isRailGroup(item: RailItem): item is RailGroup {
+  return 'sections' in item
+}
+
+function sectionFrom(section: ServedSection): Section {
+  return { slug: section.slug, label: section.label, icon: SECTION_ICONS[section.icon], shows: section.shows }
+}
+
 /** Builds the rail from the served sections, giving each its icon. */
 export function railFrom(served: ServedSections): Rail {
-  const sections = served.sections.map((section) => ({ slug: section.slug, label: section.label, icon: SECTION_ICONS[section.icon], shows: section.shows }))
+  const items: RailItem[] = served.sections.map((entry) =>
+    'sections' in entry ? { slug: entry.slug, label: entry.label, sections: entry.sections.map(sectionFrom) } : sectionFrom(entry),
+  )
+  const sections = items.flatMap((item) => (isRailGroup(item) ? item.sections : [item]))
   const landing = sections.find((section) => section.slug === served.landingSection)
   const settings = sections.find((section) => section.shows.kind === 'settings')
 
@@ -49,7 +73,7 @@ export function railFrom(served: ServedSections): Rail {
     throw new RailError('The rail has no settings section.')
   }
 
-  return { sections, landing, settings, search: sections.find((section) => section.shows.kind === 'search') ?? null }
+  return { sections, items, landing, settings, search: sections.find((section) => section.shows.kind === 'search') ?? null }
 }
 
 /** The loaded rail. Set by `SectionsRoot` for every signed-in screen that needs it. */

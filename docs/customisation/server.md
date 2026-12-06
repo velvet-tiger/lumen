@@ -20,7 +20,7 @@ The server reads these choices from `src/instance/server/`. Each change is made 
 | The contracting entities `make seed` creates | `src/instance/server/settings.ts` | `starterContractingEntities` (key and name) |
 | The keys each old contracting entity value becomes when `make seed` converts records | `src/instance/server/settings.ts` | `legacyContractingEntities` |
 | The record types the server registers, in order | `src/instance/server/recordTypes.ts` | `instanceRecordTypes` |
-| The rail: its sections in order, and the landing section | `src/instance/server/sections.ts` | `instanceSections` (`sections` and `landingSection`) |
+| The rail: its sections and groups in order, and the landing section | `src/instance/server/sections.ts` | `instanceSections` (`sections` and `landingSection`) |
 
 `settings.ts` also holds `parseServerInstanceSettings`, the check that runs when the server, `make seed` or `make member` loads it. Leave it as it is.
 
@@ -37,13 +37,15 @@ The server reads these choices from `src/instance/server/`. Each change is made 
 
 The rail's check, `parseInstanceSections`, applies these rules to `instanceSections`:
 
-- A section's slug is a workspace slug of at most 100 characters. It is not `new`, which is reserved. No slug appears twice.
+- A section's slug is a workspace slug of at most 100 characters. It is not `new`, which is reserved. No slug appears twice, whether it names a section or a group.
 - A section's label is a visible name of at most 40 characters.
 - A section's icon is one of `book-open`, `boxes`, `folder-kanban`, `server`, `users`, `search`, `settings`, `scale`, `list-checks`, `shield-check` or `file-check`.
 - A section's `shows` is `records` with a `recordType`, `search` or `settings`.
 - A `records` section names a record type the instance registers. No type appears in two sections.
 - Exactly one section shows `settings`, where members and invitations are managed. At most one shows `search`.
-- `landingSection` is the slug of one of the sections.
+- A group has a slug of at most 100 characters and a label that is a visible name of at most 40 characters. It has no icon.
+- A group holds one or more `records` sections. It holds no `search` or `settings` section, and no other group.
+- `landingSection` is the slug of one of the sections, not of a group.
 
 A bad setting stops the server, `make seed` and `make member` with the file and every bad field named. A bad rail stops the server when it starts, with the file and every bad field named.
 
@@ -67,8 +69,10 @@ The registry checks every definition when the server starts (ADR-0006). A new ty
 
 ## Change the rail
 
-1. Open `src/instance/server/sections.ts` and change `instanceSections`. Keep the sections in rail order.
+1. Open `src/instance/server/sections.ts` and change `instanceSections`. Keep the entries in rail order.
 2. Restart the server. The web reads the rail from `GET /v1/sections` after sign-in, so it needs no change of its own. A browser tab that was already open keeps the old rail until the page is reloaded.
+
+To group sections, give an entry a `slug`, a `label` and a `sections` list of `records` sections, in place of `icon` and `shows`. The rail shows the group as one item that opens to show its sections. Each section keeps its own slug, so its URL does not change.
 
 The section that lists Persons opens in the person directory from `settings.ts`. Every other section shows each workspace's own records. The section that lists Pages opens on the handbook tree. The search box in the rail links to the section whose `shows.kind` is `search`, and is hidden when there is none.
 

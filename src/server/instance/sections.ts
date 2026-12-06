@@ -3,10 +3,14 @@ import { z } from 'zod'
 import { firstRepeated, notSet, slugSchema, visibleName } from './schemaRules.ts'
 
 /**
- * The shape of an instance's rail sections and their check (plan §7.1,
- * ADR-0020). An instance supplies its rail in `src/instance/server/sections.ts`.
- * The parser stays in core so a test can parse another rail without loading
- * the adopter's file.
+ * The shape of an instance's rail and its check (plan §7.1, ADR-0020). An
+ * instance supplies its rail in `src/instance/server/sections.ts`. The parser
+ * stays in core so a test can parse another rail without loading the adopter's
+ * file.
+ *
+ * The rail holds entries in rail order. An entry is a section, or a group of
+ * records sections. A group is one rail item with no icon and no page of its
+ * own. It opens to show its sections as a sub-menu.
  */
 
 /**
@@ -30,6 +34,7 @@ export const SECTION_ICON_NAMES = [
 
 export type SectionIconName = (typeof SECTION_ICON_NAMES)[number]
 
+/** A section: a list of one record type, the search page, or the settings page. */
 export type InstanceSection = {
   readonly slug: string
   readonly label: string
@@ -40,10 +45,39 @@ export type InstanceSection = {
     | { readonly kind: 'settings' }
 }
 
+/** A section that lists one record type. A group holds only these. */
+export type InstanceRecordsSection = Omit<InstanceSection, 'shows'> & {
+  readonly shows: { readonly kind: 'records'; readonly recordType: string }
+}
+
+/**
+ * A group of records sections, shown as one rail item with a sub-menu. It has
+ * no icon and no page of its own, so its slug only identifies it.
+ */
+export type InstanceGroup = {
+  readonly slug: string
+  readonly label: string
+  readonly sections: readonly InstanceRecordsSection[]
+}
+
+/** One entry of the rail: a section, or a group of records sections. */
+export type InstanceRailEntry = InstanceSection | InstanceGroup
+
 export type InstanceSections = {
-  readonly sections: readonly InstanceSection[]
-  /** The slug of the section a person lands on when they open a workspace. */
+  /** The entries in rail order: the first is at the top. */
+  readonly sections: readonly InstanceRailEntry[]
+  /** The slug of the section a person lands on when they open a workspace. A group is not a section. */
   readonly landingSection: string
+}
+
+/** True for a group. Only a group has a `sections` list. */
+export function isInstanceGroup(entry: InstanceRailEntry): entry is InstanceGroup {
+  return 'sections' in entry
+}
+
+/** Every section of a rail in rail order, a group's sections in the group's place. */
+export function sectionsOf(entries: readonly InstanceRailEntry[]): readonly InstanceSection[] {
+  return entries.flatMap((entry): readonly InstanceSection[] => (isInstanceGroup(entry) ? entry.sections : [entry]))
 }
 
 /** The file an instance writes its rail in, named in every refusal. */
@@ -66,34 +100,80 @@ const iconName = z.enum(SECTION_ICON_NAMES, {
   error: (issue) => (issue.input === undefined ? 'is not set' : `must be one of ${SECTION_ICON_NAMES.join(', ')}`),
 })
 
+const recordsShows = z
+  .object({
+    kind: z.literal('records', { error: 'must be records, because a group holds records sections only' }),
+    recordType: z.string({ error: notSet }).min(1, 'is empty'),
+  })
+  .strict()
+
 const shows = z.discriminatedUnion(
   'kind',
-  [
-    z.object({ kind: z.literal('records'), recordType: z.string({ error: notSet }).min(1, 'is empty') }).strict(),
-    z.object({ kind: z.literal('search') }).strict(),
-    z.object({ kind: z.literal('settings') }).strict(),
-  ],
+  [recordsShows, z.object({ kind: z.literal('search') }).strict(), z.object({ kind: z.literal('settings') }).strict()],
   { error: (issue) => (issue.input === undefined ? 'is not set' : 'must be one of the kinds records, search or settings') },
 )
 
-const sectionSchema = z
+const sectionFields = {
+  slug: sectionSlug,
+  label: visibleName(LABEL_MAX_CHARACTERS),
+  icon: iconName,
+}
+
+const sectionSchema = z.object({ ...sectionFields, shows }, { error: notSet }).strict()
+
+const groupSectionSchema = z.object({ ...sectionFields, shows: recordsShows }, { error: notSet }).strict()
+
+const groupSchema = z
   .object(
     {
-      slug: sectionSlug,
+      slug,
       label: visibleName(LABEL_MAX_CHARACTERS),
-      icon: iconName,
-      shows,
+      sections: z.array(groupSectionSchema, { error: notSet }).min(1, 'is empty'),
     },
     { error: notSet },
   )
   .strict()
 
+function isGroupShape(value: unknown): boolean {
+  return typeof value === 'object' && value !== null && 'sections' in value
+}
+
+/**
+ * Picks the schema from the entry's shape, because a group is the only entry
+ * with a `sections` list. A union would report only "Invalid input", so each
+ * schema reports its own problems, with their paths.
+ */
+const railEntrySchema = z.unknown().transform((value, context) => {
+  const result = isGroupShape(value) ? groupSchema.safeParse(value) : sectionSchema.safeParse(value)
+
+  if (result.success) {
+    return result.data
+  }
+
+  for (const issue of result.error.issues) {
+    context.addIssue({ code: 'custom', path: issue.path, message: issue.message, input: issue.input })
+  }
+
+  return z.NEVER
+})
+
 const inputSchema = z
   .object({
-    sections: z.array(sectionSchema, { error: notSet }).min(1, 'is empty'),
+    sections: z.array(railEntrySchema, { error: notSet }).min(1, 'is empty'),
     landingSection: slug,
   })
   .strict()
+
+/** A section with the path that names it in a refusal, such as `sections.2.sections.0`. */
+type SectionWithPath = { readonly section: InstanceSection; readonly path: readonly (string | number)[] }
+
+function sectionsWithPaths(entries: readonly InstanceRailEntry[]): readonly SectionWithPath[] {
+  return entries.flatMap((entry, index): readonly SectionWithPath[] =>
+    isInstanceGroup(entry)
+      ? entry.sections.map((section, childIndex) => ({ section, path: ['sections', index, 'sections', childIndex] }))
+      : [{ section: entry, path: ['sections', index] }],
+  )
+}
 
 /**
  * Rules that need the whole rail or the record types the instance registers.
@@ -101,29 +181,32 @@ const inputSchema = z
  */
 function sectionsSchemaFor(recordTypeNames: readonly string[]) {
   return inputSchema.superRefine((input, context) => {
-    const slugs = input.sections.map((section) => section.slug)
+    const slugs = input.sections.flatMap((entry) => (isInstanceGroup(entry) ? [entry.slug, ...entry.sections.map((section) => section.slug)] : [entry.slug]))
     const repeatedSlug = firstRepeated(slugs)
 
     if (repeatedSlug !== undefined) {
       context.addIssue({ code: 'custom', path: ['sections'], message: `names "${repeatedSlug}" twice`, input: input.sections })
     }
 
-    if (!slugs.includes(input.landingSection)) {
+    const sections = sectionsOf(input.sections)
+
+    // A group is not a section, so a group's slug cannot be the landing section.
+    if (!sections.some((section) => section.slug === input.landingSection)) {
       context.addIssue({ code: 'custom', path: ['landingSection'], message: 'must be the slug of one of the sections', input: input.landingSection })
     }
 
-    input.sections.forEach((section, index) => {
+    for (const { section, path } of sectionsWithPaths(input.sections)) {
       if (section.shows.kind === 'records' && !recordTypeNames.includes(section.shows.recordType)) {
         context.addIssue({
           code: 'custom',
-          path: ['sections', index, 'shows', 'recordType'],
+          path: [...path, 'shows', 'recordType'],
           message: `names a record type the instance does not register: "${section.shows.recordType}"`,
           input: section.shows.recordType,
         })
       }
-    })
+    }
 
-    const listedTypes = input.sections.flatMap((section) => (section.shows.kind === 'records' ? [section.shows.recordType] : []))
+    const listedTypes = sections.flatMap((section) => (section.shows.kind === 'records' ? [section.shows.recordType] : []))
     const repeatedType = firstRepeated(listedTypes)
 
     if (repeatedType !== undefined) {
@@ -131,7 +214,7 @@ function sectionsSchemaFor(recordTypeNames: readonly string[]) {
     }
 
     // Members and invitations are managed in the settings section, so there must be exactly one.
-    const settingsCount = input.sections.filter((section) => section.shows.kind === 'settings').length
+    const settingsCount = sections.filter((section) => section.shows.kind === 'settings').length
 
     if (settingsCount !== 1) {
       context.addIssue({
@@ -142,7 +225,7 @@ function sectionsSchemaFor(recordTypeNames: readonly string[]) {
       })
     }
 
-    const searchCount = input.sections.filter((section) => section.shows.kind === 'search').length
+    const searchCount = sections.filter((section) => section.shows.kind === 'search').length
 
     if (searchCount > 1) {
       context.addIssue({ code: 'custom', path: ['sections'], message: 'must have at most one section whose shows.kind is "search"', input: searchCount })
@@ -151,9 +234,9 @@ function sectionsSchemaFor(recordTypeNames: readonly string[]) {
 }
 
 /**
- * Checks an instance's rail sections against the record types it registers and
- * returns them typed. Fails with the file and every bad field named, so a bad
- * edit stops the server at start-up.
+ * Checks an instance's rail against the record types it registers and returns
+ * it typed. Fails with the file and every bad field named, so a bad edit stops
+ * the server at start-up.
  */
 export function parseInstanceSections(input: unknown, context: { readonly recordTypeNames: readonly string[] }): InstanceSections {
   const result = sectionsSchemaFor(context.recordTypeNames).safeParse(input)

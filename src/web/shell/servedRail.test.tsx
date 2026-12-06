@@ -29,8 +29,26 @@ const rail: ServedSections = {
 
 const railWithoutSearch: ServedSections = {
   ...rail,
-  sections: rail.sections.filter((section) => section.shows.kind !== 'search'),
+  sections: rail.sections.filter((section) => !('shows' in section) || section.shows.kind !== 'search'),
   landingSection: 'admin',
+}
+
+// The same people's sections, with two of them in a group that opens to show them.
+const groupedRail: ServedSections = {
+  sections: [
+    { slug: 'guides', label: 'Guides', icon: 'book-open', shows: { kind: 'records', recordType: 'page', homeWorkspace: null } },
+    {
+      slug: 'library',
+      label: 'Library',
+      sections: [
+        { slug: 'suppliers', label: 'Suppliers', icon: 'boxes', shows: { kind: 'records', recordType: 'vendor', homeWorkspace: null } },
+        { slug: 'staff', label: 'Staff', icon: 'users', shows: { kind: 'records', recordType: 'person', homeWorkspace: 'head-office' } },
+      ],
+    },
+    { slug: 'find', label: 'Find', icon: 'search', shows: { kind: 'search' } },
+    { slug: 'admin', label: 'Admin', icon: 'settings', shows: { kind: 'settings' } },
+  ],
+  landingSection: 'find',
 }
 
 const session: Session = {
@@ -133,6 +151,48 @@ describe('the served rail', () => {
     render('/w/alpha/handbook')
 
     expect(await screen.findByRole('heading', { level: 1, name: 'Page not found' })).toBeInTheDocument()
+  })
+})
+
+describe('a group in the served rail', () => {
+  it('draws a group as one item whose sections stay hidden until it opens', async () => {
+    render('/w/alpha/find', groupedRail)
+
+    const nav = await screen.findByRole('navigation', { name: 'Alpha sections' })
+
+    expect(within(nav).getAllByRole('link').map((link) => link.textContent)).toEqual(['Guides', 'Find', 'Admin'])
+    expect(within(nav).getByRole('button', { name: 'Library' })).toHaveAttribute('aria-expanded', 'false')
+  })
+
+  it('opens a group when the person opens it, and the page does not change', async () => {
+    const { user, router } = render('/w/alpha/find', groupedRail)
+
+    const nav = await screen.findByRole('navigation', { name: 'Alpha sections' })
+    const toggle = within(nav).getByRole('button', { name: 'Library' })
+    await user.click(toggle)
+
+    expect(toggle).toHaveAttribute('aria-expanded', 'true')
+    expect(within(nav).getByRole('link', { name: 'Suppliers' })).toHaveAttribute('href', '/w/alpha/suppliers')
+    expect(router.state.location.pathname).toBe('/w/alpha/find')
+  })
+
+  it('opens a group by itself when the page is one of its sections, and marks that link as the current page', async () => {
+    render('/w/alpha/suppliers', groupedRail)
+
+    const nav = await screen.findByRole('navigation', { name: 'Alpha sections' })
+
+    expect(within(nav).getByRole('button', { name: 'Library' })).toHaveAttribute('aria-expanded', 'true')
+    expect(within(nav).getByRole('link', { name: 'Suppliers' })).toHaveAttribute('aria-current', 'page')
+  })
+
+  it('opens a section in a group from its link', async () => {
+    const { user, router } = render('/w/alpha/find', groupedRail)
+
+    const nav = await screen.findByRole('navigation', { name: 'Alpha sections' })
+    await user.click(within(nav).getByRole('button', { name: 'Library' }))
+    await user.click(within(nav).getByRole('link', { name: 'Suppliers' }))
+
+    expect(router.state.location.pathname).toBe('/w/alpha/suppliers')
   })
 })
 
