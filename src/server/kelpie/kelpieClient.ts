@@ -18,7 +18,8 @@ import { z } from 'zod'
  * (VEL-557), and searches one collection, for the picker (VEL-558), under
  * the same rules. It also lists the people at a company, with the titles they
  * hold there, for a Vendor's contacts (VEL-559). It also reads one pipeline
- * stage by id, for a reference's stage (VEL-560).
+ * stage by id, for a reference's stage (VEL-560). It also lists the members
+ * of the key's Kelpie workspace, to match them to Lumen Persons (VEL-561).
  */
 
 /**
@@ -38,6 +39,7 @@ export const KELPIE_FAILURES = [
   'timed_out',
   'unreachable',
   'unexpected_answer',
+  'too_many_members',
 ] as const
 
 export type KelpieFailure = (typeof KELPIE_FAILURES)[number]
@@ -54,6 +56,7 @@ export const KELPIE_FAILURE_MESSAGES: Record<KelpieFailure, string> = {
   timed_out: 'Kelpie did not answer in time.',
   unreachable: 'Kelpie could not be reached at that address.',
   unexpected_answer: 'Kelpie answered in a way Lumen does not recognise.',
+  too_many_members: 'The Kelpie workspace has more members than Lumen reads in one page, so Lumen cannot match them all.',
 }
 
 export interface KelpieWorkspace {
@@ -144,6 +147,21 @@ export type KelpieContactsRead =
   | { readonly kind: 'found'; readonly contacts: readonly KelpieContact[]; readonly truncated: boolean }
   | { readonly kind: 'failing'; readonly failure: KelpieFailure }
 
+/** A member of a Kelpie workspace: a Kelpie user, with their sign-in address. Only the fields Lumen matches and shows. */
+export interface KelpieMember {
+  /** The member id (`mem_…`). Kelpie's `owner_id` on deals and other items holds this id. */
+  readonly id: string
+  /** Empty when Kelpie sends none. */
+  readonly name: string
+  /** Null when Kelpie sends none. */
+  readonly email: string | null
+  /** Null when Kelpie sends none. */
+  readonly role: string | null
+}
+
+/** What listing a Kelpie workspace's members found. Every failure is a code, more than one page included. */
+export type KelpieMembersRead = { readonly kind: 'found'; readonly members: readonly KelpieMember[] } | { readonly kind: 'failing'; readonly failure: KelpieFailure }
+
 export interface KelpieClient {
   /** Checks `apiKey` against the Kelpie origin. Returns a value for every answer, including a network fault. */
   check(origin: string, apiKey: string): Promise<KelpieCheck>
@@ -173,6 +191,14 @@ export interface KelpieClient {
    * every answer.
    */
   contacts(origin: string, apiKey: string, companyId: string): Promise<KelpieContactsRead>
+  /**
+   * Lists the members of a Kelpie workspace, `GET /v1/workspaces/:id/members`,
+   * with the same rules as a check. Kelpie answers the whole list in one page.
+   * An answer that names a next page is `too_many_members`, so no member is
+   * dropped without the caller knowing. Needs `members:read`. Returns a value
+   * for every answer.
+   */
+  members(origin: string, apiKey: string, kelpieWorkspaceId: string): Promise<KelpieMembersRead>
 }
 
 export interface KelpieClientOptions {
@@ -202,7 +228,7 @@ const recordAnswerSchema = z.object({ id: z.string().min(1), name: z.string().mi
 // A stage answer also carries its kind, slug, open flag and order. Only the label is shown.
 const stageAnswerSchema = z.object({ id: z.string().min(1), label: z.string() })
 
-/** The characters a stage id may hold before it goes into a path. Kelpie's ids are a prefix and a ULID. */
+/** The characters a stage or workspace id may hold before it goes into a path. Kelpie's ids are a prefix and a ULID. */
 const STAGE_ID_PATTERN = /^[A-Za-z0-9_-]{1,200}$/u
 
 // The same for a search answer: each group's type and items, and four fields of each item.
@@ -223,6 +249,9 @@ const listAnswerSchema = z.object({ data: z.array(z.unknown()), next_cursor: z.s
 
 // Only the fields Lumen shows. A person's other fields, such as phone numbers and notes, are never read.
 const personItemSchema = z.object({ id: z.string().min(1), name: z.string().nullish(), email: z.string().nullish() })
+
+// Only the fields Lumen matches and shows. A member's `user_id` and `joined_at` are not read.
+const memberItemSchema = z.object({ id: z.string().min(1), name: z.string().nullish(), email: z.string().nullish(), role: z.string().nullish() })
 
 // A position links one person to the company, and holds the title they have there.
 const positionItemSchema = z.object({ person_id: z.string().min(1), title: z.string().nullish() })
@@ -281,7 +310,68 @@ export function createKelpieClient(options: KelpieClientOptions): KelpieClient {
     getStage: (origin, apiKey, id) => getStage(options, { origin, apiKey, id }),
     search: (origin, apiKey, collection, query, limit) => search(options, { origin, apiKey, collection, query, limit }),
     contacts: (origin, apiKey, companyId) => contacts(options, { origin, apiKey, companyId }),
+    members: (origin, apiKey, kelpieWorkspaceId) => members(options, { origin, apiKey, kelpieWorkspaceId }),
   }
+}
+
+async function members(
+  options: KelpieClientOptions,
+  request: { readonly origin: string; readonly apiKey: string; readonly kelpieWorkspaceId: string },
+): Promise<KelpieMembersRead> {
+  // The id came from Kelpie's own `workspace_get`. One Lumen cannot put safely in a path is an answer it cannot use.
+  if (!STAGE_ID_PATTERN.test(request.kelpieWorkspaceId)) {
+    return { kind: 'failing', failure: 'unexpected_answer' }
+  }
+
+  const sent = await send(options, `${request.origin}/v1/workspaces/${encodeURIComponent(request.kelpieWorkspaceId)}/members`, bearerGet(request.apiKey))
+
+  if (sent.kind === 'failed') {
+    return { kind: 'failing', failure: sent.failure }
+  }
+
+  // Here a 404 is the workspace itself, so `workspace_not_found` is the right code.
+  const statusFailure = failureForStatus(sent.response.status)
+
+  if (statusFailure !== null) {
+    await sent.response.body?.cancel()
+    return { kind: 'failing', failure: statusFailure }
+  }
+
+  const body = await readCappedJson(sent.response, ANSWER_MAX_BYTES)
+
+  if (body.kind === 'failed') {
+    return { kind: 'failing', failure: body.failure }
+  }
+
+  const answer = listAnswerSchema.safeParse(body.value)
+
+  if (!answer.success) {
+    return { kind: 'failing', failure: 'unexpected_answer' }
+  }
+
+  // Kelpie's members list has had one page so far. A second page would leave members unmatched, so it fails loudly.
+  if (typeof answer.data.next_cursor === 'string') {
+    return { kind: 'failing', failure: 'too_many_members' }
+  }
+
+  return { kind: 'found', members: membersOf(answer.data.data) }
+}
+
+/** The members that read. An item that does not read is dropped, and a member listed twice is kept once. Pure. */
+function membersOf(items: readonly unknown[]): readonly KelpieMember[] {
+  const seen = new Set<string>()
+
+  return items.flatMap((item) => {
+    const member = memberItemSchema.safeParse(item)
+
+    if (!member.success || seen.has(member.data.id)) {
+      return []
+    }
+
+    seen.add(member.data.id)
+
+    return [{ id: member.data.id, name: member.data.name ?? '', email: member.data.email ?? null, role: member.data.role ?? null }]
+  })
 }
 
 type ListRead = { readonly kind: 'found'; readonly items: readonly unknown[]; readonly more: boolean } | { readonly kind: 'failing'; readonly failure: KelpieFailure }

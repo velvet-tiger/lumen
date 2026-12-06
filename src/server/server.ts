@@ -33,6 +33,7 @@ import { createSearchService } from './services/search.ts'
 import { postgresSearchIndex } from './search/postgresSearchIndex.ts'
 import { createTagService } from './services/tags.ts'
 import { createKelpieConnectionService } from './services/kelpieConnections.ts'
+import { createKelpieMemberService, createKelpieMembersCache } from './services/kelpieMembers.ts'
 import { createKelpieClient, KELPIE_CHECK_TIMEOUT_MS } from './kelpie/kelpieClient.ts'
 import { createSearchBudget, KELPIE_SEARCHES_PER_CALLER_PER_MINUTE, KELPIE_SEARCHES_PER_MINUTE } from './kelpie/searchBudget.ts'
 import { createSecretCipher } from './crypto/secretCipher.ts'
@@ -126,6 +127,15 @@ function main(): void {
       client: kelpieClient,
       logger,
       now,
+    }),
+    kelpieMembers: createKelpieMemberService({
+      db: connection.db,
+      registry: RECORD_TYPES,
+      cipher,
+      client: kelpieClient,
+      logger,
+      // Members are held in memory only, on the same monotonic clock as the contacts cache.
+      membersCache: createKelpieMembersCache(() => performance.timeOrigin + performance.now()),
     }),
     handbook: createHandbookService({ db: connection.db, registry: RECORD_TYPES, logger, now }),
     sections: serverInstanceContract.sections,

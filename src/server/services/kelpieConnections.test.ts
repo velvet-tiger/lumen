@@ -218,6 +218,7 @@ describe('testing a saved key', () => {
       getStage: () => Promise.reject(new Error('This test reads no Kelpie stage')),
       search: () => Promise.reject(new Error('This test searches no Kelpie collection')),
       contacts: () => Promise.reject(new Error('This test lists no Kelpie contacts')),
+      members: () => Promise.reject(new Error('This test lists no Kelpie members')),
     }
     const view = valueOf(await testKelpieService(database.db, replacingKeyMidCheck).test(team.owner, team.workspace.slug))
 

@@ -5,6 +5,7 @@ import { z } from 'zod'
 
 import type { Caller } from '../actor.ts'
 import type { KelpieConnectionService, KelpieConnectionView, KelpieOutcome, KelpieRefusal } from '../services/kelpieConnections.ts'
+import type { KelpieMemberService } from '../services/kelpieMembers.ts'
 import { requireSession, surfaceOf } from './requireSession.ts'
 import type { SessionCheckDependencies, SessionVariables } from './requireSession.ts'
 import { invalidRequest, noStore, readBody, requireSameOriginForCookies, slugSchema } from './requestRules.ts'
@@ -18,6 +19,8 @@ import { WORKSPACES_PATH } from './workspaces.ts'
  *   PUT    /v1/workspaces/:slug/kelpie        connect, or change: { baseUrl, apiKey }. Then a check runs.
  *   POST   /v1/workspaces/:slug/kelpie/test   check the saved key again.
  *   DELETE /v1/workspaces/:slug/kelpie        remove the saved key. The address stays.
+ *   GET    /v1/workspaces/:slug/kelpie/member-matches  current Persons and Kelpie members with no match (VEL-561).
+ *                                            Persons by id and name only. Read live; nothing is stored.
  *
  * Owners only, and a session cookie only. A workspace API key never reaches
  * these paths (ADR-0014). A workspace the caller cannot reach answers 404.
@@ -25,9 +28,11 @@ import { WORKSPACES_PATH } from './workspaces.ts'
 
 export const KELPIE_PATH = `${WORKSPACES_PATH}/:slug/kelpie`
 const KELPIE_TEST_PATH = `${KELPIE_PATH}/test`
+export const KELPIE_MEMBER_MATCHES_PATH = `${KELPIE_PATH}/member-matches`
 
 export interface KelpieRouteDependencies extends SessionCheckDependencies {
   readonly kelpie: KelpieConnectionService
+  readonly kelpieMembers: Pick<KelpieMemberService, 'unmatched'>
   /** The public origin. Changes made with a session cookie must come from it. */
   readonly publicOrigin: string
 }
@@ -88,7 +93,7 @@ export function kelpieRoutes(dependencies: KelpieRouteDependencies): Hono<Env> {
   // Each path takes a session cookie and nothing else. The paths are listed one
   // by one, not with `/*`, because the record routes sit under the same prefix
   // and take a workspace key (VEL-542). A test checks every route here refuses a key.
-  for (const path of [KELPIE_PATH, KELPIE_TEST_PATH]) {
+  for (const path of [KELPIE_PATH, KELPIE_TEST_PATH, KELPIE_MEMBER_MATCHES_PATH]) {
     routes.use(path, noStore, requireSession(dependencies), requireSameOriginForCookies(dependencies.publicOrigin), limitBody)
   }
 
@@ -114,6 +119,18 @@ export function kelpieRoutes(dependencies: KelpieRouteDependencies): Hono<Env> {
     const slug = slugOf(c)
 
     return slug === null ? refusal(c, 'not_found') : answer(c, await kelpie.test(caller(c), slug))
+  })
+
+  routes.get(KELPIE_MEMBER_MATCHES_PATH, async (c) => {
+    const slug = slugOf(c)
+
+    if (slug === null) {
+      return refusal(c, 'not_found')
+    }
+
+    const outcome = await dependencies.kelpieMembers.unmatched(caller(c), slug)
+
+    return outcome.kind === 'refused' ? refusal(c, outcome.refusal) : c.json({ matches: outcome.value }, 200)
   })
 
   routes.delete(KELPIE_PATH, async (c) => {

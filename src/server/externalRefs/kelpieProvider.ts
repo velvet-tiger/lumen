@@ -528,8 +528,8 @@ function searchItems(items: readonly KelpieSearchItem[]): readonly ExternalSearc
   })
 }
 
-/** A name on one line, with hidden characters removed and spaces collapsed. Pure. */
-function cleanName(text: string): string {
+/** A name on one line, with hidden characters removed and spaces collapsed. Also cleans Kelpie member names (VEL-561). Pure. */
+export function cleanName(text: string): string {
   // Line breaks and tabs become spaces first, so stripping them does not join two words.
   return stripHiddenCharacters(text.replace(/\s+/gu, ' ')).replace(/ {2,}/gu, ' ').trim()
 }

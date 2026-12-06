@@ -2,8 +2,8 @@ import { useState } from 'react'
 import type { FormEvent } from 'react'
 
 import { applyChange } from '../api/applyChange.ts'
-import { connectKelpie, disconnectKelpie, fetchKelpie, testKelpie } from '../api/kelpieApi.ts'
-import type { KelpieConnection } from '../api/kelpieApi.ts'
+import { connectKelpie, disconnectKelpie, fetchKelpie, fetchKelpieMemberMatches, testKelpie } from '../api/kelpieApi.ts'
+import type { KelpieConnection, KelpieMemberMatches } from '../api/kelpieApi.ts'
 import { useApiRead } from '../api/useApiRead.ts'
 import { useInFlight } from '../api/useInFlight.ts'
 import { ConfirmDialog } from '../components/ConfirmDialog.tsx'
@@ -149,6 +149,10 @@ function KelpieConnectionControls({
       </form>
 
       {connected ? (
+        <UnmatchedPeople workspace={workspace} connection={connection} />
+      ) : null}
+
+      {connected ? (
         <div className="flex flex-wrap gap-2">
           <Button type="button" variant="secondary" disabled={busy !== null} onClick={() => void test()}>
             Test connection
@@ -168,6 +172,92 @@ function KelpieConnectionControls({
       ) : null}
     </div>
   )
+}
+
+/**
+ * Current Persons with no Kelpie user, and Kelpie users with no Person
+ * (VEL-561). Lumen matches by work email when the section loads, and stores
+ * nothing. Persons are named only: their emails are not shown here. The read
+ * is keyed on the last check, so a test or a new key reads it again.
+ */
+function UnmatchedPeople({ workspace, connection }: { readonly workspace: Workspace; readonly connection: KelpieConnection }) {
+  const matches = useApiRead(
+    (signal) => fetchKelpieMemberMatches(workspace.slug, signal),
+    `kelpie-matches:${workspace.slug}:${connection.status}:${connection.lastCheckedAt ?? 'never'}`,
+  )
+
+  return (
+    <section aria-labelledby="kelpie-unmatched-heading" className="flex flex-col gap-2">
+      <h3 id="kelpie-unmatched-heading" className="font-semibold text-ink">
+        Unmatched people
+      </h3>
+      <p className="text-sm text-ink-muted">Lumen matches each current Person to a Kelpie user by work email, ignoring case. A Kelpie user may sign in with another address.</p>
+      {matches.state.kind === 'loaded' ? <UnmatchedLists matches={matches.state.value} /> : <ReadStatus state={matches.state} what="the unmatched people" />}
+    </section>
+  )
+}
+
+function UnmatchedLists({ matches }: { readonly matches: KelpieMemberMatches }) {
+  switch (matches.kind) {
+    case 'not_connected':
+      return <p className="text-sm text-ink-muted">Connect Kelpie Cloud to match people.</p>
+    case 'unavailable':
+      return <p className="text-sm text-danger-ink">Lumen cannot read the Kelpie users. {matches.message}</p>
+    case 'read':
+      return (
+        <div className="flex flex-col gap-3 text-sm">
+          <div>
+            <h4 className="font-medium text-ink">People with no Kelpie user</h4>
+            {matches.people.length === 0 ? (
+              <p className="text-ink-muted">Every current person has a Kelpie user.</p>
+            ) : (
+              <ul aria-label="People with no Kelpie user" className="list-disc pl-5">
+                {matches.people.map((person) => (
+                  <li key={person.id}>{person.name}</li>
+                ))}
+              </ul>
+            )}
+          </div>
+          <div>
+            <h4 className="font-medium text-ink">Kelpie users with no person</h4>
+            {matches.members.length === 0 ? (
+              <p className="text-ink-muted">Every Kelpie user matches a current person.</p>
+            ) : (
+              <ul aria-label="Kelpie users with no person" className="list-disc pl-5">
+                {matches.members.map((member, index) => (
+                  // Kelpie's member ids are not sent, and two members may share a name and email, so the place is the key.
+                  <li key={index}>{memberLine(member)}</li>
+                ))}
+              </ul>
+            )}
+          </div>
+          {matches.ambiguous.length === 0 ? null : (
+            <div>
+              <h4 className="font-medium text-ink">Emails more than one Kelpie user has</h4>
+              <p className="text-ink-muted">Lumen matches none of these users. Remove the extra user in Kelpie.</p>
+              <ul aria-label="Emails more than one Kelpie user has" className="list-disc pl-5">
+                {matches.ambiguous.map((group) => (
+                  <li key={group.email}>
+                    {group.email}: {group.members.map((member) => nameOf(member.name)).join(', ')}
+                  </li>
+                ))}
+              </ul>
+            </div>
+          )}
+        </div>
+      )
+  }
+}
+
+function nameOf(name: string): string {
+  return name === '' ? 'No name' : name
+}
+
+function memberLine(member: { readonly name: string; readonly email: string | null; readonly role: string | null }): string {
+  const email = member.email === null ? 'no email' : member.email
+  const role = member.role === null ? '' : `, ${member.role}`
+
+  return `${nameOf(member.name)} (${email}${role})`
 }
 
 function workspaceNameOf(connection: KelpieConnection): string {

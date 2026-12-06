@@ -34,6 +34,7 @@ import type { ContractingEntityService } from '../services/contractingEntities.t
 import { createPlatformAdminService } from '../services/platformAdmin.ts'
 import type { PlatformAdminService } from '../services/platformAdmin.ts'
 import type { KelpieConnectionService } from '../services/kelpieConnections.ts'
+import type { KelpieMemberService } from '../services/kelpieMembers.ts'
 import type { ExternalRefService } from '../services/externalRefs.ts'
 import { createHandbookService } from '../services/handbook.ts'
 import type { HandbookService } from '../services/handbook.ts'
@@ -56,7 +57,7 @@ import type { WorkspaceService } from '../services/workspaces.ts'
 import { createMemoryObjectStore } from '../storage/memoryObjectStore.ts'
 import type { ObjectStore } from '../storage/objectStore.ts'
 import type { KelpieClient } from '../kelpie/kelpieClient.ts'
-import { refusingKelpieClient, testExternalRefService, testKelpieService } from './kelpie.ts'
+import { refusingKelpieClient, testExternalRefService, testKelpieMemberService, testKelpieService } from './kelpie.ts'
 import { silentLogger } from './logger.ts'
 
 /**
@@ -281,6 +282,7 @@ export function createTestApp(
     oauthConnections: testOAuthConnectionService(db, config, auth),
     tags: createTagService({ db, registry: recordTypes, logger, now: () => new Date() }),
     kelpie: testKelpieService(db, kelpieClient),
+    kelpieMembers: testKelpieMemberService(db, recordTypes, kelpieClient),
     handbook: createHandbookService({ db, registry: recordTypes, logger, now: () => new Date() }),
     attachments: createAttachmentService({
       db,
@@ -573,6 +575,12 @@ export const noKelpie: KelpieConnectionService = {
   connect: () => Promise.resolve(notFound),
   test: () => Promise.resolve(notFound),
   disconnect: () => Promise.resolve(notFound),
+}
+
+/** A Kelpie member service for tests that never reach a Person or a workspace: every call is not_found. */
+export const noKelpieMembers: KelpieMemberService = {
+  matchesForPerson: () => Promise.resolve(notFound),
+  unmatched: () => Promise.resolve(notFound),
 }
 
 /** A handbook service for tests that never reach a page: every call is not_found. */

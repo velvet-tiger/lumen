@@ -93,11 +93,14 @@ const personFieldsSchema = z
     }
   })
 
+/** The status of a Person who still works here. Only these are matched to Kelpie members (VEL-561). */
+export const ACTIVE_PERSON_STATUS = 'active'
+
 export const PERSON_TYPE: RecordTypeDefinition = {
   name: PERSON_RECORD_TYPE,
   description: `One of our internal people. Persons live in the ${serverInstance.personDirectory.name} workspace, and every record owner is a Person. Holds no HR data.`,
   fields: personFieldsSchema,
-  statuses: ['active', 'left'],
+  statuses: [ACTIVE_PERSON_STATUS, 'left'],
   // A proposal, still to confirm: once a year is enough to catch a change of email or someone who has left.
   reviewIntervalMonths: 12,
   // Plan §10: People records are personal information, so every Person carries that classification.

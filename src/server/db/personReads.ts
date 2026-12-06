@@ -5,6 +5,7 @@ import { record, user, workspace } from './schema/index.ts'
 import { withinDirectoryNames, withinScope } from './workspaceScope.ts'
 import type { WorkspaceScope } from './workspaceScope.ts'
 import { serverInstance } from '../../instance/server/settings.ts'
+import { ACTIVE_PERSON_STATUS } from '../records/personType.ts'
 import { PERSON_RECORD_TYPE } from '../records/recordTypes.ts'
 
 /**
@@ -185,4 +186,33 @@ export async function hasAccountWithEmail(db: DatabaseExecutor, email: string): 
   const rows = await db.select({ id: user.id }).from(user).where(eq(user.email, email)).limit(1)
 
   return rows.length > 0
+}
+
+/** A current Person and their work email, for matching to Kelpie members (VEL-561). */
+export interface DirectoryPersonForMatching {
+  readonly id: string
+  readonly title: string
+  readonly email: string | null
+}
+
+/**
+ * The current Persons in the directory workspace: unarchived, with the status
+ * `active`. Read under the directory-names exception, for a caller in any
+ * workspace, so a workspace owner outside the directory can check who has no
+ * Kelpie user. The email is for matching only. A caller shows the id and name,
+ * never the email, as the owner-candidate list does. Ordered by name.
+ */
+export async function listActiveDirectoryPersonsForMatching(db: DatabaseExecutor, scope: WorkspaceScope): Promise<readonly DirectoryPersonForMatching[]> {
+  return db
+    .select({ id: record.id, title: record.title, email: sql<string | null>`${record.fields} ->> 'email'` })
+    .from(record)
+    .where(
+      and(
+        withinDirectoryNames(scope, serverInstance.personDirectory.slug),
+        eq(record.type, PERSON_RECORD_TYPE),
+        eq(record.status, ACTIVE_PERSON_STATUS),
+        isNull(record.archivedAt),
+      ),
+    )
+    .orderBy(asc(record.title), asc(record.id))
 }

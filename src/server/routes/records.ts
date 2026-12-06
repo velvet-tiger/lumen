@@ -11,6 +11,7 @@ import { describeRecordType, listRecordTypes } from '../records/recordTypes.ts'
 import type { RecordTypeRegistry } from '../records/recordTypes.ts'
 import { RECORD_CURSOR_MAX_CHARACTERS } from '../services/records.ts'
 import type { ListRecordsInput, PersonPage, RecordCaller, RecordRefusal, RecordService, RecordView, RecordWriteOutcome } from '../services/records.ts'
+import type { KelpieMemberService, PersonKelpieMatch } from '../services/kelpieMembers.ts'
 import { REVISION_CURSOR_MAX_CHARACTERS } from '../services/revisionHistory.ts'
 import type { RevisionSummaryView, RevisionView } from '../services/revisionHistory.ts'
 import { isAttachmentPath } from './attachments.ts'
@@ -26,7 +27,8 @@ import { WORKSPACES_PATH } from './workspaces.ts'
  *   GET   /v1/record-types                                 every type, without its fields
  *   GET   /v1/record-types/:name                           one type, with the JSON Schema of its fields
  *   GET   /v1/owner-candidates                             Persons the caller may choose as an owner
- *   GET   /v1/people/:id                                   a Person, what they own and whether an account matches
+ *   GET   /v1/people/:id                                   a Person, what they own, whether an account matches,
+ *                                                          and their match in each Kelpie connection the caller reaches (VEL-561)
  *   GET   /v1/workspaces/:slug/records                     a page of records; `tag=<id>` keeps those with that tag;
  *                                                          `tagName=<name>` keeps those with the tag of that name,
  *                                                          and a name with no tag answers 422 `tag_invalid`;
@@ -70,6 +72,8 @@ const RECORDS_PATH = `${WORKSPACES_PATH}/:slug/records`
 export interface RecordRouteDependencies extends SessionCheckDependencies {
   readonly records: RecordService
   readonly registry: RecordTypeRegistry
+  /** A Person's Kelpie matches, for the Person page (VEL-561). */
+  readonly kelpieMembers: Pick<KelpieMemberService, 'matchesForPerson'>
   /** The public origin. Changes made with a session cookie must come from it. */
   readonly publicOrigin: string
 }
@@ -327,7 +331,7 @@ async function readOptionalBody<Schema extends z.ZodType>(c: Context, schema: Sc
 }
 
 /** A Person's page as JSON: the record, what they own in the workspaces the caller reaches, and whether an account matches. */
-function personJson(page: PersonPage) {
+function personJson(page: PersonPage, kelpie: readonly PersonKelpieMatch[]) {
   return {
     person: recordJson(page.person),
     owned: page.owned.map((owned) => ({
@@ -340,6 +344,8 @@ function personJson(page: PersonPage) {
     })),
     ownedTruncated: page.ownedTruncated,
     hasAccount: page.hasAccount,
+    // A connection Kelpie cannot answer for shows as unavailable in its own entry, so the page still loads.
+    kelpie: kelpie.map((entry) => ({ workspace: entry.workspace, kelpieWorkspaceName: entry.kelpieWorkspaceName, match: entry.match })),
   }
 }
 
@@ -479,7 +485,14 @@ export function recordRoutes(dependencies: RecordRouteDependencies): Hono<Env> {
 
     const outcome = await records.getPerson(caller(c), id.data)
 
-    return outcome.kind === 'refused' ? refusal(c, outcome.refusal, outcome.issues) : c.json(personJson(outcome.value), 200)
+    if (outcome.kind === 'refused') {
+      return refusal(c, outcome.refusal, outcome.issues)
+    }
+
+    // The same access as the page. A refusal here means access changed between the two reads, so the page is refused too.
+    const kelpie = await dependencies.kelpieMembers.matchesForPerson(caller(c), id.data)
+
+    return kelpie.kind === 'refused' ? refusal(c, kelpie.refusal) : c.json(personJson(outcome.value, kelpie.value), 200)
   })
 
   routes.get(RECORDS_PATH, async (c) => {

@@ -43,13 +43,16 @@ afterEach(() => {
  * The owner's Settings section, with a Kelpie connection that answers `initial`
  * until a test changes `state.kelpie`. Members and tags are empty; they are not this test's subject.
  */
-function ownerApi(initial: Record<string, unknown>) {
-  const state = { kelpie: initial }
+const NO_UNMATCHED = { kind: 'read', kelpieWorkspaceName: 'Garden Works', people: [], members: [], ambiguous: [] }
+
+function ownerApi(initial: Record<string, unknown>, matches: Record<string, unknown> = NO_UNMATCHED) {
+  const state = { kelpie: initial, matches }
   const api = stubApi({
     'GET /v1/workspaces/alpha/members': () => Response.json({ members: [] }),
     'GET /v1/workspaces/alpha/invitations': () => Response.json({ invitations: [] }),
     'GET /v1/workspaces/alpha/tags': () => Response.json({ tags: [] }),
     'GET /v1/workspaces/alpha/kelpie': () => Response.json({ kelpie: state.kelpie }),
+    'GET /v1/workspaces/alpha/kelpie/member-matches': () => Response.json({ matches: state.matches }),
   })
 
   return { api, state }
@@ -168,5 +171,61 @@ describe('the Kelpie Cloud connection, for an owner', () => {
     expect(await screen.findByRole('heading', { level: 1, name: 'Settings for Alpha' })).toBeInTheDocument()
     expect(screen.queryByRole('region', { name: 'Kelpie Cloud' })).toBeNull()
     expect(api.sent('GET', '/v1/workspaces/alpha/kelpie')).toHaveLength(0)
+  })
+})
+
+describe('unmatched people, for an owner (VEL-561)', () => {
+  it('lists current people with no Kelpie user by name, Kelpie users with no person, and shared emails', async () => {
+    ownerApi(WORKING, {
+      kind: 'read',
+      kelpieWorkspaceName: 'Garden Works',
+      people: [{ id: 'person-1', name: 'Casey Poe' }],
+      members: [{ name: 'Stranger', email: 'stranger@example.com', role: 'member' }],
+      ambiguous: [
+        {
+          email: 'twin@example.com',
+          members: [
+            { name: 'Twin one', email: 'twin@example.com', role: 'member' },
+            { name: 'Twin two', email: 'TWIN@example.com', role: 'admin' },
+          ],
+        },
+      ],
+    })
+    const { user } = renderApp(fakeSessionSource({ session: ownerSession }), '/w/alpha/handbook')
+    await openSettings(user)
+
+    const section = within(await screen.findByRole('region', { name: 'Unmatched people' }))
+    expect(within(await section.findByRole('list', { name: 'People with no Kelpie user' })).getByText('Casey Poe')).toBeInTheDocument()
+    expect(within(section.getByRole('list', { name: 'Kelpie users with no person' })).getByText('Stranger (stranger@example.com, member)')).toBeInTheDocument()
+    expect(within(section.getByRole('list', { name: 'Emails more than one Kelpie user has' })).getByText('twin@example.com: Twin one, Twin two')).toBeInTheDocument()
+  })
+
+  it('says so when everyone matches', async () => {
+    ownerApi(WORKING)
+    const { user } = renderApp(fakeSessionSource({ session: ownerSession }), '/w/alpha/handbook')
+    await openSettings(user)
+
+    const section = within(await screen.findByRole('region', { name: 'Unmatched people' }))
+    expect(await section.findByText('Every current person has a Kelpie user.')).toBeInTheDocument()
+    expect(section.getByText('Every Kelpie user matches a current person.')).toBeInTheDocument()
+  })
+
+  it('shows why Kelpie cannot be read', async () => {
+    ownerApi(WORKING, { kind: 'unavailable', reason: 'missing_scope', message: 'The key lacks a scope Lumen needs.' })
+    const { user } = renderApp(fakeSessionSource({ session: ownerSession }), '/w/alpha/handbook')
+    await openSettings(user)
+
+    const section = within(await screen.findByRole('region', { name: 'Unmatched people' }))
+    expect(await section.findByText('Lumen cannot read the Kelpie users. The key lacks a scope Lumen needs.')).toBeInTheDocument()
+  })
+
+  it('is not shown, and not read, before a connection is made', async () => {
+    const { api } = ownerApi(DISCONNECTED)
+    const { user } = renderApp(fakeSessionSource({ session: ownerSession }), '/w/alpha/handbook')
+    await openSettings(user)
+
+    await kelpiePanel()
+    expect(screen.queryByRole('region', { name: 'Unmatched people' })).toBeNull()
+    expect(api.sent('GET', '/v1/workspaces/alpha/kelpie/member-matches')).toHaveLength(0)
   })
 })

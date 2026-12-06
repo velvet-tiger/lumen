@@ -9,6 +9,8 @@ import type { RecordTypeRegistry } from '../records/recordTypes.ts'
 import { createExternalRefService } from '../services/externalRefs.ts'
 import type { ExternalRefService } from '../services/externalRefs.ts'
 import { createKelpieConnectionService } from '../services/kelpieConnections.ts'
+import { createKelpieMemberService, createKelpieMembersCache } from '../services/kelpieMembers.ts'
+import type { KelpieMemberService } from '../services/kelpieMembers.ts'
 import type { KelpieConnectionService } from '../services/kelpieConnections.ts'
 import type { RecordService } from '../services/records.ts'
 import { silentLogger } from './logger.ts'
@@ -30,6 +32,7 @@ export const refusingKelpieClient: KelpieClient = {
   getStage: () => Promise.reject(new Error('refusingKelpieClient: a test read a Kelpie stage without passing a client for it')),
   search: () => Promise.reject(new Error('refusingKelpieClient: a test searched Kelpie without passing a client for it')),
   contacts: () => Promise.reject(new Error('refusingKelpieClient: a test listed Kelpie contacts without passing a client for it')),
+  members: () => Promise.reject(new Error('refusingKelpieClient: a test listed Kelpie members without passing a client for it')),
 }
 
 /** A search budget no test reaches, for tests that are not about the budget. */
@@ -45,6 +48,27 @@ export function testKelpieService(db: Database, client: KelpieClient = refusingK
     client,
     logger: silentLogger,
     now: () => new Date(),
+  })
+}
+
+/**
+ * The Kelpie member service over a test database, listing members through
+ * `client` and opening keys with the test key. `now` is the members cache's
+ * clock, in milliseconds, so a test can move it past its minute.
+ */
+export function testKelpieMemberService(
+  db: Database,
+  registry: RecordTypeRegistry,
+  client: KelpieClient = refusingKelpieClient,
+  now: () => number = () => Date.now(),
+): KelpieMemberService {
+  return createKelpieMemberService({
+    db,
+    registry,
+    cipher: createSecretCipher(TEST_SECRET_ENCRYPTION_KEY),
+    client,
+    logger: silentLogger,
+    membersCache: createKelpieMembersCache(now),
   })
 }
 
@@ -76,6 +100,10 @@ export interface FakeKelpieOptions {
   readonly workspaceText?: string
   readonly mcpStatus?: number
   readonly membersStatus?: number
+  /** The members `GET /v1/workspaces/:id/members` lists, as Kelpie sends each. Defaults to none. */
+  readonly members?: readonly unknown[]
+  /** The members list's `next_cursor`. Defaults to null, as Kelpie answered live. */
+  readonly membersNextCursor?: string
   readonly companiesStatus?: number
   /** The status `GET /v1/pipeline_stages`, the connection check's list, answers. */
   readonly stagesStatus?: number
@@ -148,7 +176,7 @@ export function fakeKelpie(options: FakeKelpieOptions = {}): FakeKelpie {
     }
 
     if (/^\/v1\/workspaces\/[^/]+\/members$/u.test(pathname)) {
-      return Promise.resolve(Response.json({ data: [] }, { status: options.membersStatus ?? 200 }))
+      return Promise.resolve(Response.json({ data: options.members ?? [], next_cursor: options.membersNextCursor ?? null }, { status: options.membersStatus ?? 200 }))
     }
 
     if (pathname === '/v1/search') {

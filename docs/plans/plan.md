@@ -626,6 +626,12 @@ L1 and L2 can overlap: an early read-only MCP server helps seed content.
 | 155 | **A failed stage read fails the whole fetch.** An add is refused and a refresh changes nothing, so a known stage is never wiped (VEL-560, ADR-0026 "Stage") |
 | 156 | **The Kelpie key needs `pipeline_stages:read` as well as `read:objects` and `members:read`.** Kelpie's `read:objects` does not include it. The connection check reads `GET /v1/pipeline_stages?limit=1`, and a 403 there is `missing_scope` (VEL-560, ADR-0024) |
 | 157 | **The panel shows the status as a neutral badge after the reference's name.** Label only, with no special tone for a closed stage (VEL-560) |
+| 158 | **A Person matches a Kelpie member live, by work email, and no link is stored.** Lumen reads the Kelpie workspace's members list, holds it for 60 seconds in memory, and compares emails after trimming and lower-casing. There is no table, field or revision for a match (VEL-561, the ADR-0027 pattern) |
+| 159 | **An email two or more Kelpie members share is not matched.** Lumen cannot tell which member is the Person. The Person page says so, and the owner's list shows the shared email and its members (VEL-561) |
+| 160 | **A Person's matches show only for connections in workspaces the caller reaches.** A connection in another workspace is left out of the Person page entirely (VEL-561) |
+| 161 | **The unmatched list is for a workspace's owners, and names Persons by name only.** Their emails are not shown, as on the owner-candidate list. Kelpie members are shown with name, email and role (VEL-561) |
+| 162 | **There is no override field for a Person whose Kelpie address differs from their work email.** Owner decision, 2026-12-06. Such a Person shows as unmatched (VEL-561) |
+| 163 | **The link from a Person to what they own in Kelpie waits on Kelpie.** Kelpie has no `owner_id` filter on its deals, opportunities or partnerships lists, and no page for a member's items. Owner decision, 2026-12-06 (VEL-561) |
 
 ### To decide
 

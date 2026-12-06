@@ -116,15 +116,31 @@ const ownedRecordSchema = z.object({
   reviewBy: z.string().nullable(),
 })
 
+// A Person's match in one Kelpie connection (VEL-561). Read live on each request, never stored.
+const personKelpieMatchSchema = z.object({
+  workspace: z.object({ slug: z.string().min(1), name: z.string().min(1) }),
+  kelpieWorkspaceName: z.string().min(1).nullable(),
+  match: z.discriminatedUnion('kind', [
+    z.object({ kind: z.literal('matched'), member: z.object({ name: z.string(), role: z.string().nullable() }) }),
+    z.object({ kind: z.literal('no_match') }),
+    z.object({ kind: z.literal('ambiguous') }),
+    z.object({ kind: z.literal('unavailable'), reason: z.string(), message: z.string() }),
+  ]),
+})
+
 const personPageSchema = z.object({
   person: recordSchema,
   owned: z.array(ownedRecordSchema).readonly(),
   ownedTruncated: z.boolean(),
   hasAccount: z.boolean(),
+  kelpie: z.array(personKelpieMatchSchema).readonly(),
 })
 
+/** A Person's match in one Kelpie connection the reader reaches. */
+export type PersonKelpieMatch = Readonly<z.infer<typeof personKelpieMatchSchema>>
+
 export type OwnedRecord = Readonly<z.infer<typeof ownedRecordSchema>>
-/** A Person, what they own in the workspaces the person reaches, and whether an account signs in with their address. */
+/** A Person, what they own in the workspaces the person reaches, whether an account signs in with their address, and their Kelpie matches. */
 export type PersonPage = Readonly<z.infer<typeof personPageSchema>>
 
 /** One problem the server found with a field, such as `fields.summary`. */

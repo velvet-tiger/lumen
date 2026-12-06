@@ -3,6 +3,7 @@ import { Link } from 'react-router'
 import { useApiRead } from '../api/useApiRead.ts'
 import { ReadStatus } from '../components/ReadStatus.tsx'
 import { sectionForRecordType, useRail } from '../shell/sections.ts'
+import { PersonKelpieMatches } from './PersonKelpieMatches.tsx'
 import { fetchPersonPage } from './recordApi.ts'
 import type { PersonPage } from './recordApi.ts'
 import { formatCalendarDate, statusLabel } from './recordLabels.ts'
@@ -11,7 +12,8 @@ import { humanise } from './fieldControls.ts'
 
 /**
  * A Person's page (plan §5.3): whether a platform account signs in with
- * their work email, and every current record they own in the workspaces the
+ * their work email, their Kelpie user in each connection the reader reaches
+ * (VEL-561), and every current record they own in the workspaces the
  * reader can reach. A record in a workspace the reader cannot reach is never
  * listed.
  */
@@ -36,6 +38,7 @@ function OwnedList({ page }: { readonly page: PersonPage }) {
       <p className="text-sm text-ink-muted">
         {page.hasAccount ? 'A Lumen account uses this work email.' : 'No Lumen account uses this work email yet.'}
       </p>
+      <PersonKelpieMatches matches={page.kelpie} />
       {page.owned.length === 0 ? (
         <p className="rounded-lg border border-border bg-surface p-5 text-ink-muted">Owns no current records in the workspaces you can see.</p>
       ) : (

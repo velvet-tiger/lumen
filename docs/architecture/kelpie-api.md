@@ -136,6 +136,10 @@ The route needs `members:read`. `read:objects` does not include it (Source). An 
 
 A Kelpie member's email is their Kelpie sign-in address. It may not be the same as their Google Workspace address in Lumen. VEL-561 must handle a Person with no matching member.
 
+**Matching in Lumen (VEL-561).** Lumen reads the list for each connected workspace and matches each current Person's work email to a member's email, after trimming and lower-casing both. The match is worked out on each read and never stored. A successful read is held for 60 seconds in memory. An email two or more members share matches none of them, and the owner's list shows it. A Person whose Kelpie address differs from their work email shows as unmatched; there is no override field (decision 162). Lumen reads one page. An answer with a `next_cursor` fails as `too_many_members`, so no member is dropped silently. Only one page has been seen live.
+
+**What a member owns.** Kelpie has no `owner_id` filter on the deals, opportunities or partnerships lists, and its web app has no page for one member's items (Source). So Lumen does not link a Person to what they own in Kelpie yet (decision 163).
+
 ## 8. Webhooks
 
 | Item | Value | Mark |
@@ -194,6 +198,7 @@ OAuth discovery for Kelpie's MCP is live at `/.well-known/oauth-protected-resour
 | Gap | Effect on Lumen | Issue |
 |---|---|---|
 | No email filter on members | Fetch the whole list and match in Lumen | VEL-561 |
+| No `owner_id` filter on deals, opportunities or partnerships, and no Kelpie page for a member's items | Lumen cannot link a Person to what they own in Kelpie. Waits on Kelpie (decision 163) | VEL-561 |
 | Webhook bodies carry ids only | Each event costs one `GET` to refresh the snapshot | VEL-562 |
 | No webhook event for member changes | A Kelpie member who joins, leaves or changes email is seen only by the nightly reconcile | VEL-563 |
 | No restore event | A record deleted in Kelpie and restored there is not signalled. Kelpie's docs list no restore | VEL-562 |

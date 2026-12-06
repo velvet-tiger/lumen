@@ -831,6 +831,7 @@ describe('a Person page', () => {
       owned: [{ id: project.id, workspace: { id: elsewhere.id, slug: elsewhere.slug, name: elsewhere.name }, type: 'project', title: 'Owned', status: 'active', reviewBy: project.reviewBy }],
       ownedTruncated: false,
       hasAccount: true,
+      kelpie: [],
     })
 
     for (const path of [`/v1/people/${person.id}`, `/v1/people/${project.id}`, '/v1/people/not%20an%20id']) {

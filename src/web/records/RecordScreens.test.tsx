@@ -1458,6 +1458,10 @@ describe('the people directory', () => {
           owned: [{ id: 'w-1', workspace: { id: 'ws-1', slug: 'alpha', name: 'Alpha' }, type: 'test_widget', title: 'First project', status: 'active', reviewBy: '2027-01-15' }],
           ownedTruncated: false,
           hasAccount: true,
+          kelpie: [
+            { workspace: { slug: 'alpha', name: 'Alpha' }, kelpieWorkspaceName: 'Garden Works', match: { kind: 'matched', member: { name: 'Alex in Kelpie', role: 'admin' } } },
+            { workspace: { slug: 'beta', name: 'Beta' }, kelpieWorkspaceName: null, match: { kind: 'unavailable', reason: 'not_checked', message: 'Lumen does not know which Kelpie workspace this connection reaches.' } },
+          ],
         }),
     })
   }
@@ -1497,6 +1501,11 @@ describe('the people directory', () => {
     expect(await owns.findByRole('link', { name: 'First project' })).toHaveAttribute('href', '/w/alpha/projects/w-1')
     expect(owns.getByText('Test widget in Alpha')).toBeInTheDocument()
     expect(owns.getByText('A Lumen account uses this work email.')).toBeInTheDocument()
+
+    // VEL-561: the Kelpie user in each connection, and a connection Lumen cannot read says why.
+    const kelpie = within(owns.getByRole('list', { name: 'Kelpie users' }))
+    expect(kelpie.getByText('Kelpie (Garden Works, for Alpha): Alex in Kelpie, admin.')).toBeInTheDocument()
+    expect(kelpie.getByText(/^Kelpie for Beta: Lumen cannot read the Kelpie users\. Lumen does not know/u)).toBeInTheDocument()
   })
 
   it('names an owned record whose type no served section lists, with no link to it', async () => {
@@ -1507,6 +1516,7 @@ describe('the people directory', () => {
         owned: [{ id: 'g-1', workspace: { id: 'ws-1', slug: 'alpha', name: 'Alpha' }, type: 'test_gadget', title: 'Loose gadget', status: 'open', reviewBy: null }],
         ownedTruncated: false,
         hasAccount: false,
+        kelpie: [],
       }),
     )
     renderApp(fakeSessionSource({ session: hubSession }), '/w/hub/people/person-1')
