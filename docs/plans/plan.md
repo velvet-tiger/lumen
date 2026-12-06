@@ -641,6 +641,9 @@ L1 and L2 can overlap: an early read-only MCP server helps seed content.
 | 168 | **The job refreshes every reference to the item in the workspace from one read, with no caller.** A reference with another source is left alone. No revision and no audit entry, as for a manual refresh. Only reasons that can pass (`rate_limited`, `kelpie_error`, `timed_out`, `unreachable`) are retried; any other is logged and the job dropped (VEL-562, ADR-0028) |
 | 169 | **A registration is claimed before Lumen calls Kelpie, and every working check confirms the held webhook.** The claim is a conditional update to `registering`, taken over after 2 minutes. The check confirms that the secret opens and that `GET /v1/webhooks/:id` finds the webhook at Lumen's address, and registers again when either fails. When Kelpie cannot answer, the held state stays (VEL-562 review, ADR-0028) |
 | 170 | **The first `lumen_guide` covers Kelpie references only.** It is a tool and the resource `lumen://guide`. The full guide stays with VEL-546 (VEL-564, decided 2026-12-06) |
+| 171 | **A Contract is its own record type, and a Vendor has many Contracts.** A Contract holds the contract terms that were flat fields on a Vendor, and links to its Vendor with "For". Moving the fields off Vendor is VEL-613 (VEL-608, decided 2026-12-06) |
+| 172 | **A Contract links to one Vendor only.** A link kind may declare `single`, and a second link of that kind is refused `link_limit_reached` (VEL-608, ADR-0008, decided 2026-12-07) |
+| 173 | **A Contract is signed by one contracting entity.** Its `contractingEntity` holds one key from the managed list; the Vendor keeps its own list. The marker may sit on a top-level text field (VEL-608, ADR-0025, decided 2026-12-06) |
 
 ### To decide
 
