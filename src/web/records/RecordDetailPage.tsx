@@ -27,7 +27,8 @@ import type { LumenRecord, OwnerCandidate, RecordLayout, RecordLinks, RecordTag 
 import { classificationLabel, formatCalendarDate, formatTime, HIDDEN_OWNER_LABEL, statusLabel } from './recordLabels.ts'
 import { fieldItemId, isFieldLikeItem } from './recordLayout.ts'
 import { RecordLayoutView } from './RecordLayoutView.tsx'
-import type { LayoutDecoration } from './RecordLayoutView.tsx'
+import type { LayoutDecoration, LayoutItemContext } from './RecordLayoutView.tsx'
+import { PanelHeadingLevel } from './panelHeadings.tsx'
 import { recordRefusalMessage } from './recordMessages.ts'
 import { PersonOwnedPanel } from './PersonOwnedPanel.tsx'
 import { editRecordPath, PAGE_TYPE_NAME, PERSON_TYPE_NAME } from './recordSections.ts'
@@ -270,7 +271,7 @@ function RecordDetail({
     )
   }
 
-  const renderItem = (id: string): ReactNode | null => {
+  const panel = (id: string): ReactNode | null => {
     switch (id) {
       case 'body':
         return (
@@ -307,14 +308,21 @@ function RecordDetail({
     }
   }
 
+  const renderItem = (id: string, context: LayoutItemContext): ReactNode | null => {
+    const drawn = panel(id)
+
+    // Under a section heading, a panel's heading goes one level lower.
+    return drawn === null || !context.underHeading ? drawn : <PanelHeadingLevel level={3}>{drawn}</PanelHeadingLevel>
+  }
+
   const view = (layout: RecordLayout, decoration: LayoutDecoration | null) => (
     <RecordLayoutView
       layout={layout}
       renderItem={renderItem}
       groupOf={(id) => (isFieldLikeItem(id) ? 'fields' : null)}
-      renderGroup={(_group, drawn) => (
+      renderGroup={(_group, drawn, _columns, nth) => (
         // One list per run of field values, so the HTML stays valid however the layout splits them.
-        <section aria-label="Fields">
+        <section aria-label={nth === 0 ? 'Fields' : `Fields, part ${nth + 1}`}>
           <dl className="flex flex-col gap-3 text-sm">{drawn}</dl>
         </section>
       )}
@@ -325,7 +333,7 @@ function RecordDetail({
   return LayoutArranger === null ? (
     view(described.layout, null)
   ) : (
-    <Suspense fallback={view(described.layout, null)}>
+    <Suspense fallback={<p className="text-ink-muted">Loading the layout editor…</p>}>
       <LayoutArranger typeName={described.name} served={described.layout} controls={type.controls} draw={view} />
     </Suspense>
   )

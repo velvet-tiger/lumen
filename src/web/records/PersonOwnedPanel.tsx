@@ -3,6 +3,7 @@ import { Link } from 'react-router'
 import { useApiRead } from '../api/useApiRead.ts'
 import { ReadStatus } from '../components/ReadStatus.tsx'
 import { sectionForRecordType, useRail } from '../shell/sections.ts'
+import { PanelHeading } from './panelHeadings.tsx'
 import { PersonKelpieMatches } from './PersonKelpieMatches.tsx'
 import { fetchPersonPage } from './recordApi.ts'
 import type { PersonPage } from './recordApi.ts'
@@ -22,9 +23,9 @@ export function PersonOwnedPanel({ recordId }: { readonly recordId: string }) {
 
   return (
     <section aria-labelledby="owns-heading" className="flex flex-col gap-2">
-      <h2 id="owns-heading" className="text-sm font-semibold text-ink">
+      <PanelHeading id="owns-heading" className="text-sm font-semibold text-ink">
         Owns
-      </h2>
+      </PanelHeading>
       {page.state.kind === 'loaded' ? <OwnedList page={page.state.value} /> : <ReadStatus state={page.state} what="what this person owns" />}
     </section>
   )

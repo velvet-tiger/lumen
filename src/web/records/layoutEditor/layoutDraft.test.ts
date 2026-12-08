@@ -31,6 +31,12 @@ describe('moving an item in the Arrange editor (VEL-649)', () => {
     expect(moveItem(widened, 'status', { section: 1, column: 1, index: 0 }).sections[1]?.columns).toEqual([['body', 'history'], ['status']])
   })
 
+  it('gives back the same layout when an item is dropped on its own place', () => {
+    expect(moveItem(layout, 'owner', { section: 0, column: 0, index: 1 })).toBe(layout)
+    expect(moveItem(layout, 'owner', { section: 0, column: 0, index: 2 })).toBe(layout)
+    expect(moveItem(layout, 'status', { section: 0, column: 0, index: 0 })).toBe(layout)
+  })
+
   it('changes nothing for an unknown item or a column that does not exist', () => {
     expect(moveItem(layout, 'links', { section: 0, column: 0, index: 0 })).toBe(layout)
     expect(moveItem(layout, 'status', { section: 4, column: 0, index: 0 })).toBe(layout)
@@ -92,6 +98,8 @@ describe('exporting drafts (VEL-649)', () => {
       contract: layout,
       vendor: { sections: [{ heading: 'About', columns: [['status']] }] },
     })
+    // An empty column beside a full one stays, so the column count does not change.
+    expect(JSON.parse(exportLayouts(new Map([['vendor', { sections: [{ columns: [[], ['status'], []] }] }]])))).toEqual({ vendor: { sections: [{ columns: [[], ['status'], []] }] } })
     expect(Object.keys(z.record(z.string(), z.unknown()).parse(JSON.parse(exportLayouts(drafts))))).toEqual(['contract', 'vendor'])
   })
 })

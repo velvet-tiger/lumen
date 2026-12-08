@@ -14,8 +14,11 @@ interface DescribedForTest {
   }
 }
 
-/** The default layout's items for a test type, as the server's `layoutItems` gives them. */
-function defaultItems(type: DescribedForTest['type']): readonly string[] {
+/**
+ * The default layout's items for a test type, as the server's `layoutItems`
+ * gives them. `src/server/records/recordLayout.test.ts` checks the two match.
+ */
+export function defaultItems(type: DescribedForTest['type']): readonly string[] {
   return [
     'status',
     'owner',

@@ -79,7 +79,11 @@ export function reconcileLayout(draft: RecordLayout, items: readonly string[]): 
   }
 }
 
-/** The layout with one item moved to `target`. An item the layout does not place, or a target that does not exist, changes nothing. Pure. */
+/**
+ * The layout with one item moved to `target`. An item the layout does not
+ * place, a target that does not exist, or the item's own place changes
+ * nothing, and the same layout comes back. Pure.
+ */
 export function moveItem(layout: RecordLayout, id: string, target: LayoutTarget): RecordLayout {
   const from = locate(layout, id)
   const targetColumn = layout.sections[target.section]?.columns[target.column]
@@ -90,7 +94,11 @@ export function moveItem(layout: RecordLayout, id: string, target: LayoutTarget)
 
   const sameColumn = from.section === target.section && from.column === target.column
   // Taking the item out first shifts the later places in its own column up by one.
-  const index = sameColumn && from.index < target.index ? target.index - 1 : target.index
+  const index = Math.max(0, Math.min(sameColumn && from.index < target.index ? target.index - 1 : target.index, targetColumn.length - (sameColumn ? 1 : 0)))
+
+  if (sameColumn && index === from.index) {
+    return layout
+  }
   const removed = layout.sections.map((section, sectionIndex) =>
     sectionIndex === from.section ? withColumns(section, section.columns.map((ids, column) => (column === from.column ? ids.filter((item) => item !== id) : ids))) : section,
   )
@@ -105,8 +113,7 @@ export function moveItem(layout: RecordLayout, id: string, target: LayoutTarget)
                 return ids
               }
 
-              const at = Math.max(0, Math.min(index, ids.length))
-              return [...ids.slice(0, at), id, ...ids.slice(at)]
+              return [...ids.slice(0, index), id, ...ids.slice(index)]
             }),
           )
         : section,

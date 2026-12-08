@@ -264,6 +264,18 @@ describe('a page’s own screens', () => {
     await waitFor(() => expect(api.sent('POST', '/v1/workspaces/alpha/records').at(-1)?.body).toMatchObject({ type: 'page', parentId: 'a1' }))
   })
 
+  it('puts the parent picker between the title and the type’s layout on a new page (VEL-649)', async () => {
+    handbookApi()
+    renderApp(fakeSessionSource({ session }), '/w/alpha/handbook/new?parent=a')
+
+    const picker = await screen.findByRole('combobox', { name: /Parent page/u })
+    const title = screen.getByRole('textbox', { name: 'Title' })
+    const status = screen.getByRole('combobox', { name: 'Status' })
+
+    expect(title.compareDocumentPosition(picker) & Node.DOCUMENT_POSITION_FOLLOWING).not.toBe(0)
+    expect(picker.compareDocumentPosition(status) & Node.DOCUMENT_POSITION_FOLLOWING).not.toBe(0)
+  })
+
   it('shows a breadcrumb of the pages above it, each a link', async () => {
     handbookApi()
     renderApp(fakeSessionSource({ session }), '/w/alpha/handbook/a1')

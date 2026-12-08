@@ -13,7 +13,11 @@
 export interface RecordLayoutSection {
   /** Shown as the section's heading. Left out: no heading. */
   readonly heading?: string
-  /** 1 to 3 columns, left to right. Each is an ordered list of item ids. */
+  /**
+   * 1 to 3 columns, left to right. Each is an ordered list of item ids. A
+   * column may be empty beside one that is not: blank space can be
+   * deliberate. A section must place at least one item.
+   */
   readonly columns: readonly (readonly string[])[]
 }
 

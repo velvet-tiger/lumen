@@ -7,8 +7,9 @@ import { CONTRACTING_ENTITY_PICKER, PERSON_PICKER } from './fieldWidgets.ts'
 import { defaultReviewDate, recordCheckIssues, reviewIntervalMonthsOf } from './recordRules.ts'
 import { addMonths, calendarDate } from './reviewDate.ts'
 import { RECORD_TYPES } from './registry.ts'
-import { contractingEntityFields, createRecordTypeRegistry, describeRecordType, EXTERNAL_REFS_PER_RECORD_MAX, editorOnlyStatusesOf, InvalidRecordTypeError, listRecordTypes, TYPE_DESCRIPTION_MAX_CHARACTERS } from './recordTypes.ts'
+import { contractingEntityFields, createRecordTypeRegistry, describeRecordType, EXTERNAL_REFS_PER_RECORD_MAX, editorOnlyStatusesOf, InvalidRecordTypeError, listRecordTypes, PERSON_RECORD_TYPE, TYPE_DESCRIPTION_MAX_CHARACTERS } from './recordTypes.ts'
 import type { RecordTypeDefinition } from './recordTypes.ts'
+import { layoutProblem } from './recordLayout.ts'
 import { slugFromTitle } from './slug.ts'
 
 describe('the record type registry', () => {
@@ -372,6 +373,15 @@ describe('record type layouts (VEL-649)', () => {
     })
   })
 
+  it('accepts an empty column beside a full one', () => {
+    expect(() => createRecordTypeRegistry([{ ...TEST_PERSON_TYPE, layout: { sections: [{ columns: [personItems, []] }, { heading: 'Gap', columns: [[], ['history']] }] } }])).toThrow(
+      /places "history" twice/u,
+    )
+    expect(() =>
+      createRecordTypeRegistry([{ ...TEST_PERSON_TYPE, layout: { sections: [{ columns: [personItems.filter((item) => item !== 'history'), []] }, { heading: 'Gap', columns: [[], ['history']] }] } }]),
+    ).not.toThrow()
+  })
+
   it('gives a type its declared layout in the summary and the description', () => {
     const registry = createRecordTypeRegistry([{ ...TEST_PERSON_TYPE, layout: arranged }])
 
@@ -381,10 +391,15 @@ describe('record type layouts (VEL-649)', () => {
 
   it('gives every production type a layout that places each of its items once', () => {
     for (const type of listRecordTypes(RECORD_TYPES)) {
-      const placed = type.layout.sections.flatMap((section) => section.columns.flat())
+      const described = describeRecordType(RECORD_TYPES, type.name)
+      const shape = {
+        hasClassification: type.hasClassification,
+        hasExternalRefs: type.externalRefs.length > 0,
+        isPerson: type.name === PERSON_RECORD_TYPE,
+        fieldKeys: Object.keys(z.object({ properties: z.record(z.string(), z.unknown()) }).parse(described?.fieldsSchema).properties),
+      }
 
-      expect(new Set(placed).size, type.name).toBe(placed.length)
-      expect(placed, type.name).toContain('body')
+      expect(layoutProblem(type.layout, shape), type.name).toBeNull()
     }
   })
 

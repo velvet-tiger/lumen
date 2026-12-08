@@ -571,7 +571,7 @@ function RecordForm({ workspace, section, type, candidates, tags, base: initialB
       {LayoutArranger === null ? (
         view(type.described.type.layout, null)
       ) : (
-        <Suspense fallback={view(type.described.type.layout, null)}>
+        <Suspense fallback={<p className="text-ink-muted">Loading the layout editor…</p>}>
           <LayoutArranger typeName={type.described.type.name} served={type.described.type.layout} controls={type.controls} draw={view} />
         </Suspense>
       )}

@@ -87,7 +87,7 @@ export default function LayoutArranger({ typeName, served, controls, draw }: Arr
   const layout = draft ?? served
 
   const change = (next: RecordLayout): void => {
-    writeDraft(typeName, next)
+    writeDraft(typeName, items, next)
     setDraft(next)
   }
 
@@ -122,8 +122,11 @@ export default function LayoutArranger({ typeName, served, controls, draw }: Arr
   const onDragEnd = (event: DragEndEvent): void => {
     const target = event.over === null ? null : targetOf(event.over.id)
 
-    if (target !== null) {
-      change(moveItem(layout, String(event.active.id), target))
+    const next = target === null ? layout : moveItem(layout, String(event.active.id), target)
+
+    // A drop back on the item's own place changes nothing, so it makes no draft.
+    if (next !== layout) {
+      change(next)
     }
   }
 
@@ -203,8 +206,10 @@ function ArrangedItem({ id, label, target, children }: { readonly id: string; re
         ref={draggable.setActivatorNodeRef}
         className="h-fit cursor-grab rounded px-1 text-ink-muted hover:bg-sidebar-hover"
         aria-label={`Move ${label}`}
+        title="Drag with the mouse"
+        // Only the mouse moves an item. Out of the tab order, the handle offers keyboard users nothing it cannot do.
+        tabIndex={-1}
         {...draggable.listeners}
-        {...draggable.attributes}
       >
         ⠿
       </button>

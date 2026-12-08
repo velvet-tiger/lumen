@@ -15,6 +15,7 @@ import { Input } from '../components/ui/input.tsx'
 import { Label } from '../components/ui/label.tsx'
 import { Select } from '../components/ui/select.tsx'
 import { sectionForRecordType, useRail } from '../shell/sections.ts'
+import { PanelHeading, PanelSubheading } from './panelHeadings.tsx'
 import { humanise } from './fieldControls.ts'
 import type { SearchSuggestion } from '../search/searchApi.ts'
 import { createLink, fetchRecordTypeNames, removeLink } from './recordApi.ts'
@@ -75,9 +76,9 @@ export function LinksPanel({
 
   return (
     <section aria-labelledby="links-heading" className="flex flex-col gap-3">
-      <h2 id="links-heading" className="text-sm font-semibold text-ink">
+      <PanelHeading id="links-heading" className="text-sm font-semibold text-ink">
         Links
-      </h2>
+      </PanelHeading>
       <Notice notice={notice} />
       {links.kind === 'loaded' ? (
         <LinkGroups links={links.value} canChange={canChange} onRemove={remove} />
@@ -137,7 +138,7 @@ function LinkGroups({ links, canChange, onRemove }: { readonly links: RecordLink
     <div className="flex flex-col gap-3">
       {groups.map((group) => (
         <div key={group.key} className="flex flex-col gap-1">
-          <h3 className="text-sm font-medium text-ink-muted">{group.label}</h3>
+          <PanelSubheading className="text-sm font-medium text-ink-muted">{group.label}</PanelSubheading>
           <ul className="flex flex-col divide-y divide-border rounded-lg border border-border bg-surface">
             {group.links.map((link, index) => (
               <LinkItem key={link.id ?? `${group.key}:${index}`} link={link} canRemove={canChange && !link.derived && link.direction === 'outgoing'} onRemove={onRemove} />
@@ -291,7 +292,7 @@ function AddLinkFields({
 
   return (
     <form aria-label="Add a link" className="flex flex-col gap-3 rounded-lg border border-border bg-surface p-5" onSubmit={(event) => void submit(event)}>
-      <h3 className="text-sm font-medium text-ink">Add a link</h3>
+      <PanelSubheading className="text-sm font-medium text-ink">Add a link</PanelSubheading>
       <div className="flex flex-col gap-3 sm:flex-row sm:items-end">
         <Label className="sm:w-48">
           Kind of link

@@ -12,6 +12,7 @@ import { Button } from '../components/ui/button.tsx'
 import { Input } from '../components/ui/input.tsx'
 import { Label } from '../components/ui/label.tsx'
 import { Select } from '../components/ui/select.tsx'
+import { PanelHeading, PanelSubheading } from './panelHeadings.tsx'
 import { addExternalRef, fetchExternalRefs, isOpenableUrl, refreshExternalRef, removeExternalRef } from './recordApi.ts'
 import type { ExternalRef, ExternalRefResult, LumenRecord, RecordType } from './recordApi.ts'
 import { ExternalRefContacts } from './ExternalRefContacts.tsx'
@@ -99,9 +100,9 @@ export function ExternalRefsPanel({
 
   return (
     <section aria-labelledby="external-refs-heading" className="flex flex-col gap-3">
-      <h2 id="external-refs-heading" className="text-sm font-semibold text-ink">
+      <PanelHeading id="external-refs-heading" className="text-sm font-semibold text-ink">
         External references
-      </h2>
+      </PanelHeading>
       <Notice notice={notice} />
       {refs.state.kind === 'loaded' ? (
         <RefGroups
@@ -200,7 +201,7 @@ function RefGroups({
     <div className="flex flex-col gap-3">
       {groups.map((group) => (
         <div key={group.provider} className="flex flex-col gap-1">
-          <h3 className="text-sm font-medium text-ink-muted">{group.label}</h3>
+          <PanelSubheading className="text-sm font-medium text-ink-muted">{group.label}</PanelSubheading>
           <ul className="flex flex-col divide-y divide-border rounded-lg border border-border bg-surface">
             {group.refs.map((ref) => (
               <RefItem
@@ -343,7 +344,7 @@ function AddRefForm({
 
   return (
     <div aria-label="Add an external reference" role="form" className="flex flex-col gap-3 rounded-lg border border-border bg-surface p-5">
-      <h3 className="text-sm font-medium text-ink">Add an external reference</h3>
+      <PanelSubheading className="text-sm font-medium text-ink">Add an external reference</PanelSubheading>
       <div className="flex flex-col gap-3 sm:flex-row sm:items-start">
         <KindSelect declared={declared} choice={choice} onChoose={setChoice} />
         <div className="flex-1">

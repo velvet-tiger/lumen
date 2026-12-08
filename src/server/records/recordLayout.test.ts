@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest'
 
+import { defaultItems } from '../../web/testing/recordTypes.ts'
 import { defaultRecordLayout, fieldItemId, LAYOUT_HEADING_MAX_CHARACTERS, layoutItems, layoutProblem } from './recordLayout.ts'
 import type { RecordLayout, RecordLayoutShape } from './recordLayout.ts'
 
@@ -41,6 +42,19 @@ describe('record layout items (VEL-649)', () => {
     ])
   })
 
+  it('matches the default order the UI test fixtures use', () => {
+    for (const shape of [plain, everything, { ...plain, hasClassification: true }, { ...plain, hasExternalRefs: true }]) {
+      const fixture = defaultItems({
+        name: shape.isPerson ? 'person' : 'test_widget',
+        hasClassification: shape.hasClassification,
+        externalRefs: shape.hasExternalRefs ? [{}] : [],
+        fieldsSchema: { properties: Object.fromEntries(shape.fieldKeys.map((key) => [key, {}])) },
+      })
+
+      expect(fixture).toEqual(layoutItems(shape))
+    }
+  })
+
   it('gives the default layout as one section with no heading and one column of every item', () => {
     expect(defaultRecordLayout(plain)).toEqual({ sections: [{ columns: [layoutItems(plain)] }] })
     expect(layoutProblem(defaultRecordLayout(everything), everything)).toBeNull()
@@ -50,6 +64,11 @@ describe('record layout items (VEL-649)', () => {
 describe('checking a declared layout (VEL-649)', () => {
   it('accepts a layout that places every item once', () => {
     expect(layoutProblem(arranged, plain)).toBeNull()
+  })
+
+  it('accepts an empty column beside a full one, since blank space can be deliberate', () => {
+    expect(layoutProblem({ sections: [{ columns: [[], layoutItems(plain)] }] }, plain)).toBeNull()
+    expect(layoutProblem({ sections: [{ columns: [layoutItems(plain), [], []] }] }, plain)).toBeNull()
   })
 
   it('refuses no sections, too few or too many columns, and a section with no items', () => {

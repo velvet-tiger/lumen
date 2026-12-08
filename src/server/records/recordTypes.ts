@@ -555,7 +555,7 @@ function checkLayout(definition: RecordTypeDefinition, schema: z.core.JSONSchema
 }
 
 /** The layout a type's screens follow: its own, or the default. Definitions are fixed once declared, so each is worked out once. */
-export function recordLayoutOf(definition: RecordTypeDefinition): RecordLayout {
+function recordLayoutOf(definition: RecordTypeDefinition): RecordLayout {
   if (definition.layout !== undefined) {
     return definition.layout
   }

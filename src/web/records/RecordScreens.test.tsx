@@ -2755,11 +2755,13 @@ describe('a type’s layout (VEL-649)', () => {
 
     const heading = await screen.findByRole('heading', { name: 'Main', level: 2 })
     const body = screen.getByRole('region', { name: 'Body' })
-    const [first, second] = screen.getAllByRole('region', { name: 'Fields' })
+    const first = screen.getByRole('region', { name: 'Fields' })
+    const second = screen.getByRole('region', { name: 'Fields, part 2' })
 
-    if (first === undefined || second === undefined) {
-      throw new Error('expected two runs of field values')
-    }
+    // A section with a heading is named by it, and its panels' headings sit one level below.
+    const main = within(screen.getByRole('region', { name: 'Main' }))
+    expect(main.getByRole('heading', { name: 'Links', level: 3 })).toBeInTheDocument()
+    expect(main.getByRole('heading', { name: 'History', level: 3 })).toBeInTheDocument()
 
     expect(comesBefore(heading, body)).toBe(true)
     expect(comesBefore(body, first)).toBe(true)
@@ -2768,6 +2770,37 @@ describe('a type’s layout (VEL-649)', () => {
     expect(within(second).getAllByRole('term').map((term) => term.textContent)).toEqual(['Review by', 'Classification', 'Code', 'Notes', 'Due', 'Urgent', 'Aliases', 'Links', 'Updated'])
     expect(comesBefore(body, screen.getByRole('region', { name: 'Links' }))).toBe(true)
     expect(comesBefore(screen.getByRole('region', { name: 'History' }), first)).toBe(true)
+  })
+
+  it('keeps panel headings at level 2 in the default layout, which has no section headings', async () => {
+    widgetApi()
+    renderApp(fakeSessionSource({ session }), '/w/alpha/projects/w-1')
+
+    expect(await screen.findByRole('heading', { name: 'Links', level: 2 })).toBeInTheDocument()
+    expect(screen.getByRole('heading', { name: 'History', level: 2 })).toBeInTheDocument()
+  })
+
+  it('pins the default form order: title, status, owner, tags, review by, classification, fields, body', async () => {
+    widgetApi()
+    renderApp(fakeSessionSource({ session }), '/w/alpha/projects/new')
+
+    const inOrder = [
+      await screen.findByRole('textbox', { name: 'Title' }),
+      screen.getByRole('combobox', { name: 'Status' }),
+      screen.getByRole('combobox', { name: 'Owner' }),
+      screen.getByRole('combobox', { name: 'Tags' }),
+      screen.getByLabelText(/^Review by/u),
+      screen.getByRole('combobox', { name: 'Classification' }),
+      screen.getByRole('combobox', { name: 'Colour' }),
+      screen.getByRole('checkbox', { name: /Urgent/u }),
+      screen.getByRole('textbox', { name: 'Body' }),
+    ]
+
+    inOrder.slice(1).forEach((later, index) => {
+      const earlier = inOrder[index]
+
+      expect(earlier !== undefined && comesBefore(earlier, later), later.getAttribute('aria-label') ?? later.textContent ?? '').toBe(true)
+    })
   })
 
   it('places the form’s inputs by the same layout, and still saves', async () => {

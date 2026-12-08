@@ -32,7 +32,8 @@ describe('the Arrange editor (VEL-649)', () => {
     expect(screen.queryByRole('button', { name: 'Move Status' })).toBeNull()
 
     await user.click(screen.getByRole('switch', { name: 'Arrange' }))
-    expect(screen.getByRole('button', { name: 'Move Status' })).toBeInTheDocument()
+    // Mouse only: the handle claims no keyboard dragging.
+    expect(screen.getByRole('button', { name: 'Move Status' })).not.toHaveAttribute('aria-roledescription')
     expect(screen.getByText('Body (not shown on this screen)')).toBeInTheDocument()
 
     await user.selectOptions(screen.getByRole('combobox', { name: 'Columns in section 1' }), '2')
@@ -41,14 +42,15 @@ describe('the Arrange editor (VEL-649)', () => {
 
     expect(screen.getByText('Draft layout')).toBeInTheDocument()
     expect(JSON.parse(window.localStorage.getItem('lumen.layoutDraft.test_widget') ?? 'null')).toEqual({
-      sections: [{ columns: [['status', 'field:colour', 'body'], []] }, { heading: 'More', columns: [[]] }],
+      items: ['status', 'field:colour', 'body'],
+      layout: { sections: [{ columns: [['status', 'field:colour', 'body'], []] }, { heading: 'More', columns: [[]] }] },
     })
   })
 
   it('keeps a stored draft whole, exports it, and resets it', async () => {
     const user = userEvent.setup()
-    window.localStorage.setItem('lumen.layoutDraft.test_widget', JSON.stringify({ sections: [{ heading: 'Top', columns: [['body', 'gone']] }] }))
-    window.localStorage.setItem('lumen.layoutDraft.other', JSON.stringify({ sections: [{ columns: [['status']] }] }))
+    window.localStorage.setItem('lumen.layoutDraft.test_widget', JSON.stringify({ items: ['status', 'field:colour', 'body'], layout: { sections: [{ heading: 'Top', columns: [['body', 'gone']] }] } }))
+    window.localStorage.setItem('lumen.layoutDraft.other', JSON.stringify({ items: ['status', 'links'], layout: { sections: [{ columns: [['status']] }] } }))
     renderArranger()
 
     expect(screen.getByRole('heading', { name: 'Top' })).toBeInTheDocument()
@@ -61,7 +63,8 @@ describe('the Arrange editor (VEL-649)', () => {
     }
 
     expect(JSON.parse(exported.value)).toEqual({
-      other: { sections: [{ columns: [['status']] }] },
+      // Another type's draft is made whole for the items stored with it.
+      other: { sections: [{ columns: [['status', 'links']] }] },
       // Made whole for the type: the unknown id dropped, the missing items added at the end.
       test_widget: { sections: [{ heading: 'Top', columns: [['body', 'status', 'field:colour']] }] },
     })
