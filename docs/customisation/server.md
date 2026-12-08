@@ -1,8 +1,8 @@
 ---
 title: Customise workspaces, people, tags, entities, record types and tables
-description: How to change the seeded workspaces, the workspace that holds every Person, the starter tags, the contracting entities, the record types and the instance's own tables of a Lumen instance.
+description: How to change the seeded workspaces, the workspace that holds every Person, the starter tags, the contracting entities, the record types and their layouts, and the instance's own tables of a Lumen instance.
 status: active
-updated: 2026-12-06
+updated: 2026-12-08
 type: Guide
 ---
 
@@ -66,6 +66,35 @@ Changing `personDirectorySlug` on a database that already holds Persons moves no
 3. Keep the Person type. Owners are always Persons.
 
 The registry checks every definition when the server starts (ADR-0006). A new type needs no migration.
+
+## Lay out a record type's page and form
+
+A type may declare where each item of its record page and its create and edit form goes ([ADR-0029](../adr/0029-type-declared-layouts-for-the-record-page-and-form.md)). A type with no layout shows every item in one column, in the default order.
+
+1. Open `src/instance/server/layouts.ts`. Add a `RecordLayout` for the type, or change one.
+2. Give it one or more sections. Each section has an optional `heading`, one to three `columns` of item ids, and optional `widths`, one share from 1 to 4 per column.
+3. Place every item the type has exactly once: `status`, `owner`, `tags`, `reviewBy`, `updated`, `body`, `links`, `attachments`, `history`, `classification` when the type has one, `externalRefs` when it declares an external reference, `ownedRecords` for the Person type, and `field:<key>` for each top-level field.
+4. Attach the layout to its type in `src/instance/server/recordTypes.ts`, as `layout`.
+
+The registry refuses a layout that leaves out an item, places one twice or names one the type does not have, so the server will not start. When you add a field to a type that has a layout, place the field in the layout too.
+
+```ts
+export const SYSTEM_LAYOUT: RecordLayout = {
+  sections: [
+    {
+      heading: 'About',
+      columns: [
+        ['field:purpose', 'body'],
+        ['status', 'owner', 'tags', 'reviewBy', 'classification', 'updated'],
+      ],
+      widths: [2, 1],
+    },
+    { columns: [['links', 'attachments', 'history']] },
+  ],
+}
+```
+
+The example shows the shape only. Its field keys are not a real type's.
 
 ## Change the rail
 

@@ -1,4 +1,4 @@
-import { lazy, Suspense, useState } from 'react'
+import { useState } from 'react'
 import type { ReactNode } from 'react'
 import { Link } from 'react-router'
 
@@ -23,24 +23,17 @@ import { Markdown } from './Markdown.tsx'
 import { HistoryPanel } from './HistoryPanel.tsx'
 import { FarEnd, LinksPanel } from './LinksPanel.tsx'
 import { fetchRecord, fetchRecordLinks, moveRecord } from './recordApi.ts'
-import type { LumenRecord, OwnerCandidate, RecordLayout, RecordLinks, RecordTag } from './recordApi.ts'
+import type { LumenRecord, OwnerCandidate, RecordLinks, RecordTag } from './recordApi.ts'
 import { classificationLabel, formatCalendarDate, formatTime, HIDDEN_OWNER_LABEL, statusLabel } from './recordLabels.ts'
 import { fieldItemId, isFieldLikeItem } from './recordLayout.ts'
 import { RecordLayoutView } from './RecordLayoutView.tsx'
-import type { LayoutDecoration, LayoutItemContext } from './RecordLayoutView.tsx'
+import type { LayoutItemContext } from './RecordLayoutView.tsx'
 import { PanelHeadingLevel } from './panelHeadings.tsx'
 import { recordRefusalMessage } from './recordMessages.ts'
 import { PersonOwnedPanel } from './PersonOwnedPanel.tsx'
 import { editRecordPath, PAGE_TYPE_NAME, PERSON_TYPE_NAME } from './recordSections.ts'
 import type { LoadedType } from './useRecordType.ts'
 import { canWriteIn, useOwnerCandidates, useRecordType } from './useRecordType.ts'
-
-/**
- * The Arrange layout editor (VEL-649): in development only, and never in
- * tests. A build replaces `import.meta.env.DEV` with false, so the editor is
- * left out of it entirely. The editor is temporary, and nothing else uses it.
- */
-const LayoutArranger = import.meta.env.DEV && import.meta.env.MODE !== 'test' ? lazy(() => import('./layoutEditor/LayoutArranger.tsx')) : null
 
 interface DetailProps {
   readonly workspace: Workspace
@@ -315,9 +308,9 @@ function RecordDetail({
     return drawn === null || !context.underHeading ? drawn : <PanelHeadingLevel level={3}>{drawn}</PanelHeadingLevel>
   }
 
-  const view = (layout: RecordLayout, decoration: LayoutDecoration | null) => (
+  return (
     <RecordLayoutView
-      layout={layout}
+      layout={described.layout}
       renderItem={renderItem}
       groupOf={(id) => (isFieldLikeItem(id) ? 'fields' : null)}
       renderGroup={(_group, drawn, _columns, nth) => (
@@ -326,16 +319,7 @@ function RecordDetail({
           <dl className="flex flex-col gap-3 text-sm">{drawn}</dl>
         </section>
       )}
-      decoration={decoration}
     />
-  )
-
-  return LayoutArranger === null ? (
-    view(described.layout, null)
-  ) : (
-    <Suspense fallback={<p className="text-ink-muted">Loading the layout editor…</p>}>
-      <LayoutArranger typeName={described.name} served={described.layout} controls={type.controls} draw={view} />
-    </Suspense>
   )
 }
 

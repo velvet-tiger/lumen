@@ -3,28 +3,6 @@ import type { CSSProperties, ReactNode } from 'react'
 
 import type { RecordLayout } from './recordApi.ts'
 
-/** Where an item sits in a layout. */
-export interface LayoutPlace {
-  readonly section: number
-  readonly column: number
-}
-
-/**
- * What a layout editor adds around the drawn layout. The record screens pass
- * none; the development-only Arrange editor passes its drag handles and drop
- * targets, so it draws the real items with the same renderer.
- */
-export interface LayoutDecoration {
-  /** Wraps one drawn item, such as with a drag handle. Items are then never grouped. */
-  readonly wrapItem: (id: string, drawn: ReactNode) => ReactNode
-  /** Draws an item the screen draws as nothing, so it can still be moved. */
-  readonly drawSkipped: (id: string) => ReactNode
-  /** Wraps one column's contents, such as in a drop target. */
-  readonly wrapColumn: (place: LayoutPlace, ids: readonly string[], drawn: ReactNode) => ReactNode
-  /** Controls shown at the top of a section. */
-  readonly sectionControls: (section: number) => ReactNode
-}
-
 /** Where an item is drawn, as far as the item needs to know. */
 export interface LayoutItemContext {
   /** True when the item's section has a heading, so a panel's heading goes one level lower. */
@@ -47,7 +25,6 @@ interface LayoutViewProps {
    * each run can have its own name.
    */
   readonly renderGroup?: (group: string, drawn: readonly ReactNode[], columns: number, nth: number) => ReactNode
-  readonly decoration?: LayoutDecoration | null
 }
 
 /** A run of drawn items in one column: one item, or several of one group. */
@@ -58,27 +35,21 @@ interface Run {
 }
 
 /** The column's items, drawn and split into runs. Items drawn as nothing are left out first, so they never split a group. */
-function runsOf(
-  ids: readonly string[],
-  draw: (id: string) => ReactNode | null,
-  groupOf: (id: string) => string | null,
-  decoration: LayoutDecoration | null,
-): readonly Run[] {
+function runsOf(ids: readonly string[], draw: (id: string) => ReactNode | null, groupOf: (id: string) => string | null): readonly Run[] {
   const runs: Run[] = []
 
   for (const id of ids) {
     const item = draw(id)
-    const shown = item === null && decoration !== null ? decoration.drawSkipped(id) : item
 
-    if (shown === null) {
+    if (item === null) {
       continue
     }
 
-    const drawn = <Fragment key={id}>{shown}</Fragment>
-    const group = item === null ? null : groupOf(id)
+    const drawn = <Fragment key={id}>{item}</Fragment>
+    const group = groupOf(id)
     const last = runs.at(-1)
 
-    if (decoration === null && group !== null && last !== undefined && last.group === group) {
+    if (group !== null && last !== undefined && last.group === group) {
       runs[runs.length - 1] = { ids: [...last.ids, id], group, drawn: [...last.drawn, drawn] }
     } else {
       runs.push({ ids: [id], group, drawn: [drawn] })
@@ -111,12 +82,11 @@ function gridOf(columns: number, widths: readonly number[] | undefined): { reado
 }
 
 /** A section, named by its heading when it has one. */
-function LayoutSection({ heading, controls, children }: { readonly heading: string | undefined; readonly controls: ReactNode; readonly children: ReactNode }) {
+function LayoutSection({ heading, children }: { readonly heading: string | undefined; readonly children: ReactNode }) {
   const headingId = useId()
 
   return (
     <section className="flex min-w-0 flex-col gap-4" {...(heading === undefined ? {} : { 'aria-labelledby': headingId })}>
-      {controls}
       {heading === undefined ? null : (
         <h2 id={headingId} className="text-lg font-medium text-ink">
           {heading}
@@ -132,7 +102,7 @@ function LayoutSection({ heading, controls, children }: { readonly heading: stri
  * one, as a grid of its columns. Below the `md` breakpoint the columns stack
  * into one, in column order, so the reading order follows the layout.
  */
-export function RecordLayoutView({ layout, renderItem, groupOf = () => null, renderGroup, decoration = null }: LayoutViewProps) {
+export function RecordLayoutView({ layout, renderItem, groupOf = () => null, renderGroup }: LayoutViewProps) {
   // Counted in drawing order, top to bottom and left to right.
   const runsSoFar = new Map<string, number>()
   const nthOf = (group: string): number => {
@@ -149,22 +119,17 @@ export function RecordLayoutView({ layout, renderItem, groupOf = () => null, ren
         const grid = gridOf(section.columns.length, section.widths)
 
         return (
-          <LayoutSection key={sectionIndex} heading={section.heading} controls={decoration?.sectionControls(sectionIndex)}>
+          <LayoutSection key={sectionIndex} heading={section.heading}>
             <div className={grid.className} style={grid.style}>
-              {section.columns.map((ids, columnIndex) => {
-                const runs = runsOf(ids, (id) => renderItem(id, context), groupOf, decoration)
-                const drawn = runs.map((run) => {
-                  const [first] = run.ids
-                  const content = run.group === null || renderGroup === undefined ? run.drawn : renderGroup(run.group, run.drawn, section.columns.length, nthOf(run.group))
-
-                  return <Fragment key={first}>{decoration === null || first === undefined ? content : decoration.wrapItem(first, content)}</Fragment>
-                })
-                const column = <div className="flex min-w-0 flex-col gap-6">{drawn}</div>
-
-                return (
-                  <Fragment key={columnIndex}>{decoration === null ? column : decoration.wrapColumn({ section: sectionIndex, column: columnIndex }, ids, column)}</Fragment>
-                )
-              })}
+              {section.columns.map((ids, columnIndex) => (
+                <div key={columnIndex} className="flex min-w-0 flex-col gap-6">
+                  {runsOf(ids, (id) => renderItem(id, context), groupOf).map((run) => (
+                    <Fragment key={run.ids[0]}>
+                      {run.group === null || renderGroup === undefined ? run.drawn : renderGroup(run.group, run.drawn, section.columns.length, nthOf(run.group))}
+                    </Fragment>
+                  ))}
+                </div>
+              ))}
             </div>
           </LayoutSection>
         )

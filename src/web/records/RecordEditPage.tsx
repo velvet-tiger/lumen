@@ -1,4 +1,4 @@
-import { lazy, Suspense, useId, useState } from 'react'
+import { useId, useState } from 'react'
 import type { ClipboardEvent, DragEvent, FormEvent, ReactNode } from 'react'
 import { useNavigate, useSearchParams } from 'react-router'
 
@@ -28,22 +28,14 @@ import { FieldValue } from './FieldValue.tsx'
 import { Markdown } from './Markdown.tsx'
 import { actorLabel, surfaceLabel } from './historyLabels.ts'
 import { createRecord, fetchRecord, fetchRevisions, updateRecord } from './recordApi.ts'
-import type { LumenRecord, OwnerCandidate, RecordDraft, RecordIssue, RecordLayout, WriteResult } from './recordApi.ts'
+import type { LumenRecord, OwnerCandidate, RecordDraft, RecordIssue, WriteResult } from './recordApi.ts'
 import { classificationLabel, editorOnlyStatusLabel, formatTime, statusLabel } from './recordLabels.ts'
 import { fieldKeyOf } from './recordLayout.ts'
 import { RecordLayoutView } from './RecordLayoutView.tsx'
-import type { LayoutDecoration } from './RecordLayoutView.tsx'
 import { attachmentRefusalMessage, recordRefusalMessage, tagRefusalMessage } from './recordMessages.ts'
 import { PAGE_TYPE_NAME, recordPath } from './recordSections.ts'
 import type { LoadedType } from './useRecordType.ts'
 import { canWriteIn, ownerName, useOwnerCandidates, useRecordType, useWorkspaceTags } from './useRecordType.ts'
-
-/**
- * The Arrange layout editor (VEL-649): in development only, and never in
- * tests. A build replaces `import.meta.env.DEV` with false, so the editor is
- * left out of it entirely. The editor is temporary, and nothing else uses it.
- */
-const LayoutArranger = import.meta.env.DEV && import.meta.env.MODE !== 'test' ? lazy(() => import('./layoutEditor/LayoutArranger.tsx')) : null
 
 interface EditProps {
   readonly workspace: Workspace
@@ -537,17 +529,6 @@ function RecordForm({ workspace, section, type, candidates, tags, base: initialB
     )
   }
 
-  const view = (layout: RecordLayout, decoration: LayoutDecoration | null) => (
-    <RecordLayoutView
-      layout={layout}
-      renderItem={renderItem}
-      groupOf={(id) => (ENVELOPE_INPUTS.has(id) ? 'envelope' : null)}
-      // Short envelope inputs sit two to a row in a one-column section, as they always have.
-      renderGroup={(_group, drawn, columns) => <div className={columns === 1 ? 'grid gap-4 sm:grid-cols-2' : 'grid gap-4'}>{drawn}</div>}
-      decoration={decoration}
-    />
-  )
-
   return (
     <form className="flex flex-col gap-5" onSubmit={(event) => void save(event)} noValidate>
       <Notice notice={notice} />
@@ -568,13 +549,13 @@ function RecordForm({ workspace, section, type, candidates, tags, base: initialB
 
       {placesInTree(type, base) ? <ParentPicker workspaceSlug={workspace.slug} value={form.parentId} onChange={(parentId) => set({ parentId })} /> : null}
 
-      {LayoutArranger === null ? (
-        view(type.described.type.layout, null)
-      ) : (
-        <Suspense fallback={<p className="text-ink-muted">Loading the layout editor…</p>}>
-          <LayoutArranger typeName={type.described.type.name} served={type.described.type.layout} controls={type.controls} draw={view} />
-        </Suspense>
-      )}
+      <RecordLayoutView
+        layout={type.described.type.layout}
+        renderItem={renderItem}
+        groupOf={(id) => (ENVELOPE_INPUTS.has(id) ? 'envelope' : null)}
+        // Short envelope inputs sit two to a row in a one-column section, as they always have.
+        renderGroup={(_group, drawn, columns) => <div className={columns === 1 ? 'grid gap-4 sm:grid-cols-2' : 'grid gap-4'}>{drawn}</div>}
+      />
 
       <ChangeNotes summary={form.summary} sources={form.sources} issues={issues} onChange={set} />
 
