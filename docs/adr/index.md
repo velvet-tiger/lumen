@@ -2,7 +2,7 @@
 title: Architectural decision records
 description: The log of decisions that shape Lumen's architecture.
 status: active
-updated: 2026-12-05
+updated: 2026-12-08
 type: Index
 ---
 
@@ -40,6 +40,7 @@ Write an ADR for a decision that shapes the architecture and would be costly to 
 | [0026](0026-external-references-as-cached-snapshots-behind-providers.md) | External references as cached snapshots behind providers | Accepted | 2026-12-06 |
 | [0027](0027-contacts-read-live-from-kelpie-and-never-stored.md) | Contacts read live from Kelpie and never stored | Accepted | 2026-12-06 |
 | [0028](0028-kelpie-webhooks-signed-deliveries-queued-to-the-worker.md) | Kelpie webhooks: signed deliveries queued to the worker | Accepted | 2026-12-06 |
+| [0029](0029-type-declared-layouts-for-the-record-page-and-form.md) | Record types declare the layout of their page and form | Accepted | 2026-12-08 |
 
 ## Expected next
 

@@ -10,6 +10,18 @@ import { PROJECT_TYPE } from '../../server/records/projectType.ts'
 import type { RecordTypeDefinition } from '../../server/records/recordTypes.ts'
 import { SYSTEM_TYPE } from '../../server/records/systemType.ts'
 import { VENDOR_TYPE } from '../../server/records/vendorType.ts'
+import {
+  CONTRACT_LAYOUT,
+  CONTROL_LAYOUT,
+  EVIDENCE_LAYOUT,
+  FRAMEWORK_LAYOUT,
+  OBLIGATION_LAYOUT,
+  PAGE_LAYOUT,
+  PERSON_LAYOUT,
+  PROJECT_LAYOUT,
+  SYSTEM_LAYOUT,
+  VENDOR_LAYOUT,
+} from './layouts.ts'
 
 /**
  * The record types this instance registers, in the order the types API lists
@@ -27,19 +39,20 @@ import { VENDOR_TYPE } from '../../server/records/vendorType.ts'
 export const instanceRecordTypes: readonly RecordTypeDefinition[] = [
   {
     ...PROJECT_TYPE,
+    layout: PROJECT_LAYOUT,
     externalRefs: [
       { provider: KELPIE_PROVIDER_NAME, objectType: 'deal', label: 'Kelpie deal' },
       { provider: KELPIE_PROVIDER_NAME, objectType: 'opportunity', label: 'Kelpie opportunity' },
       { provider: KELPIE_PROVIDER_NAME, objectType: 'partnership', label: 'Kelpie partnership' },
     ],
   },
-  PERSON_TYPE,
-  { ...VENDOR_TYPE, externalRefs: [{ provider: KELPIE_PROVIDER_NAME, objectType: 'company', label: 'Kelpie company', limit: 1 }] },
-  CONTRACT_TYPE,
-  SYSTEM_TYPE,
-  PAGE_TYPE,
-  FRAMEWORK_TYPE,
-  OBLIGATION_TYPE,
-  CONTROL_TYPE,
-  EVIDENCE_TYPE,
+  { ...PERSON_TYPE, layout: PERSON_LAYOUT },
+  { ...VENDOR_TYPE, layout: VENDOR_LAYOUT, externalRefs: [{ provider: KELPIE_PROVIDER_NAME, objectType: 'company', label: 'Kelpie company', limit: 1 }] },
+  { ...CONTRACT_TYPE, layout: CONTRACT_LAYOUT },
+  { ...SYSTEM_TYPE, layout: SYSTEM_LAYOUT },
+  { ...PAGE_TYPE, layout: PAGE_LAYOUT },
+  { ...FRAMEWORK_TYPE, layout: FRAMEWORK_LAYOUT },
+  { ...OBLIGATION_TYPE, layout: OBLIGATION_LAYOUT },
+  { ...CONTROL_TYPE, layout: CONTROL_LAYOUT },
+  { ...EVIDENCE_TYPE, layout: EVIDENCE_LAYOUT },
 ]

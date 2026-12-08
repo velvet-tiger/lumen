@@ -2,6 +2,8 @@ import { z } from 'zod'
 
 import type { ExternalRefProviderDeclaration } from '../externalRefs/provider.ts'
 import type { Classification } from './classification.ts'
+import { defaultRecordLayout, layoutProblem } from './recordLayout.ts'
+import type { RecordLayout, RecordLayoutShape } from './recordLayout.ts'
 import { CONTRACTING_ENTITY_PICKER_KEYWORD, PERSON_PICKER_KEYWORD } from './fieldWidgets.ts'
 import type { RecordIssue } from './recordRules.ts'
 import { fieldSortKey, isBuiltInRecordSort } from './recordSorts.ts'
@@ -186,6 +188,14 @@ export interface RecordTypeDefinition {
    * ADR-0026), such as a Kelpie company. Left out: none.
    */
   readonly externalRefs?: readonly RecordExternalRefDefinition[]
+  /**
+   * Where each item of the record page and the create and edit form goes
+   * (VEL-649): sections of one to three columns. It must place every item
+   * the type has exactly once: the envelope items, the body, the record
+   * page's panels and each top-level field as `field:<key>`. Left out: the
+   * default layout, one column in the order the screens have always used.
+   */
+  readonly layout?: RecordLayout
 }
 
 /** What `checkRecord` sees of a record: its status and its fields, as they will be after the change. */
@@ -215,6 +225,8 @@ export interface RecordTypeSummary {
   readonly bodyRequired: boolean
   readonly acceptsAttachments: boolean
   readonly externalRefs: readonly RecordExternalRefSummary[]
+  /** The declared layout, or the default one, so the screens never handle a missing layout (VEL-649). */
+  readonly layout: RecordLayout
 }
 
 /** What `type_describe` shows: the summary, and the JSON Schema of the fields a write must send. */
@@ -519,6 +531,49 @@ function checkEditorOnlyStatuses(definition: RecordTypeDefinition, problem: (mes
   }
 }
 
+/** What a type's layout items depend on, read from the definition and its fields schema. Pure. */
+function layoutShapeOf(definition: RecordTypeDefinition, schema: z.core.JSONSchema.BaseSchema): RecordLayoutShape {
+  return {
+    hasClassification: definition.hasClassification,
+    hasExternalRefs: (definition.externalRefs ?? []).length > 0,
+    isPerson: definition.name === PERSON_RECORD_TYPE,
+    fieldKeys: Object.keys(fieldsObjectSchema.parse(schema).properties ?? {}),
+  }
+}
+
+/** A declared layout must place each of the type's items once, in sections a screen can draw. */
+function checkLayout(definition: RecordTypeDefinition, schema: z.core.JSONSchema.BaseSchema, problem: (message: string) => InvalidRecordTypeError): void {
+  if (definition.layout === undefined) {
+    return
+  }
+
+  const found = layoutProblem(definition.layout, layoutShapeOf(definition, schema))
+
+  if (found !== null) {
+    throw problem(`the layout ${found}`)
+  }
+}
+
+/** The layout a type's screens follow: its own, or the default. Definitions are fixed once declared, so each is worked out once. */
+function recordLayoutOf(definition: RecordTypeDefinition): RecordLayout {
+  if (definition.layout !== undefined) {
+    return definition.layout
+  }
+
+  const cached = defaultLayoutByType.get(definition)
+
+  if (cached !== undefined) {
+    return cached
+  }
+
+  const layout = defaultRecordLayout(layoutShapeOf(definition, fieldsJsonSchema(definition)))
+
+  defaultLayoutByType.set(definition, layout)
+  return layout
+}
+
+const defaultLayoutByType = new WeakMap<RecordTypeDefinition, RecordLayout>()
+
 function checkDefinition(definition: RecordTypeDefinition, providers: readonly ExternalRefProviderDeclaration[]): void {
   const problem = (message: string) => new InvalidRecordTypeError(`Record type "${definition.name}": ${message}`)
 
@@ -571,6 +626,7 @@ function checkDefinition(definition: RecordTypeDefinition, providers: readonly E
   checkReviewIntervalField(definition, schema, problem)
   checkPersonPickers(schema, problem)
   checkContractingEntityPickers(schema, problem)
+  checkLayout(definition, schema, problem)
 }
 
 /**
@@ -661,6 +717,7 @@ function summarise(registry: RecordTypeRegistry, definition: RecordTypeDefinitio
     bodyRequired: definition.bodyRequired ?? false,
     acceptsAttachments: acceptsAttachments(definition),
     externalRefs: externalRefSummaries(registry, definition),
+    layout: recordLayoutOf(definition),
   }
 }
 

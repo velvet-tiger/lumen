@@ -25,6 +25,10 @@ import { FarEnd, LinksPanel } from './LinksPanel.tsx'
 import { fetchRecord, fetchRecordLinks, moveRecord } from './recordApi.ts'
 import type { LumenRecord, OwnerCandidate, RecordLinks, RecordTag } from './recordApi.ts'
 import { classificationLabel, formatCalendarDate, formatTime, HIDDEN_OWNER_LABEL, statusLabel } from './recordLabels.ts'
+import { fieldItemId, isFieldLikeItem } from './recordLayout.ts'
+import { RecordLayoutView } from './RecordLayoutView.tsx'
+import type { LayoutItemContext } from './RecordLayoutView.tsx'
+import { PanelHeadingLevel } from './panelHeadings.tsx'
 import { recordRefusalMessage } from './recordMessages.ts'
 import { PersonOwnedPanel } from './PersonOwnedPanel.tsx'
 import { editRecordPath, PAGE_TYPE_NAME, PERSON_TYPE_NAME } from './recordSections.ts'
@@ -39,9 +43,9 @@ interface DetailProps {
 }
 
 /**
- * One record of any type: its fields, then the markdown body, then links,
- * external references, attachments and history below. Editors and owners can revert to an
- * earlier revision from the history. The owner reads from the owner
+ * One record of any type: its fields, markdown body, links, external
+ * references, attachments and history, placed by the type's layout (VEL-649).
+ * Editors and owners can revert to an earlier revision from the history. The owner reads from the owner
  * candidates, or from the record's owner link when the candidates leave the
  * owner out, as they do an archived Person. Editors and owners can edit, archive
  * and restore it; viewers see no controls that change it.
@@ -224,62 +228,98 @@ function RecordDetail({
     setLinksVersion((previous) => previous + 1)
   }
 
+  const described = type.described.type
+  const fieldItem = (id: string): ReactNode | null => {
+    switch (id) {
+      case 'status':
+        return <Item term="Status">{statusLabel(record.status)}</Item>
+      case 'owner':
+        return (
+          <Item term="Owner">
+            <Owner candidates={candidates} ownerId={record.ownerId} links={links.state} />
+          </Item>
+        )
+      case 'tags':
+        return (
+          <Item term="Tags">
+            <TagChips tags={record.tags} />
+          </Item>
+        )
+      case 'reviewBy':
+        return <Item term="Review by">{record.reviewBy === null ? 'None' : formatCalendarDate(record.reviewBy)}</Item>
+      case 'classification':
+        return described.hasClassification ? (
+          <Item term="Classification">{record.classification === null ? 'None' : classificationLabel(record.classification)}</Item>
+        ) : null
+      case 'updated':
+        return <Item term="Updated">{formatTime(record.updatedAt)}</Item>
+    }
+
+    const control = type.controls.find((candidate) => fieldItemId(candidate.key) === id)
+
+    return control === undefined ? null : (
+      <Item term={control.label}>
+        <FieldValue control={control} value={Object.hasOwn(record.fields, control.key) ? record.fields[control.key] : undefined} candidates={candidates} />
+      </Item>
+    )
+  }
+
+  const panel = (id: string): ReactNode | null => {
+    switch (id) {
+      case 'body':
+        return (
+          <section aria-label="Body" className="min-w-0 rounded-lg border border-border bg-surface p-5">
+            {record.body.trim() === '' ? <p className="text-ink-muted">No body yet.</p> : <Markdown source={record.body} shown={{ workspaceSlug: workspace.slug, recordId: record.id }} />}
+          </section>
+        )
+      case 'ownedRecords':
+        return record.type === PERSON_TYPE_NAME ? <PersonOwnedPanel recordId={record.id} /> : null
+      case 'links':
+        return (
+          <LinksPanel workspaceSlug={workspace.slug} record={record} declared={described.links} writable={writable} links={links.state} onChanged={onLinksChanged} />
+        )
+      case 'externalRefs':
+        return described.externalRefs.length === 0 ? null : (
+          <ExternalRefsPanel workspaceSlug={workspace.slug} record={record} declared={described.externalRefs} writable={writable} onChanged={onChanged} />
+        )
+      case 'attachments':
+        return <AttachmentsPanel workspaceSlug={workspace.slug} record={record} writable={writable} acceptsUploads={described.acceptsAttachments} />
+      case 'history':
+        return (
+          <HistoryPanel
+            workspaceSlug={workspace.slug}
+            record={record}
+            controls={type.controls}
+            candidates={candidates}
+            writable={writable}
+            onChanged={onChanged}
+            linksVersion={linksVersion}
+          />
+        )
+      default:
+        return fieldItem(id)
+    }
+  }
+
+  const renderItem = (id: string, context: LayoutItemContext): ReactNode | null => {
+    const drawn = panel(id)
+
+    // Under a section heading, a panel's heading goes one level lower.
+    return drawn === null || !context.underHeading ? drawn : <PanelHeadingLevel level={3}>{drawn}</PanelHeadingLevel>
+  }
+
   return (
-    <>
-      <div className="flex flex-col gap-6">
-        <section aria-labelledby="fields-heading" className="flex flex-col gap-3">
-          <h2 id="fields-heading" className="sr-only">
-            Fields
-          </h2>
-          <dl className="flex flex-col gap-3 text-sm">
-            <Item term="Status">{statusLabel(record.status)}</Item>
-            <Item term="Owner">
-              <Owner candidates={candidates} ownerId={record.ownerId} links={links.state} />
-            </Item>
-            <Item term="Tags">
-              <TagChips tags={record.tags} />
-            </Item>
-            <Item term="Review by">{record.reviewBy === null ? 'None' : formatCalendarDate(record.reviewBy)}</Item>
-            {type.described.type.hasClassification ? (
-              <Item term="Classification">{record.classification === null ? 'None' : classificationLabel(record.classification)}</Item>
-            ) : null}
-            {type.controls.map((control) => (
-              <Item key={control.key} term={control.label}>
-                <FieldValue control={control} value={Object.hasOwn(record.fields, control.key) ? record.fields[control.key] : undefined} candidates={candidates} />
-              </Item>
-            ))}
-            <Item term="Updated">{formatTime(record.updatedAt)}</Item>
-          </dl>
+    <RecordLayoutView
+      layout={described.layout}
+      renderItem={renderItem}
+      groupOf={(id) => (isFieldLikeItem(id) ? 'fields' : null)}
+      renderGroup={(_group, drawn, _columns, nth) => (
+        // One list per run of field values, so the HTML stays valid however the layout splits them.
+        <section aria-label={nth === 0 ? 'Fields' : `Fields, part ${nth + 1}`}>
+          <dl className="flex flex-col gap-3 text-sm">{drawn}</dl>
         </section>
-        <section aria-label="Body" className="min-w-0 rounded-lg border border-border bg-surface p-5">
-          {record.body.trim() === '' ? <p className="text-ink-muted">No body yet.</p> : <Markdown source={record.body} shown={{ workspaceSlug: workspace.slug, recordId: record.id }} />}
-        </section>
-      </div>
-
-      {record.type === PERSON_TYPE_NAME ? <PersonOwnedPanel recordId={record.id} /> : null}
-
-      <LinksPanel
-        workspaceSlug={workspace.slug}
-        record={record}
-        declared={type.described.type.links}
-        writable={writable}
-        links={links.state}
-        onChanged={onLinksChanged}
-      />
-      {type.described.type.externalRefs.length === 0 ? null : (
-        <ExternalRefsPanel workspaceSlug={workspace.slug} record={record} declared={type.described.type.externalRefs} writable={writable} onChanged={onChanged} />
       )}
-      <AttachmentsPanel workspaceSlug={workspace.slug} record={record} writable={writable} acceptsUploads={type.described.type.acceptsAttachments} />
-      <HistoryPanel
-        workspaceSlug={workspace.slug}
-        record={record}
-        controls={type.controls}
-        candidates={candidates}
-        writable={writable}
-        onChanged={onChanged}
-        linksVersion={linksVersion}
-      />
-    </>
+    />
   )
 }
 

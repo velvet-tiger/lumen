@@ -9,6 +9,7 @@ import type { NoticeValue } from '../components/Notice.tsx'
 import { ReadStatus } from '../components/ReadStatus.tsx'
 import { Button } from '../components/ui/button.tsx'
 import { Label } from '../components/ui/label.tsx'
+import { PanelHeading } from './panelHeadings.tsx'
 import { attachmentPath, fetchAttachments, removeAttachment, sendAttachmentChange, uploadAttachment } from './attachmentApi.ts'
 import type { Attachment, AttachmentList } from './attachmentApi.ts'
 import { formatBytes } from './attachmentMarkdown.ts'
@@ -50,9 +51,9 @@ export function AttachmentsPanel({
 
   return (
     <section aria-labelledby="attachments-heading" className="flex flex-col gap-3">
-      <h2 id="attachments-heading" className="text-sm font-semibold text-ink">
+      <PanelHeading id="attachments-heading" className="text-sm font-semibold text-ink">
         Attachments
-      </h2>
+      </PanelHeading>
       <Notice notice={notice} />
       {listed.state.kind === 'loaded' ? (
         <>

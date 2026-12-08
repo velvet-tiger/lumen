@@ -9,6 +9,7 @@ import { Notice } from '../components/Notice.tsx'
 import type { NoticeValue } from '../components/Notice.tsx'
 import { ReadStatus } from '../components/ReadStatus.tsx'
 import { Button } from '../components/ui/button.tsx'
+import { PanelHeading, PanelSubheading } from './panelHeadings.tsx'
 import type { FieldControl } from './fieldControls.ts'
 import {
   actorLabel,
@@ -173,9 +174,9 @@ export function HistoryPanel({ workspaceSlug, record, controls, candidates, writ
 function HistorySection({ children, linkChanges, compare }: { readonly children: ReactNode; readonly linkChanges: ReactNode; readonly compare: ReactNode }) {
   return (
     <section aria-labelledby="history-heading" className="flex flex-col gap-3">
-      <h2 id="history-heading" className="text-sm font-semibold text-ink">
+      <PanelHeading id="history-heading" className="text-sm font-semibold text-ink">
         History
-      </h2>
+      </PanelHeading>
       {children}
       {compare}
       {linkChanges}
@@ -280,9 +281,9 @@ function LinkChanges({ workspaceSlug, record, linksVersion }: { readonly workspa
 
   return (
     <section aria-labelledby="link-changes-heading" className="flex flex-col gap-3">
-      <h3 id="link-changes-heading" className="text-sm font-semibold text-ink">
+      <PanelSubheading id="link-changes-heading" className="text-sm font-semibold text-ink">
         Link changes
-      </h3>
+      </PanelSubheading>
       {first.state.kind !== 'loaded' ? (
         <ReadStatus state={first.state} what="the link changes" />
       ) : (

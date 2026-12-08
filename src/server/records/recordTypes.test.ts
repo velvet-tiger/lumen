@@ -1,13 +1,15 @@
 import { describe, expect, it } from 'vitest'
 import { z } from 'zod'
 
+import { KELPIE_PROVIDER_DECLARATION } from '../externalRefs/kelpieProvider.ts'
 import { TEST_NOTE_TYPE, TEST_PERSON_TYPE, testRecordTypes } from '../testing/records.ts'
 import { CONTRACTING_ENTITY_PICKER, PERSON_PICKER } from './fieldWidgets.ts'
 import { defaultReviewDate, recordCheckIssues, reviewIntervalMonthsOf } from './recordRules.ts'
 import { addMonths, calendarDate } from './reviewDate.ts'
 import { RECORD_TYPES } from './registry.ts'
-import { contractingEntityFields, createRecordTypeRegistry, describeRecordType, EXTERNAL_REFS_PER_RECORD_MAX, editorOnlyStatusesOf, InvalidRecordTypeError, listRecordTypes, TYPE_DESCRIPTION_MAX_CHARACTERS } from './recordTypes.ts'
+import { contractingEntityFields, createRecordTypeRegistry, describeRecordType, EXTERNAL_REFS_PER_RECORD_MAX, editorOnlyStatusesOf, InvalidRecordTypeError, listRecordTypes, PERSON_RECORD_TYPE, TYPE_DESCRIPTION_MAX_CHARACTERS } from './recordTypes.ts'
 import type { RecordTypeDefinition } from './recordTypes.ts'
+import { layoutProblem } from './recordLayout.ts'
 import { slugFromTitle } from './slug.ts'
 
 describe('the record type registry', () => {
@@ -348,5 +350,99 @@ describe('external reference declarations', () => {
     const withContacts = { ...KELPIE, objectTypes: [{ name: 'company', displayName: 'Company', contacts: true }] }
 
     expect(listRecordTypes(build([company], [withContacts])())[0]?.externalRefs).toEqual([{ ...company, providerDisplayName: 'Kelpie', objectTypeDisplayName: 'Company', searchable: true, contacts: true }])
+  })
+})
+
+describe('record type layouts (VEL-649)', () => {
+  const personItems = ['status', 'owner', 'tags', 'reviewBy', 'field:role', 'updated', 'body', 'ownedRecords', 'links', 'attachments', 'history']
+  const arranged = {
+    sections: [
+      { heading: 'Who', columns: [['field:role', 'status', 'owner'], ['tags', 'reviewBy', 'updated']] },
+      { columns: [['body', 'ownedRecords', 'links', 'attachments', 'history']] },
+    ],
+  }
+
+  it('gives a type with no layout of its own the default layout in the summary and the description', () => {
+    expect(listRecordTypes(testRecordTypes).find((type) => type.name === 'person')?.layout).toEqual({ sections: [{ columns: [personItems] }] })
+    expect(describeRecordType(testRecordTypes, 'test_note')?.layout).toEqual({
+      sections: [
+        {
+          columns: [['status', 'owner', 'tags', 'reviewBy', 'classification', 'field:topic', 'field:pages', 'updated', 'body', 'links', 'externalRefs', 'attachments', 'history']],
+        },
+      ],
+    })
+  })
+
+  it('accepts an empty column beside a full one', () => {
+    expect(() => createRecordTypeRegistry([{ ...TEST_PERSON_TYPE, layout: { sections: [{ columns: [personItems, []] }, { heading: 'Gap', columns: [[], ['history']] }] } }])).toThrow(
+      /places "history" twice/u,
+    )
+    expect(() =>
+      createRecordTypeRegistry([{ ...TEST_PERSON_TYPE, layout: { sections: [{ columns: [personItems.filter((item) => item !== 'history'), []] }, { heading: 'Gap', columns: [[], ['history']] }] } }]),
+    ).not.toThrow()
+  })
+
+  it('accepts column widths that match the columns, and refuses ones that do not', () => {
+    const build = (widths: readonly number[]) => () => createRecordTypeRegistry([{ ...TEST_PERSON_TYPE, layout: { sections: [{ columns: [personItems, []], widths }] } }])
+
+    expect(build([2, 1])).not.toThrow()
+    expect(listRecordTypes(createRecordTypeRegistry([{ ...TEST_PERSON_TYPE, layout: { sections: [{ columns: [personItems, []], widths: [1, 3] }] } }]))[0]?.layout.sections[0]?.widths).toEqual([1, 3])
+    expect(build([1])).toThrow(/one width per column/u)
+    expect(build([5, 1])).toThrow(InvalidRecordTypeError)
+    expect(build([1, 0.5])).toThrow(InvalidRecordTypeError)
+  })
+
+  it('gives a type its declared layout in the summary and the description', () => {
+    const registry = createRecordTypeRegistry([{ ...TEST_PERSON_TYPE, layout: arranged }])
+
+    expect(listRecordTypes(registry)[0]?.layout).toEqual(arranged)
+    expect(describeRecordType(registry, 'person')?.layout).toEqual(arranged)
+  })
+
+  it('gives every type the registry holds a layout that places each of its items once', () => {
+    for (const type of listRecordTypes(RECORD_TYPES)) {
+      const described = describeRecordType(RECORD_TYPES, type.name)
+      const shape = {
+        hasClassification: type.hasClassification,
+        hasExternalRefs: type.externalRefs.length > 0,
+        isPerson: type.name === PERSON_RECORD_TYPE,
+        fieldKeys: Object.keys(z.object({ properties: z.record(z.string(), z.unknown()) }).parse(described?.fieldsSchema).properties),
+      }
+
+      expect(layoutProblem(type.layout, shape), type.name).toBeNull()
+    }
+  })
+
+  it('refuses a layout with no sections, a bad column count, an empty section or a bad heading', () => {
+    const build = (layout: RecordTypeDefinition['layout']) => () => createRecordTypeRegistry([{ ...TEST_PERSON_TYPE, ...(layout === undefined ? {} : { layout }) }])
+
+    expect(build({ sections: [] })).toThrow(InvalidRecordTypeError)
+    expect(build({ sections: [{ columns: [] }, ...arranged.sections] })).toThrow(InvalidRecordTypeError)
+    expect(build({ sections: [{ columns: [[], [], [], personItems] }] })).toThrow(InvalidRecordTypeError)
+    expect(build({ sections: [...arranged.sections, { columns: [[]] }] })).toThrow(InvalidRecordTypeError)
+    expect(build({ sections: [{ heading: '', columns: [personItems] }] })).toThrow(InvalidRecordTypeError)
+    expect(build({ sections: [{ heading: ' Who', columns: [personItems] }] })).toThrow(InvalidRecordTypeError)
+    expect(build({ sections: [{ heading: 'x'.repeat(101), columns: [personItems] }] })).toThrow(InvalidRecordTypeError)
+    expect(build({ sections: [{ heading: 'Who', columns: [personItems] }] })).not.toThrow()
+  })
+
+  it('refuses a layout that names an unknown item, places one twice or leaves one out', () => {
+    const build = (items: readonly string[]) => () => createRecordTypeRegistry([{ ...TEST_PERSON_TYPE, layout: { sections: [{ columns: [items] }] } }])
+
+    expect(build([...personItems, 'classification'])).toThrow(/the layout names "classification"/u)
+    expect(build([...personItems, 'externalRefs'])).toThrow(InvalidRecordTypeError)
+    expect(build([...personItems, 'field:email'])).toThrow(InvalidRecordTypeError)
+    expect(build([...personItems, 'status'])).toThrow(/places "status" twice/u)
+    expect(build(personItems.filter((item) => item !== 'ownedRecords'))).toThrow(/leaves out "ownedRecords"/u)
+    expect(build(personItems)).not.toThrow()
+  })
+
+  it('asks a type that is not the Person type for no owned records', () => {
+    const notes = (items: readonly string[]) => () =>
+      createRecordTypeRegistry([TEST_PERSON_TYPE, { ...TEST_NOTE_TYPE, layout: { sections: [{ columns: [items] }] } }], [KELPIE_PROVIDER_DECLARATION])
+    const noteItems = ['status', 'owner', 'tags', 'reviewBy', 'classification', 'field:topic', 'field:pages', 'updated', 'body', 'links', 'externalRefs', 'attachments', 'history']
+
+    expect(notes(noteItems)).not.toThrow()
+    expect(notes([...noteItems, 'ownedRecords'])).toThrow(InvalidRecordTypeError)
   })
 })

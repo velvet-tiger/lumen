@@ -2,7 +2,7 @@
 title: Lumen plan
 description: What Lumen is, its information model, surfaces, phases, and every decision so far.
 status: draft
-updated: 2026-12-06
+updated: 2026-12-08
 type: Plan
 ---
 
@@ -644,6 +644,7 @@ L1 and L2 can overlap: an early read-only MCP server helps seed content.
 | 171 | **A Contract is its own record type, and a Vendor has many Contracts.** A Contract holds the contract terms that were flat fields on a Vendor, and links to its Vendor with "For". Moving the fields off Vendor is VEL-613 (VEL-608, decided 2026-12-06) |
 | 172 | **A Contract links to one Vendor only.** A link kind may declare `single`, and a second link of that kind is refused `link_limit_reached` (VEL-608, ADR-0008, decided 2026-12-07) |
 | 173 | **A Contract is signed by one contracting entity.** Its `contractingEntity` holds one key from the managed list; the Vendor keeps its own list. The marker may sit on a top-level text field (VEL-608, ADR-0025, decided 2026-12-06) |
+| 174 | **Each record type's page and form follow a layout declared in code in the instance.** One layout is shared by the record page and the create and edit form. It holds sections with an optional heading and one to three columns of items. Each column may take a whole-number share of the width from 1 to 4. A type with no layout gets the default order: the record page's previous order, which the form now follows too (VEL-649, ADR-0029, decided 2026-12-08) |
 
 ### To decide
 

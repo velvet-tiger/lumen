@@ -191,6 +191,13 @@ describe('record types', () => {
       classifications: ['none', 'internal', 'personal_information', 'health_information'],
     })
 
+    // Every type carries a layout, its own or the default (VEL-649), in the list and the description.
+    const layouts = z.object({ types: z.array(z.object({ name: z.string(), layout: z.object({ sections: z.array(z.unknown()).min(1) }) })) })
+    expect(layouts.parse(await (await w.app.request('/v1/record-types', as(w.viewer))).json()).types).toHaveLength(3)
+    expect(await (await w.app.request('/v1/record-types/person', as(w.viewer))).json()).toMatchObject({
+      type: { layout: { sections: [{ columns: [['status', 'owner', 'tags', 'reviewBy', 'field:role', 'updated', 'body', 'ownedRecords', 'links', 'attachments', 'history']] }] } },
+    })
+
     const dated = await w.app.request('/v1/record-types/test_event', as(w.viewer))
     expect(await dated.json()).toMatchObject({
       type: { sortableDateFields: ['startsOn', 'endsOn'], defaultSort: 'field:startsOn', listColumns: ['startsOn', 'host'], hiddenStatuses: ['held'] },
