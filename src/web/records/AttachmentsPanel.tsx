@@ -1,4 +1,4 @@
-import { useRef, useState } from 'react'
+import { useState } from 'react'
 import type { FormEvent } from 'react'
 
 import { useApiRead } from '../api/useApiRead.ts'
@@ -8,6 +8,7 @@ import { Notice } from '../components/Notice.tsx'
 import type { NoticeValue } from '../components/Notice.tsx'
 import { ReadStatus } from '../components/ReadStatus.tsx'
 import { Button } from '../components/ui/button.tsx'
+import { Dialog, DialogClose, DialogContent, DialogFooter, DialogTrigger } from '../components/ui/dialog.tsx'
 import { Label } from '../components/ui/label.tsx'
 import { PanelHeading } from './panelHeadings.tsx'
 import { attachmentPath, fetchAttachments, removeAttachment, sendAttachmentChange, uploadAttachment } from './attachmentApi.ts'
@@ -23,7 +24,8 @@ import { attachmentRefusalMessage } from './recordMessages.ts'
  * when, and a link that downloads it through Lumen. Anyone who can see the
  * record sees them. Editors and owners add and remove files; viewers, and
  * anyone on an archived record, see no controls. A type that takes no files,
- * such as a Person, offers no upload.
+ * such as a Person, offers no upload. A file is added from a dialog that the
+ * button beside the heading opens (VEL-650).
  */
 export function AttachmentsPanel({
   workspaceSlug,
@@ -51,32 +53,32 @@ export function AttachmentsPanel({
 
   return (
     <section aria-labelledby="attachments-heading" className="flex flex-col gap-3">
-      <PanelHeading id="attachments-heading" className="text-sm font-semibold text-ink">
-        Attachments
-      </PanelHeading>
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <PanelHeading id="attachments-heading" className="text-sm font-semibold text-ink">
+          Attachments
+        </PanelHeading>
+        {listed.state.kind === 'loaded' && canChange && acceptsUploads ? (
+          <UploadDialog
+            workspaceSlug={workspaceSlug}
+            recordId={record.id}
+            maxBytes={listed.state.value.maxBytes}
+            onAttached={(fileName) => {
+              setNotice({ tone: 'success', text: `Attached ${fileName}.` })
+              listed.reload()
+            }}
+          />
+        ) : null}
+      </div>
       <Notice notice={notice} />
       {listed.state.kind === 'loaded' ? (
-        <>
-          <AttachmentItems
-            workspaceSlug={workspaceSlug}
-            list={listed.state.value}
-            empty={acceptsUploads ? 'No attachments yet.' : 'This kind of record takes no files.'}
-            canRemove={canChange}
-            busy={busy}
-            onRemove={remove}
-          />
-          {canChange && acceptsUploads ? (
-            <UploadForm
-              workspaceSlug={workspaceSlug}
-              recordId={record.id}
-              maxBytes={listed.state.value.maxBytes}
-              onDone={(next) => {
-                setNotice(next)
-                listed.reload()
-              }}
-            />
-          ) : null}
-        </>
+        <AttachmentItems
+          workspaceSlug={workspaceSlug}
+          list={listed.state.value}
+          empty={acceptsUploads ? 'No attachments yet.' : 'This kind of record takes no files.'}
+          canRemove={canChange}
+          busy={busy}
+          onRemove={remove}
+        />
       ) : (
         <ReadStatus state={listed.state} what="the attachments" />
       )}
@@ -138,21 +140,42 @@ function AttachmentItems({
   )
 }
 
-function UploadForm({
+/**
+ * The "Attach a file" button and the dialog it opens. A successful upload
+ * closes the dialog and tells the panel, which says so and reads the list
+ * again. A refusal stays in the dialog, so the person can pick another file.
+ * Closing the dialog forgets the chosen file and any refusal.
+ */
+function UploadDialog({
   workspaceSlug,
   recordId,
   maxBytes,
-  onDone,
+  onAttached,
 }: {
   readonly workspaceSlug: string
   readonly recordId: string
   readonly maxBytes: number
-  readonly onDone: (notice: NoticeValue) => void
+  readonly onAttached: (fileName: string) => void
 }) {
-  const input = useRef<HTMLInputElement>(null)
+  const [open, setOpen] = useState(false)
   const [file, setFile] = useState<File | null>(null)
+  const [refusal, setRefusal] = useState<NoticeValue | null>(null)
   const { busy, run } = useInFlight()
   const limit = formatBytes(maxBytes)
+
+  const changeOpen = (next: boolean): void => {
+    // An upload in flight finishes before the dialog can close.
+    if (busy !== null) {
+      return
+    }
+
+    setOpen(next)
+
+    if (!next) {
+      setFile(null)
+      setRefusal(null)
+    }
+  }
 
   const submit = (event: FormEvent<HTMLFormElement>): void => {
     event.preventDefault()
@@ -163,7 +186,7 @@ function UploadForm({
 
     // Checked here too, so a large file is refused before it is sent.
     if (file.size > maxBytes) {
-      onDone({ tone: 'error', text: attachmentRefusalMessage('too_large', limit) })
+      setRefusal({ tone: 'error', text: attachmentRefusalMessage('too_large', limit) })
       return
     }
 
@@ -171,31 +194,49 @@ function UploadForm({
       const outcome = await sendAttachmentChange(() => uploadAttachment(workspaceSlug, recordId, file), limit)
 
       if (outcome.kind === 'ok') {
+        setOpen(false)
         setFile(null)
-
-        if (input.current !== null) {
-          input.current.value = ''
-        }
-
-        onDone({ tone: 'success', text: `Attached ${outcome.value.fileName}.` })
+        setRefusal(null)
+        onAttached(outcome.value.fileName)
       } else {
-        onDone({ tone: 'error', text: outcome.message })
+        setRefusal({ tone: 'error', text: outcome.message })
       }
     })
   }
 
   return (
-    <form aria-label="Attach a file" className="flex flex-col gap-3 rounded-lg border border-border bg-surface p-5" onSubmit={submit}>
-      <Label>
-        File
-        <input ref={input} type="file" className="text-sm text-ink" onChange={(event) => setFile(event.target.files?.[0] ?? null)} />
-      </Label>
-      <span className="text-sm text-ink-muted">Files up to {limit}. Anyone who can see this record can download them.</span>
-      <div>
-        <Button type="submit" disabled={busy !== null || file === null} aria-busy={busy !== null}>
-          {busy === null ? 'Attach' : 'Attaching…'}
+    <Dialog open={open} onOpenChange={changeOpen}>
+      <DialogTrigger asChild>
+        <Button variant="secondary" size="sm">
+          Attach a file
         </Button>
-      </div>
-    </form>
+      </DialogTrigger>
+      <DialogContent title="Attach a file" description={`Files up to ${limit}. Anyone who can see this record can download them.`}>
+        <form aria-label="Attach a file" className="flex flex-col gap-4" onSubmit={submit}>
+          <Notice notice={refusal} />
+          <Label>
+            File
+            <input
+              type="file"
+              className="text-sm text-ink"
+              onChange={(event) => {
+                setFile(event.target.files?.[0] ?? null)
+                setRefusal(null)
+              }}
+            />
+          </Label>
+          <DialogFooter>
+            <DialogClose asChild>
+              <Button type="button" variant="secondary" disabled={busy !== null}>
+                Cancel
+              </Button>
+            </DialogClose>
+            <Button type="submit" disabled={busy !== null || file === null} aria-busy={busy !== null}>
+              {busy === null ? 'Attach' : 'Attaching…'}
+            </Button>
+          </DialogFooter>
+        </form>
+      </DialogContent>
+    </Dialog>
   )
 }
