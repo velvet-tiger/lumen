@@ -91,6 +91,7 @@ export const testAuthConfig: AuthConfig = {
   googleClientId: 'test-client-id.example.invalid',
   googleClientSecret: 'test-client-secret',
   allowedDomains: [TEST_ALLOWED_DOMAIN],
+  bootstrapAdminEmail: null,
 }
 
 const GOOGLE_TOKEN_ENDPOINT = 'https://oauth2.googleapis.com/token'

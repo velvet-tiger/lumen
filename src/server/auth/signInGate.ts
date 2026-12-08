@@ -1,5 +1,6 @@
 import type { AuditEntry } from '../audit/events.ts'
 import type { Logger } from '../logger.ts'
+import type { BootstrapOpening } from './bootstrapAdmin.ts'
 import type { InvitationLookup } from './invitations.ts'
 import { decideSignIn, normaliseEmail } from './signInPolicy.ts'
 import type { SignInRefusal } from './signInPolicy.ts'
@@ -46,6 +47,12 @@ export interface SignInGateDependencies {
   readonly recordAudit: (entry: AuditEntry) => Promise<void>
   /** The client IP of the request, read as Better Auth reads it for a session. */
   readonly clientIpOf: (headers: Headers) => string | null
+  /**
+   * BOOTSTRAP_ADMIN_EMAIL (VEL-652): the address, normalised, and the step
+   * that invites it while no platform admin has ever been granted. Null when
+   * the setting is off.
+   */
+  readonly bootstrap: { readonly email: string; readonly open: (email: string) => Promise<BootstrapOpening> } | null
 }
 
 /**
@@ -66,24 +73,30 @@ function hostedDomainOf(source: SignInGateInput['source']): string | null {
 }
 
 export function createSignInGate(dependencies: SignInGateDependencies) {
-  const { allowedDomains, invitations, logger, recordAudit, clientIpOf } = dependencies
+  const { allowedDomains, invitations, logger, recordAudit, clientIpOf, bootstrap } = dependencies
 
   return async ({ user, source }: SignInGateInput, context?: SignInGateContext): Promise<SignInGateRefusal | undefined> => {
     const email = user.email === undefined ? null : normaliseEmail(user.email)
-    const isInvited = email === null || email.length === 0 ? false : await invitations.isInvited(email)
     const hostedDomain = hostedDomainOf(source)
-    const decision = decideSignIn(
-      {
-        // A non-OAuth method (email and password, say) has no provider id. It
-        // is refused as the wrong provider, which is the truth.
-        providerId: source.oauth?.providerId ?? source.method,
-        email: user.email,
-        emailVerified: user.emailVerified === true,
-        hostedDomain,
-      },
-      allowedDomains,
-      isInvited,
-    )
+    const attempt = {
+      // A non-OAuth method (email and password, say) has no provider id. It
+      // is refused as the wrong provider, which is the truth.
+      providerId: source.oauth?.providerId ?? source.method,
+      email: user.email,
+      emailVerified: user.emailVerified === true,
+      hostedDomain,
+    }
+
+    // The bootstrap address is invited only when the sign-in passes every
+    // other rule, so an unverified or wrong-domain identity writes nothing.
+    if (bootstrap !== null && email === bootstrap.email && decideSignIn(attempt, allowedDomains, true).allowed) {
+      const opening = await bootstrap.open(email)
+      // The log stream gets no address. `closed` is the usual answer once Lumen has an admin.
+      logger.info('auth: BOOTSTRAP_ADMIN_EMAIL checked at sign-in', { result: opening })
+    }
+
+    const isInvited = email === null || email.length === 0 ? false : await invitations.isInvited(email)
+    const decision = decideSignIn(attempt, allowedDomains, isInvited)
 
     if (decision.allowed) {
       return undefined

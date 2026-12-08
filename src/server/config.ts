@@ -1,5 +1,7 @@
 import { z } from 'zod'
 
+import { isAllowedDomain } from './auth/signInPolicy.ts'
+
 /**
  * The one place Lumen reads its environment.
  *
@@ -157,6 +159,16 @@ const secretEncryptionKey = z
   .regex(/^[A-Za-z0-9+/]{43}=$/u, 'must be 32 random bytes, base64 encoded, such as the output of `openssl rand -base64 32`')
   .transform((value) => Buffer.from(value, 'base64'))
 
+/**
+ * The address that becomes the first platform admin (VEL-652). Optional. An
+ * empty value counts as unset, because `.env.example` lists it empty.
+ */
+const bootstrapAdminEmail = z
+  .string()
+  .optional()
+  .transform((value) => (value === undefined || value.trim().length === 0 ? null : value.trim().toLowerCase()))
+  .pipe(z.email('must be an email address').nullable())
+
 const serverSchema = databaseSchema
   .extend(authSchema.shape)
   .extend(storageShape)
@@ -164,6 +176,7 @@ const serverSchema = databaseSchema
     PORT: z.coerce.number().int().min(1).max(65535),
     ATTACHMENT_MAX_BYTES: attachmentMaxBytes,
     SECRET_ENCRYPTION_KEY: secretEncryptionKey,
+    BOOTSTRAP_ADMIN_EMAIL: bootstrapAdminEmail,
   })
 
 // The worker opens the sealed Kelpie keys too, to refresh references when Kelpie's webhook says an item changed (VEL-562).
@@ -196,6 +209,12 @@ export interface AuthConfig {
   readonly googleClientSecret: string
   /** Lowercase, at least one, no duplicates. */
   readonly allowedDomains: readonly string[]
+  /**
+   * BOOTSTRAP_ADMIN_EMAIL, normalised, or null when unset. While no platform
+   * admin has ever been granted, this address may sign in without an
+   * invitation and becomes the first platform admin (VEL-652).
+   */
+  readonly bootstrapAdminEmail: string | null
 }
 
 /** Where attachments are stored (ADR-0023): an S3-compatible bucket. */
@@ -349,8 +368,18 @@ export function parseServerConfig(source: EnvironmentSource): ServerConfig {
       googleClientId: parsed.GOOGLE_CLIENT_ID,
       googleClientSecret: parsed.GOOGLE_CLIENT_SECRET,
       allowedDomains: parsed.AUTH_ALLOWED_DOMAINS,
+      bootstrapAdminEmail: checkedBootstrapAdminEmail(parsed.BOOTSTRAP_ADMIN_EMAIL, parsed.AUTH_ALLOWED_DOMAINS),
     },
   }
+}
+
+/** Refuses a bootstrap address sign-in would refuse anyway, so a typo fails at boot. */
+function checkedBootstrapAdminEmail(email: string | null, allowedDomains: readonly string[]): string | null {
+  if (email !== null && !isAllowedDomain(email, allowedDomains)) {
+    throw new ConfigError(`Invalid environment.\n  BOOTSTRAP_ADMIN_EMAIL: must be in a domain AUTH_ALLOWED_DOMAINS lists (${allowedDomains.join(', ')})`)
+  }
+
+  return email
 }
 
 /** Config for the `make member` script. Refuses the same variables as the server. */
@@ -367,6 +396,8 @@ export function parseMemberToolConfig(source: EnvironmentSource): MemberToolConf
       googleClientId: parsed.GOOGLE_CLIENT_ID,
       googleClientSecret: parsed.GOOGLE_CLIENT_SECRET,
       allowedDomains: parsed.AUTH_ALLOWED_DOMAINS,
+      // `make member` signs nobody in, so the first-admin setting has no part here.
+      bootstrapAdminEmail: null,
     },
   }
 }

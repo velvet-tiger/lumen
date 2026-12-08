@@ -15,6 +15,7 @@
     "migrate": "node --env-file-if-exists=.env --env-file-if-exists=.env.local src/server/db/migrate.ts",
     "invite": "node --env-file-if-exists=.env --env-file-if-exists=.env.local src/server/auth/invite.ts",
     "admin": "node --env-file-if-exists=.env --env-file-if-exists=.env.local src/server/auth/admin.ts",
+    "bootstrap": "node --env-file-if-exists=.env --env-file-if-exists=.env.local src/server/auth/bootstrap.ts",
     "member": "node --env-file-if-exists=.env --env-file-if-exists=.env.local src/server/auth/member.ts",
     "revoke": "node --env-file-if-exists=.env --env-file-if-exists=.env.local src/server/auth/revoke.ts",
     "reinstate": "node --env-file-if-exists=.env --env-file-if-exists=.env.local src/server/auth/reinstate.ts",

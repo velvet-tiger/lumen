@@ -4,6 +4,7 @@ import { and, eq, isNotNull, isNull } from 'drizzle-orm'
 
 import type { Database, DatabaseExecutor } from '../db/connection.ts'
 import { invitation } from '../db/schema/index.ts'
+import type { PendingAdminGrant } from '../db/schema/index.ts'
 import { normaliseEmail } from './signInPolicy.ts'
 
 /**
@@ -19,6 +20,8 @@ export interface Invitation {
   readonly acceptedAt: Date | null
   /** Set by revoking access, from the command line or the admin screens. A revoked invitation counts as no invitation. */
   readonly revokedAt: Date | null
+  /** Set when the address becomes a platform admin at its next sign-in (VEL-652). */
+  readonly pendingAdminGrant: PendingAdminGrant | null
 }
 
 /** What sign-in needs from invitations. createAuth takes one, so tests can pass a fake. */
@@ -33,6 +36,24 @@ export async function findInvitation(db: DatabaseExecutor, email: string): Promi
   const rows = await db.select().from(invitation).where(eq(invitation.email, normaliseEmail(email))).limit(1)
 
   return rows[0] ?? null
+}
+
+/** Reads an invitation and locks its row until the transaction ends. Pass the transaction that changes it. */
+export async function lockInvitation(tx: DatabaseExecutor, email: string): Promise<Invitation | null> {
+  const rows = await tx.select().from(invitation).where(eq(invitation.email, normaliseEmail(email))).for('update').limit(1)
+
+  return rows[0] ?? null
+}
+
+/** Sets or clears the pending admin grant on an invitation that is not revoked. Resolves true when a row changed. */
+export async function setPendingAdminGrant(tx: DatabaseExecutor, email: string, grant: PendingAdminGrant | null): Promise<boolean> {
+  const updated = await tx
+    .update(invitation)
+    .set({ pendingAdminGrant: grant })
+    .where(and(eq(invitation.email, normaliseEmail(email)), isNull(invitation.revokedAt)))
+    .returning({ id: invitation.id })
+
+  return updated.length > 0
 }
 
 /**
@@ -76,13 +97,15 @@ export function invitationAdmits(found: Invitation | null): boolean {
 }
 
 /**
- * Marks an invitation revoked, once. Resolves true when this call revoked it,
+ * Marks an invitation revoked, once, and clears any pending admin grant. Resolves true when this call revoked it,
  * false when it was already revoked or there is none.
  */
 export async function revokeInvitation(db: DatabaseExecutor, email: string, revokedAt: Date): Promise<boolean> {
   const updated = await db
     .update(invitation)
-    .set({ revokedAt })
+    // A pending admin grant ends with the access (VEL-652). Reinstating does
+    // not bring it back, so a revoked person never returns as an admin.
+    .set({ revokedAt, pendingAdminGrant: null })
     .where(and(eq(invitation.email, normaliseEmail(email)), isNull(invitation.revokedAt)))
     .returning({ id: invitation.id })
 

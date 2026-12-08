@@ -1,0 +1,2 @@
+ALTER TABLE "invitation" ADD COLUMN "pending_admin_grant" text;--> statement-breakpoint
+ALTER TABLE "invitation" ADD CONSTRAINT "invitation_pending_admin_grant_check" CHECK ("invitation"."pending_admin_grant" in ('command', 'setting'));
