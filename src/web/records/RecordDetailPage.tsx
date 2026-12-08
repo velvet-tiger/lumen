@@ -1,4 +1,4 @@
-import { useState } from 'react'
+import { lazy, Suspense, useState } from 'react'
 import type { ReactNode } from 'react'
 import { Link } from 'react-router'
 
@@ -23,13 +23,23 @@ import { Markdown } from './Markdown.tsx'
 import { HistoryPanel } from './HistoryPanel.tsx'
 import { FarEnd, LinksPanel } from './LinksPanel.tsx'
 import { fetchRecord, fetchRecordLinks, moveRecord } from './recordApi.ts'
-import type { LumenRecord, OwnerCandidate, RecordLinks, RecordTag } from './recordApi.ts'
+import type { LumenRecord, OwnerCandidate, RecordLayout, RecordLinks, RecordTag } from './recordApi.ts'
 import { classificationLabel, formatCalendarDate, formatTime, HIDDEN_OWNER_LABEL, statusLabel } from './recordLabels.ts'
+import { fieldItemId, isFieldLikeItem } from './recordLayout.ts'
+import { RecordLayoutView } from './RecordLayoutView.tsx'
+import type { LayoutDecoration } from './RecordLayoutView.tsx'
 import { recordRefusalMessage } from './recordMessages.ts'
 import { PersonOwnedPanel } from './PersonOwnedPanel.tsx'
 import { editRecordPath, PAGE_TYPE_NAME, PERSON_TYPE_NAME } from './recordSections.ts'
 import type { LoadedType } from './useRecordType.ts'
 import { canWriteIn, useOwnerCandidates, useRecordType } from './useRecordType.ts'
+
+/**
+ * The Arrange layout editor (VEL-649): in development only, and never in
+ * tests. A build replaces `import.meta.env.DEV` with false, so the editor is
+ * left out of it entirely. The editor is temporary, and nothing else uses it.
+ */
+const LayoutArranger = import.meta.env.DEV && import.meta.env.MODE !== 'test' ? lazy(() => import('./layoutEditor/LayoutArranger.tsx')) : null
 
 interface DetailProps {
   readonly workspace: Workspace
@@ -39,9 +49,9 @@ interface DetailProps {
 }
 
 /**
- * One record of any type: its fields, then the markdown body, then links,
- * external references, attachments and history below. Editors and owners can revert to an
- * earlier revision from the history. The owner reads from the owner
+ * One record of any type: its fields, markdown body, links, external
+ * references, attachments and history, placed by the type's layout (VEL-649).
+ * Editors and owners can revert to an earlier revision from the history. The owner reads from the owner
  * candidates, or from the record's owner link when the candidates leave the
  * owner out, as they do an archived Person. Editors and owners can edit, archive
  * and restore it; viewers see no controls that change it.
@@ -224,62 +234,100 @@ function RecordDetail({
     setLinksVersion((previous) => previous + 1)
   }
 
-  return (
-    <>
-      <div className="flex flex-col gap-6">
-        <section aria-labelledby="fields-heading" className="flex flex-col gap-3">
-          <h2 id="fields-heading" className="sr-only">
-            Fields
-          </h2>
-          <dl className="flex flex-col gap-3 text-sm">
-            <Item term="Status">{statusLabel(record.status)}</Item>
-            <Item term="Owner">
-              <Owner candidates={candidates} ownerId={record.ownerId} links={links.state} />
-            </Item>
-            <Item term="Tags">
-              <TagChips tags={record.tags} />
-            </Item>
-            <Item term="Review by">{record.reviewBy === null ? 'None' : formatCalendarDate(record.reviewBy)}</Item>
-            {type.described.type.hasClassification ? (
-              <Item term="Classification">{record.classification === null ? 'None' : classificationLabel(record.classification)}</Item>
-            ) : null}
-            {type.controls.map((control) => (
-              <Item key={control.key} term={control.label}>
-                <FieldValue control={control} value={Object.hasOwn(record.fields, control.key) ? record.fields[control.key] : undefined} candidates={candidates} />
-              </Item>
-            ))}
-            <Item term="Updated">{formatTime(record.updatedAt)}</Item>
-          </dl>
-        </section>
-        <section aria-label="Body" className="min-w-0 rounded-lg border border-border bg-surface p-5">
-          {record.body.trim() === '' ? <p className="text-ink-muted">No body yet.</p> : <Markdown source={record.body} shown={{ workspaceSlug: workspace.slug, recordId: record.id }} />}
-        </section>
-      </div>
+  const described = type.described.type
+  const fieldItem = (id: string): ReactNode | null => {
+    switch (id) {
+      case 'status':
+        return <Item term="Status">{statusLabel(record.status)}</Item>
+      case 'owner':
+        return (
+          <Item term="Owner">
+            <Owner candidates={candidates} ownerId={record.ownerId} links={links.state} />
+          </Item>
+        )
+      case 'tags':
+        return (
+          <Item term="Tags">
+            <TagChips tags={record.tags} />
+          </Item>
+        )
+      case 'reviewBy':
+        return <Item term="Review by">{record.reviewBy === null ? 'None' : formatCalendarDate(record.reviewBy)}</Item>
+      case 'classification':
+        return described.hasClassification ? (
+          <Item term="Classification">{record.classification === null ? 'None' : classificationLabel(record.classification)}</Item>
+        ) : null
+      case 'updated':
+        return <Item term="Updated">{formatTime(record.updatedAt)}</Item>
+    }
 
-      {record.type === PERSON_TYPE_NAME ? <PersonOwnedPanel recordId={record.id} /> : null}
+    const control = type.controls.find((candidate) => fieldItemId(candidate.key) === id)
 
-      <LinksPanel
-        workspaceSlug={workspace.slug}
-        record={record}
-        declared={type.described.type.links}
-        writable={writable}
-        links={links.state}
-        onChanged={onLinksChanged}
-      />
-      {type.described.type.externalRefs.length === 0 ? null : (
-        <ExternalRefsPanel workspaceSlug={workspace.slug} record={record} declared={type.described.type.externalRefs} writable={writable} onChanged={onChanged} />
+    return control === undefined ? null : (
+      <Item term={control.label}>
+        <FieldValue control={control} value={Object.hasOwn(record.fields, control.key) ? record.fields[control.key] : undefined} candidates={candidates} />
+      </Item>
+    )
+  }
+
+  const renderItem = (id: string): ReactNode | null => {
+    switch (id) {
+      case 'body':
+        return (
+          <section aria-label="Body" className="min-w-0 rounded-lg border border-border bg-surface p-5">
+            {record.body.trim() === '' ? <p className="text-ink-muted">No body yet.</p> : <Markdown source={record.body} shown={{ workspaceSlug: workspace.slug, recordId: record.id }} />}
+          </section>
+        )
+      case 'ownedRecords':
+        return record.type === PERSON_TYPE_NAME ? <PersonOwnedPanel recordId={record.id} /> : null
+      case 'links':
+        return (
+          <LinksPanel workspaceSlug={workspace.slug} record={record} declared={described.links} writable={writable} links={links.state} onChanged={onLinksChanged} />
+        )
+      case 'externalRefs':
+        return described.externalRefs.length === 0 ? null : (
+          <ExternalRefsPanel workspaceSlug={workspace.slug} record={record} declared={described.externalRefs} writable={writable} onChanged={onChanged} />
+        )
+      case 'attachments':
+        return <AttachmentsPanel workspaceSlug={workspace.slug} record={record} writable={writable} acceptsUploads={described.acceptsAttachments} />
+      case 'history':
+        return (
+          <HistoryPanel
+            workspaceSlug={workspace.slug}
+            record={record}
+            controls={type.controls}
+            candidates={candidates}
+            writable={writable}
+            onChanged={onChanged}
+            linksVersion={linksVersion}
+          />
+        )
+      default:
+        return fieldItem(id)
+    }
+  }
+
+  const view = (layout: RecordLayout, decoration: LayoutDecoration | null) => (
+    <RecordLayoutView
+      layout={layout}
+      renderItem={renderItem}
+      groupOf={(id) => (isFieldLikeItem(id) ? 'fields' : null)}
+      renderGroup={(_group, drawn) => (
+        // One list per run of field values, so the HTML stays valid however the layout splits them.
+        <section aria-label="Fields">
+          <dl className="flex flex-col gap-3 text-sm">{drawn}</dl>
+        </section>
       )}
-      <AttachmentsPanel workspaceSlug={workspace.slug} record={record} writable={writable} acceptsUploads={type.described.type.acceptsAttachments} />
-      <HistoryPanel
-        workspaceSlug={workspace.slug}
-        record={record}
-        controls={type.controls}
-        candidates={candidates}
-        writable={writable}
-        onChanged={onChanged}
-        linksVersion={linksVersion}
-      />
-    </>
+      decoration={decoration}
+    />
+  )
+
+  return LayoutArranger === null ? (
+    view(described.layout, null)
+  ) : (
+    <Suspense fallback={view(described.layout, null)}>
+      <LayoutArranger typeName={described.name} served={described.layout} controls={type.controls} draw={view} />
+    </Suspense>
   )
 }
 

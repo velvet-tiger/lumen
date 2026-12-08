@@ -1,0 +1,116 @@
+import { Fragment } from 'react'
+import type { ReactNode } from 'react'
+
+import type { RecordLayout } from './recordApi.ts'
+
+/** Where an item sits in a layout. */
+export interface LayoutPlace {
+  readonly section: number
+  readonly column: number
+}
+
+/**
+ * What a layout editor adds around the drawn layout. The record screens pass
+ * none; the development-only Arrange editor passes its drag handles and drop
+ * targets, so it draws the real items with the same renderer.
+ */
+export interface LayoutDecoration {
+  /** Wraps one drawn item, such as with a drag handle. Items are then never grouped. */
+  readonly wrapItem: (id: string, drawn: ReactNode) => ReactNode
+  /** Draws an item the screen draws as nothing, so it can still be moved. */
+  readonly drawSkipped: (id: string) => ReactNode
+  /** Wraps one column's contents, such as in a drop target. */
+  readonly wrapColumn: (place: LayoutPlace, ids: readonly string[], drawn: ReactNode) => ReactNode
+  /** Controls shown at the top of a section. */
+  readonly sectionControls: (section: number) => ReactNode
+}
+
+interface LayoutViewProps {
+  readonly layout: RecordLayout
+  /** Draws one item. Null draws nothing, and the item is skipped. */
+  readonly renderItem: (id: string) => ReactNode | null
+  /**
+   * The group an item belongs to, or null for none. Consecutive items of one
+   * group in a column are drawn together by `renderGroup`, such as the field
+   * values of a record page in one `<dl>`.
+   */
+  readonly groupOf?: (id: string) => string | null
+  /** Draws a run of one group's items. `columns` is the section's column count. */
+  readonly renderGroup?: (group: string, drawn: readonly ReactNode[], columns: number) => ReactNode
+  readonly decoration?: LayoutDecoration | null
+}
+
+/** A run of drawn items in one column: one item, or several of one group. */
+interface Run {
+  readonly ids: readonly string[]
+  readonly group: string | null
+  readonly drawn: readonly ReactNode[]
+}
+
+/** The column's items, drawn and split into runs. Items drawn as nothing are left out first, so they never split a group. */
+function runsOf(
+  ids: readonly string[],
+  renderItem: (id: string) => ReactNode | null,
+  groupOf: (id: string) => string | null,
+  decoration: LayoutDecoration | null,
+): readonly Run[] {
+  const runs: Run[] = []
+
+  for (const id of ids) {
+    const item = renderItem(id)
+    const shown = item === null && decoration !== null ? decoration.drawSkipped(id) : item
+
+    if (shown === null) {
+      continue
+    }
+
+    const drawn = <Fragment key={id}>{shown}</Fragment>
+
+    const group = item === null ? null : groupOf(id)
+    const last = runs.at(-1)
+
+    if (decoration === null && group !== null && last !== undefined && last.group === group) {
+      runs[runs.length - 1] = { ids: [...last.ids, id], group, drawn: [...last.drawn, drawn] }
+    } else {
+      runs.push({ ids: [id], group, drawn: [drawn] })
+    }
+  }
+
+  return runs
+}
+
+const GRID_COLUMNS: Readonly<Record<number, string>> = { 1: '', 2: 'md:grid-cols-2', 3: 'md:grid-cols-3' }
+
+/**
+ * Draws a record layout (VEL-649): each section, with its heading when it has
+ * one, as a grid of its columns. Below the `md` breakpoint the columns stack
+ * into one, in column order, so the reading order follows the layout.
+ */
+export function RecordLayoutView({ layout, renderItem, groupOf = () => null, renderGroup, decoration = null }: LayoutViewProps) {
+  return (
+    <div className="flex flex-col gap-6">
+      {layout.sections.map((section, sectionIndex) => (
+        <section key={sectionIndex} className="flex min-w-0 flex-col gap-4">
+          {decoration?.sectionControls(sectionIndex)}
+          {section.heading === undefined ? null : <h2 className="text-lg font-medium text-ink">{section.heading}</h2>}
+          <div className={`grid grid-cols-1 gap-6 ${GRID_COLUMNS[section.columns.length] ?? ''}`}>
+            {section.columns.map((ids, columnIndex) => {
+              const runs = runsOf(ids, renderItem, groupOf, decoration)
+              const drawn = runs.map((run) => {
+                const [first] = run.ids
+                const content = run.group === null || renderGroup === undefined ? run.drawn : renderGroup(run.group, run.drawn, section.columns.length)
+
+                return <Fragment key={first}>{decoration === null || first === undefined ? content : decoration.wrapItem(first, content)}</Fragment>
+              })
+              const column = <div className="flex min-w-0 flex-col gap-6">{drawn}</div>
+
+              return (
+                <Fragment key={columnIndex}>{decoration === null ? column : decoration.wrapColumn({ section: sectionIndex, column: columnIndex }, ids, column)}</Fragment>
+              )
+            })}
+          </div>
+        </section>
+      ))}
+    </div>
+  )
+}

@@ -5,6 +5,7 @@ import type { Session } from '../session/session.ts'
 import { refusal, stubApi } from '../testing/fakeApi.ts'
 import type { FakeApi } from '../testing/fakeApi.ts'
 import { fakeSessionSource, renderApp } from '../testing/renderApp.tsx'
+import { withDefaultLayout } from '../testing/recordTypes.ts'
 
 /**
  * The handbook screens (VEL-533): the tree, its keyboard moves and their
@@ -90,7 +91,7 @@ function handbookApi(slug = 'alpha', tree: readonly unknown[] = pages): FakeApi 
       Response.json({
         tags: [{ id: 'tag-garden', workspaceId: 'ws-1', name: 'Gardening', archived: false, records: 1, createdAt: '2026-11-01T00:00:00.000Z', updatedAt: '2026-11-01T00:00:00.000Z' }],
       }),
-    'GET /v1/record-types/page': () => Response.json(pageType),
+    'GET /v1/record-types/page': () => Response.json(withDefaultLayout(pageType)),
     'GET /v1/record-types': () => Response.json({ types: [{ name: 'page' }] }),
     'GET /v1/owner-candidates': () => Response.json({ candidates }),
     [`GET /v1/workspaces/${slug}/records/a1`]: () => Response.json({ record: record('a1') }),

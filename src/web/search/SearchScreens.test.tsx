@@ -5,6 +5,7 @@ import type { Mock } from 'vitest'
 import type { Session } from '../session/session.ts'
 import { refusal, stubApi } from '../testing/fakeApi.ts'
 import { fakeSessionSource, renderApp } from '../testing/renderApp.tsx'
+import { withDefaultLayout } from '../testing/recordTypes.ts'
 
 /**
  * The search box in the shell and the search section's results page
@@ -262,7 +263,7 @@ describe('the search results page (VEL-538)', () => {
     const api = stubApi({
       'GET /v1/search': () => Response.json({ results: [], nextCursor: null }),
       'GET /v1/record-types/vendor': () =>
-        Response.json({
+        Response.json(withDefaultLayout({
           type: {
             name: 'vendor',
             statuses: ['active', 'ended'],
@@ -283,7 +284,7 @@ describe('the search results page (VEL-538)', () => {
             fieldsSchema: { type: 'object', properties: {}, additionalProperties: false },
           },
           classifications: ['internal'],
-        }),
+        })),
       'GET /v1/workspaces/alpha/tags': () => Response.json({ tags: [{ id: 't-1', workspaceId: 'ws-1', name: 'Finance', archived: false, records: 1, createdAt: '2026-11-01T00:00:00.000Z', updatedAt: '2026-11-01T00:00:00.000Z' }] }),
     })
     const { user, router } = renderApp(fakeSessionSource({ session }), '/w/alpha/search?q=acme')

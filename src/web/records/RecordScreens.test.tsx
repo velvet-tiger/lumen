@@ -7,6 +7,7 @@ import { refusal, stubApi } from '../testing/fakeApi.ts'
 import type { FakeApi } from '../testing/fakeApi.ts'
 import { fakeSessionSource, renderApp as renderAppWithRail } from '../testing/renderApp.tsx'
 import type { RenderedApp } from '../testing/renderApp.tsx'
+import { withDefaultLayout } from '../testing/recordTypes.ts'
 import { fakeSectionsSource, testRail } from '../testing/sections.ts'
 import { REMOVED_CONTENT_COMPARE_NOTE } from './historyLabels.ts'
 import { formatCalendarDate } from './recordLabels.ts'
@@ -194,7 +195,7 @@ const widgetHistory = { revisions: [revisionSummary(3), revisionSummary(2), revi
 
 function widgetApi(slug = 'alpha'): FakeApi {
   return stubApi({
-    'GET /v1/record-types/test_widget': () => Response.json(widgetType),
+    'GET /v1/record-types/test_widget': () => Response.json(withDefaultLayout(widgetType)),
     'GET /v1/record-types': () => Response.json({ types: [{ name: 'test_widget' }, { name: 'person' }] }),
     'GET /v1/owner-candidates': () => Response.json({ candidates }),
     [`GET /v1/workspaces/${slug}/records`]: () => page([widget()]),
@@ -399,7 +400,7 @@ describe('a type with its own sorts and list columns', () => {
 
   function datedApi(): FakeApi {
     const api = widgetApi()
-    api.on('GET', '/v1/record-types/test_widget', () => Response.json(datedType))
+    api.on('GET', '/v1/record-types/test_widget', () => Response.json(withDefaultLayout(datedType)))
     api.on('GET', '/v1/workspaces/alpha/records', () => page([widget({ fields: { colour: 'sea_green', due: '2027-07-01' } })]))
     return api
   }
@@ -443,7 +444,7 @@ describe('a type that hides some statuses from its list', () => {
 
   it('offers a toggle named for the hidden statuses, sends it, saves it, and lets a status filter show them anyway', async () => {
     const api = widgetApi()
-    api.on('GET', '/v1/record-types/test_widget', () => Response.json(hidingType))
+    api.on('GET', '/v1/record-types/test_widget', () => Response.json(withDefaultLayout(hidingType)))
     const { user } = renderApp(fakeSessionSource({ session }), '/w/alpha/projects')
     const filters = await openListFilters(user)
 
@@ -466,7 +467,7 @@ describe('a type that hides some statuses from its list', () => {
 
   it('disables the toggle, with a hint, while the status filter is a hidden status', async () => {
     const api = widgetApi()
-    api.on('GET', '/v1/record-types/test_widget', () => Response.json(hidingType))
+    api.on('GET', '/v1/record-types/test_widget', () => Response.json(withDefaultLayout(hidingType)))
     const { user } = renderApp(fakeSessionSource({ session }), '/w/alpha/projects')
     const filters = await openListFilters(user)
     const toggle = filters.getByRole('checkbox', { name: 'Show closed' })
@@ -483,7 +484,7 @@ describe('a type that hides some statuses from its list', () => {
 
   it('says on an empty list which statuses are hidden and how to show them', async () => {
     const api = widgetApi()
-    api.on('GET', '/v1/record-types/test_widget', () => Response.json(hidingType))
+    api.on('GET', '/v1/record-types/test_widget', () => Response.json(withDefaultLayout(hidingType)))
     api.on('GET', '/v1/workspaces/alpha/records', () => page([]))
     const { user } = renderApp(fakeSessionSource({ session }), '/w/alpha/projects')
 
@@ -892,7 +893,7 @@ describe('creating and editing', () => {
     const api = widgetApi()
     const odd = structuredClone(widgetType)
     Object.assign(odd.type.fieldsSchema.properties, { settings: { type: 'object', title: 'Settings' } })
-    api.on('GET', '/v1/record-types/test_widget', () => Response.json(odd))
+    api.on('GET', '/v1/record-types/test_widget', () => Response.json(withDefaultLayout(odd)))
     renderApp(fakeSessionSource({ session }), '/w/alpha/projects/new')
 
     expect(await screen.findByRole('alert')).toHaveTextContent('Lumen cannot show the field “Settings”')
@@ -904,7 +905,7 @@ describe('creating and editing', () => {
     const every = structuredClone(widgetType)
     Object.assign(every.type, { reviewIntervalField: 'reviewEvery' })
     Object.assign(every.type.fieldsSchema.properties, { reviewEvery: { type: 'integer', minimum: 1, maximum: 60, title: 'Review every' } })
-    api.on('GET', '/v1/record-types/test_widget', () => Response.json(every))
+    api.on('GET', '/v1/record-types/test_widget', () => Response.json(withDefaultLayout(every)))
     const { user } = renderApp(fakeSessionSource({ session }), '/w/alpha/projects/new')
 
     expect(await screen.findByText('Leave empty to review in 3 months.')).toBeInTheDocument()
@@ -1491,7 +1492,7 @@ describe('the people directory', () => {
 
   function peopleApi(): FakeApi {
     return stubApi({
-      'GET /v1/record-types/person': () => Response.json(personType),
+      'GET /v1/record-types/person': () => Response.json(withDefaultLayout(personType)),
       'GET /v1/owner-candidates': () => Response.json({ candidates: people }),
       'GET /v1/workspaces/hub/records/person-1': () => Response.json({ record: alex() }),
       'GET /v1/workspaces/hub/records/person-1/links': () => Response.json(noLinks),
@@ -1806,7 +1807,7 @@ describe('the links panel', () => {
   it('names the target type when two kinds of link share a label, and searches that type’s records', async () => {
     const api = widgetApi()
     api.on('GET', '/v1/record-types/test_widget', () =>
-      Response.json({
+      Response.json(withDefaultLayout({
         ...widgetType,
         type: {
           ...widgetType.type,
@@ -1815,7 +1816,7 @@ describe('the links panel', () => {
             { kind: 'relates_to', targetType: 'person', label: 'Relates to', inverseLabel: 'Related widgets' },
           ],
         },
-      }),
+      })),
     )
     api.on('GET', '/v1/search/suggest', () => Response.json({ suggestions: [suggestedWidget('w-9', 'Far widget', beta)] }))
     const { user } = renderApp(fakeSessionSource({ session }), '/w/alpha/projects/w-1')
@@ -2164,7 +2165,7 @@ describe('a field that holds contracting entities (ADR-0025)', () => {
 
   function entityApi(): FakeApi {
     const api = widgetApi()
-    api.on('GET', '/v1/record-types/test_widget', () => Response.json(entityType))
+    api.on('GET', '/v1/record-types/test_widget', () => Response.json(withDefaultLayout(entityType)))
     api.on('GET', '/v1/contracting-entities', () => Response.json({ contractingEntities: entities }))
     api.on('GET', '/v1/workspaces/alpha/records', () => page([held]))
     api.on('GET', '/v1/workspaces/alpha/records/w-1', () => Response.json({ record: held }))
@@ -2259,7 +2260,7 @@ describe('external references (VEL-557)', () => {
 
   function refsApi(refs: readonly unknown[]): FakeApi {
     const api = widgetApi()
-    api.on('GET', '/v1/record-types/test_widget', () => Response.json(referencingType))
+    api.on('GET', '/v1/record-types/test_widget', () => Response.json(withDefaultLayout(referencingType)))
     api.on('GET', refsPath, () => Response.json({ refs, declared }))
     return api
   }
@@ -2695,7 +2696,7 @@ describe('external references (VEL-557)', () => {
     it('keeps the paste form, with no toggle, for a provider that cannot search', async () => {
       const unsearchable = declared.map((entry) => ({ ...entry, searchable: false }))
       const api = widgetApi()
-      api.on('GET', '/v1/record-types/test_widget', () => Response.json({ ...widgetType, type: { ...widgetType.type, externalRefs: unsearchable } }))
+      api.on('GET', '/v1/record-types/test_widget', () => Response.json(withDefaultLayout({ ...widgetType, type: { ...widgetType.type, externalRefs: unsearchable } })))
       api.on('GET', refsPath, () => Response.json({ refs: [], declared: unsearchable }))
       renderApp(fakeSessionSource({ session }), '/w/alpha/projects/w-1')
 
@@ -2725,5 +2726,78 @@ describe('external references (VEL-557)', () => {
     const row = (await screen.findByText('Acme Hosting')).closest('tr') as HTMLElement
     expect(within(row).getByText('Old deal')).toBeInTheDocument()
     expect(within(row).getByText('Gone')).toBeInTheDocument()
+  })
+})
+
+describe('a type’s layout (VEL-649)', () => {
+  const arranged = {
+    sections: [
+      { heading: 'Main', columns: [['body', 'links', 'attachments', 'history'], ['status', 'owner', 'field:colour', 'tags']] },
+      { columns: [['reviewBy', 'classification', 'field:code', 'field:notes', 'field:due', 'field:urgent', 'field:aliases', 'field:links', 'updated']] },
+    ],
+  }
+  const arrangedType = { ...widgetType, type: { ...widgetType.type, layout: arranged } }
+
+  function arrangedApi(): FakeApi {
+    const api = widgetApi()
+    api.on('GET', '/v1/record-types/test_widget', () => Response.json(withDefaultLayout(arrangedType)))
+    return api
+  }
+
+  /** True when `first` comes before `second` in the document. */
+  function comesBefore(first: Element, second: Element): boolean {
+    return (first.compareDocumentPosition(second) & Node.DOCUMENT_POSITION_FOLLOWING) !== 0
+  }
+
+  it('places the record page’s items by sections, headings and columns', async () => {
+    arrangedApi()
+    renderApp(fakeSessionSource({ session }), '/w/alpha/projects/w-1')
+
+    const heading = await screen.findByRole('heading', { name: 'Main', level: 2 })
+    const body = screen.getByRole('region', { name: 'Body' })
+    const [first, second] = screen.getAllByRole('region', { name: 'Fields' })
+
+    if (first === undefined || second === undefined) {
+      throw new Error('expected two runs of field values')
+    }
+
+    expect(comesBefore(heading, body)).toBe(true)
+    expect(comesBefore(body, first)).toBe(true)
+    expect(comesBefore(first, second)).toBe(true)
+    expect(within(first).getAllByRole('term').map((term) => term.textContent)).toEqual(['Status', 'Owner', 'Colour', 'Tags'])
+    expect(within(second).getAllByRole('term').map((term) => term.textContent)).toEqual(['Review by', 'Classification', 'Code', 'Notes', 'Due', 'Urgent', 'Aliases', 'Links', 'Updated'])
+    expect(comesBefore(body, screen.getByRole('region', { name: 'Links' }))).toBe(true)
+    expect(comesBefore(screen.getByRole('region', { name: 'History' }), first)).toBe(true)
+  })
+
+  it('places the form’s inputs by the same layout, and still saves', async () => {
+    const api = arrangedApi()
+    api.on('PATCH', '/v1/workspaces/alpha/records/w-1', () => Response.json({ record: widget({ revision: 4 }) }))
+    const { user } = renderApp(fakeSessionSource({ session }), '/w/alpha/projects/w-1/edit')
+
+    const title = await screen.findByRole('textbox', { name: 'Title' })
+    const heading = screen.getByRole('heading', { name: 'Main', level: 2 })
+    const body = screen.getByRole('textbox', { name: 'Body' })
+    const status = screen.getByRole('combobox', { name: 'Status' })
+    const colour = screen.getByRole('combobox', { name: 'Colour' })
+    const tags = screen.getByRole('combobox', { name: 'Tags' })
+    const reviewBy = screen.getByLabelText('Review by (optional)')
+
+    for (const [earlier, later] of [
+      [title, heading],
+      [heading, body],
+      [body, status],
+      [status, colour],
+      [colour, tags],
+      [tags, reviewBy],
+    ] as const) {
+      expect(comesBefore(earlier, later)).toBe(true)
+    }
+
+    await user.selectOptions(status, 'closed')
+    await user.click(screen.getByRole('button', { name: 'Save' }))
+
+    await waitFor(() => expect(api.sent('PATCH', '/v1/workspaces/alpha/records/w-1')).toHaveLength(1))
+    expect(api.sent('PATCH', '/v1/workspaces/alpha/records/w-1')[0]?.body).toMatchObject({ title: 'First widget', status: 'closed', fields: { colour: 'sea_green', urgent: true } })
   })
 })

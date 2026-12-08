@@ -9,6 +9,26 @@ import type { ApiResult } from '../api/request.ts'
  * types route what a type's statuses and fields are.
  */
 
+/**
+ * Where each item of a record's page and form goes (VEL-649): sections of
+ * one to three columns of item ids. The server always sends one, the type's
+ * own or the default, and it places every item the type has exactly once.
+ */
+export const recordLayoutSchema = z.object({
+  sections: z
+    .array(
+      z.object({
+        heading: z.string().min(1).optional(),
+        columns: z.array(z.array(z.string().min(1)).readonly()).min(1).max(3).readonly(),
+      }),
+    )
+    .min(1)
+    .readonly(),
+})
+
+export type RecordLayout = Readonly<z.infer<typeof recordLayoutSchema>>
+export type RecordLayoutSection = RecordLayout['sections'][number]
+
 const recordTypeSchema = z.object({
   name: z.string().min(1),
   statuses: z.array(z.string().min(1)).min(1).readonly(),
@@ -51,6 +71,7 @@ const recordTypeSchema = z.object({
       }),
     )
     .readonly(),
+  layout: recordLayoutSchema,
   // Read into controls by fieldControls.ts, which refuses what it cannot show.
   fieldsSchema: z.record(z.string(), z.unknown()),
 })

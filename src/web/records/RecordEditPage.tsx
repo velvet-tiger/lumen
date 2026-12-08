@@ -1,5 +1,5 @@
-import { useId, useState } from 'react'
-import type { ClipboardEvent, DragEvent, FormEvent } from 'react'
+import { lazy, Suspense, useId, useState } from 'react'
+import type { ClipboardEvent, DragEvent, FormEvent, ReactNode } from 'react'
 import { useNavigate, useSearchParams } from 'react-router'
 
 import { messageOf } from '../api/request.ts'
@@ -28,12 +28,22 @@ import { FieldValue } from './FieldValue.tsx'
 import { Markdown } from './Markdown.tsx'
 import { actorLabel, surfaceLabel } from './historyLabels.ts'
 import { createRecord, fetchRecord, fetchRevisions, updateRecord } from './recordApi.ts'
-import type { LumenRecord, OwnerCandidate, RecordDraft, RecordIssue, WriteResult } from './recordApi.ts'
+import type { LumenRecord, OwnerCandidate, RecordDraft, RecordIssue, RecordLayout, WriteResult } from './recordApi.ts'
 import { classificationLabel, editorOnlyStatusLabel, formatTime, statusLabel } from './recordLabels.ts'
+import { fieldKeyOf } from './recordLayout.ts'
+import { RecordLayoutView } from './RecordLayoutView.tsx'
+import type { LayoutDecoration } from './RecordLayoutView.tsx'
 import { attachmentRefusalMessage, recordRefusalMessage, tagRefusalMessage } from './recordMessages.ts'
 import { PAGE_TYPE_NAME, recordPath } from './recordSections.ts'
 import type { LoadedType } from './useRecordType.ts'
 import { canWriteIn, ownerName, useOwnerCandidates, useRecordType, useWorkspaceTags } from './useRecordType.ts'
+
+/**
+ * The Arrange layout editor (VEL-649): in development only, and never in
+ * tests. A build replaces `import.meta.env.DEV` with false, so the editor is
+ * left out of it entirely. The editor is temporary, and nothing else uses it.
+ */
+const LayoutArranger = import.meta.env.DEV && import.meta.env.MODE !== 'test' ? lazy(() => import('./layoutEditor/LayoutArranger.tsx')) : null
 
 interface EditProps {
   readonly workspace: Workspace
@@ -380,7 +390,7 @@ function RecordForm({ workspace, section, type, candidates, tags, base: initialB
   const [issues, setIssues] = useState<readonly RecordIssue[]>([])
   const [conflict, setConflict] = useState<LumenRecord | null>(null)
   const [kept, setKept] = useState<KeptWork | null>(null)
-  const { statuses, hasClassification, fixedClassification, ownerRequired, editorOnlyStatuses, bodyRequired } = type.described.type
+  const { statuses, ownerRequired, editorOnlyStatuses, bodyRequired } = type.described.type
   const blocked = type.controls.some((control) => control.kind === 'unsupported')
   const creating = base === null
   const set = (changes: Partial<FormState>): void => setForm((previous) => ({ ...previous, ...changes }))
@@ -445,6 +455,99 @@ function RecordForm({ workspace, section, type, candidates, tags, base: initialB
   const problems = fieldProblems(issues)
   const options = tagOptions(tags, base)
 
+  const renderItem = (id: string): ReactNode | null => {
+    switch (id) {
+      case 'status':
+        return (
+          <Label>
+            Status
+            <Select value={form.status} onChange={(event) => set({ status: event.target.value })}>
+              {statuses.map((status) => (
+                <option key={status} value={status}>
+                  {editorOnlyStatuses.includes(status) ? editorOnlyStatusLabel(status) : statusLabel(status)}
+                </option>
+              ))}
+            </Select>
+          </Label>
+        )
+      case 'owner':
+        return (
+          <Label>
+            {ownerRequired ? 'Owner' : 'Owner (optional)'}
+            <Select value={form.ownerId} onChange={(event) => set({ ownerId: event.target.value })}>
+              <option value="">{ownerRequired ? 'Choose…' : 'No owner'}</option>
+              {/* An owner the person cannot read still shows, so saving does not change it by accident. */}
+              {form.ownerId !== '' && !candidates.some((candidate) => candidate.id === form.ownerId) ? (
+                <option value={form.ownerId}>{ownerName(candidates, form.ownerId)}</option>
+              ) : null}
+              {candidates.map((candidate) => (
+                <option key={candidate.id} value={candidate.id}>
+                  {candidate.title} ({candidate.workspace.name})
+                </option>
+              ))}
+            </Select>
+          </Label>
+        )
+      case 'reviewBy':
+        return (
+          <Label>
+            Review by (optional)
+            <Input type="date" value={form.reviewBy} onChange={(event) => set({ reviewBy: event.target.value })} />
+            {creating ? <span className="text-sm font-normal text-ink-muted">Leave empty to review in {reviewMonthsFor(type, form.values)} months.</span> : null}
+          </Label>
+        )
+      case 'classification':
+        return <ClassificationInput type={type} value={form.classification} onChange={(classification) => set({ classification })} />
+      case 'tags':
+        return <TagPicker workspaceSlug={workspace.slug} options={options} selected={form.tagIds} onChange={(tagIds) => set({ tagIds })} />
+      case 'body':
+        return (
+          <BodyEditor
+            body={form.body}
+            required={bodyRequired}
+            tab={tab}
+            onTab={setTab}
+            onChange={(next) => set({ body: next })}
+            onInsert={(insert) => setForm((previous) => ({ ...previous, body: insert(previous.body) }))}
+            images={
+              !type.described.type.acceptsAttachments
+                ? { kind: 'none' }
+                : base === null
+                  ? { kind: 'after_save' }
+                  : { kind: 'record', target: { workspaceSlug: workspace.slug, recordId: base.id } }
+            }
+            problems={messagesFor(issues, 'body')}
+          />
+        )
+    }
+
+    // `updated` and the record page's panels have nothing to change here.
+    const key = fieldKeyOf(id)
+    const control = key === null ? undefined : type.controls.find((candidate) => candidate.key === key)
+
+    return control === undefined ? null : (
+      <FieldInput
+        control={control}
+        value={form.values[control.key]}
+        problems={problems}
+        // A Person cannot be their own manager, so the record being edited is not offered.
+        candidates={base === null ? candidates : candidates.filter((candidate) => candidate.id !== base.id)}
+        onChange={(value) => set({ values: { ...form.values, [control.key]: value } })}
+      />
+    )
+  }
+
+  const view = (layout: RecordLayout, decoration: LayoutDecoration | null) => (
+    <RecordLayoutView
+      layout={layout}
+      renderItem={renderItem}
+      groupOf={(id) => (ENVELOPE_INPUTS.has(id) ? 'envelope' : null)}
+      // Short envelope inputs sit two to a row in a one-column section, as they always have.
+      renderGroup={(_group, drawn, columns) => <div className={columns === 1 ? 'grid gap-4 sm:grid-cols-2' : 'grid gap-4'}>{drawn}</div>}
+      decoration={decoration}
+    />
+  )
+
   return (
     <form className="flex flex-col gap-5" onSubmit={(event) => void save(event)} noValidate>
       <Notice notice={notice} />
@@ -463,90 +566,15 @@ function RecordForm({ workspace, section, type, candidates, tags, base: initialB
         <InputProblems id="problem-title" messages={messagesFor(issues, 'title')} />
       </div>
 
-      <div className="grid gap-4 sm:grid-cols-2">
-            <Label>
-              Status
-              <Select value={form.status} onChange={(event) => set({ status: event.target.value })}>
-                {statuses.map((status) => (
-                  <option key={status} value={status}>
-                    {editorOnlyStatuses.includes(status) ? editorOnlyStatusLabel(status) : statusLabel(status)}
-                  </option>
-                ))}
-              </Select>
-            </Label>
-            <Label>
-              {ownerRequired ? 'Owner' : 'Owner (optional)'}
-              <Select value={form.ownerId} onChange={(event) => set({ ownerId: event.target.value })}>
-                <option value="">{ownerRequired ? 'Choose…' : 'No owner'}</option>
-                {/* An owner the person cannot read still shows, so saving does not change it by accident. */}
-                {form.ownerId !== '' && !candidates.some((candidate) => candidate.id === form.ownerId) ? (
-                  <option value={form.ownerId}>{ownerName(candidates, form.ownerId)}</option>
-                ) : null}
-                {candidates.map((candidate) => (
-                  <option key={candidate.id} value={candidate.id}>
-                    {candidate.title} ({candidate.workspace.name})
-                  </option>
-                ))}
-              </Select>
-            </Label>
-            <Label>
-              Review by (optional)
-              <Input type="date" value={form.reviewBy} onChange={(event) => set({ reviewBy: event.target.value })} />
-              {creating ? <span className="text-sm font-normal text-ink-muted">Leave empty to review in {reviewMonthsFor(type, form.values)} months.</span> : null}
-            </Label>
-            {fixedClassification !== null ? (
-              <div className="flex flex-col gap-1 text-sm">
-                <span className="font-medium text-ink">Classification</span>
-                <span className="text-ink">{classificationLabel(fixedClassification)}</span>
-                <span className="text-ink-muted">Every record of this kind has this classification.</span>
-              </div>
-            ) : hasClassification ? (
-              <Label>
-                Classification
-                <Select value={form.classification} onChange={(event) => set({ classification: event.target.value })}>
-                  <option value="">Choose…</option>
-                  {type.described.classifications.map((classification) => (
-                    <option key={classification} value={classification}>
-                      {classificationLabel(classification)}
-                    </option>
-                  ))}
-                </Select>
-              </Label>
-            ) : null}
-      </div>
-
       {placesInTree(type, base) ? <ParentPicker workspaceSlug={workspace.slug} value={form.parentId} onChange={(parentId) => set({ parentId })} /> : null}
 
-      <TagPicker workspaceSlug={workspace.slug} options={options} selected={form.tagIds} onChange={(tagIds) => set({ tagIds })} />
-
-      {type.controls.map((control) => (
-        <FieldInput
-          key={control.key}
-          control={control}
-          value={form.values[control.key]}
-          problems={problems}
-          // A Person cannot be their own manager, so the record being edited is not offered.
-          candidates={base === null ? candidates : candidates.filter((candidate) => candidate.id !== base.id)}
-          onChange={(value) => set({ values: { ...form.values, [control.key]: value } })}
-        />
-      ))}
-
-      <BodyEditor
-        body={form.body}
-        required={bodyRequired}
-        tab={tab}
-        onTab={setTab}
-        onChange={(next) => set({ body: next })}
-        onInsert={(insert) => setForm((previous) => ({ ...previous, body: insert(previous.body) }))}
-        images={
-          !type.described.type.acceptsAttachments
-            ? { kind: 'none' }
-            : base === null
-              ? { kind: 'after_save' }
-              : { kind: 'record', target: { workspaceSlug: workspace.slug, recordId: base.id } }
-        }
-        problems={messagesFor(issues, 'body')}
-      />
+      {LayoutArranger === null ? (
+        view(type.described.type.layout, null)
+      ) : (
+        <Suspense fallback={view(type.described.type.layout, null)}>
+          <LayoutArranger typeName={type.described.type.name} served={type.described.type.layout} controls={type.controls} draw={view} />
+        </Suspense>
+      )}
 
       <ChangeNotes summary={form.summary} sources={form.sources} issues={issues} onChange={set} />
 
@@ -570,6 +598,38 @@ function RecordForm({ workspace, section, type, candidates, tags, base: initialB
       <ConflictDialog workspaceSlug={workspace.slug} type={type} candidates={candidates} newer={conflict} onLoad={loadNewer} onClose={() => setConflict(null)} />
     </form>
   )
+}
+
+/** The envelope's short inputs, which the form groups two to a row. */
+const ENVELOPE_INPUTS: ReadonlySet<string> = new Set(['status', 'owner', 'reviewBy', 'classification'])
+
+/** The classification: fixed for the type, or chosen from the scale. Nothing for a type without one. */
+function ClassificationInput({ type, value, onChange }: { readonly type: LoadedType; readonly value: string; readonly onChange: (classification: string) => void }) {
+  const { hasClassification, fixedClassification } = type.described.type
+
+  if (fixedClassification !== null) {
+    return (
+      <div className="flex flex-col gap-1 text-sm">
+        <span className="font-medium text-ink">Classification</span>
+        <span className="text-ink">{classificationLabel(fixedClassification)}</span>
+        <span className="text-ink-muted">Every record of this kind has this classification.</span>
+      </div>
+    )
+  }
+
+  return hasClassification ? (
+    <Label>
+      Classification
+      <Select value={value} onChange={(event) => onChange(event.target.value)}>
+        <option value="">Choose…</option>
+        {type.described.classifications.map((classification) => (
+          <option key={classification} value={classification}>
+            {classificationLabel(classification)}
+          </option>
+        ))}
+      </Select>
+    </Label>
+  ) : null
 }
 
 /** The change summary and sources for the revision a save makes. Issues show under the input they are about, whatever the source's index. */

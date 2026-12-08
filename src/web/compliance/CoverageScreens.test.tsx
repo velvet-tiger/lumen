@@ -6,6 +6,7 @@ import type { Session } from '../session/session.ts'
 import { refusal, stubApi } from '../testing/fakeApi.ts'
 import type { ApiHandler } from '../testing/fakeApi.ts'
 import { fakeSessionSource, renderApp } from '../testing/renderApp.tsx'
+import { withDefaultLayout } from '../testing/recordTypes.ts'
 import { fakeSectionsSource, testRail } from '../testing/sections.ts'
 import { localCalendarDate } from './coveragePaths.ts'
 
@@ -178,7 +179,7 @@ describe('the Coverage link (VEL-567)', () => {
 
   function detailHandlers(record: Record<string, unknown>): Record<string, ApiHandler> {
     return {
-      'GET /v1/record-types/framework': () => Response.json(frameworkType),
+      'GET /v1/record-types/framework': () => Response.json(withDefaultLayout(frameworkType)),
       'GET /v1/owner-candidates': () => Response.json({ candidates: [] }),
       'GET /v1/workspaces/alpha/records/f-1': () => Response.json({ record }),
       'GET /v1/workspaces/alpha/records/f-1/links': () => Response.json({ outgoing: [], incoming: [], truncated: false }),
