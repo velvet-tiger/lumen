@@ -30,16 +30,18 @@ The placeholders in `.env.example` let the API start, but Google rejects them. T
 4. Add `http://localhost:5173/v1/auth/callback/google` under "Authorised redirect URIs". It must match `BETTER_AUTH_URL` followed by `/v1/auth/callback/google`.
 5. Put the client ID and secret in `.env` as `GOOGLE_CLIENT_ID` and `GOOGLE_CLIENT_SECRET`. Never commit them.
 6. Set `AUTH_ALLOWED_DOMAINS` in `.env` to your Google Workspace's primary domain, lowercase. To allow addresses on a secondary domain of that Workspace, list it as well, comma-separated.
-7. Invite yourself: `make invite EMAIL=you@your-domain`.
+7. Make yourself the first platform admin: `make bootstrap EMAIL=you@your-domain`. It invites the address, and your first sign-in makes you a platform admin. Use `make invite` instead for anyone else.
 8. Run `make dev`, open `http://localhost:5173` and choose "Sign in with Google".
 
 Only invited addresses in an allowed domain can sign in. Personal Google accounts are refused.
+
+On a server with no shell, set `BOOTSTRAP_ADMIN_EMAIL` to the first admin's address instead. While no platform admin has ever been granted, that address can sign in without an invitation and becomes a platform admin. After that the setting does nothing. The server refuses to start if the address is not in `AUTH_ALLOWED_DOMAINS`.
 
 ### Set up workspaces
 
 A fresh database has no workspaces, so the app says you are not in any. After you have signed in once:
 
-1. Make yourself a platform admin: `make admin EMAIL=you@your-domain`. It gives no access to a workspace by itself.
+1. You are a platform admin if you used `make bootstrap` or `BOOTSTRAP_ADMIN_EMAIL`. To make another account one, after it has signed in once, run `make admin EMAIL=them@your-domain`. Being an admin gives no access to a workspace by itself.
 2. Reload the app and choose "Open the admin screens", or "Admin" in the account menu. The page is `/admin`.
 3. Create each workspace under "Create a workspace". The name suggests the short name used in the address. You become its first owner unless you pick someone else.
 4. Under "Accounts", invite the first people to sign in. Once someone has signed in, open a workspace on the admin page and add them, as owner if they will run it.

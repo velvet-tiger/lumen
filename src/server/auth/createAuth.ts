@@ -37,6 +37,7 @@ import type { WorkspaceRole } from '../workspaceRole.ts'
 import { apiKeyPlugin, apiKeyPluginPaths } from './apiKeyPlugin.ts'
 import { adapterAuditWriter, AUDIT_MODEL, auditLogPlugin } from './auditLogPlugin.ts'
 import { createBetterAuthLogger } from './betterAuthLogger.ts'
+import { applyPendingAdminGrant, openBootstrapInvitation } from './bootstrapAdmin.ts'
 import type { InvitationLookup } from './invitations.ts'
 import { oauthClosedPaths, oauthProviderPlugins } from './oauthProviderPlugin.ts'
 import { isPlatformAdmin } from './platformAdmins.ts'
@@ -438,6 +439,7 @@ function authOptions(dependencies: AuthDependencies) {
         // A refusal writes nothing else, so its entry is a write of its own.
         recordAudit: (entry) => recordAuditEntry(drizzleAuditWriter(db), entry),
         clientIpOf,
+        bootstrap: config.bootstrapAdminEmail === null ? null : { email: config.bootstrapAdminEmail, open: (email) => openBootstrapInvitation(db, email) },
       }),
     },
     databaseHooks: {
@@ -470,6 +472,13 @@ function authOptions(dependencies: AuthDependencies) {
               // nothing, so a failure here is put right by the next sign-in.
               if (email !== null) {
                 await invitations.markAccepted(email, now())
+                // `make bootstrap` or BOOTSTRAP_ADMIN_EMAIL (VEL-652). Like the
+                // line above, a failure is put right by the next sign-in.
+                const grant = await applyPendingAdminGrant(db, { accountId: started.userId, email })
+
+                if (grant !== 'none') {
+                  logger.info('auth: pending platform admin grant applied', { userId: started.userId, result: grant })
+                }
               }
             } catch (error: unknown) {
               // The session is already written, so the person is signed in.
@@ -480,7 +489,7 @@ function authOptions(dependencies: AuthDependencies) {
                 throw error
               }
 
-              logger.error('auth: could not record the invitation as accepted; the next sign-in retries', {
+              logger.error('auth: could not record the invitation as accepted or apply a pending admin grant; the next sign-in retries', {
                 userId: started.userId,
                 error: safeErrorMessage(error),
               })

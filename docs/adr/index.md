@@ -41,6 +41,7 @@ Write an ADR for a decision that shapes the architecture and would be costly to 
 | [0027](0027-contacts-read-live-from-kelpie-and-never-stored.md) | Contacts read live from Kelpie and never stored | Accepted | 2026-12-06 |
 | [0028](0028-kelpie-webhooks-signed-deliveries-queued-to-the-worker.md) | Kelpie webhooks: signed deliveries queued to the worker | Accepted | 2026-12-06 |
 | [0029](0029-type-declared-layouts-for-the-record-page-and-form.md) | Record types declare the layout of their page and form | Accepted | 2026-12-08 |
+| [0030](0030-first-platform-admin-through-a-pending-grant-on-the-invitation.md) | The first platform admin, through a pending grant on the invitation | Accepted | 2026-12-09 |
 
 ## Expected next
 

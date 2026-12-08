@@ -19,7 +19,8 @@ export {
   CONTRACTING_ENTITY_NAME_MAX_CHARACTERS,
   contractingEntity,
 } from './contractingEntities.ts'
-export { account, invitation, session, user, verification } from './auth.ts'
+export { account, invitation, PENDING_ADMIN_GRANTS, session, user, verification } from './auth.ts'
+export type { PendingAdminGrant } from './auth.ts'
 export {
   EXTERNAL_REF_DISPLAY_NAME_MAX_CHARACTERS,
   EXTERNAL_REF_ID_MAX_CHARACTERS,

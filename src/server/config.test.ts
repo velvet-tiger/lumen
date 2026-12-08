@@ -53,11 +53,24 @@ describe('parseServerConfig', () => {
         googleClientId: valid.GOOGLE_CLIENT_ID,
         googleClientSecret: valid.GOOGLE_CLIENT_SECRET,
         allowedDomains: ['example.com'],
+        bootstrapAdminEmail: null,
       },
       storage,
       attachments: { maxBytes: ATTACHMENT_MAX_BYTES_DEFAULT },
       secretEncryptionKey,
     })
+  })
+
+  it('reads BOOTSTRAP_ADMIN_EMAIL, normalised, and treats an empty value as unset', () => {
+    expect(parseServerConfig({ ...valid, BOOTSTRAP_ADMIN_EMAIL: ' First.Admin@Example.com ' }).auth.bootstrapAdminEmail).toBe('first.admin@example.com')
+    expect(parseServerConfig({ ...valid, BOOTSTRAP_ADMIN_EMAIL: '' }).auth.bootstrapAdminEmail).toBeNull()
+    expect(parseServerConfig({ ...valid, BOOTSTRAP_ADMIN_EMAIL: '   ' }).auth.bootstrapAdminEmail).toBeNull()
+  })
+
+  it('refuses a BOOTSTRAP_ADMIN_EMAIL that is not an address or not in AUTH_ALLOWED_DOMAINS', () => {
+    expect(() => parseServerConfig({ ...valid, BOOTSTRAP_ADMIN_EMAIL: 'not-an-address' })).toThrow(/BOOTSTRAP_ADMIN_EMAIL: must be an email address/u)
+    expect(() => parseServerConfig({ ...valid, BOOTSTRAP_ADMIN_EMAIL: 'admin@example.org' })).toThrow(ConfigError)
+    expect(() => parseServerConfig({ ...valid, BOOTSTRAP_ADMIN_EMAIL: 'admin@example.org' })).toThrow(/BOOTSTRAP_ADMIN_EMAIL: must be in a domain/u)
   })
 
   it('refuses a SECRET_ENCRYPTION_KEY that is missing, empty or not 32 bytes', () => {

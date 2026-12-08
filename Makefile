@@ -35,7 +35,7 @@ ENV_FILE := .env
 LOCAL_ENV_FILE := .env.local
 
 .DEFAULT_GOAL := help
-.PHONY: help setup up down reset dev worker migrate invite seed admin member revoke reinstate test typecheck lint build db-generate db-generate-instance psql status
+.PHONY: help setup up down reset dev worker migrate invite seed admin bootstrap member revoke reinstate test typecheck lint build db-generate db-generate-instance psql status
 
 help: ## Show this help
 	@grep -hE '^[a-zA-Z_-]+:.*?## ' $(MAKEFILE_LIST) \
@@ -149,6 +149,13 @@ admin: migrate ## Make an account a platform admin: make admin EMAIL=person@exam
 		exit 1; \
 	fi
 	@npm run --silent admin -- "$$EMAIL"
+
+bootstrap: migrate ## Make the first platform admin: invites EMAIL and grants admin, at once or at first sign-in
+	@if [ -z "$$EMAIL" ]; then \
+		echo "Set EMAIL, for example: make bootstrap EMAIL=person@example.com" >&2; \
+		exit 1; \
+	fi
+	@npm run --silent bootstrap -- "$$EMAIL"
 
 member: migrate ## Give an account a workspace role: make member EMAIL=... WORKSPACE=my-workspace ROLE=owner [CHANGE=yes]
 	@if [ -z "$$EMAIL" ] || [ -z "$$WORKSPACE" ] || [ -z "$$ROLE" ]; then \
