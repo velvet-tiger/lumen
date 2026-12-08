@@ -14,7 +14,7 @@ import type { ApiResult } from '../api/request.ts'
  * one to three columns of item ids. The server always sends one, the type's
  * own or the default, and it places every item the type has exactly once.
  */
-export const recordLayoutSchema = z.object({
+const recordLayoutSchema = z.object({
   sections: z
     .array(
       z
@@ -31,7 +31,6 @@ export const recordLayoutSchema = z.object({
 })
 
 export type RecordLayout = Readonly<z.infer<typeof recordLayoutSchema>>
-export type RecordLayoutSection = RecordLayout['sections'][number]
 
 const recordTypeSchema = z.object({
   name: z.string().min(1),

@@ -399,7 +399,7 @@ describe('record type layouts (VEL-649)', () => {
     expect(describeRecordType(registry, 'person')?.layout).toEqual(arranged)
   })
 
-  it('gives every production type a layout that places each of its items once', () => {
+  it('gives every type the registry holds a layout that places each of its items once', () => {
     for (const type of listRecordTypes(RECORD_TYPES)) {
       const described = describeRecordType(RECORD_TYPES, type.name)
       const shape = {
