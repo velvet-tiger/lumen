@@ -43,6 +43,59 @@ function withColumns(section: RecordLayoutSection, columns: readonly (readonly s
   return { ...section, columns }
 }
 
+/** A section with only the optional parts given. Pure. */
+function sectionOf(heading: string | undefined, columns: readonly (readonly string[])[], widths: readonly number[] | undefined): RecordLayoutSection {
+  return { ...(heading === undefined ? {} : { heading }), columns, ...(widths === undefined ? {} : { widths }) }
+}
+
+/** The width presets the editor offers for each column count. Equal widths are not among them: they are no widths at all. */
+const WIDTH_PRESETS: Readonly<Record<number, readonly (readonly number[])[]>> = {
+  2: [
+    [2, 1],
+    [1, 2],
+    [3, 1],
+    [1, 3],
+  ],
+  3: [
+    [2, 1, 1],
+    [1, 2, 1],
+    [1, 1, 2],
+  ],
+}
+
+/**
+ * The widths a section of this many columns may be given: null for equal,
+ * then each preset. One column has no choice, so none. Pure.
+ */
+export function widthChoices(columns: number): readonly (readonly number[] | null)[] {
+  const presets = WIDTH_PRESETS[columns]
+
+  return presets === undefined ? [] : [null, ...presets]
+}
+
+/** How the editor names widths, such as "2:1", or "Equal" for none. Pure. */
+export function widthsLabel(widths: readonly number[] | null | undefined): string {
+  return widths === null || widths === undefined || areEqual(widths) ? 'Equal' : widths.join(':')
+}
+
+/** True when every column has the same share, which is the same as no widths. Pure. */
+function areEqual(widths: readonly number[]): boolean {
+  return widths.every((share) => share === widths[0])
+}
+
+/** The section with these widths, or equal widths for null or for shares that are all the same. Widths that do not match the column count change nothing. Pure. */
+export function setWidths(layout: RecordLayout, sectionIndex: number, widths: readonly number[] | null): RecordLayout {
+  return {
+    sections: layout.sections.map((section, index) => {
+      if (index !== sectionIndex || (widths !== null && widths.length !== section.columns.length)) {
+        return section
+      }
+
+      return sectionOf(section.heading, section.columns, widths === null || areEqual(widths) ? undefined : widths)
+    }),
+  }
+}
+
 /**
  * The draft made whole for the type's current items: an id the type no
  * longer has, or a second place for one, is dropped, and an item the draft
@@ -124,27 +177,28 @@ export function moveItem(layout: RecordLayout, id: string, target: LayoutTarget)
 /**
  * The section with `count` columns, from 1 to 3. New columns start empty.
  * The items of removed columns go at the end of the last column kept, so no
- * item is lost. Pure.
+ * item is lost. A new count makes the widths equal again. Pure.
  */
 export function setColumnCount(layout: RecordLayout, sectionIndex: number, count: number): RecordLayout {
   const wanted = Math.max(1, Math.min(COLUMNS_MAX, Math.trunc(count)))
 
   return {
     sections: layout.sections.map((section, index) => {
-      if (index !== sectionIndex) {
+      if (index !== sectionIndex || wanted === section.columns.length) {
         return section
       }
 
-      if (wanted >= section.columns.length) {
-        return withColumns(section, [...section.columns, ...Array.from({ length: wanted - section.columns.length }, () => [])])
+      if (wanted > section.columns.length) {
+        return sectionOf(section.heading, [...section.columns, ...Array.from({ length: wanted - section.columns.length }, () => [])], undefined)
       }
 
       const kept = section.columns.slice(0, wanted)
       const moved = section.columns.slice(wanted).flat()
 
-      return withColumns(
-        section,
+      return sectionOf(
+        section.heading,
         kept.map((ids, column) => (column === wanted - 1 ? [...ids, ...moved] : ids)),
+        undefined,
       )
     }),
   }
@@ -194,12 +248,12 @@ export function setHeading(layout: RecordLayout, sectionIndex: number, text: str
         return section
       }
 
-      return heading.trim() === '' ? { columns: section.columns } : { heading, columns: section.columns }
+      return sectionOf(heading.trim() === '' ? undefined : heading, section.columns, section.widths)
     }),
   }
 }
 
-/** A draft in the form a type declares: headings trimmed, and sections that place nothing left out. Pure. */
+/** A draft in the form a type declares: headings trimmed, equal widths left out, and sections that place nothing left out. Pure. */
 function forExport(layout: RecordLayout): RecordLayout {
   return {
     sections: layout.sections
@@ -207,7 +261,9 @@ function forExport(layout: RecordLayout): RecordLayout {
       .map((section) => {
         const heading = section.heading?.trim() ?? ''
 
-        return heading === '' ? { columns: section.columns } : { heading, columns: section.columns }
+        const widths = section.widths === undefined || areEqual(section.widths) ? undefined : section.widths
+
+        return sectionOf(heading === '' ? undefined : heading, section.columns, widths)
       }),
   }
 }

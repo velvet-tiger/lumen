@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest'
 
 import { defaultItems } from '../../web/testing/recordTypes.ts'
-import { defaultRecordLayout, fieldItemId, LAYOUT_HEADING_MAX_CHARACTERS, layoutItems, layoutProblem } from './recordLayout.ts'
+import { defaultRecordLayout, fieldItemId, LAYOUT_HEADING_MAX_CHARACTERS, LAYOUT_WIDTH_SHARE_MAX, layoutItems, layoutProblem } from './recordLayout.ts'
 import type { RecordLayout, RecordLayoutShape } from './recordLayout.ts'
 
 const plain: RecordLayoutShape = { hasClassification: false, hasExternalRefs: false, isPerson: false, fieldKeys: ['colour', 'due'] }
@@ -69,6 +69,18 @@ describe('checking a declared layout (VEL-649)', () => {
   it('accepts an empty column beside a full one, since blank space can be deliberate', () => {
     expect(layoutProblem({ sections: [{ columns: [[], layoutItems(plain)] }] }, plain)).toBeNull()
     expect(layoutProblem({ sections: [{ columns: [layoutItems(plain), [], []] }] }, plain)).toBeNull()
+  })
+
+  it('accepts a whole-number width from 1 to 4 for each column, and no widths', () => {
+    expect(layoutProblem({ sections: [{ columns: [layoutItems(plain), []], widths: [2, 1] }] }, plain)).toBeNull()
+    expect(layoutProblem({ sections: [{ columns: [layoutItems(plain), [], []], widths: [1, LAYOUT_WIDTH_SHARE_MAX, 1] }] }, plain)).toBeNull()
+    expect(defaultRecordLayout(plain).sections[0]).not.toHaveProperty('widths')
+  })
+
+  it('refuses widths that do not match the column count, or a share that is not a whole number from 1 to 4', () => {
+    for (const widths of [[], [1], [1, 1, 1], [0, 1], [5, 1], [1.5, 1], [-1, 2], [Number.NaN, 1]]) {
+      expect(layoutProblem({ sections: [{ columns: [layoutItems(plain), []], widths }] }, plain), String(widths)).toMatch(/width/u)
+    }
   })
 
   it('refuses no sections, too few or too many columns, and a section with no items', () => {

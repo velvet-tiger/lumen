@@ -382,6 +382,16 @@ describe('record type layouts (VEL-649)', () => {
     ).not.toThrow()
   })
 
+  it('accepts column widths that match the columns, and refuses ones that do not', () => {
+    const build = (widths: readonly number[]) => () => createRecordTypeRegistry([{ ...TEST_PERSON_TYPE, layout: { sections: [{ columns: [personItems, []], widths }] } }])
+
+    expect(build([2, 1])).not.toThrow()
+    expect(listRecordTypes(createRecordTypeRegistry([{ ...TEST_PERSON_TYPE, layout: { sections: [{ columns: [personItems, []], widths: [1, 3] }] } }]))[0]?.layout.sections[0]?.widths).toEqual([1, 3])
+    expect(build([1])).toThrow(/one width per column/u)
+    expect(build([5, 1])).toThrow(InvalidRecordTypeError)
+    expect(build([1, 0.5])).toThrow(InvalidRecordTypeError)
+  })
+
   it('gives a type its declared layout in the summary and the description', () => {
     const registry = createRecordTypeRegistry([{ ...TEST_PERSON_TYPE, layout: arranged }])
 

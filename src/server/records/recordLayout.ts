@@ -19,6 +19,12 @@ export interface RecordLayoutSection {
    * deliberate. A section must place at least one item.
    */
   readonly columns: readonly (readonly string[])[]
+  /**
+   * Each column's share of the section's width, left to right: one whole
+   * number from 1 to 4 per column. `[2, 1]` makes the first column twice as
+   * wide as the second. Left out: equal widths.
+   */
+  readonly widths?: readonly number[]
 }
 
 /** Where each item of a record's page and form goes, top to bottom. */
@@ -28,6 +34,9 @@ export interface RecordLayout {
 
 /** The most columns one section may have. */
 export const LAYOUT_COLUMNS_MAX = 3
+
+/** The largest share of a section's width one column may have. */
+export const LAYOUT_WIDTH_SHARE_MAX = 4
 
 /** The longest heading a section may have. */
 export const LAYOUT_HEADING_MAX_CHARACTERS = 100
@@ -90,6 +99,12 @@ function headingProblem(heading: string | undefined, index: number): string | nu
 function sectionProblem(section: RecordLayoutSection, index: number): string | null {
   if (section.columns.length < 1 || section.columns.length > LAYOUT_COLUMNS_MAX) {
     return `section ${index + 1} must have 1 to ${LAYOUT_COLUMNS_MAX} columns`
+  }
+
+  const { widths } = section
+
+  if (widths !== undefined && (widths.length !== section.columns.length || !widths.every((share) => Number.isInteger(share) && share >= 1 && share <= LAYOUT_WIDTH_SHARE_MAX))) {
+    return `section ${index + 1} needs one width per column, each a whole number from 1 to ${LAYOUT_WIDTH_SHARE_MAX}, or none`
   }
 
   if (section.columns.every((column) => column.length === 0)) {

@@ -1,5 +1,5 @@
 import { Fragment, useId } from 'react'
-import type { ReactNode } from 'react'
+import type { CSSProperties, ReactNode } from 'react'
 
 import type { RecordLayout } from './recordApi.ts'
 
@@ -90,6 +90,26 @@ function runsOf(
 
 const GRID_COLUMNS: Readonly<Record<number, string>> = { 1: '', 2: 'md:grid-cols-2', 3: 'md:grid-cols-3' }
 
+/** The style of a section's grid that gives each column its share of the width, above the `md` breakpoint. */
+type WidthsStyle = CSSProperties & { readonly '--layout-columns': string }
+
+/**
+ * The grid's classes and style for a section's columns. Equal widths use the
+ * fixed classes. Shares go through a custom property, as `minmax(0, <n>fr)`
+ * per column, so a long value cannot widen its column past its share. Below
+ * `md` the columns always stack.
+ */
+function gridOf(columns: number, widths: readonly number[] | undefined): { readonly className: string; readonly style: WidthsStyle | undefined } {
+  if (widths === undefined) {
+    return { className: `grid grid-cols-1 gap-6 ${GRID_COLUMNS[columns] ?? ''}`, style: undefined }
+  }
+
+  return {
+    className: 'grid grid-cols-1 gap-6 md:grid-cols-(--layout-columns)',
+    style: { '--layout-columns': widths.map((share) => `minmax(0, ${share}fr)`).join(' ') },
+  }
+}
+
 /** A section, named by its heading when it has one. */
 function LayoutSection({ heading, controls, children }: { readonly heading: string | undefined; readonly controls: ReactNode; readonly children: ReactNode }) {
   const headingId = useId()
@@ -126,10 +146,11 @@ export function RecordLayoutView({ layout, renderItem, groupOf = () => null, ren
     <div className="flex flex-col gap-6">
       {layout.sections.map((section, sectionIndex) => {
         const context: LayoutItemContext = { underHeading: section.heading !== undefined }
+        const grid = gridOf(section.columns.length, section.widths)
 
         return (
           <LayoutSection key={sectionIndex} heading={section.heading} controls={decoration?.sectionControls(sectionIndex)}>
-            <div className={`grid grid-cols-1 gap-6 ${GRID_COLUMNS[section.columns.length] ?? ''}`}>
+            <div className={grid.className} style={grid.style}>
               {section.columns.map((ids, columnIndex) => {
                 const runs = runsOf(ids, (id) => renderItem(id, context), groupOf, decoration)
                 const drawn = runs.map((run) => {

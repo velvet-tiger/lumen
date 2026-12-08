@@ -25,6 +25,9 @@ import {
   removeSection,
   setColumnCount,
   setHeading,
+  setWidths,
+  widthChoices,
+  widthsLabel,
 } from './layoutDraft.ts'
 import type { LayoutTarget } from './layoutDraft.ts'
 
@@ -265,6 +268,7 @@ function SectionControls({ layout, section, onChange }: { readonly layout: Recor
           </option>
         ))}
       </Select>
+      <WidthsSelect layout={layout} section={section} onChange={onChange} />
       <Button type="button" size="sm" variant="ghost" disabled={section === 0} onClick={() => onChange(moveSection(layout, section, -1))}>
         Up
       </Button>
@@ -275,5 +279,34 @@ function SectionControls({ layout, section, onChange }: { readonly layout: Recor
         Remove
       </Button>
     </div>
+  )
+}
+
+/** The section's column widths, from the presets for its column count. One column has none to choose. */
+function WidthsSelect({ layout, section, onChange }: { readonly layout: RecordLayout; readonly section: number; readonly onChange: (layout: RecordLayout) => void }) {
+  const current = layout.sections[section]
+  const choices = widthChoices(current?.columns.length ?? 1)
+
+  if (current === undefined || choices.length === 0) {
+    return null
+  }
+
+  const label = widthsLabel(current.widths)
+  // Widths a type declared that are not a preset still show, so the select never claims another choice.
+  const listed = choices.some((choice) => widthsLabel(choice) === label) ? choices : [...choices, current.widths ?? null]
+
+  return (
+    <Select
+      aria-label={`Widths in section ${section + 1}`}
+      className="w-auto"
+      value={label}
+      onChange={(event) => onChange(setWidths(layout, section, listed.find((choice) => widthsLabel(choice) === event.target.value) ?? null))}
+    >
+      {listed.map((choice) => (
+        <option key={widthsLabel(choice)} value={widthsLabel(choice)}>
+          {widthsLabel(choice)}
+        </option>
+      ))}
+    </Select>
   )
 }

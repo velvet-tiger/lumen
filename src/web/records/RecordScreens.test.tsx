@@ -2732,7 +2732,7 @@ describe('external references (VEL-557)', () => {
 describe('a type’s layout (VEL-649)', () => {
   const arranged = {
     sections: [
-      { heading: 'Main', columns: [['body', 'links', 'attachments', 'history'], ['status', 'owner', 'field:colour', 'tags']] },
+      { heading: 'Main', columns: [['body', 'links', 'attachments', 'history'], ['status', 'owner', 'field:colour', 'tags']], widths: [2, 1] },
       { columns: [['reviewBy', 'classification', 'field:code', 'field:notes', 'field:due', 'field:urgent', 'field:aliases', 'field:links', 'updated']] },
     ],
   }
@@ -2742,6 +2742,30 @@ describe('a type’s layout (VEL-649)', () => {
     const api = widgetApi()
     api.on('GET', '/v1/record-types/test_widget', () => Response.json(withDefaultLayout(arrangedType)))
     return api
+  }
+
+  /**
+   * The grid of the section named "Main": its columns' shares go in a custom
+   * property, and the other section, with equal widths, keeps the fixed
+   * classes and no property.
+   */
+  function expectMainWidths(): void {
+    const main = screen.getByRole('region', { name: 'Main' })
+    const grid = main.querySelector(':scope > .grid')
+
+    if (!(grid instanceof HTMLElement)) {
+      throw new Error('expected the Main section to hold a grid')
+    }
+
+    expect(grid).toHaveClass('md:grid-cols-(--layout-columns)')
+    expect(grid.style.getPropertyValue('--layout-columns')).toBe('minmax(0, 2fr) minmax(0, 1fr)')
+
+    const others = [...document.querySelectorAll<HTMLElement>('section > .grid')].filter((other) => other !== grid)
+    expect(others.length).toBeGreaterThan(0)
+    for (const other of others) {
+      expect(other).not.toHaveClass('md:grid-cols-(--layout-columns)')
+      expect(other.style.getPropertyValue('--layout-columns')).toBe('')
+    }
   }
 
   /** True when `first` comes before `second` in the document. */
@@ -2770,6 +2794,7 @@ describe('a type’s layout (VEL-649)', () => {
     expect(within(second).getAllByRole('term').map((term) => term.textContent)).toEqual(['Review by', 'Classification', 'Code', 'Notes', 'Due', 'Urgent', 'Aliases', 'Links', 'Updated'])
     expect(comesBefore(body, screen.getByRole('region', { name: 'Links' }))).toBe(true)
     expect(comesBefore(screen.getByRole('region', { name: 'History' }), first)).toBe(true)
+    expectMainWidths()
   })
 
   it('keeps panel headings at level 2 in the default layout, which has no section headings', async () => {
@@ -2826,6 +2851,8 @@ describe('a type’s layout (VEL-649)', () => {
     ] as const) {
       expect(comesBefore(earlier, later)).toBe(true)
     }
+
+    expectMainWidths()
 
     await user.selectOptions(status, 'closed')
     await user.click(screen.getByRole('button', { name: 'Save' }))

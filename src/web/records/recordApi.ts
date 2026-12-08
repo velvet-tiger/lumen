@@ -17,10 +17,14 @@ import type { ApiResult } from '../api/request.ts'
 export const recordLayoutSchema = z.object({
   sections: z
     .array(
-      z.object({
-        heading: z.string().min(1).optional(),
-        columns: z.array(z.array(z.string().min(1)).readonly()).min(1).max(3).readonly(),
-      }),
+      z
+        .object({
+          heading: z.string().min(1).optional(),
+          columns: z.array(z.array(z.string().min(1)).readonly()).min(1).max(3).readonly(),
+          // Each column's share of the width, left to right. Absent for equal widths.
+          widths: z.array(z.number().int().min(1).max(4)).readonly().optional(),
+        })
+        .refine((section) => section.widths === undefined || section.widths.length === section.columns.length, { message: 'one width per column' }),
     )
     .min(1)
     .readonly(),

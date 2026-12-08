@@ -36,15 +36,27 @@ describe('the Arrange editor (VEL-649)', () => {
     expect(screen.getByRole('button', { name: 'Move Status' })).not.toHaveAttribute('aria-roledescription')
     expect(screen.getByText('Body (not shown on this screen)')).toBeInTheDocument()
 
+    expect(screen.queryByRole('combobox', { name: 'Widths in section 1' })).toBeNull()
     await user.selectOptions(screen.getByRole('combobox', { name: 'Columns in section 1' }), '2')
+    await user.selectOptions(screen.getByRole('combobox', { name: 'Widths in section 1' }), '2:1')
+    expect(screen.getByRole('combobox', { name: 'Widths in section 1' })).toHaveValue('2:1')
     await user.click(screen.getByRole('button', { name: 'Add section' }))
     await user.type(screen.getByRole('textbox', { name: 'Heading of section 2' }), 'More')
 
     expect(screen.getByText('Draft layout')).toBeInTheDocument()
     expect(JSON.parse(window.localStorage.getItem('lumen.layoutDraft.test_widget') ?? 'null')).toEqual({
       items: ['status', 'field:colour', 'body'],
-      layout: { sections: [{ columns: [['status', 'field:colour', 'body'], []] }, { heading: 'More', columns: [[]] }] },
+      layout: { sections: [{ columns: [['status', 'field:colour', 'body'], []], widths: [2, 1] }, { heading: 'More', columns: [[]] }] },
     })
+  })
+
+  it('loads a draft saved before widths existed, with equal columns', () => {
+    window.localStorage.setItem('lumen.layoutDraft.test_widget', JSON.stringify({ items: ['status', 'field:colour', 'body'], layout: { sections: [{ columns: [['status'], ['field:colour', 'body']] }] } }))
+    renderArranger()
+
+    expect(screen.getByText('Draft layout')).toBeInTheDocument()
+    expect(screen.getByText('item status')).toBeInTheDocument()
+    expect(document.querySelector('section > .grid')).toHaveClass('md:grid-cols-2')
   })
 
   it('keeps a stored draft whole, exports it, and resets it', async () => {
