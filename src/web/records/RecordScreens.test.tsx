@@ -1533,7 +1533,7 @@ describe('the people directory', () => {
 
     const panel = within(await screen.findByRole('region', { name: 'Attachments' }))
     expect(await panel.findByText('This kind of record takes no files.')).toBeInTheDocument()
-    expect(screen.queryByRole('form', { name: 'Attach a file' })).toBeNull()
+    expect(screen.queryByRole('button', { name: 'Attach a file' })).toBeNull()
   })
 
   it('shows a Person with their tags, manager, account and what they own', async () => {
@@ -1956,7 +1956,8 @@ describe('attachments (VEL-530)', () => {
     const link = await panel.findByRole('link', { name: 'Contract.pdf' })
     expect(link).toHaveAttribute('href', `${ATTACHMENTS}/att-1`)
     expect(panel.getByText(/1\.5 KiB · added by Editor Person on/u)).toBeInTheDocument()
-    expect(panel.getByText('Files up to 25 MiB. Anyone who can see this record can download them.')).toBeInTheDocument()
+    // The upload and its limit are behind this button, in a dialog.
+    expect(panel.getByRole('button', { name: 'Attach a file' })).toBeInTheDocument()
 
     const body = within(screen.getByRole('region', { name: 'Body' }))
     const image = body.getByRole('img', { name: 'diagram' })
@@ -1977,11 +1978,17 @@ describe('attachments (VEL-530)', () => {
     })
     const { user } = renderApp(fakeSessionSource({ session }), '/w/alpha/projects/w-1')
 
-    const form = within(await screen.findByRole('form', { name: 'Attach a file' }))
+    const panel = within(await screen.findByRole('region', { name: 'Attachments' }))
+    expect(screen.queryByRole('form', { name: 'Attach a file' })).toBeNull()
+    await user.click(await panel.findByRole('button', { name: 'Attach a file' }))
+    const dialog = within(await screen.findByRole('dialog', { name: 'Attach a file' }))
+    expect(dialog.getByText('Files up to 25 MiB. Anyone who can see this record can download them.')).toBeInTheDocument()
+    const form = within(dialog.getByRole('form', { name: 'Attach a file' }))
     await user.upload(form.getByLabelText('File'), new File(['%PDF-1.7 bytes'], 'Contract.pdf', { type: 'application/pdf' }))
     await user.click(form.getByRole('button', { name: 'Attach' }))
 
     expect(await screen.findByText('Attached Contract.pdf.')).toBeInTheDocument()
+    expect(screen.queryByRole('dialog', { name: 'Attach a file' })).toBeNull()
     const body = api.sent('POST', ATTACHMENTS)[0]?.body
 
     if (!(body instanceof FormData)) {
@@ -2005,15 +2012,28 @@ describe('attachments (VEL-530)', () => {
     api.on('POST', ATTACHMENTS, () => refusal(409, 'archived'))
     const { user } = renderApp(fakeSessionSource({ session }), '/w/alpha/projects/w-1')
 
-    const form = within(await screen.findByRole('form', { name: 'Attach a file' }))
+    const panel = within(await screen.findByRole('region', { name: 'Attachments' }))
+    await user.click(await panel.findByRole('button', { name: 'Attach a file' }))
+    const dialog = within(await screen.findByRole('dialog', { name: 'Attach a file' }))
+    const form = within(dialog.getByRole('form', { name: 'Attach a file' }))
     await user.upload(form.getByLabelText('File'), new File(['more than ten bytes'], 'big.pdf', { type: 'application/pdf' }))
     await user.click(form.getByRole('button', { name: 'Attach' }))
-    expect(await screen.findByText('That file is larger than Lumen accepts. Attach a file of at most 10 bytes.')).toBeInTheDocument()
+    expect(await dialog.findByText('That file is larger than Lumen accepts. Attach a file of at most 10 bytes.')).toBeInTheDocument()
     expect(api.sent('POST', ATTACHMENTS)).toHaveLength(0)
 
     await user.upload(form.getByLabelText('File'), new File(['small'], 'small.pdf', { type: 'application/pdf' }))
     await user.click(form.getByRole('button', { name: 'Attach' }))
-    expect(await screen.findByText('This record is archived. Restore it before adding or removing files.')).toBeInTheDocument()
+    // A refusal stays in the dialog, so another file can be picked.
+    expect(await dialog.findByText('This record is archived. Restore it before adding or removing files.')).toBeInTheDocument()
+    expect(screen.getByRole('dialog', { name: 'Attach a file' })).toBeInTheDocument()
+
+    // Closing the dialog forgets the refusal and the chosen file.
+    await user.click(dialog.getByRole('button', { name: 'Cancel' }))
+    expect(screen.queryByRole('dialog', { name: 'Attach a file' })).toBeNull()
+    await user.click(panel.getByRole('button', { name: 'Attach a file' }))
+    const reopened = within(await screen.findByRole('dialog', { name: 'Attach a file' }))
+    expect(reopened.queryByRole('alert')).toBeNull()
+    expect(reopened.getByRole('button', { name: 'Attach' })).toBeDisabled()
   })
 
   it('removes a file after confirming', async () => {
@@ -2044,7 +2064,7 @@ describe('attachments (VEL-530)', () => {
     const panel = within(await screen.findByRole('region', { name: 'Attachments' }))
     expect(await panel.findByRole('link', { name: 'Contract.pdf' })).toBeInTheDocument()
     expect(panel.queryByRole('button', { name: /Remove/u })).toBeNull()
-    expect(screen.queryByRole('form', { name: 'Attach a file' })).toBeNull()
+    expect(screen.queryByRole('button', { name: 'Attach a file' })).toBeNull()
   })
 
   it('offers no controls on an archived record', async () => {
@@ -2056,7 +2076,7 @@ describe('attachments (VEL-530)', () => {
     const panel = within(await screen.findByRole('region', { name: 'Attachments' }))
     expect(await panel.findByRole('link', { name: 'Contract.pdf' })).toBeInTheDocument()
     expect(panel.queryByRole('button', { name: /Remove/u })).toBeNull()
-    expect(screen.queryByRole('form', { name: 'Attach a file' })).toBeNull()
+    expect(screen.queryByRole('button', { name: 'Attach a file' })).toBeNull()
   })
 
   it('uploads an image pasted into a saved record’s body, and puts its markdown where the cursor was', async () => {
@@ -2141,6 +2161,8 @@ describe('attachments (VEL-530)', () => {
     api.on('POST', ATTACHMENTS, () => Response.json({ error: 'uploads_busy' }, { status: 429, headers: { 'retry-after': '5' } }))
     const { user } = renderApp(fakeSessionSource({ session }), '/w/alpha/projects/w-1')
 
+    const panel = within(await screen.findByRole('region', { name: 'Attachments' }))
+    await user.click(await panel.findByRole('button', { name: 'Attach a file' }))
     const form = within(await screen.findByRole('form', { name: 'Attach a file' }))
     await user.upload(form.getByLabelText('File'), new File(['small'], 'small.pdf', { type: 'application/pdf' }))
     await user.click(form.getByRole('button', { name: 'Attach' }))
