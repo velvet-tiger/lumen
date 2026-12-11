@@ -5,18 +5,18 @@
   ],
   "custom_agents": [],
   "custom_commands": [],
-  "custom_skills": [],
   "description": "",
   "file_rules": {
     "_project": [
       "automatic-service",
-      "automatic-code",
-      "automatic-prose",
       "local-git-rules",
       "local-rules",
-      "process-copy",
-      "general-copy",
-      "automatic-choosing-subagents"
+      "automatic-choosing-subagents",
+      "compact-process",
+      "compact-code",
+      "compact-general",
+      "compact-prose",
+      "thinking-effort"
     ]
   },
   "id": "1df6a9bd-008c-4812-b22b-cc642c7fc545",
@@ -44,7 +44,8 @@
     "better-motion",
     "better-typography",
     "better-ui",
-    "better-writing"
+    "better-writing",
+    "upgrade-dependencies"
   ],
   "tools": [
     "dev-servers"

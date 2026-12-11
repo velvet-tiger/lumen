@@ -22,6 +22,7 @@ coverage/
 /.claude/
 /.cursor/
 /.mcp.json
+/.worktreeinclude
 /AGENTS.md
 /CLAUDE.local.md
 /CLAUDE.md
