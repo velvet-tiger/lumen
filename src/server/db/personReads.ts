@@ -1,7 +1,7 @@
 import { and, asc, eq, isNull, ne, sql } from 'drizzle-orm'
 
 import type { DatabaseExecutor } from './connection.ts'
-import { record, user, workspace } from './schema/index.ts'
+import { record, user, workspace, workspaceMember } from './schema/index.ts'
 import { withinScope } from './workspaceScope.ts'
 import type { WorkspaceScope } from './workspaceScope.ts'
 import { ACTIVE_PERSON_STATUS } from '../records/personType.ts'
@@ -154,9 +154,19 @@ export async function listOwnerCandidates(db: DatabaseExecutor, scope: Workspace
     .limit(limit)
 }
 
-/** Whether a platform account signs in with this address. The address is in lower case, as Better Auth stores it. */
-export async function hasAccountWithEmail(db: DatabaseExecutor, email: string): Promise<boolean> {
-  const rows = await db.select({ id: user.id }).from(user).where(eq(user.email, email)).limit(1)
+/**
+ * Whether a platform account that signs in with this address is a member of
+ * this workspace. The address is in lower case, as Better Auth stores it.
+ * Only members count, so a workspace editor cannot write a Person with any
+ * address and learn whether Lumen has an account for it (ADR-0031).
+ */
+export async function hasMemberAccountWithEmail(db: DatabaseExecutor, workspaceId: string, email: string): Promise<boolean> {
+  const rows = await db
+    .select({ id: user.id })
+    .from(user)
+    .innerJoin(workspaceMember, eq(workspaceMember.userId, user.id))
+    .where(and(eq(user.email, email), eq(workspaceMember.workspaceId, workspaceId)))
+    .limit(1)
 
   return rows.length > 0
 }

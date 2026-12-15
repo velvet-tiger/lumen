@@ -37,7 +37,7 @@ import { insertRevision } from '../db/revisionWrites.ts'
 import { externalRefsForRevision, listExternalRefsOnRecords } from '../db/externalRefReads.ts'
 import {
   findPersonIdByEmail,
-  hasAccountWithEmail,
+  hasMemberAccountWithEmail,
   listOwnedRecords,
   listOwnerCandidates as listOwnerCandidateRows,
   listWorkspacePersonLinks,
@@ -422,12 +422,13 @@ export interface OwnedRecordView {
   readonly reviewBy: string | null
 }
 
-/** A Person's page: the Person, the current records they own in every workspace the viewer reaches, and whether a platform account signs in with their address. */
+/** A Person's page: the Person, the current records they own in every workspace the viewer reaches, and whether a member of their workspace signs in with their address. */
 export interface PersonPage {
   readonly person: RecordView
   readonly owned: readonly OwnedRecordView[]
   /** True when more records are owned than `owned` holds. */
   readonly ownedTruncated: boolean
+  /** True only when an account with the Person's work email is a member of the Person's workspace (ADR-0031). */
   readonly hasAccount: boolean
 }
 
@@ -1808,7 +1809,7 @@ async function getPerson(dependencies: RecordServiceDependencies, caller: Record
   const person = await toViewOf(db, registry, scope, row)
   const owned = await listOwnedRecords(db, scope, person.id, OWNED_RECORDS_MAX + 1)
   const email = stringValue(person.fields.email)
-  const hasAccount = email !== null && (await hasAccountWithEmail(db, email))
+  const hasAccount = email !== null && (await hasMemberAccountWithEmail(db, person.workspaceId, email))
 
   return ok({
     person,

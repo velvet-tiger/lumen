@@ -509,7 +509,7 @@ L1 and L2 can overlap: an early read-only MCP server helps seed content.
 | 36 | A record list **filters by one tag at a time**, in the UI and the API (VEL-529, §5.2) |
 | 37 | **Tag renames have no `If-Match`.** The record envelope keeps `If-Match` (VEL-529, §5.2) |
 | 38 | **Tags are part of the record envelope** and change through record create and update, so revision, `If-Match` and `record.updated` apply (VEL-529, §5.2, ADR-0009) |
-| 39 | A **Person's free-text `capabilities` field is replaced by envelope tags** from the Company list. Supersedes decision 25 (VEL-529, §5.2, §5.3) |
+| 39 | A **Person's free-text `capabilities` field is replaced by envelope tags** from ~~the Company list~~ their own workspace's list (the Company part superseded by 176). Supersedes decision 25 (VEL-529, §5.2, §5.3) |
 | 40 | **Audit entries for tags hold ids only**, no names, as record entries omit titles (VEL-529, §5.2, §5.6) |
 | 41 | A record has **at most 20 tags** (VEL-529, §5.2) |
 | 42 | A Vendor's **renewal date is required** on every vendor, an evaluated one included: it is then the date a decision is due. The term is in whole months and the notice period in whole days (VEL-534, §5.3) |
@@ -630,7 +630,7 @@ L1 and L2 can overlap: an early read-only MCP server helps seed content.
 | 157 | **The panel shows the status as a neutral badge after the reference's name.** Label only, with no special tone for a closed stage (VEL-560) |
 | 158 | **A Person matches a Kelpie member live, by work email, and no link is stored.** Lumen reads the Kelpie workspace's members list, holds it for 60 seconds in memory, and compares emails after trimming and lower-casing. There is no table, field or revision for a match (VEL-561, the ADR-0027 pattern) |
 | 159 | **An email two or more Kelpie members share is not matched.** Lumen cannot tell which member is the Person. The Person page says so, and the owner's list shows the shared email and its members (VEL-561) |
-| 160 | **A Person's matches show only for connections in workspaces the caller reaches.** A connection in another workspace is left out of the Person page entirely (VEL-561) |
+| 160 | ~~**A Person's matches show only for connections in workspaces the caller reaches.** A connection in another workspace is left out of the Person page entirely (VEL-561)~~ Superseded by 179: a Person matches their own workspace's connection only |
 | 161 | **The unmatched list is for a workspace's owners, and names Persons by name only.** Their emails are not shown, as on the owner-candidate list. Kelpie members are shown with name, email and role (VEL-561) |
 | 162 | **There is no override field for a Person whose Kelpie address differs from their work email.** Owner decision, 2026-12-06. Such a Person shows as unmatched (VEL-561) |
 | 163 | **The link from a Person to what they own in Kelpie waits on Kelpie.** Kelpie has no `owner_id` filter on its deals, opportunities or partnerships lists, and no page for a member's items. Owner decision, 2026-12-06 (VEL-561) |
@@ -650,3 +650,19 @@ L1 and L2 can overlap: an early read-only MCP server helps seed content.
 | 177 | **A record's owner is a current Person in the same workspace.** Every Person field, such as a manager, a Vendor's reviewer or a System's access grantor, follows the same rule. Owner candidates are read per workspace at `GET /v1/workspaces/:slug/owner-candidates` (VEL-711, §5.3, ADR-0031, decided 2026-12-15) |
 | 178 | **No exception for Person names.** A Person the reader cannot reach shows at a link's end as a plain restricted record, and owner names and revision owners name only Persons the reader can read. Supersedes decisions 22 and 31 (VEL-711, §5.4, ADR-0031, decided 2026-12-15) |
 | 179 | **Work email is unique within a workspace**, by service check and by a unique index on the workspace and the lower-case email. Supersedes the uniqueness part of decision 23. A Person matches Kelpie members of their own workspace's connection only (VEL-711, §5.3, ADR-0031, decided 2026-12-15) |
+
+### To decide
+
+| # | Decision | Proposal |
+|---|---|---|
+| D2 | Auth library | Better Auth (user's suggestion). Pin the version at the start of L0 and check its Google, organization, API key and MCP/OAuth plugins work together |
+| D4 | Hosting region | Open. Render Singapore, Fly.io Sydney, or another Australian host (§10) |
+| D5 | Which agent writes need human approval | Policies and People (§9.1) |
+
+## 13. Open questions
+
+| # | Question |
+|---|---|
+| Q11 | Which Kelpie Cloud workspace or workspaces hold Nextrad's and Literad's external relationships, and does each Lumen workspace connect to its own? |
+
+Q1 to Q10, Q12 and Q13 were answered on 2026-11-28. They became these decided items: Q1 → 2 and 11, Q2 → 3, Q3 → 4, Q4 → 5, Q5 → 6, Q6 → 7, Q7 → 8, Q8 → 9, Q9 → 10, Q10 → 12, Q12 → 13, Q13 → 14. D1 became decision 1, D6 became decision 15 and D3 became decision 21. Q11 is to be confirmed.

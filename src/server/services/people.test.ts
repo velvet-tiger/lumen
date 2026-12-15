@@ -290,6 +290,20 @@ describe('a Person page', () => {
     expect(okValue(await records.getPerson(home.editor, nobody.id)).hasAccount).toBe(false)
   })
 
+  it('says an account uses the work email only when that account is a member of the Person\'s workspace (ADR-0031)', async () => {
+    const records = service()
+    const d = await team('people-page-probe')
+    // An account Lumen has, which is not a member of this workspace.
+    const stranger = await recordCaller(database.db, 'people-page-probe-stranger')
+    const probe = okValue(await records.create(d.editor, d.workspace.slug, personInput('probe', { email: stranger.actor.account.email })))
+
+    expect(okValue(await records.getPerson(d.editor, probe.id)).hasAccount).toBe(false)
+
+    // Once they join the workspace, the page says so.
+    await addMembership(database.db, d.workspace.id, stranger.actor.account.id, 'viewer')
+    expect(okValue(await records.getPerson(d.editor, probe.id)).hasAccount).toBe(true)
+  })
+
   it('lists at most the cap, and says the list is cut short', async () => {
     const records = service()
     const d = await team('people-cap')

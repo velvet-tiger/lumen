@@ -469,6 +469,26 @@ describe('owner names (VEL-544)', () => {
   })
 })
 
+describe('a revision\'s owner name (ADR-0031)', () => {
+  it('names a current Person the caller can read, and neither an owner outside their scope nor an archived one', async () => {
+    const t = await team('revision-owner')
+    const other = await team('revision-owner-other')
+    const records = service()
+    const note = okValue(await records.create(t.editor, t.workspace.slug, testNote(t)))
+    expect(okValue(await records.getRevision(t.viewer, t.workspace.slug, note.id, 1)).owner).toEqual({ id: t.person.id, name: 'Alex Example' })
+
+    // A record left from before ADR-0031, owned by a Person in another workspace. The service now refuses such a write.
+    await database.db.update(record).set({ ownerId: other.person.id }).where(eq(record.id, note.id))
+    okValue(await records.update(t.editor, t.workspace.slug, note.id, { expectedRevision: 1, changes: { title: 'Backup policy, again' } }))
+    expect(okValue(await records.getRevision(t.viewer, t.workspace.slug, note.id, 2)).owner).toEqual({ id: other.person.id, name: null })
+
+    // An archived owner the caller can read is not named either.
+    const second = okValue(await records.create(t.editor, t.workspace.slug, testNote(t, { slug: 'second' })))
+    okValue(await records.archive(t.owner, t.workspace.slug, t.person.id, { expectedRevision: t.person.revision }))
+    expect(okValue(await records.getRevision(t.viewer, t.workspace.slug, second.id, 1)).owner).toEqual({ id: t.person.id, name: null })
+  })
+})
+
 describe('record ids Postgres cannot store (VEL-544)', () => {
   it('answers not_found for an id holding a NUL, on every call that takes a record id, without asking Postgres', async () => {
     const t = await team('nul-ids')

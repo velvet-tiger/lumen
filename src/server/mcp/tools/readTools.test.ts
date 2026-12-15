@@ -25,6 +25,8 @@ import type { WorkspaceRole } from '../../workspaceRole.ts'
 import { MCP_PATH } from '../mcpRoutes.ts'
 import { createMemoryObjectStore } from '../../storage/memoryObjectStore.ts'
 import { UNKNOWN_WORKSPACE_MESSAGE } from '../workspaceArgument.ts'
+import { refusalText } from './recordAnswers.ts'
+import { serverInstance } from '../../../instance/server/settings.ts'
 
 /**
  * The MCP read tools over HTTP against real Postgres, with the production
@@ -345,6 +347,21 @@ describe('the read tools describe themselves from the registry (VEL-544)', () =>
 
     const unknown = toolErrorSchema.parse(await rpc(w.app, w.viewerKey, toolCall('type_describe', { type: 'spaceship' })))
     expect(unknown.isError).toBe(true)
+  })
+
+  it('names no seeded workspace in tool descriptions, Person field help or the owner refusals (ADR-0031)', async () => {
+    const w = await world('mcpread-no-workspace-names')
+    const texts = [
+      JSON.stringify(await rpc(w.app, w.viewerKey, JSON.stringify({ jsonrpc: '2.0', id: nextId++, method: 'tools/list', params: {} }))),
+      ...(await Promise.all(['person', 'vendor', 'system'].map(async (type) => JSON.stringify(await answer(w.app, w.viewerKey, 'type_describe', { type }))))),
+      ...(['invalid_owner', 'owner_required', 'manager_invalid', 'email_taken'] as const).map((refusal) => refusalText(refusal, [])),
+    ]
+
+    for (const seed of serverInstance.seedWorkspaces) {
+      for (const text of texts) {
+        expect(text, seed.name).not.toContain(seed.name)
+      }
+    }
   })
 
   it('lists the contracting entities, archived ones marked, as compact JSON with no workspace argument (ADR-0025)', async () => {

@@ -213,7 +213,7 @@ describe('statuses a type hides from its list', () => {
 })
 
 describe('a Person field on another type', () => {
-  it('must name a current Person in the person directory, on create and on a change', async () => {
+  it('must name a current Person in the same workspace, on create and on a change', async () => {
     const t = await team('person-field')
     const records = testRecordService(database.db)
 
@@ -228,6 +228,11 @@ describe('a Person field on another type', () => {
     const changed = await records.update(t.editor, t.workspace.slug, created.id, { expectedRevision: created.revision, changes: { fields: { host: 'someone-else' } } })
 
     expect(changed).toMatchObject({ kind: 'refused', refusal: 'invalid_fields', issues: [{ path: 'fields.host' }] })
+
+    // A current Person in another workspace is refused too (ADR-0031).
+    const other = await team('person-field-other')
+    const elsewhere = await records.create(t.editor, t.workspace.slug, event('Offsite', { host: other.person.id }))
+    expect(elsewhere).toMatchObject({ kind: 'refused', refusal: 'invalid_fields', issues: [{ path: 'fields.host', message: 'Choose a current Person in this workspace' }] })
   })
 
   it('keeps a Person the record already names after they are archived, so other changes still save', async () => {

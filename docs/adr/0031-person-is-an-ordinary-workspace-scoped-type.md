@@ -36,6 +36,7 @@ The owner found this wrong. A workspace is the data boundary (plan §3). A rule 
 - **`GET /v1/people/:id` finds the Person in any workspace the caller reaches**, under normal scope. Its owned records are those the caller can read.
 - **The People section is an ordinary records section.** Sections no longer carry `homeWorkspace`, and the web's "records elsewhere" page is removed.
 - **A Person matches Kelpie members of their own workspace's connection only.** A workspace owner's unmatched list covers that workspace's Persons.
+- **A Person's page does not reveal who else has an account or a Kelpie user.** Any editor can now write a Person with any address, so the page could be used to test addresses. Two rules close that. `hasAccount` is true only when an account with the Person's work email is a member of the Person's workspace. A Person's Kelpie match is given only to owners of the Person's workspace, who may read the whole members list anyway; anyone else gets no matches. These two rules were added in the VEL-711 review, to confirm with the owner.
 - **The instance contract has no person directory.** `personDirectorySlug` is removed from the server settings. An adopter that still sets it fails start-up with an unknown key.
 
 ## Consequences
@@ -48,6 +49,7 @@ The owner found this wrong. A workspace is the data boundary (plan §3). A rule 
 
 ### Negative
 
+- Editors and viewers no longer see a Person's Kelpie match, and the account line speaks only of members of the Person's workspace.
 - One human may be a Person in several workspaces, with the same email in each. Nothing links those records. A change to one does not reach the others.
 - A record can only be owned by someone with a Person record in its own workspace. Shared owners need a Person in each workspace.
 - Existing data is not moved. In this instance, every Person is in Company, so a record in Nextrad or Literad owned by a Company Person keeps that owner, but any change to its owner must name a Person in its own workspace. Editing other fields does not check the owner again.

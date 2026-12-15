@@ -7,7 +7,7 @@ import type { Database } from '../db/connection.ts'
 import { listActivePersonsForMatching } from '../db/personReads.ts'
 import { kelpieConnection, record, workspace } from '../db/schema/index.ts'
 import { findReachableWorkspace, loadWorkspaceScope, withinScope } from '../db/workspaceScope.ts'
-import type { WorkspaceScope } from '../db/workspaceScope.ts'
+import type { ScopedWorkspace, WorkspaceScope } from '../db/workspaceScope.ts'
 import { cleanName } from '../externalRefs/kelpieProvider.ts'
 import { EXTERNAL_REF_DISPLAY_NAME_MAX_CHARACTERS, truncateText } from '../externalRefs/provider.ts'
 import { KELPIE_FAILURE_MESSAGES } from '../kelpie/kelpieClient.ts'
@@ -36,7 +36,10 @@ import { isStorableId } from '../records/textRules.ts'
  * A Person's matches follow the Person page's access: the usual scope of the
  * Person's own workspace. A Person matches members of their own workspace's
  * Kelpie connection only (ADR-0031). A connection in another workspace is
- * never read for them.
+ * never read for them. The match is shown only to owners of the Person's
+ * workspace, who may read the whole members list anyway. Any other reader
+ * gets no matches, so an editor cannot write a Person with a guessed address
+ * and learn who is in Kelpie.
  *
  * The unmatched list is for a workspace's owners. It covers that workspace's
  * current Persons, named by id and name only, as the owner-candidate list
@@ -96,7 +99,7 @@ export type UnmatchedMembersView =
     }
 
 export interface KelpieMemberService {
-  /** The Person's match in their own workspace's Kelpie connection, if it has one. Refuses as the Person page does. */
+  /** The Person's match in their own workspace's Kelpie connection, if it has one, for an owner of that workspace; empty for anyone else. Refuses as the Person page does. */
   readonly matchesForPerson: (caller: Caller, personId: string) => Promise<KelpieMemberOutcome<readonly PersonKelpieMatch[]>>
   /** The current Persons and Kelpie members with no match, for an owner of the workspace. */
   readonly unmatched: (caller: Caller, workspaceSlug: string) => Promise<KelpieMemberOutcome<UnmatchedMembersView>>
@@ -169,6 +172,11 @@ interface ConnectionRow {
   readonly kelpieWorkspaceName: string | null
 }
 
+/** The workspace with this id in the scope, or null. */
+function findReachableWorkspaceById(scope: WorkspaceScope, workspaceId: string): ScopedWorkspace | null {
+  return scope.workspaces.find((candidate) => candidate.id === workspaceId) ?? null
+}
+
 function ok<Value>(value: Value): { readonly kind: 'ok'; readonly value: Value } {
   return { kind: 'ok', value }
 }
@@ -201,6 +209,11 @@ async function matchesForPerson(dependencies: KelpieMemberServiceDependencies, c
 
   // The Person type requires an email, stored in lower case. A row without one simply matches no one.
   const email = person.email
+  // Owners only, as for the unmatched list: a match tells whether an address is a Kelpie member.
+  if (findReachableWorkspaceById(scope, person.workspaceId)?.role !== 'owner') {
+    return ok([])
+  }
+
   // The Person's own workspace only: it is in the scope, since the Person was read through it.
   const connections = await connectionRows(dependencies.db, scope, person.workspaceId)
 

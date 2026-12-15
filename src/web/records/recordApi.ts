@@ -160,11 +160,11 @@ const personPageSchema = z.object({
   kelpie: z.array(personKelpieMatchSchema).readonly(),
 })
 
-/** A Person's match in one Kelpie connection the reader reaches. */
+/** A Person's match in their own workspace's Kelpie connection, given to that workspace's owners only (ADR-0031). */
 export type PersonKelpieMatch = Readonly<z.infer<typeof personKelpieMatchSchema>>
 
 export type OwnedRecord = Readonly<z.infer<typeof ownedRecordSchema>>
-/** A Person, what they own in the workspaces the person reaches, whether an account signs in with their address, and their Kelpie matches. */
+/** A Person, what they own in the workspaces the person reaches, whether a member of their workspace signs in with their address, and their Kelpie match. */
 export type PersonPage = Readonly<z.infer<typeof personPageSchema>>
 
 /** One problem the server found with a field, such as `fields.summary`. */

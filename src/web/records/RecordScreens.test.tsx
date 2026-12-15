@@ -1549,7 +1549,7 @@ describe('the people directory', () => {
     const owns = within(await screen.findByRole('region', { name: 'Owns' }))
     expect(await owns.findByRole('link', { name: 'First project' })).toHaveAttribute('href', '/w/alpha/projects/w-1')
     expect(owns.getByText('Test widget in Alpha')).toBeInTheDocument()
-    expect(owns.getByText('A Lumen account uses this work email.')).toBeInTheDocument()
+    expect(owns.getByText('A member of this workspace signs in with this work email.')).toBeInTheDocument()
 
     // VEL-561: the Kelpie user in each connection, and a connection Lumen cannot read says why.
     const kelpie = within(owns.getByRole('list', { name: 'Kelpie users' }))

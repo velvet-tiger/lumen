@@ -171,6 +171,20 @@ describe("a Person's Kelpie matches", () => {
     expect(memberCalls(fake)).toBe(1)
   })
 
+  it("gives an editor or viewer of the Person's workspace no match, and calls Kelpie for none (ADR-0031)", async () => {
+    const s = await setup('kelpie-owner-only')
+    const alex = await createPerson(s, 'kelpie-owner-only-alex')
+    const editor = await member(s.workspace.id, 'kelpie-owner-only-editor', 'editor')
+    const viewer = await member(s.workspace.id, 'kelpie-owner-only-viewer', 'viewer')
+    const { service, fake } = serviceWith({ members: [{ id: 'mem_1', name: 'Alex', email: alex.email, role: 'member' }] })
+
+    expect(okValue(await service.matchesForPerson(editor, alex.id))).toEqual([])
+    expect(okValue(await service.matchesForPerson(viewer, alex.id))).toEqual([])
+    expect(memberCalls(fake)).toBe(0)
+    // The owner, who may read the whole members list, gets the match.
+    expect(entryFor(okValue(await service.matchesForPerson(s.owner, alex.id)), s.workspace.slug)?.match).toEqual({ kind: 'matched', member: { name: 'Alex', role: 'member' } })
+  })
+
   it("refuses as not_found for a caller outside the Person's workspace, and for an id that is not a Person", async () => {
     const s = await setup('kelpie-not-found')
     const alex = await createPerson(s, 'kelpie-not-found-alex')
