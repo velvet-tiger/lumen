@@ -202,7 +202,7 @@ function RevisionItem({
   const label = `Revision ${revision.revision}`
 
   return (
-    <li aria-label={label} className="flex flex-col gap-1 p-3 text-sm">
+    <li aria-label={label} className="flex flex-col gap-1 px-3 py-2 text-sm">
       <div className="flex flex-wrap items-center justify-between gap-2">
         <div className="flex flex-wrap items-baseline gap-x-3 gap-y-1">
           <span className="font-semibold text-ink">
@@ -340,7 +340,7 @@ function LinkChangeItem({ change }: { readonly change: LinkChange }) {
   const { provenance } = change
 
   return (
-    <li className="flex flex-col gap-1 p-3 text-sm">
+    <li className="flex flex-col gap-1 px-3 py-2 text-sm">
       <div className="flex flex-wrap items-baseline gap-x-3 gap-y-1">
         <span className="font-semibold text-ink">{linkChangeActionLabel(change.action)}</span>
         <span className="text-ink">{change.label}</span>

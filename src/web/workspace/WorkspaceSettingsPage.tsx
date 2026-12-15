@@ -48,7 +48,7 @@ export function WorkspaceSettingsPage({ workspace }: { readonly workspace: Works
   const [notice, setNotice] = useState<NoticeValue | null>(null)
 
   return (
-    <div className="mx-auto flex max-w-4xl flex-col gap-8">
+    <div className="mx-auto flex max-w-4xl flex-col gap-6">
       <div>
         {/* Focusable from script only: the shell moves focus here after navigation. */}
         <h1 tabIndex={-1} className="text-2xl font-medium text-ink outline-none">

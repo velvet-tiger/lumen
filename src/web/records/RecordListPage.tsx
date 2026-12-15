@@ -362,7 +362,7 @@ function ListControls({ type, candidates, tags, preferences, onChange, onSave, o
     <form
       id={panelId}
       aria-label="Filter and sort"
-      className="flex flex-col gap-3 rounded-lg border border-border bg-surface p-4"
+      className="flex flex-col gap-3 rounded-lg border border-border bg-surface p-3"
       onSubmit={(event) => event.preventDefault()}
     >
       <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">

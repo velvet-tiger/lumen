@@ -111,7 +111,7 @@ function ContactsReadout({ value, providerName }: { readonly value: ExternalCont
 
 function ContactRow({ contact, providerName }: { readonly contact: ExternalContact; readonly providerName: string }) {
   return (
-    <li className="flex flex-col gap-0.5 p-3 text-sm">
+    <li className="flex flex-col gap-0.5 px-3 py-2 text-sm">
       <span className="font-medium text-ink">{contact.name}</span>
       {contact.titles.length === 0 ? null : <span className="text-ink-muted">{contact.titles.join(' · ')}</span>}
       {contact.email === null ? null : <span className="text-ink-muted">{contact.email}</span>}

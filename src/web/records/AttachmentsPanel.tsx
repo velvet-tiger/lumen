@@ -103,14 +103,14 @@ function AttachmentItems({
   readonly onRemove: (attachment: Attachment) => Promise<void>
 }) {
   if (list.attachments.length === 0) {
-    return <p className="rounded-lg border border-border bg-surface p-4 text-ink-muted">{empty}</p>
+    return <p className="text-ink-muted">{empty}</p>
   }
 
   return (
     <>
       <ul className="flex flex-col divide-y divide-border rounded-lg border border-border bg-surface">
         {list.attachments.map((attachment) => (
-          <li key={attachment.id} className="flex flex-wrap items-center justify-between gap-2 p-3 text-sm">
+          <li key={attachment.id} className="flex flex-wrap items-center justify-between gap-2 px-3 py-2 text-sm">
             <span className="flex flex-col gap-0.5">
               <a className="font-medium text-accent hover:underline" href={attachmentPath(workspaceSlug, attachment.recordId, attachment.id)}>
                 {attachment.fileName}
