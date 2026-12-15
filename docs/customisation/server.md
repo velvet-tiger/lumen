@@ -71,7 +71,8 @@ A type may declare where each item of its record page and its create and edit fo
 1. Open `src/instance/server/layouts.ts`. Add a `RecordLayout` for the type, or change one.
 2. Give it one or more sections. Each section has an optional `heading`, one to three `columns` of item ids, and optional `widths`, one share from 1 to 4 per column.
 3. Place every item the type has exactly once: `status`, `owner`, `tags`, `reviewBy`, `updated`, `body`, `links`, `attachments`, `history`, `classification` when the type has one, `externalRefs` when it declares an external reference, `ownedRecords` for the Person type, and `field:<key>` for each top-level field.
-4. Attach the layout to its type in `src/instance/server/recordTypes.ts`, as `layout`.
+4. Optionally set `formActions: 'column'` to put the form's "About this change" and its Save and Cancel buttons at the foot of the last column, beside the body. Left out, they sit under the whole layout.
+5. Attach the layout to its type in `src/instance/server/recordTypes.ts`, as `layout`.
 
 The registry refuses a layout that leaves out an item, places one twice or names one the type does not have, so the server will not start. When you add a field to a type that has a layout, place the field in the layout too.
 

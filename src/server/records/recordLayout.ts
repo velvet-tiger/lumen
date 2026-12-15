@@ -27,9 +27,21 @@ export interface RecordLayoutSection {
   readonly widths?: readonly number[]
 }
 
+/** Where the form's change notes and its Save and Cancel buttons go. */
+export type FormActionsPlacement = 'below' | 'column'
+
+/** The values `formActions` may take. */
+export const FORM_ACTIONS_PLACEMENTS: readonly FormActionsPlacement[] = ['below', 'column']
+
 /** Where each item of a record's page and form goes, top to bottom. */
 export interface RecordLayout {
   readonly sections: readonly RecordLayoutSection[]
+  /**
+   * The form only: `column` puts the change notes and the Save and Cancel
+   * buttons at the foot of the last section's last column, beside the body
+   * rather than under it. Left out, or `below`: under the whole layout.
+   */
+  readonly formActions?: FormActionsPlacement
 }
 
 /** The most columns one section may have. */
@@ -122,6 +134,10 @@ function sectionProblem(section: RecordLayoutSection, index: number): string | n
 export function layoutProblem(layout: RecordLayout, shape: RecordLayoutShape): string | null {
   if (layout.sections.length === 0) {
     return 'has no sections'
+  }
+
+  if (layout.formActions !== undefined && !FORM_ACTIONS_PLACEMENTS.includes(layout.formActions)) {
+    return `needs formActions of ${FORM_ACTIONS_PLACEMENTS.map((value) => `"${value}"`).join(' or ')}, or none`
   }
 
   for (const [index, section] of layout.sections.entries()) {

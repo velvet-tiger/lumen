@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest'
 
 import { defaultItems } from '../../web/testing/recordTypes.ts'
 import { defaultRecordLayout, fieldItemId, LAYOUT_HEADING_MAX_CHARACTERS, LAYOUT_WIDTH_SHARE_MAX, layoutItems, layoutProblem } from './recordLayout.ts'
-import type { RecordLayout, RecordLayoutShape } from './recordLayout.ts'
+import type { FormActionsPlacement, RecordLayout, RecordLayoutShape } from './recordLayout.ts'
 
 const plain: RecordLayoutShape = { hasClassification: false, hasExternalRefs: false, isPerson: false, fieldKeys: ['colour', 'due'] }
 const everything: RecordLayoutShape = { hasClassification: true, hasExternalRefs: true, isPerson: true, fieldKeys: ['email'] }
@@ -81,6 +81,17 @@ describe('checking a declared layout (VEL-649)', () => {
     for (const widths of [[], [1], [1, 1, 1], [0, 1], [5, 1], [1.5, 1], [-1, 2], [Number.NaN, 1]]) {
       expect(layoutProblem({ sections: [{ columns: [layoutItems(plain), []], widths }] }, plain), String(widths)).toMatch(/width/u)
     }
+  })
+
+  it('accepts the form actions under the layout or in its last column, and none', () => {
+    expect(layoutProblem({ ...arranged, formActions: 'below' }, plain)).toBeNull()
+    expect(layoutProblem({ ...arranged, formActions: 'column' }, plain)).toBeNull()
+    expect(defaultRecordLayout(plain)).not.toHaveProperty('formActions')
+  })
+
+  it('refuses any other placement of the form actions', () => {
+    // Only a layout built outside the type checker can hold another value.
+    expect(layoutProblem({ ...arranged, formActions: 'side' as FormActionsPlacement }, plain)).toMatch(/formActions/u)
   })
 
   it('refuses no sections, too few or too many columns, and a section with no items', () => {

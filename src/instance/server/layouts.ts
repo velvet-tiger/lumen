@@ -192,7 +192,7 @@ export const EVIDENCE_LAYOUT: RecordLayout = {
   ],
 }
 
-/** The body and its files on the left; the record's facts, what kind of page it is, whom it binds and its links on the right. */
+/** The body and its files on the left; the record's facts, what kind of page it is, whom it binds and its links on the right, with the form's change notes and buttons at their foot. */
 export const PAGE_LAYOUT: RecordLayout = {
   sections: [
     {
@@ -203,6 +203,8 @@ export const PAGE_LAYOUT: RecordLayout = {
       widths: [2, 1],
     },
   ],
+  // The change notes and Save sit under the page's details, beside the body.
+  formActions: 'column',
 }
 
 /** The body and how the system runs on the left; the record's facts and links on the right. */

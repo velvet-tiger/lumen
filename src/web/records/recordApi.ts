@@ -28,6 +28,8 @@ const recordLayoutSchema = z.object({
     )
     .min(1)
     .readonly(),
+  // Where the form's change notes and buttons go. Absent: under the layout.
+  formActions: z.enum(['below', 'column']).optional(),
 })
 
 export type RecordLayout = Readonly<z.infer<typeof recordLayoutSchema>>

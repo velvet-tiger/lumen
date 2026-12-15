@@ -529,6 +529,31 @@ function RecordForm({ workspace, section, type, candidates, tags, base: initialB
     )
   }
 
+  // The change notes, any kept work and the buttons: under the layout, or at the foot of its last column when the layout says so.
+  const actionsInColumn = type.described.type.layout.formActions === 'column'
+  const actions = (
+    <>
+      <ChangeNotes summary={form.summary} sources={form.sources} issues={issues} onChange={set} />
+
+      {kept === null ? null : <KeptWorkPanel kept={kept} />}
+
+      <div className="flex gap-3">
+        <Button type="submit" disabled={saving || blocked} aria-busy={saving}>
+          {saving ? 'Saving…' : 'Save'}
+        </Button>
+        <Button
+          type="button"
+          variant="ghost"
+          onClick={() =>
+            navigate(base === null ? `/w/${encodeURIComponent(workspace.slug)}/${encodeURIComponent(section.slug)}` : recordPath(workspace.slug, section.slug, base.id))
+          }
+        >
+          Cancel
+        </Button>
+      </div>
+    </>
+  )
+
   return (
     <form className="flex flex-col gap-5" onSubmit={(event) => void save(event)} noValidate>
       <Notice notice={notice} />
@@ -555,26 +580,10 @@ function RecordForm({ workspace, section, type, candidates, tags, base: initialB
         groupOf={(id) => (ENVELOPE_INPUTS.has(id) ? 'envelope' : null)}
         // Short envelope inputs sit two to a row in a one-column section, as they always have.
         renderGroup={(_group, drawn, columns) => <div className={columns === 1 ? 'grid gap-4 sm:grid-cols-2' : 'grid gap-4'}>{drawn}</div>}
+        columnEnd={actionsInColumn ? <div className="flex flex-col gap-5">{actions}</div> : null}
       />
 
-      <ChangeNotes summary={form.summary} sources={form.sources} issues={issues} onChange={set} />
-
-      {kept === null ? null : <KeptWorkPanel kept={kept} />}
-
-      <div className="flex gap-3">
-        <Button type="submit" disabled={saving || blocked} aria-busy={saving}>
-          {saving ? 'Saving…' : 'Save'}
-        </Button>
-        <Button
-          type="button"
-          variant="ghost"
-          onClick={() =>
-            navigate(base === null ? `/w/${encodeURIComponent(workspace.slug)}/${encodeURIComponent(section.slug)}` : recordPath(workspace.slug, section.slug, base.id))
-          }
-        >
-          Cancel
-        </Button>
-      </div>
+      {actionsInColumn ? null : actions}
 
       <ConflictDialog workspaceSlug={workspace.slug} type={type} candidates={candidates} newer={conflict} onLoad={loadNewer} onClose={() => setConflict(null)} />
     </form>

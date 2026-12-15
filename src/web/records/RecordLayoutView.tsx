@@ -25,6 +25,8 @@ interface LayoutViewProps {
    * each run can have its own name.
    */
   readonly renderGroup?: (group: string, drawn: readonly ReactNode[], columns: number, nth: number) => ReactNode
+  /** Drawn at the foot of the last section's last column, such as a form's buttons. */
+  readonly columnEnd?: ReactNode
 }
 
 /** A run of drawn items in one column: one item, or several of one group. */
@@ -102,7 +104,7 @@ function LayoutSection({ heading, children }: { readonly heading: string | undef
  * one, as a grid of its columns. Below the `md` breakpoint the columns stack
  * into one, in column order, so the reading order follows the layout.
  */
-export function RecordLayoutView({ layout, renderItem, groupOf = () => null, renderGroup }: LayoutViewProps) {
+export function RecordLayoutView({ layout, renderItem, groupOf = () => null, renderGroup, columnEnd }: LayoutViewProps) {
   // Counted in drawing order, top to bottom and left to right.
   const runsSoFar = new Map<string, number>()
   const nthOf = (group: string): number => {
@@ -128,6 +130,7 @@ export function RecordLayoutView({ layout, renderItem, groupOf = () => null, ren
                       {run.group === null || renderGroup === undefined ? run.drawn : renderGroup(run.group, run.drawn, section.columns.length, nthOf(run.group))}
                     </Fragment>
                   ))}
+                  {sectionIndex === layout.sections.length - 1 && columnIndex === section.columns.length - 1 ? columnEnd : null}
                 </div>
               ))}
             </div>

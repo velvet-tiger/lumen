@@ -376,3 +376,37 @@ describe('the handbook landing and the sidebar tree (VEL-715)', () => {
     await waitFor(() => expect(within(tree).getAllByRole('link').map((link) => link.textContent)).toEqual(['Page b', 'Page a']))
   })
 })
+
+describe('where the page form puts its change notes and buttons (VEL-715)', () => {
+  const twoColumns = (formActions: 'below' | 'column' | undefined) => ({
+    sections: [{ columns: [['body', 'updated', 'attachments', 'history'], ['status', 'owner', 'tags', 'reviewBy', 'field:kind', 'classification', 'links']], widths: [2, 1] }],
+    ...(formActions === undefined ? {} : { formActions }),
+  })
+
+  /** The layout column an element sits in. */
+  function columnOf(element: HTMLElement): HTMLElement {
+    const column = element.closest<HTMLElement>('.min-w-0.flex-col')
+    if (column === null) {
+      throw new Error('The element is not in a layout column.')
+    }
+    return column
+  }
+
+  it.each([
+    ['in the last column when the layout says so', 'column' as const, true],
+    ['under the layout when the layout says below', 'below' as const, false],
+    ['under the layout when the layout says nothing', undefined, false],
+  ])('puts them %s', async (_name, formActions, inColumn) => {
+    const api = handbookApi()
+    api.on('GET', '/v1/record-types/page', () => Response.json({ ...pageType, type: { ...pageType.type, layout: twoColumns(formActions) } }))
+    renderApp(fakeSessionSource({ session }), '/w/alpha/handbook/new')
+
+    const status = await screen.findByRole('combobox', { name: 'Status' })
+    const column = columnOf(status)
+
+    expect(within(column).queryByRole('button', { name: 'Save' }) !== null).toBe(inColumn)
+    expect(within(column).queryByRole('textbox', { name: 'Summary' }) !== null).toBe(inColumn)
+    expect(within(column).queryByRole('textbox', { name: 'Body' })).toBeNull()
+    expect(screen.getByRole('button', { name: 'Save' })).toBeInTheDocument()
+  })
+})
