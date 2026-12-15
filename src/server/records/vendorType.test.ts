@@ -1,6 +1,5 @@
 import { describe, expect, it } from 'vitest'
 
-import { serverInstance } from '../../instance/server/settings.ts'
 import { fieldControls } from '../../web/records/fieldControls.ts'
 import { CONTRACTING_ENTITY_PICKER_KEYWORD, PERSON_PICKER_KEYWORD } from './fieldWidgets.ts'
 import { checkFields, envelopeRefusal } from './recordRules.ts'
@@ -127,7 +126,7 @@ describe('the Vendor type', () => {
           description: 'The legal entities that hold a contract with this vendor. Choose each one that does.',
           items: { type: 'string', [CONTRACTING_ENTITY_PICKER_KEYWORD]: true },
         },
-        reviewer: { description: `A current Person in the ${serverInstance.personDirectory.name} workspace.` },
+        reviewer: { description: 'A current Person in the same workspace.' },
       },
     })
   })

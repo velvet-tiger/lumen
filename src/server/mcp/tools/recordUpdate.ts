@@ -1,6 +1,5 @@
 import { z } from 'zod'
 
-import { serverInstance } from '../../../instance/server/settings.ts'
 import { CLASSIFICATIONS } from '../../records/classification.ts'
 import type { LinkService } from '../../services/links.ts'
 import type { RecordChangeInput, RecordService } from '../../services/records.ts'
@@ -44,7 +43,7 @@ export function recordUpdateTool(records: Pick<RecordService, 'update' | 'ownerN
       body: z.string().optional().describe('The whole new markdown body.'),
       fields: z.record(z.string(), z.unknown()).optional().describe('All of the type’s typed fields, replacing the ones it has. Pass every field you want to keep.'),
       slug: z.string().min(1).max(100).optional().describe('A new short name: lower-case letters, digits and single hyphens.'),
-      owner_id: recordIdArgument.nullable().optional().describe(`The id of a current Person in ${serverInstance.personDirectory.name} who owns it.`),
+      owner_id: recordIdArgument.nullable().optional().describe('The id of a current Person in the same workspace who owns it.'),
       tag_ids: z.array(recordIdArgument).optional().describe('All of the record’s tag ids, replacing the ones it has, at most 20.'),
       classification: z.enum(CLASSIFICATIONS).nullable().optional().describe('How sensitive it is, if the type has a classification.'),
       review_by: z.string().nullable().optional().describe('A YYYY-MM-DD review date. Null: no review date.'),

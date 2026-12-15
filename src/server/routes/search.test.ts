@@ -8,7 +8,7 @@ import { connectTestDatabase } from '../testing/database.ts'
 import type { TestDatabase } from '../testing/database.ts'
 import { silentLogger } from '../testing/logger.ts'
 import type { AccountRecordCaller } from '../testing/records.ts'
-import { createIn, pageInput, searchRecords, searchWorld, uniqueWord, vendorInput } from '../testing/search.ts'
+import { createIn, ownerIn, pageInput, searchRecords, searchWorld, uniqueWord, vendorInput } from '../testing/search.ts'
 import type { SearchWorld } from '../testing/search.ts'
 import { addMembership, signInPerson } from '../testing/workspaces.ts'
 import type { SignedInPerson } from '../testing/workspaces.ts'
@@ -97,7 +97,7 @@ describe('GET /v1/search (VEL-538)', () => {
     const { w, session, key } = await routeWorld('search-route-leak')
     const word = uniqueWord()
     const visible = await createIn(database.db, w.homeOwner, w.home, pageInput(w, `${word} Visible`, { body: `About ${word} and more.` }))
-    await createIn(database.db, w.elsewhereOwner, w.elsewhere, vendorInput(w, `${word} Secret`, { body: `${word} secret body` }))
+    await createIn(database.db, w.elsewhereOwner, w.elsewhere, vendorInput(w, `${word} Secret`, { ownerId: ownerIn(w, w.elsewhere).id, body: `${word} secret body` }))
 
     for (const init of [withSession(session), withKey(key)]) {
       const response = await app.request(searchUrl({ q: word }), init)

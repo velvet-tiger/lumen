@@ -10,16 +10,16 @@ import type { SectionsSource, ServedSections } from '../api/sectionsApi.ts'
 
 /**
  * The rail most screen tests use. Its slugs match the screens those tests
- * walk through. People open in `people-home`, a workspace no test session
- * holds unless it says so.
+ * walk through. People is an ordinary records section, so it lists the
+ * Persons of whichever workspace it is opened in.
  */
 export const testRail: ServedSections = {
   sections: [
-    { slug: 'handbook', label: 'Handbook', icon: 'book-open', shows: { kind: 'records', recordType: 'page', homeWorkspace: null } },
-    { slug: 'vendors', label: 'Vendors', icon: 'boxes', shows: { kind: 'records', recordType: 'vendor', homeWorkspace: null } },
-    { slug: 'projects', label: 'Projects', icon: 'folder-kanban', shows: { kind: 'records', recordType: 'project', homeWorkspace: null } },
-    { slug: 'systems', label: 'Systems', icon: 'server', shows: { kind: 'records', recordType: 'system', homeWorkspace: null } },
-    { slug: 'people', label: 'People', icon: 'users', shows: { kind: 'records', recordType: 'person', homeWorkspace: 'people-home' } },
+    { slug: 'handbook', label: 'Handbook', icon: 'book-open', shows: { kind: 'records', recordType: 'page' } },
+    { slug: 'vendors', label: 'Vendors', icon: 'boxes', shows: { kind: 'records', recordType: 'vendor' } },
+    { slug: 'projects', label: 'Projects', icon: 'folder-kanban', shows: { kind: 'records', recordType: 'project' } },
+    { slug: 'systems', label: 'Systems', icon: 'server', shows: { kind: 'records', recordType: 'system' } },
+    { slug: 'people', label: 'People', icon: 'users', shows: { kind: 'records', recordType: 'person' } },
     { slug: 'search', label: 'Search', icon: 'search', shows: { kind: 'search' } },
     { slug: 'settings', label: 'Settings', icon: 'settings', shows: { kind: 'settings' } },
   ],

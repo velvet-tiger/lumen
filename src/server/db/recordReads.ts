@@ -5,7 +5,7 @@ import { z } from 'zod'
 import { fieldSortKey, isFieldRecordSort } from '../records/recordSorts.ts'
 import type { FieldRecordSort, RecordSort } from '../records/recordSorts.ts'
 import type { Database, DatabaseExecutor } from './connection.ts'
-import { record, recordTag, workspace } from './schema/index.ts'
+import { record, recordTag } from './schema/index.ts'
 import { withinScope } from './workspaceScope.ts'
 import type { WorkspaceScope } from './workspaceScope.ts'
 
@@ -340,14 +340,16 @@ export async function findRecordForPlatformAdmin(db: DatabaseExecutor, recordId:
 export interface OwnerCandidate {
   readonly type: string
   readonly archivedAt: Date | null
-  readonly workspaceSlug: string
+  readonly workspaceId: string
 }
 
 /**
  * The type, archive state and workspace of the record with this id, in any
- * workspace, or null when there is none. For checking a new owner is a
- * current Person in the directory workspace: that workspace may be one the
- * caller is not a member of. Gives back no content. Changes nothing.
+ * workspace, or null when there is none. For checking a new owner or Person
+ * field names a current Person in the record's own workspace (ADR-0031). The
+ * service compares the workspace itself, so an id from another workspace is
+ * refused the same as one that does not exist. Gives back no content.
+ * Changes nothing.
  *
  * Owners stay stored here and show as derived links (ADR-0008). Reading
  * them as links goes through the scope module's link-end exception
@@ -356,9 +358,8 @@ export interface OwnerCandidate {
  */
 export async function findOwnerCandidate(db: DatabaseExecutor, ownerId: string): Promise<OwnerCandidate | null> {
   const [row] = await db
-    .select({ type: record.type, archivedAt: record.archivedAt, workspaceSlug: workspace.slug })
+    .select({ type: record.type, archivedAt: record.archivedAt, workspaceId: record.workspaceId })
     .from(record)
-    .innerJoin(workspace, eq(workspace.id, record.workspaceId))
     .where(eq(record.id, ownerId))
     .limit(1)
 

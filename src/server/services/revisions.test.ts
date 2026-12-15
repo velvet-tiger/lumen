@@ -14,7 +14,7 @@ import type { TestDatabase } from '../testing/database.ts'
 import { silentLogger } from '../testing/logger.ts'
 import { createRecordTeam, okValue, recordCaller, testNote, testRecordService, testRecordTypes } from '../testing/records.ts'
 import type { RecordTeam } from '../testing/records.ts'
-import { addMembership, createTestWorkspace, ensureDirectoryWorkspace } from '../testing/workspaces.ts'
+import { addMembership, createTestWorkspace } from '../testing/workspaces.ts'
 import { createHandbookService } from './handbook.ts'
 import { createRecordService } from './records.ts'
 import type { CreateRecordInput, RecordView } from './records.ts'
@@ -127,6 +127,12 @@ describe('every write keeps one revision', () => {
 
   it('keeps no revision for a create that rolls back', async () => {
     const t = await team('rev-rollback-create')
+    // The team's Person is one revision already in this workspace, so count from a baseline.
+    const revisionsInWorkspace = async () => {
+      const [row] = await database.db.select({ revisions: count() }).from(recordRevision).where(eq(recordRevision.workspaceId, t.workspace.id))
+      return row?.revisions
+    }
+    const before = await revisionsInWorkspace()
     const restore = await failAuditEntries(database.db, { action: 'record.created', workspaceId: t.workspace.id })
 
     try {
@@ -135,8 +141,7 @@ describe('every write keeps one revision', () => {
       await restore()
     }
 
-    const [row] = await database.db.select({ revisions: count() }).from(recordRevision).where(eq(recordRevision.workspaceId, t.workspace.id))
-    expect(row?.revisions).toBe(0)
+    expect(await revisionsInWorkspace()).toBe(before)
   })
 })
 
@@ -371,13 +376,12 @@ describe('pages: moves, drafts and reverts (production types)', () => {
 
   async function pageWorld(label: string) {
     const workspace = await createTestWorkspace(database.db, `${label}-ws`)
-    await member(workspace.id, `${label}-owner`, 'owner')
+    // The owner writes the Person, which must sit in the same workspace as the pages it owns (ADR-0031).
+    const owner = await member(workspace.id, `${label}-owner`, 'owner')
     const editor = await member(workspace.id, `${label}-editor`, 'editor')
     const viewer = await member(workspace.id, `${label}-viewer`, 'viewer')
-    const directory = await ensureDirectoryWorkspace(database.db)
-    const directoryOwner = await member(directory.id, `${label}-directory-owner`, 'owner')
     const person = okValue(
-      await pageRecords().create(directoryOwner, directory.slug, {
+      await pageRecords().create(owner, workspace.slug, {
         type: 'person',
         title: 'Sam Author',
         slug: `person-${randomUUID()}`,
@@ -398,7 +402,7 @@ describe('pages: moves, drafts and reverts (production types)', () => {
       ...overrides,
     })
 
-    return { workspace, directory, directoryOwner, editor, viewer, page }
+    return { workspace, owner, editor, viewer, page }
   }
 
   it('reverts a Person through the Person rules: a taken email and a manager loop are refused', async () => {
@@ -413,20 +417,20 @@ describe('pages: moves, drafts and reverts (production types)', () => {
       classification: 'personal_information',
     })
     const firstEmail = uniqueEmail('rev-person-first')
-    const a = okValue(await pageRecords().create(w.directoryOwner, w.directory.slug, person('Ari', firstEmail)))
-    okValue(await pageRecords().update(w.directoryOwner, w.directory.slug, a.id, { expectedRevision: 1, changes: { fields: { email: uniqueEmail('rev-person-second') } } }))
-    okValue(await pageRecords().create(w.directoryOwner, w.directory.slug, person('Bo', firstEmail)))
+    const a = okValue(await pageRecords().create(w.owner, w.workspace.slug,person('Ari', firstEmail)))
+    okValue(await pageRecords().update(w.owner, w.workspace.slug,a.id, { expectedRevision: 1, changes: { fields: { email: uniqueEmail('rev-person-second') } } }))
+    okValue(await pageRecords().create(w.owner, w.workspace.slug,person('Bo', firstEmail)))
 
-    expect(refusalOf(await pageRecords().revert(w.directoryOwner, w.directory.slug, a.id, { expectedRevision: 2, toRevision: 1 }))).toBe('email_taken')
+    expect(refusalOf(await pageRecords().revert(w.owner, w.workspace.slug,a.id, { expectedRevision: 2, toRevision: 1 }))).toBe('email_taken')
 
     // C once reported to D; now D reports to C, so C's old manager would make a loop.
-    const c = okValue(await pageRecords().create(w.directoryOwner, w.directory.slug, person('Cy', uniqueEmail('rev-person-c'))))
-    const d = okValue(await pageRecords().create(w.directoryOwner, w.directory.slug, person('Di', uniqueEmail('rev-person-d'))))
-    okValue(await pageRecords().update(w.directoryOwner, w.directory.slug, c.id, { expectedRevision: 1, changes: { fields: { ...c.fields, manager: d.id } } }))
-    okValue(await pageRecords().update(w.directoryOwner, w.directory.slug, c.id, { expectedRevision: 2, changes: { fields: c.fields } }))
-    okValue(await pageRecords().update(w.directoryOwner, w.directory.slug, d.id, { expectedRevision: 1, changes: { fields: { ...d.fields, manager: c.id } } }))
+    const c = okValue(await pageRecords().create(w.owner, w.workspace.slug,person('Cy', uniqueEmail('rev-person-c'))))
+    const d = okValue(await pageRecords().create(w.owner, w.workspace.slug,person('Di', uniqueEmail('rev-person-d'))))
+    okValue(await pageRecords().update(w.owner, w.workspace.slug,c.id, { expectedRevision: 1, changes: { fields: { ...c.fields, manager: d.id } } }))
+    okValue(await pageRecords().update(w.owner, w.workspace.slug,c.id, { expectedRevision: 2, changes: { fields: c.fields } }))
+    okValue(await pageRecords().update(w.owner, w.workspace.slug,d.id, { expectedRevision: 1, changes: { fields: { ...d.fields, manager: c.id } } }))
 
-    expect(refusalOf(await pageRecords().revert(w.directoryOwner, w.directory.slug, c.id, { expectedRevision: 3, toRevision: 2 }))).toBe('manager_cycle')
+    expect(refusalOf(await pageRecords().revert(w.owner, w.workspace.slug,c.id, { expectedRevision: 3, toRevision: 2 }))).toBe('manager_cycle')
     expect((await storedRevisions(c.id)).length).toBe(3)
   })
 

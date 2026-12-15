@@ -46,10 +46,10 @@ function flatSections(entries: readonly RailEntryView[]): SectionView[] {
 
 describe('describeSections', () => {
   it('serves every section in rail order, with the landing section', () => {
-    expect(describeSections(fixture, 'head-office')).toEqual({
+    expect(describeSections(fixture)).toEqual({
       sections: [
-        { slug: 'guides', label: 'Guides', icon: 'book-open', shows: { kind: 'records', recordType: 'page', homeWorkspace: null } },
-        { slug: 'staff', label: 'Staff', icon: 'users', shows: { kind: 'records', recordType: 'person', homeWorkspace: 'head-office' } },
+        { slug: 'guides', label: 'Guides', icon: 'book-open', shows: { kind: 'records', recordType: 'page' } },
+        { slug: 'staff', label: 'Staff', icon: 'users', shows: { kind: 'records', recordType: 'person' } },
         { slug: 'find', label: 'Find', icon: 'search', shows: { kind: 'search' } },
         { slug: 'admin', label: 'Admin', icon: 'settings', shows: { kind: 'settings' } },
       ],
@@ -57,27 +57,25 @@ describe('describeSections', () => {
     })
   })
 
-  it('gives the section that lists Persons the person directory as its home, and no other section a home', () => {
-    const homes = flatSections(describeSections(fixture, 'elsewhere').sections).flatMap((section) =>
-      section.shows.kind === 'records' ? [[section.slug, section.shows.homeWorkspace]] : [],
-    )
+  it('names no home workspace for any records section, People included (ADR-0031)', () => {
+    const shows = flatSections(describeSections(fixture).sections).flatMap((section) => (section.shows.kind === 'records' ? [Object.keys(section.shows).sort()] : []))
 
-    expect(homes).toEqual([
-      ['guides', null],
-      ['staff', 'elsewhere'],
+    expect(shows).toEqual([
+      ['kind', 'recordType'],
+      ['kind', 'recordType'],
     ])
   })
 
   it('serves a group in its place, with its sections in order and no icon of its own', () => {
-    expect(describeSections(grouped, 'head-office')).toEqual({
+    expect(describeSections(grouped)).toEqual({
       sections: [
-        { slug: 'guides', label: 'Guides', icon: 'book-open', shows: { kind: 'records', recordType: 'page', homeWorkspace: null } },
+        { slug: 'guides', label: 'Guides', icon: 'book-open', shows: { kind: 'records', recordType: 'page' } },
         {
           slug: 'directory',
           label: 'Directory',
           sections: [
-            { slug: 'staff', label: 'Staff', icon: 'users', shows: { kind: 'records', recordType: 'person', homeWorkspace: 'head-office' } },
-            { slug: 'suppliers', label: 'Suppliers', icon: 'boxes', shows: { kind: 'records', recordType: 'vendor', homeWorkspace: null } },
+            { slug: 'staff', label: 'Staff', icon: 'users', shows: { kind: 'records', recordType: 'person' } },
+            { slug: 'suppliers', label: 'Suppliers', icon: 'boxes', shows: { kind: 'records', recordType: 'vendor' } },
           ],
         },
         { slug: 'find', label: 'Find', icon: 'search', shows: { kind: 'search' } },
@@ -87,15 +85,9 @@ describe('describeSections', () => {
     })
   })
 
-  it('gives the Person home to a Person section inside a group, and no other section in a group a home', () => {
-    const homes = flatSections(describeSections(grouped, 'elsewhere').sections).flatMap((section) =>
-      section.shows.kind === 'records' ? [[section.slug, section.shows.homeWorkspace]] : [],
-    )
+  it('names no home workspace for a Person section inside a group', () => {
+    const staff = flatSections(describeSections(grouped).sections).find((section) => section.slug === 'staff')
 
-    expect(homes).toEqual([
-      ['guides', null],
-      ['staff', 'elsewhere'],
-      ['suppliers', null],
-    ])
+    expect(staff?.shows).toEqual({ kind: 'records', recordType: 'person' })
   })
 })

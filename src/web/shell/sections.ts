@@ -14,7 +14,7 @@ export type Section = {
   readonly slug: string
   readonly label: string
   readonly icon: LucideIcon
-  /** What the section shows: a record type and its home workspace, search, or settings. */
+  /** What the section shows: a record type, search, or settings. */
   readonly shows: SectionShows
 }
 

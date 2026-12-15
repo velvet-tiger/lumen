@@ -18,9 +18,9 @@ import { fakeSectionsSource } from '../testing/sections.ts'
 
 const rail: ServedSections = {
   sections: [
-    { slug: 'guides', label: 'Guides', icon: 'book-open', shows: { kind: 'records', recordType: 'page', homeWorkspace: null } },
-    { slug: 'suppliers', label: 'Suppliers', icon: 'boxes', shows: { kind: 'records', recordType: 'vendor', homeWorkspace: null } },
-    { slug: 'staff', label: 'Staff', icon: 'users', shows: { kind: 'records', recordType: 'person', homeWorkspace: 'head-office' } },
+    { slug: 'guides', label: 'Guides', icon: 'book-open', shows: { kind: 'records', recordType: 'page' } },
+    { slug: 'suppliers', label: 'Suppliers', icon: 'boxes', shows: { kind: 'records', recordType: 'vendor' } },
+    { slug: 'staff', label: 'Staff', icon: 'users', shows: { kind: 'records', recordType: 'person' } },
     { slug: 'find', label: 'Find', icon: 'search', shows: { kind: 'search' } },
     { slug: 'admin', label: 'Admin', icon: 'settings', shows: { kind: 'settings' } },
   ],
@@ -36,13 +36,13 @@ const railWithoutSearch: ServedSections = {
 // The same people's sections, with two of them in a group that opens to show them.
 const groupedRail: ServedSections = {
   sections: [
-    { slug: 'guides', label: 'Guides', icon: 'book-open', shows: { kind: 'records', recordType: 'page', homeWorkspace: null } },
+    { slug: 'guides', label: 'Guides', icon: 'book-open', shows: { kind: 'records', recordType: 'page' } },
     {
       slug: 'library',
       label: 'Library',
       sections: [
-        { slug: 'suppliers', label: 'Suppliers', icon: 'boxes', shows: { kind: 'records', recordType: 'vendor', homeWorkspace: null } },
-        { slug: 'staff', label: 'Staff', icon: 'users', shows: { kind: 'records', recordType: 'person', homeWorkspace: 'head-office' } },
+        { slug: 'suppliers', label: 'Suppliers', icon: 'boxes', shows: { kind: 'records', recordType: 'vendor' } },
+        { slug: 'staff', label: 'Staff', icon: 'users', shows: { kind: 'records', recordType: 'person' } },
       ],
     },
     { slug: 'find', label: 'Find', icon: 'search', shows: { kind: 'search' } },
@@ -163,14 +163,6 @@ describe('the served rail', () => {
 
     expect(await screen.findByRole('heading', { level: 1, name: 'Guides in Alpha' })).toBeInTheDocument()
     expect(screen.getByRole('link', { name: 'Show as a list' })).toHaveAttribute('href', '/w/alpha/guides?view=list')
-  })
-
-  it('points a section with a home workspace to that workspace', async () => {
-    render('/w/alpha/staff')
-
-    expect(await screen.findByRole('heading', { level: 1, name: 'Staff in Alpha' })).toBeInTheDocument()
-    expect(screen.getByText('Staff are kept in one place for every workspace, not in Alpha.')).toBeInTheDocument()
-    expect(screen.getByRole('link', { name: 'Open Staff in Head Office' })).toHaveAttribute('href', '/w/head-office/staff')
   })
 
   it('answers not found for a section the rail does not serve', async () => {

@@ -1,6 +1,5 @@
 import { z } from 'zod'
 
-import { serverInstance } from '../../instance/server/settings.ts'
 import { MULTILINE, PERSON_PICKER } from './fieldWidgets.ts'
 import type { RecordTypeDefinition } from './recordTypes.ts'
 import { multilineText, storableDateSchema, visibleText } from './textRules.ts'
@@ -89,7 +88,7 @@ const systemFieldsSchema = z
       .min(1)
       .max(100)
       .optional()
-      .meta({ title: 'Access: who grants it', description: `A current Person in the ${serverInstance.personDirectory.name} workspace.`, ...PERSON_PICKER }),
+      .meta({ title: 'Access: who grants it', description: 'A current Person in the same workspace.', ...PERSON_PICKER }),
     accessMethod: multilineText(z.string().trim().min(1).max(ADDRESS_MAX_CHARACTERS))
       .optional()
       .meta({ title: 'Access: how it is granted', description: 'Such as "Google group X". Never credentials.', ...MULTILINE }),

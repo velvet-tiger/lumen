@@ -1,10 +1,9 @@
-import { and, asc, eq, inArray, isNull, ne, sql } from 'drizzle-orm'
+import { and, asc, eq, isNull, ne, sql } from 'drizzle-orm'
 
 import type { DatabaseExecutor } from './connection.ts'
 import { record, user, workspace } from './schema/index.ts'
-import { withinDirectoryNames, withinScope } from './workspaceScope.ts'
+import { withinScope } from './workspaceScope.ts'
 import type { WorkspaceScope } from './workspaceScope.ts'
-import { serverInstance } from '../../instance/server/settings.ts'
 import { ACTIVE_PERSON_STATUS } from '../records/personType.ts'
 import { PERSON_RECORD_TYPE } from '../records/recordTypes.ts'
 
@@ -13,34 +12,40 @@ import { PERSON_RECORD_TYPE } from '../records/recordTypes.ts'
  * it reads beyond the caller's own scope. Changes nothing.
  */
 
-/** A Person in the directory: what the rules need to check a manager. `manager` is a Person's id, or null. */
-export interface DirectoryPersonLink {
+/** A Person in one workspace: what the rules need to check a manager. `manager` is a Person's id, or null. */
+export interface WorkspacePersonLink {
   readonly id: string
   readonly archived: boolean
   readonly manager: string | null
 }
 
-/** Every Person in the directory workspace, archived ones too. Reads the directory itself, not a caller's scope. */
-export async function listDirectoryPersonLinks(db: DatabaseExecutor): Promise<readonly DirectoryPersonLink[]> {
+/**
+ * Every Person in this workspace, archived ones too. For a Person write the
+ * caller has already been allowed to make there, under that workspace's
+ * lock, so it reads the workspace itself rather than a caller's scope.
+ */
+export async function listWorkspacePersonLinks(db: DatabaseExecutor, workspaceId: string): Promise<readonly WorkspacePersonLink[]> {
   const rows = await db
     .select({ id: record.id, archivedAt: record.archivedAt, manager: sql<string | null>`${record.fields} ->> 'manager'` })
     .from(record)
-    .innerJoin(workspace, eq(workspace.id, record.workspaceId))
-    .where(and(eq(workspace.slug, serverInstance.personDirectory.slug), eq(record.type, PERSON_RECORD_TYPE)))
+    .where(and(eq(record.workspaceId, workspaceId), eq(record.type, PERSON_RECORD_TYPE)))
 
   return rows.map((row) => ({ id: row.id, archived: row.archivedAt !== null, manager: row.manager }))
 }
 
 /**
- * The id of the Person, other than `exceptId`, whose work email is this one,
- * or null. Compared in lower case, as the unique index on Person emails does.
+ * The id of the Person in this workspace, other than `exceptId`, whose work
+ * email is this one, or null. Compared in lower case, as the unique index on
+ * Person emails does. The same address may belong to a Person in another
+ * workspace (ADR-0031).
  */
-export async function findPersonIdByEmail(db: DatabaseExecutor, email: string, exceptId: string | null): Promise<string | null> {
+export async function findPersonIdByEmail(db: DatabaseExecutor, workspaceId: string, email: string, exceptId: string | null): Promise<string | null> {
   const [row] = await db
     .select({ id: record.id })
     .from(record)
     .where(
       and(
+        eq(record.workspaceId, workspaceId),
         eq(record.type, PERSON_RECORD_TYPE),
         sql`lower(${record.fields} ->> 'email') = lower(${email})`,
         exceptId === null ? undefined : ne(record.id, exceptId),
@@ -129,56 +134,24 @@ export async function listOwnedRecords(db: DatabaseExecutor, scope: WorkspaceSco
     .limit(limit)
 }
 
-/** A Person in the directory that any workspace member may name as an owner. Names only, from the directory workspace. */
-export interface DirectoryPersonName {
-  readonly id: string
-  readonly title: string
-  readonly workspaceId: string
-  readonly workspaceSlug: string
-  readonly workspaceName: string
-}
-
-/**
- * The current (unarchived) Persons in the directory workspace, by name, for a
- * caller in any workspace. Empty for a caller who reaches no workspace.
- */
-export async function listDirectoryPersonNames(db: DatabaseExecutor, scope: WorkspaceScope, limit: number): Promise<readonly DirectoryPersonName[]> {
-  return db
-    .select({
-      id: record.id,
-      title: record.title,
-      workspaceId: workspace.id,
-      workspaceSlug: workspace.slug,
-      workspaceName: workspace.name,
-    })
-    .from(record)
-    .innerJoin(workspace, eq(workspace.id, record.workspaceId))
-    .where(and(withinDirectoryNames(scope, serverInstance.personDirectory.slug), eq(record.type, PERSON_RECORD_TYPE), isNull(record.archivedAt)))
-    .orderBy(asc(record.title), asc(record.id))
-    .limit(limit)
-}
-
-/** A current Person's id and name, read under the directory-names exception. */
-export interface DirectoryPersonNameById {
+/** A current Person a caller may name as an owner in their workspace. */
+export interface OwnerCandidateRow {
   readonly id: string
   readonly title: string
 }
 
 /**
- * The names of those of `ids` that are current Persons in the directory
- * workspace, for a caller in any workspace (decision 22). Empty for a caller
- * who reaches no workspace. Used for link ends the caller cannot otherwise
- * see: a name only, never the rest of the record.
+ * The current (unarchived) Persons in this workspace that the scope reads,
+ * by name. An owner must be one of them (ADR-0031). Empty when the scope
+ * does not reach the workspace.
  */
-export async function listDirectoryPersonNamesById(db: DatabaseExecutor, scope: WorkspaceScope, ids: readonly string[]): Promise<readonly DirectoryPersonNameById[]> {
-  if (ids.length === 0) {
-    return []
-  }
-
+export async function listOwnerCandidates(db: DatabaseExecutor, scope: WorkspaceScope, workspaceId: string, limit: number): Promise<readonly OwnerCandidateRow[]> {
   return db
     .select({ id: record.id, title: record.title })
     .from(record)
-    .where(and(withinDirectoryNames(scope, serverInstance.personDirectory.slug), eq(record.type, PERSON_RECORD_TYPE), isNull(record.archivedAt), inArray(record.id, [...ids])))
+    .where(and(withinScope(scope, record, workspaceId), eq(record.type, PERSON_RECORD_TYPE), isNull(record.archivedAt)))
+    .orderBy(asc(record.title), asc(record.id))
+    .limit(limit)
 }
 
 /** Whether a platform account signs in with this address. The address is in lower case, as Better Auth stores it. */
@@ -189,30 +162,22 @@ export async function hasAccountWithEmail(db: DatabaseExecutor, email: string): 
 }
 
 /** A current Person and their work email, for matching to Kelpie members (VEL-561). */
-export interface DirectoryPersonForMatching {
+export interface PersonForMatching {
   readonly id: string
   readonly title: string
   readonly email: string | null
 }
 
 /**
- * The current Persons in the directory workspace: unarchived, with the status
- * `active`. Read under the directory-names exception, for a caller in any
- * workspace, so a workspace owner outside the directory can check who has no
- * Kelpie user. The email is for matching only. A caller shows the id and name,
- * never the email, as the owner-candidate list does. Ordered by name.
+ * The current Persons in this workspace that the scope reads: unarchived,
+ * with the status `active`. A Person matches members of their own
+ * workspace's Kelpie connection only (ADR-0031). The email is for matching
+ * only. Ordered by name.
  */
-export async function listActiveDirectoryPersonsForMatching(db: DatabaseExecutor, scope: WorkspaceScope): Promise<readonly DirectoryPersonForMatching[]> {
+export async function listActivePersonsForMatching(db: DatabaseExecutor, scope: WorkspaceScope, workspaceId: string): Promise<readonly PersonForMatching[]> {
   return db
     .select({ id: record.id, title: record.title, email: sql<string | null>`${record.fields} ->> 'email'` })
     .from(record)
-    .where(
-      and(
-        withinDirectoryNames(scope, serverInstance.personDirectory.slug),
-        eq(record.type, PERSON_RECORD_TYPE),
-        eq(record.status, ACTIVE_PERSON_STATUS),
-        isNull(record.archivedAt),
-      ),
-    )
+    .where(and(withinScope(scope, record, workspaceId), eq(record.type, PERSON_RECORD_TYPE), eq(record.status, ACTIVE_PERSON_STATUS), isNull(record.archivedAt)))
     .orderBy(asc(record.title), asc(record.id))
 }

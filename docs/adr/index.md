@@ -2,7 +2,7 @@
 title: Architectural decision records
 description: The log of decisions that shape Lumen's architecture.
 status: active
-updated: 2026-12-08
+updated: 2026-12-15
 type: Index
 ---
 
@@ -18,7 +18,7 @@ Write an ADR for a decision that shapes the architecture and would be costly to 
 | [0004](0004-append-only-audit-log-in-the-same-transaction.md) | An append-only audit log, written in the same transaction as each change | Accepted | 2026-11-28 |
 | [0005](0005-platform-admin-writes-outside-the-plugin-permission-model.md) | Platform admin administration, with direct writes outside the plugin's permission model | Accepted | 2026-11-28 |
 | [0006](0006-one-generic-records-table.md) | One generic records table, with typed fields checked in code | Accepted | 2026-11-29 |
-| [0007](0007-people-directory-in-company.md) | The people directory lives in Company, with names visible to every member | Accepted | 2026-11-29 |
+| [0007](0007-people-directory-in-company.md) | The people directory lives in Company, with names visible to every member (superseded by 0031) | Superseded | 2026-11-29 |
 | [0008](0008-links-table-and-restricted-references.md) | A links table with foreign keys, and restricted references across workspaces | Accepted | 2026-11-29 |
 | [0009](0009-tags-per-workspace-with-a-join-table.md) | Tags in a per-workspace table, joined to records with composite keys | Accepted | 2026-11-29 |
 | [0010](0010-type-declared-list-sorts-and-columns.md) | Record types declare their list sorts and columns | Accepted | 2026-11-30 |
@@ -42,6 +42,7 @@ Write an ADR for a decision that shapes the architecture and would be costly to 
 | [0028](0028-kelpie-webhooks-signed-deliveries-queued-to-the-worker.md) | Kelpie webhooks: signed deliveries queued to the worker | Accepted | 2026-12-06 |
 | [0029](0029-type-declared-layouts-for-the-record-page-and-form.md) | Record types declare the layout of their page and form | Accepted | 2026-12-08 |
 | [0030](0030-first-platform-admin-through-a-pending-grant-on-the-invitation.md) | The first platform admin, through a pending grant on the invitation | Accepted | 2026-12-09 |
+| [0031](0031-person-is-an-ordinary-workspace-scoped-type.md) | Person is an ordinary workspace-scoped type | Accepted | 2026-12-15 |
 
 ## Expected next
 

@@ -238,8 +238,9 @@ describe('tags on records', () => {
     okValue(await testLinkService(database.db).create(t.editor, t.workspace.slug, second.id, { targetId: note.id, kind: 'relates_to' }))
 
     const linked = okValue(await testLinkService(database.db).listForRecord(t.viewer, t.workspace.slug, second.id))
-    const candidates = await records().listOwnerCandidates(t.viewer)
-    const page = okValue(await records().getPerson(t.directoryOwner, t.person.id))
+    // The viewer reads tags here, so a tag left in these views would show. Owners are Persons in this workspace (ADR-0031).
+    const candidates = okValue(await records().listOwnerCandidates(t.viewer, t.workspace.slug))
+    const page = okValue(await records().getPerson(t.viewer, t.person.id))
 
     for (const shown of [linked, candidates, page.owned]) {
       expect(JSON.stringify(shown)).not.toContain('Hidden area')

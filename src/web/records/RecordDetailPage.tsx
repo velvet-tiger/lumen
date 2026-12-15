@@ -52,7 +52,7 @@ interface DetailProps {
  */
 export function RecordDetailPage({ workspace, section, typeName, recordId }: DetailProps) {
   const type = useRecordType(typeName)
-  const candidates = useOwnerCandidates()
+  const candidates = useOwnerCandidates(workspace.slug)
   const record = useApiRead((signal) => fetchRecord(workspace.slug, recordId, signal), `${workspace.slug}:${recordId}`)
   const [notice, setNotice] = useState<NoticeValue | null>(null)
 

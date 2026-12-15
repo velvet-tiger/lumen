@@ -10,7 +10,7 @@ import type { TestDatabase } from '../testing/database.ts'
 import { silentLogger } from '../testing/logger.ts'
 import { ensureTestContractingEntity, okValue, recordCaller, TEST_CONTRACTING_ENTITY } from '../testing/records.ts'
 import type { AccountRecordCaller } from '../testing/records.ts'
-import { addMembership, createTestWorkspace, ensureDirectoryWorkspace } from '../testing/workspaces.ts'
+import { addMembership, createTestWorkspace } from '../testing/workspaces.ts'
 import type { TestWorkspace } from '../testing/workspaces.ts'
 import type { WorkspaceRole } from '../workspaceRole.ts'
 import { COVERAGE_LIMITS, createCoverageService } from './coverage.ts'
@@ -79,22 +79,23 @@ interface World {
   readonly hidden: TestWorkspace
   /** Editor in `hidden`, viewer in `compliance`, so it can link from one to the other. */
   readonly hiddenEditor: AccountRecordCaller
+  /** A current Person in `compliance`, who owns the records there. */
   readonly person: RecordView
+  /** A current Person in `hidden`, who owns the records there. An owner must sit in the record's own workspace (ADR-0031). */
+  readonly hiddenPerson: RecordView
 }
 
 async function world(label: string): Promise<World> {
   const compliance = await createTestWorkspace(database.db, `${label}-compliance`)
-  await member(compliance, `${label}-owner`, 'owner')
+  const owner = await member(compliance, `${label}-owner`, 'owner')
   const editor = await member(compliance, `${label}-editor`, 'editor')
   const viewer = await member(compliance, `${label}-viewer`, 'viewer')
   const hidden = await createTestWorkspace(database.db, `${label}-hidden`)
   const hiddenEditor = await member(hidden, `${label}-hidden-owner`, 'owner')
   await addMembership(database.db, compliance.id, hiddenEditor.actor.account.id, 'viewer')
 
-  const directory = await ensureDirectoryWorkspace(database.db)
-  const directoryOwner = await member(directory, `${label}-directory-owner`, 'owner')
   const person = okValue(
-    await records().create(directoryOwner, directory.slug, {
+    await records().create(owner, compliance.slug, {
       type: 'person',
       title: 'Cam Compliance',
       slug: `person-${randomUUID()}`,
@@ -104,12 +105,28 @@ async function world(label: string): Promise<World> {
       classification: 'personal_information',
     }),
   )
+  const hiddenPerson = okValue(
+    await records().create(hiddenEditor, hidden.slug, {
+      type: 'person',
+      title: 'Hal Hidden',
+      slug: `person-${randomUUID()}`,
+      status: 'active',
+      body: '',
+      fields: { email: uniqueEmail(`${label}-hidden-person`) },
+      classification: 'personal_information',
+    }),
+  )
 
-  return { compliance, editor, viewer, hidden, hiddenEditor, person }
+  return { compliance, editor, viewer, hidden, hiddenEditor, person, hiddenPerson }
 }
 
 function input(w: World, type: string, title: string, status: string, fields: Readonly<Record<string, unknown>>): CreateRecordInput {
   return { type, title, status, ownerId: w.person.id, body: '', fields }
+}
+
+/** A record in `hidden`, owned by that workspace's own Person. */
+function hiddenInput(w: World, type: string, title: string, status: string, fields: Readonly<Record<string, unknown>>): CreateRecordInput {
+  return { ...input(w, type, title, status, fields), ownerId: w.hiddenPerson.id }
 }
 
 async function create(caller: AccountRecordCaller, workspace: TestWorkspace, record: CreateRecordInput): Promise<RecordView> {
@@ -130,7 +147,7 @@ async function framework(w: World) {
   const late = await create(w.editor, w.compliance, input(w, 'obligation', 'Later control', 'applies', { reference: 'A.5.10', group: 'Annex A.5', appliesTo }))
   const early = await create(w.editor, w.compliance, input(w, 'obligation', 'Earlier control', 'applies', { reference: 'A.5.9', group: 'annex a.5', appliesTo }))
   const visibleControl = await create(w.editor, w.compliance, input(w, 'control', 'Visible control', 'in_place', { appliesTo }))
-  const hiddenControl = await create(w.hiddenEditor, w.hidden, input(w, 'control', 'Hidden control', 'in_place', { appliesTo }))
+  const hiddenControl = await create(w.hiddenEditor, w.hidden, hiddenInput(w,'control', 'Hidden control', 'in_place', { appliesTo }))
   const proof = await create(w.editor, w.compliance, input(w, 'evidence', 'Proof', 'current', { collectedOn: '2026-06-01', expiresOn: '2027-06-01' }))
 
   await link(w.editor, w.compliance, late.id, 'part_of', f.id)
@@ -243,7 +260,7 @@ describe('the coverage of a framework', () => {
     const w = await world('cov-restricted-obligation')
     const appliesTo = [TEST_CONTRACTING_ENTITY]
     const f = await create(w.editor, w.compliance, input(w, 'framework', 'A rule set', 'in_scope', { kind: 'internal', appliesTo }))
-    const hiddenObligation = await create(w.hiddenEditor, w.hidden, input(w, 'obligation', 'Hidden', 'not_applicable', { appliesTo, applicabilityReason: 'r' }))
+    const hiddenObligation = await create(w.hiddenEditor, w.hidden, hiddenInput(w,'obligation', 'Hidden', 'not_applicable', { appliesTo, applicabilityReason: 'r' }))
 
     await link(w.hiddenEditor, w.hidden, hiddenObligation.id, 'part_of', f.id)
 
@@ -308,7 +325,7 @@ describe('refusing a coverage', () => {
     const r = await framework(w)
 
     for (const title of ['Hidden two', 'Hidden three']) {
-      const control = await create(w.hiddenEditor, w.hidden, input(w, 'control', title, 'in_place', { appliesTo: [TEST_CONTRACTING_ENTITY] }))
+      const control = await create(w.hiddenEditor, w.hidden, hiddenInput(w,'control', title, 'in_place', { appliesTo: [TEST_CONTRACTING_ENTITY] }))
       await link(w.hiddenEditor, w.hidden, control.id, 'addresses', r.early.id)
     }
 

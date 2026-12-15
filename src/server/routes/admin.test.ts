@@ -641,8 +641,8 @@ describe('the L0 set-up, from the API alone', () => {
     await grantPlatformAdmin(database.db, admin.accountId)
 
     // The test database outlives a run, and `make seed` tests write these
-    // slugs too. Start from none of them. The person directory holds other tests'
-    // Persons, which a delete would refuse, so old ones are renamed aside.
+    // slugs too. Start from none of them. A seeded workspace may hold records from
+    // older runs, which a delete would refuse, so old ones are renamed aside.
     const slugs = serverInstance.seedWorkspaces.map((seed) => seed.slug)
     await database.db
       .update(workspace)
@@ -650,8 +650,10 @@ describe('the L0 set-up, from the API alone', () => {
       .where(inArray(workspace.slug, slugs))
 
     // 1. The admin creates every seeded workspace, and owns each.
-    const team = serverInstance.seedWorkspaces.find((seed) => seed.slug !== serverInstance.personDirectory.slug)?.slug ?? ''
-    expect(team).not.toBe('')
+    const [hub, team] = serverInstance.seedWorkspaces.map((seed) => seed.slug)
+    if (hub === undefined || team === undefined) {
+      throw new Error('This test needs at least two seeded workspaces')
+    }
     for (const seed of serverInstance.seedWorkspaces) {
       const created = await app.request('/v1/admin/workspaces', as(admin, { method: 'POST', body: { slug: seed.slug, name: seed.name } }))
       expect(created.status, seed.slug).toBe(201)
@@ -696,6 +698,6 @@ describe('the L0 set-up, from the API alone', () => {
     expect((await workspacesOf(admin)).sort()).toEqual(slugs.map((slug) => [slug, 'owner']).sort())
     expect(await workspacesOf(first)).toEqual([[team, 'owner']])
     expect(await workspacesOf(second)).toEqual([[team, 'editor']])
-    expect((await app.request(`/v1/workspaces/${serverInstance.personDirectory.slug}`, as(second))).status).toBe(404)
+    expect((await app.request(`/v1/workspaces/${hub}`, as(second))).status).toBe(404)
   })
 })

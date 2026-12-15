@@ -14,7 +14,7 @@ import type { FakeKelpie, FakeKelpieOptions } from '../testing/kelpie.ts'
 import { silentLogger } from '../testing/logger.ts'
 import { okValue, recordCaller } from '../testing/records.ts'
 import type { AccountRecordCaller } from '../testing/records.ts'
-import { addMembership, createTestWorkspace, ensureDirectoryWorkspace } from '../testing/workspaces.ts'
+import { addMembership, createTestWorkspace } from '../testing/workspaces.ts'
 import type { TestWorkspace } from '../testing/workspaces.ts'
 import { KELPIE_MEMBERS_CACHE_TTL_MS, KELPIE_MEMBERS_FAILURE_TTL_MS } from './kelpieMembers.ts'
 import type { KelpieMemberService, PersonKelpieMatch, UnmatchedMembersView } from './kelpieMembers.ts'
@@ -38,10 +38,8 @@ const ADDRESS = 'https://au.kelpiecrm.com'
 interface Setup {
   /** A workspace connected to the fake Kelpie. */
   readonly workspace: TestWorkspace
-  /** An owner of `workspace`, and a member of the person directory. */
+  /** An owner of `workspace`, who writes its Persons. */
   readonly owner: AccountRecordCaller
-  readonly directory: TestWorkspace
-  readonly directoryOwner: AccountRecordCaller
 }
 
 async function member(workspaceId: string, label: string, role: 'owner' | 'editor' | 'viewer'): Promise<AccountRecordCaller> {
@@ -50,17 +48,23 @@ async function member(workspaceId: string, label: string, role: 'owner' | 'edito
   return caller
 }
 
-/** A workspace connected to Kelpie, its owner (also a viewer of the directory), and an owner of the directory. */
-async function setup(label: string): Promise<Setup> {
+/** A workspace connected to Kelpie, with its owner. Its Persons live in it (ADR-0031). */
+async function setup(label: string, owner?: AccountRecordCaller): Promise<Setup> {
   const workspace = await createTestWorkspace(database.db, label)
-  const owner = await member(workspace.id, `${label}-owner`, 'owner')
-  const directory = await ensureDirectoryWorkspace(database.db)
-  const directoryOwner = await member(directory.id, `${label}-directory-owner`, 'owner')
-  await addMembership(database.db, directory.id, owner.actor.account.id, 'viewer')
+  const workspaceOwner = owner ?? (await member(workspace.id, `${label}-owner`, 'owner'))
 
-  okValue(await testKelpieService(database.db, createKelpieClient({ fetch: fakeKelpie().fetch, timeoutMs: 1_000 })).connect(owner, workspace.slug, { baseUrl: ADDRESS, apiKey: KEY }))
+  if (owner !== undefined) {
+    await addMembership(database.db, workspace.id, owner.actor.account.id, 'owner')
+  }
 
-  return { workspace, owner, directory, directoryOwner }
+  okValue(
+    await testKelpieService(database.db, createKelpieClient({ fetch: fakeKelpie().fetch, timeoutMs: 1_000 })).connect(workspaceOwner, workspace.slug, {
+      baseUrl: ADDRESS,
+      apiKey: KEY,
+    }),
+  )
+
+  return { workspace, owner: workspaceOwner }
 }
 
 interface Person {
@@ -74,7 +78,7 @@ async function createPerson(setup: Setup, label: string, options: { readonly sta
   const email = options.email ?? uniqueEmail(label)
   const name = `Person ${label} ${randomUUID().slice(0, 8)}`
   const created = okValue(
-    await records.create(setup.directoryOwner, setup.directory.slug, {
+    await records.create(setup.owner, setup.workspace.slug, {
       type: 'person',
       title: name,
       slug: `person-${randomUUID()}`,
@@ -154,25 +158,32 @@ describe("a Person's Kelpie matches", () => {
     expect(entryFor(okValue(await service.matchesForPerson(s.owner, alex.id)), s.workspace.slug)?.match).toEqual({ kind: 'ambiguous' })
   })
 
-  it('leaves out connections in workspaces the caller does not reach', async () => {
-    const s = await setup('kelpie-hidden')
-    const alex = await createPerson(s, 'kelpie-hidden-alex')
-    const outsider = await member(s.directory.id, 'kelpie-hidden-outsider', 'viewer')
+  it("reads only the Person's own workspace's connection, never another the caller reaches (ADR-0031)", async () => {
+    const s = await setup('kelpie-own-only')
+    const other = await setup('kelpie-own-only-other', s.owner)
+    const alex = await createPerson(s, 'kelpie-own-only-alex')
     const { service, fake } = serviceWith({ members: [{ id: 'mem_1', name: 'Alex', email: alex.email, role: 'member' }] })
 
-    expect(entryFor(okValue(await service.matchesForPerson(outsider, alex.id)), s.workspace.slug)).toBeUndefined()
-    expect(fake.calls.filter((call) => call.url.includes(FAKE_KELPIE_WORKSPACE.id))).toEqual([])
+    const matches = okValue(await service.matchesForPerson(s.owner, alex.id))
+
+    expect(matches.map((entry) => entry.workspace.slug)).toEqual([s.workspace.slug])
+    expect(entryFor(matches, other.workspace.slug)).toBeUndefined()
+    expect(memberCalls(fake)).toBe(1)
   })
 
-  it('refuses as not_found for a caller outside the person directory, and for an id that is not a Person', async () => {
+  it("refuses as not_found for a caller outside the Person's workspace, and for an id that is not a Person", async () => {
     const s = await setup('kelpie-not-found')
     const alex = await createPerson(s, 'kelpie-not-found-alex')
     const stranger = await recordCaller(database.db, 'kelpie-not-found-stranger')
-    const { service } = serviceWith({})
+    const elsewhere = await setup('kelpie-not-found-elsewhere')
+    const { service, fake } = serviceWith({})
 
     expect(await service.matchesForPerson(stranger, alex.id)).toEqual({ kind: 'refused', refusal: 'not_found' })
+    // The owner of another connected workspace cannot read the Person either.
+    expect(await service.matchesForPerson(elsewhere.owner, alex.id)).toEqual({ kind: 'refused', refusal: 'not_found' })
     expect(await service.matchesForPerson(s.owner, randomUUID())).toEqual({ kind: 'refused', refusal: 'not_found' })
     expect(await service.matchesForPerson(s.owner, 'not\u0000an id')).toEqual({ kind: 'refused', refusal: 'not_found' })
+    expect(memberCalls(fake)).toBe(0)
   })
 
   it('shows a connection Kelpie refuses as unavailable with the reason, without failing the read', async () => {
@@ -325,13 +336,17 @@ describe('the unmatched list for a workspace owner', () => {
     expect(JSON.stringify(view.people)).not.toContain(lonely.email)
   })
 
-  it('lists Persons for an owner who is not a member of the person directory', async () => {
-    const s = await setup('kelpie-unmatched-outside')
-    const lonely = await createPerson(s, 'kelpie-unmatched-outside-lonely')
-    const outsideOwner = await member(s.workspace.id, 'kelpie-unmatched-outside-owner', 'owner')
+  it("covers the workspace's own Persons only, not another workspace's (ADR-0031)", async () => {
+    const s = await setup('kelpie-unmatched-own')
+    const other = await setup('kelpie-unmatched-own-other', s.owner)
+    const lonely = await createPerson(s, 'kelpie-unmatched-own-lonely')
+    const elsewhere = await createPerson(other, 'kelpie-unmatched-own-elsewhere')
     const { service } = serviceWith({ members: [] })
 
-    expect(readView(okValue(await service.unmatched(outsideOwner, s.workspace.slug))).people).toContainEqual({ id: lonely.id, name: lonely.name })
+    const people = readView(okValue(await service.unmatched(s.owner, s.workspace.slug))).people
+
+    expect(people).toEqual([{ id: lonely.id, name: lonely.name }])
+    expect(people.map((person) => person.id)).not.toContain(elsewhere.id)
   })
 
   it('refuses an editor or viewer as forbidden, and anyone outside the workspace as not_found', async () => {

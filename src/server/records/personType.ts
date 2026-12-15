@@ -1,6 +1,5 @@
 import { z } from 'zod'
 
-import { serverInstance } from '../../instance/server/settings.ts'
 import { PERSON_PICKER } from './fieldWidgets.ts'
 import { PERSON_RECORD_TYPE } from './recordTypes.ts'
 import type { RecordTypeDefinition } from './recordTypes.ts'
@@ -10,10 +9,11 @@ import { storableDateSchema, visibleText } from './textRules.ts'
  * Person: one of our internal people (plan §5.3). The name is the record's
  * title, so it is not a field.
  *
- * Persons live in the instance's person directory workspace (plan §3,
- * `src/instance/server/settings.ts`). Every workspace can name one as an
- * owner, and a Person's full record is read by that workspace's members
- * only. The rules that need the database live in `services/records.ts`.
+ * A Person lives in one workspace and follows that workspace's scope, like
+ * any record (ADR-0031). An owner, a manager and every Person picker field
+ * must name a current Person in the same workspace as the record. Work email
+ * is unique within a workspace. The rules that need the database live in
+ * `services/records.ts`.
  *
  * What a Person can be asked about is their tags, from that workspace's list,
  * on the record’s envelope (decision 39). It is not a field.
@@ -71,7 +71,7 @@ const personFieldsSchema = z
       .min(1)
       .max(SHORT_TEXT_MAX_CHARACTERS)
       .optional()
-      .meta({ title: 'Manager', description: `A current Person in the ${serverInstance.personDirectory.name} workspace.`, ...PERSON_PICKER }),
+      .meta({ title: 'Manager', description: 'A current Person in the same workspace.', ...PERSON_PICKER }),
     employment: z.enum(EMPLOYMENT_TYPES).optional().meta({ title: 'Employment' }),
     startDate: storableDateSchema.optional().meta({ title: 'Start date' }),
     endDate: storableDateSchema.optional().meta({ title: 'End date' }),
@@ -98,7 +98,7 @@ export const ACTIVE_PERSON_STATUS = 'active'
 
 export const PERSON_TYPE: RecordTypeDefinition = {
   name: PERSON_RECORD_TYPE,
-  description: `One of our internal people. Persons live in the ${serverInstance.personDirectory.name} workspace, and every record owner is a Person. Holds no HR data.`,
+  description: 'One of our internal people. A Person lives in one workspace, and every record owner is a current Person in the same workspace as the record. Holds no HR data.',
   fields: personFieldsSchema,
   statuses: [ACTIVE_PERSON_STATUS, 'left'],
   // A proposal, still to confirm: once a year is enough to catch a change of email or someone who has left.

@@ -23,7 +23,7 @@ import type { ObjectStore } from '../storage/objectStore.ts'
 import type { WorkspaceRole } from '../workspaceRole.ts'
 import { uniqueEmail } from './auth.ts'
 import { silentLogger } from './logger.ts'
-import { addMembership, createTestWorkspace, ensureDirectoryWorkspace } from './workspaces.ts'
+import { addMembership, createTestWorkspace } from './workspaces.ts'
 import type { TestWorkspace } from './workspaces.ts'
 
 /**
@@ -177,12 +177,8 @@ export interface RecordTeam {
   readonly owner: AccountRecordCaller
   readonly editor: AccountRecordCaller
   readonly viewer: AccountRecordCaller
-  /** In the person directory workspace, not in `workspace` (plan §3). */
+  /** A Person in `workspace`, written by its owner. An owner must be a Person in the record's own workspace (ADR-0031). */
   readonly person: RecordView
-  /** The person directory workspace. */
-  readonly directory: TestWorkspace
-  /** An owner of the person directory only, to write the team's Persons. */
-  readonly directoryOwner: AccountRecordCaller
 }
 
 async function member(db: Database, workspaceId: string, label: string, role: WorkspaceRole): Promise<AccountRecordCaller> {
@@ -197,14 +193,10 @@ export async function createRecordTeam(db: Database, label: string): Promise<Rec
   const owner = await member(db, workspace.id, `${label}-owner`, 'owner')
   const editor = await member(db, workspace.id, `${label}-editor`, 'editor')
   const viewer = await member(db, workspace.id, `${label}-viewer`, 'viewer')
-  // Persons live in the person directory (plan §3), so the team’s Person is written there by its owner.
-  const directory = await ensureDirectoryWorkspace(db)
-  const directoryOwner = await member(db, directory.id, `${label}-directory-owner`, 'owner')
   const person = okValue(
-    await testRecordService(db).create(directoryOwner, directory.slug, {
+    await testRecordService(db).create(owner, workspace.slug, {
       type: PERSON_RECORD_TYPE,
       title: 'Alex Example',
-      // The person directory holds every team’s Person, so each one needs its own slug.
       slug: `person-${randomUUID()}`,
       status: 'current',
       body: '',
@@ -212,7 +204,7 @@ export async function createRecordTeam(db: Database, label: string): Promise<Rec
     }),
   )
 
-  return { workspace, owner, editor, viewer, person, directory, directoryOwner }
+  return { workspace, owner, editor, viewer, person }
 }
 
 /** A valid note owned by the team's Person, with `overrides` applied. */

@@ -17,7 +17,7 @@ import type { TestDatabase } from '../../testing/database.ts'
 import { silentLogger } from '../../testing/logger.ts'
 import { ensureTestContractingEntity, okValue, recordCaller, TEST_CONTRACTING_ENTITY } from '../../testing/records.ts'
 import type { AccountRecordCaller } from '../../testing/records.ts'
-import { addMembership, as, createTestWorkspace, ensureDirectoryWorkspace, signInPerson } from '../../testing/workspaces.ts'
+import { addMembership, as, createTestWorkspace, signInPerson } from '../../testing/workspaces.ts'
 import type { TestWorkspace } from '../../testing/workspaces.ts'
 import type { WorkspaceRole } from '../../workspaceRole.ts'
 import { MCP_PATH, MCP_REQUEST_TIMEOUT_MS, mcpRoutes } from '../mcpRoutes.ts'
@@ -126,7 +126,8 @@ async function keyFor(person: AccountRecordCaller, name: string, role: 'editor' 
 /**
  * A person who is editor in `home`, with an editor key and a viewer key.
  * `elsewhere` is a workspace they cannot reach. `owner` is a Person in
- * the person directory, to own the records.
+ * `home`, to own the records: an owner must be in the record's own workspace
+ * (ADR-0031). `elsewhereOwner` is a Person in `elsewhere`.
  */
 interface WriteWorld {
   readonly app: Hono
@@ -134,6 +135,7 @@ interface WriteWorld {
   readonly elsewhere: TestWorkspace
   readonly person: AccountRecordCaller
   readonly owner: RecordView
+  readonly elsewhereOwner: RecordView
   readonly editorKey: { readonly id: string; readonly secret: string }
   readonly viewerKey: { readonly id: string; readonly secret: string }
 }
@@ -141,22 +143,23 @@ interface WriteWorld {
 async function world(label: string): Promise<WriteWorld> {
   const home = await createTestWorkspace(database.db, `${label}-home`)
   const elsewhere = await createTestWorkspace(database.db, `${label}-elsewhere`)
-  await member(home, `${label}-home-owner`, 'owner')
-  await member(elsewhere, `${label}-elsewhere-owner`, 'owner')
+  const homeOwner = await member(home, `${label}-home-owner`, 'owner')
+  const elsewhereAdmin = await member(elsewhere, `${label}-elsewhere-owner`, 'owner')
   const person = await member(home, `${label}-person`, 'editor')
-  const directory = await ensureDirectoryWorkspace(database.db)
-  const directoryOwner = await member(directory, `${label}-directory-owner`, 'owner')
-  const owner = okValue(
-    await records().create(directoryOwner, directory.slug, {
-      type: 'person',
-      title: `Robin Owner ${label}`,
-      slug: `person-${randomUUID()}`,
-      status: 'active',
-      body: '',
-      fields: { email: uniqueEmail(`${label}-owner-person`) },
-      classification: 'personal_information',
-    }),
-  )
+  const personIn = async (writer: AccountRecordCaller, workspace: TestWorkspace, title: string): Promise<RecordView> =>
+    okValue(
+      await records().create(writer, workspace.slug, {
+        type: 'person',
+        title,
+        slug: `person-${randomUUID()}`,
+        status: 'active',
+        body: '',
+        fields: { email: uniqueEmail(`${label}-owner-person`) },
+        classification: 'personal_information',
+      }),
+    )
+  const owner = await personIn(homeOwner, home, `Robin Owner ${label}`)
+  const elsewhereOwner = await personIn(elsewhereAdmin, elsewhere, `Elsewhere Owner ${label}`)
 
   return {
     app: createTestApp(database.db, silentLogger),
@@ -164,6 +167,7 @@ async function world(label: string): Promise<WriteWorld> {
     elsewhere,
     person,
     owner,
+    elsewhereOwner,
     editorKey: await keyFor(person, 'Laptop agent', 'editor'),
     viewerKey: await keyFor(person, 'Read-only agent', 'viewer'),
   }
@@ -311,11 +315,14 @@ describe('record_create (VEL-545)', () => {
     expect(await refusal(w.app, w.viewerKey.secret, 'record_create', vendorArgs(w, 'Viewer vendor'))).toMatch(/^forbidden: /u)
     expect(await refusal(w.app, w.editorKey.secret, 'record_create', vendorArgs(w, 'Elsewhere', { workspace_id: w.elsewhere.id }))).toBe(UNKNOWN_WORKSPACE_MESSAGE)
     expect(await refusal(w.app, w.editorKey.secret, 'record_create', vendorArgs(w, 'No owner', { owner_id: undefined }))).toMatch(/^owner_required: /u)
+    // An owner must be a Person in the record's own workspace (ADR-0031).
+    expect(await refusal(w.app, w.editorKey.secret, 'record_create', vendorArgs(w, 'Foreign owner', { owner_id: w.elsewhereOwner.id }))).toMatch(/^invalid_owner: /u)
     expect(await refusal(w.app, w.editorKey.secret, 'record_create', vendorArgs(w, 'Bad status', { status: 'bankrupt' }))).toMatch(/^invalid_status: /u)
     expect(await refusal(w.app, w.editorKey.secret, 'record_create', vendorArgs(w, 'Bad fields', { fields: { contractingEntities: ['no_such_entity'], renewalDate: '2027-07-01' } }))).toMatch(
       /^invalid_fields /u,
     )
     expect(await recordsTitled(w.home.id, 'Viewer vendor')).toBe(0)
+    expect(await recordsTitled(w.home.id, 'Foreign owner')).toBe(0)
   })
 
   it('answers a repeat of the same key with the record it made, writing no revision and no audit entry', async () => {

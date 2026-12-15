@@ -112,7 +112,8 @@ describe('sorting on a date field', () => {
 
     // test_event opens on its start date; with no type, the built-in order is newest first.
     expect(await allIds(t, { type: 'test_event' })).toEqual([sooner, later])
-    expect(await allIds(t, {})).toEqual([sooner, later])
+    // The team's Person, made first, lives in the workspace too (ADR-0031).
+    expect(await allIds(t, {})).toEqual([sooner, later, t.person.id])
 
     const firstOfDefault = okValue(await records.list(t.viewer, t.workspace.slug, { type: 'test_event', limit: 1 }))
     const second = okValue(await records.list(t.viewer, t.workspace.slug, { type: 'test_event', limit: 1, cursor: firstOfDefault.nextCursor ?? '' }))
@@ -176,7 +177,8 @@ describe('statuses a type hides from its list', () => {
     expect(await ids({ type: 'test_event', status: 'held' })).toEqual([held])
     expect(await ids({ type: 'test_event', status: 'held', includeHidden: false })).toEqual([held])
     // A list of every type hides nothing: hidden statuses belong to a type.
-    expect((await ids({})).toSorted()).toEqual([planned, held].toSorted())
+    // The team's Person lives in the workspace too (ADR-0031).
+    expect((await ids({})).toSorted()).toEqual([planned, held, t.person.id].toSorted())
   })
 
   it('refuses includeHidden without a type', async () => {

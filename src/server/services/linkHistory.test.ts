@@ -52,6 +52,8 @@ const SECRET_TITLE = 'Secret B title for link history'
 /**
  * Team workspace A and workspace B. `crossEditor` edits A and views B.
  * `otherEditor` edits B and views A. The team's viewer is in A only.
+ * `otherPerson` is a current Person in B, who owns B's note: an owner must be
+ * in the record's own workspace (ADR-0031).
  */
 interface HistoryWorld {
   readonly t: RecordTeam
@@ -59,6 +61,7 @@ interface HistoryWorld {
   readonly otherOwner: AccountRecordCaller
   readonly crossEditor: AccountRecordCaller
   readonly otherEditor: AccountRecordCaller
+  readonly otherPerson: RecordView
   readonly noteA: RecordView
   readonly secondA: RecordView
   readonly noteB: RecordView
@@ -78,9 +81,19 @@ async function historyWorld(label: string): Promise<HistoryWorld> {
 
   const noteA = okValue(await records().create(t.editor, t.workspace.slug, testNote(t, { title: 'Note in A' })))
   const secondA = okValue(await records().create(t.editor, t.workspace.slug, testNote(t, { title: 'Second note in A' })))
-  const noteB = okValue(await records().create(otherOwner, other.slug, testNote(t, { title: SECRET_TITLE, status: 'published' })))
+  const otherPerson = okValue(
+    await records().create(otherOwner, other.slug, {
+      type: 'person',
+      title: 'Secret B person',
+      slug: `person-${randomUUID()}`,
+      status: 'current',
+      body: '',
+      fields: { role: 'Engineer' },
+    }),
+  )
+  const noteB = okValue(await records().create(otherOwner, other.slug, testNote(t, { title: SECRET_TITLE, status: 'published', ownerId: otherPerson.id })))
 
-  return { t, other, otherOwner, crossEditor, otherEditor, noteA, secondA, noteB }
+  return { t, other, otherOwner, crossEditor, otherEditor, otherPerson, noteA, secondA, noteB }
 }
 
 /** An editor API key of the team's editor, acting on the MCP surface. */
@@ -165,26 +178,27 @@ describe('a record’s link history', () => {
     const [incoming, outgoing] = page.changes
     // The id is the source's row too, so it is hidden with the provenance.
     expect(incoming).toMatchObject({ id: null, direction: 'incoming', label: 'Related from', provenance: null })
-    expect(incoming?.far).toEqual({ deleted: false, restricted: true, workspace: workspaceB, personName: null })
+    expect(incoming?.far).toEqual({ deleted: false, restricted: true, workspace: workspaceB })
     // The record itself made the outgoing change, so its provenance shows.
     expect(outgoing).toMatchObject({ direction: 'outgoing', label: 'Relates to', provenance: { summary: 'Out to B' } })
-    expect(outgoing?.far).toEqual({ deleted: false, restricted: true, workspace: workspaceB, personName: null })
+    expect(outgoing?.far).toEqual({ deleted: false, restricted: true, workspace: workspaceB })
 
     // Someone who can see B sees both in full.
     const full = await historyOf(w.crossEditor, w.t.workspace.slug, w.noteA.id)
     expect(full.changes[0]).toMatchObject({ far: { restricted: false, title: SECRET_TITLE }, provenance: { summary: 'Secret reason from B' } })
   })
 
-  it('names a current Person at a restricted far end', async () => {
+  it('shows a current Person in a workspace the caller cannot reach as a plain restricted far end, with no name', async () => {
     const w = await historyWorld('link-history-person')
-    // A Person in the person directory is a target only for someone who can see the person directory. The team's viewer cannot.
-    await addMembership(database.db, w.t.directory.id, w.t.editor.actor.account.id, 'viewer')
-    okValue(await links().create(w.t.editor, w.t.workspace.slug, w.noteA.id, { targetId: w.t.person.id, kind: 'about' }))
+    // The cross editor reaches B, so may link to its Person. The team's viewer cannot reach B.
+    okValue(await links().create(w.crossEditor, w.t.workspace.slug, w.noteA.id, { targetId: w.otherPerson.id, kind: 'about' }))
 
     const page = await historyOf(w.t.viewer, w.t.workspace.slug, w.noteA.id)
-    expect(JSON.stringify(page)).not.toContain(w.t.person.id)
+    const json = JSON.stringify(page)
+    expect(json).not.toContain(w.otherPerson.id)
+    expect(json).not.toContain(w.otherPerson.title)
     expect(page.changes.map((change) => [change.label, change.far])).toEqual([
-      ['About', { deleted: false, restricted: true, workspace: { id: w.t.directory.id, slug: w.t.directory.slug, name: w.t.directory.name }, personName: 'Alex Example' }],
+      ['About', { deleted: false, restricted: true, workspace: { id: w.other.id, slug: w.other.slug, name: w.other.name } }],
     ])
   })
 

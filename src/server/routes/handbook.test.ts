@@ -8,7 +8,7 @@ import { createTestApp, testAuthConfig, uniqueEmail } from '../testing/auth.ts'
 import { connectTestDatabase } from '../testing/database.ts'
 import type { TestDatabase } from '../testing/database.ts'
 import { silentLogger } from '../testing/logger.ts'
-import { addMembership, as, createTestWorkspace, ensureDirectoryWorkspace, signInPerson } from '../testing/workspaces.ts'
+import { addMembership, as, createTestWorkspace, signInPerson } from '../testing/workspaces.ts'
 import type { SignedInPerson, TestWorkspace } from '../testing/workspaces.ts'
 
 /**
@@ -81,13 +81,11 @@ async function world(label: string): Promise<World> {
   // One at a time: each sign-in stubs Google's token endpoint with its own claims.
   const editor = await signInPerson(database.db, app, `${label}-editor`)
   const viewer = await signInPerson(database.db, app, `${label}-viewer`)
-  const directoryOwner = await signInPerson(database.db, app, `${label}-directory-owner`)
   const workspace = await createTestWorkspace(database.db, `${label}-ws`)
-  const directory = await ensureDirectoryWorkspace(database.db)
   await addMembership(database.db, workspace.id, editor.accountId, 'owner')
   await addMembership(database.db, workspace.id, viewer.accountId, 'viewer')
-  await addMembership(database.db, directory.id, directoryOwner.accountId, 'owner')
-  const personId = await createRecord(app, directoryOwner, directory.slug, {
+  // The owner writes the Person, which must sit in the same workspace as the pages it owns (ADR-0031).
+  const personId = await createRecord(app, editor, workspace.slug, {
     type: 'person',
     title: `Owner ${label}`,
     slug: `owner-${randomUUID()}`,

@@ -13,7 +13,6 @@ const valid = {
     { slug: 'head-office', name: 'Head office' },
     { slug: 'acme', name: 'Acme' },
   ],
-  personDirectorySlug: 'head-office',
   starterTags: ['Finance', 'Legal'],
   starterContractingEntities: [
     { key: 'acme_pty_ltd', name: 'Acme Pty Ltd' },
@@ -23,10 +22,9 @@ const valid = {
 }
 
 describe('parseServerInstanceSettings', () => {
-  it('returns valid settings with the person directory resolved to its seeded workspace', () => {
+  it('returns valid settings', () => {
     expect(parseServerInstanceSettings(valid)).toEqual({
       seedWorkspaces: valid.seedWorkspaces,
-      personDirectory: { slug: 'head-office', name: 'Head office' },
       starterTags: ['Finance', 'Legal'],
       starterContractingEntities: valid.starterContractingEntities,
       legacyContractingEntities: valid.legacyContractingEntities,
@@ -53,13 +51,14 @@ describe('parseServerInstanceSettings', () => {
       { seedWorkspaces: [valid.seedWorkspaces[0], { slug: 'head-office', name: 'Again' }] },
       'seedWorkspaces names "head-office" twice',
     ],
-    ['a person directory that is not seeded', { personDirectorySlug: 'people' }, 'personDirectorySlug must be the slug of a seeded workspace'],
+    // ADR-0031 removed the person directory: the old setting is now unknown.
+    ['the person directory setting ADR-0031 removed', { personDirectorySlug: 'head-office' }, 'Unrecognized key'],
     ['two tags that differ only in case', { starterTags: ['Legal', 'legal'] }, 'starterTags names "legal" twice'],
     ['an empty tag', { starterTags: [' '] }, 'starterTags.0 Enter a name'],
     ['a tag longer than a tag may be', { starterTags: ['x'.repeat(81)] }, 'starterTags.0'],
     ['a tag with a hidden character', { starterTags: ['Le\u200bgal'] }, 'starterTags.0'],
     ['two tags that differ only in spacing', { starterTags: ['Sales and marketing', 'Sales  and\u00a0marketing'] }, 'starterTags names "sales and marketing" twice'],
-    ['a slug longer than a route accepts', { seedWorkspaces: [{ slug: 'a'.repeat(101), name: 'Long' }], personDirectorySlug: 'a'.repeat(101) }, 'seedWorkspaces.0.slug is longer than 100 characters'],
+    ['a slug longer than a route accepts', { seedWorkspaces: [{ slug: 'a'.repeat(101), name: 'Long' }] }, 'seedWorkspaces.0.slug is longer than 100 characters'],
     ['a starter entity key with spaces', { starterContractingEntities: [{ key: 'Acme Pty', name: 'Acme' }] }, 'starterContractingEntities.0.key must be lower-case'],
     ['a starter entity with no name', { starterContractingEntities: [{ key: 'acme' }] }, 'starterContractingEntities.0.name is not set'],
     [
@@ -95,8 +94,7 @@ describe('parseServerInstanceSettings', () => {
 })
 
 describe("Literad's instance", () => {
-  it('keeps Company as the person directory and seeds Company, Nextrad and Literad', () => {
-    expect(serverInstance.personDirectory).toEqual({ slug: 'company', name: 'Company' })
+  it('seeds Company, Nextrad and Literad', () => {
     expect(serverInstance.seedWorkspaces.map((seed) => seed.slug)).toEqual(['company', 'nextrad', 'literad'])
     expect(serverInstance.starterContractingEntities).toEqual([
       { key: 'literad', name: 'Literad' },

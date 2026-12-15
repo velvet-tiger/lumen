@@ -66,9 +66,9 @@ describe('seedWorkspaces', () => {
     const result = await runSeed()
 
     expect(result).toMatchObject({ code: 0, stderr: '' })
-    expect(result.stdout).toContain(`Workspace ${serverInstance.personDirectory.slug} already exists. Nothing changed.`)
+    expect(result.stdout).toContain(`Workspace ${serverInstance.seedWorkspaces[0]?.slug} already exists. Nothing changed.`)
     // The starter tags come after the workspaces (decision 34), and a second run has them all.
-    expect(result.stdout).toContain(`Workspace ${serverInstance.personDirectory.slug} has every starter tag. Nothing changed.`)
+    expect(result.stdout).toContain(`Workspace ${serverInstance.seedWorkspaces[0]?.slug} has every starter tag. Nothing changed.`)
     expect(await seeded()).toEqual(before)
   })
 })

@@ -14,7 +14,7 @@ import { connectTestDatabase } from '../testing/database.ts'
 import type { TestDatabase } from '../testing/database.ts'
 import { silentLogger } from '../testing/logger.ts'
 import { okValue, recordCaller } from '../testing/records.ts'
-import { addMembership, createTestWorkspace, ensureDirectoryWorkspace } from '../testing/workspaces.ts'
+import { addMembership, createTestWorkspace } from '../testing/workspaces.ts'
 import type { TestWorkspace } from '../testing/workspaces.ts'
 import type { WorkspaceRole } from '../workspaceRole.ts'
 import { createHandbookService } from './handbook.ts'
@@ -68,9 +68,8 @@ async function member(workspace: TestWorkspace, label: string, role: WorkspaceRo
 
 interface DraftWorld {
   readonly workspace: TestWorkspace
-  readonly directory: TestWorkspace
   readonly editor: AccountRecordCaller
-  /** A viewer here, and a member of the person directory, so they can open the Person's page. */
+  /** A viewer here, so they can open the Person's page. */
   readonly viewer: AccountRecordCaller
   /** A viewer here who is also a platform admin. */
   readonly adminViewer: AccountRecordCaller
@@ -90,17 +89,14 @@ function page(w: { readonly person: RecordView }, title: string, overrides: Part
 
 async function world(label: string): Promise<DraftWorld> {
   const workspace = await createTestWorkspace(database.db, `${label}-ws`)
-  await member(workspace, `${label}-owner`, 'owner')
+  // The owner writes the Person, which must sit in the same workspace as the records it owns (ADR-0031).
+  const owner = await member(workspace, `${label}-owner`, 'owner')
   const editor = await member(workspace, `${label}-editor`, 'editor')
   const viewer = await member(workspace, `${label}-viewer`, 'viewer')
   const adminViewer = await member(workspace, `${label}-admin-viewer`, 'viewer')
   await grantPlatformAdmin(database.db, adminViewer.actor.account.id)
-  const directory = await ensureDirectoryWorkspace(database.db)
-  const directoryOwner = await member(directory, `${label}-directory-owner`, 'owner')
-  await addMembership(database.db, directory.id, viewer.actor.account.id, 'viewer')
-  await addMembership(database.db, directory.id, editor.actor.account.id, 'viewer')
   const person = okValue(
-    await records().create(directoryOwner, directory.slug, {
+    await records().create(owner, workspace.slug, {
       type: 'person',
       title: 'Sam Author',
       slug: `person-${randomUUID()}`,
@@ -120,7 +116,7 @@ async function world(label: string): Promise<DraftWorld> {
   okValue(await links().create(editor, workspace.slug, draft.id, { targetId: project.id, kind: 'about', note: DRAFT_NOTE }))
   okValue(await links().create(editor, workspace.slug, published.id, { targetId: draft.id, kind: 'related' }))
 
-  return { workspace, directory, editor, viewer, adminViewer, person, draft, child, published, project }
+  return { workspace, editor, viewer, adminViewer, person, draft, child, published, project }
 }
 
 /** True when the serialised value names the draft by title, id or note. */
@@ -203,22 +199,34 @@ describe('a draft page, read by a viewer of its workspace', () => {
     const forEditor = okValue(await links().listChanges(onlyEditor, w.workspace.slug, w.published.id))
     expect(forEditor.changes.filter((change) => change.far.deleted).map((change) => change.action).sort()).toEqual(['created', 'deleted'])
 
-    // This editor is also a viewer in the person directory, so a deleted far end is left out for them too.
-    const forEditorViewingDirectory = okValue(await links().listChanges(w.editor, w.workspace.slug, w.published.id))
-    expect(forEditorViewingDirectory.changes.filter((change) => change.far.deleted)).toEqual([])
+    // This editor is a viewer nowhere, so a deleted far end is shown to them too (`linkChangeFarEndShown`).
+    const forWorkspaceEditor = okValue(await links().listChanges(w.editor, w.workspace.slug, w.published.id))
+    expect(forWorkspaceEditor.changes.filter((change) => change.far.deleted).map((change) => change.action).sort()).toEqual(['created', 'deleted'])
   })
 
   it('leaves a hard-deleted draft in another workspace out for an editor here who is a viewer there, and for a viewer-level key (VEL-581)', async () => {
     const label = 'draft-link-history-cross'
     const w = await world(label)
     const home = await createTestWorkspace(database.db, `${label}-home`)
-    await member(home, `${label}-home-owner`, 'owner')
+    const homeOwner = await member(home, `${label}-home-owner`, 'owner')
+    // The home workspace needs its own Person to own the page written there (ADR-0031).
+    const homePerson = okValue(
+      await records().create(homeOwner, home.slug, {
+        type: 'person',
+        title: 'Home Person',
+        slug: `person-${randomUUID()}`,
+        status: 'active',
+        body: '',
+        fields: { email: uniqueEmail(`${label}-home-person`) },
+        classification: 'personal_information',
+      }),
+    )
     // Bob edits both workspaces. Alice edits home and only views the draft's workspace.
     const bob = await member(home, `${label}-bob`, 'editor')
     await addMembership(database.db, w.workspace.id, bob.actor.account.id, 'editor')
     const alice = await member(home, `${label}-alice`, 'editor')
     await addMembership(database.db, w.workspace.id, alice.actor.account.id, 'viewer')
-    const system = okValue(await records().create(bob, home.slug, page(w, 'Home page')))
+    const system = okValue(await records().create(bob, home.slug, page({ person: homePerson }, 'Home page')))
     const draft = okValue(await records().create(w.editor, w.workspace.slug, page(w, 'Cross draft page', { status: 'draft' })))
     const reason = { summary: 'Bob’s reason for the link', sources: ['https://example.com/bob-reason'] }
     okValue(await links().create(bob, home.slug, system.id, { targetId: draft.id, kind: 'related', ...reason }))
@@ -269,7 +277,7 @@ describe('a draft page, read by a viewer of its workspace', () => {
     const w = await world('draft-link-reads')
     const scope = await loadAccountWorkspaceScope(database.db, w.viewer.actor.account.id, editorOnlyStatusesOf(RECORD_TYPES))
     const project = await findRecord(database.db, scope, w.workspace.id, w.project.id)
-    const person = await findRecord(database.db, scope, w.directory.id, w.person.id)
+    const person = await findRecord(database.db, scope, w.workspace.id, w.person.id)
 
     expect(project).not.toBeNull()
     expect(person).not.toBeNull()
@@ -277,22 +285,31 @@ describe('a draft page, read by a viewer of its workspace', () => {
     expect((person === null ? [] : await listOwnedEnds(database.db, scope, person, 10)).map((end) => end.id)).not.toContain(w.draft.id)
   })
 
-  it('is left out of what its owner owns on the Person’s links, while a record the viewer cannot reach stays restricted', async () => {
+  it('is left out of what its owner owns on the Person’s links, and an owner from another workspace is refused', async () => {
     const w = await world('draft-owns')
+
+    const owns = okValue(await links().listForRecord(w.viewer, w.workspace.slug, w.person.id)).incoming.filter((link) => link.derived)
+    expect(mentionsDraft(w, owns)).toBe(false)
+    expect(owns.map((link) => (link.far.restricted ? null : link.far.title)).sort()).toEqual(['Lumen', 'Published child', 'Published page'])
+
+    // An owner must be a Person in the record's own workspace, so this Person cannot own a record elsewhere (ADR-0031).
     const elsewhere = await createTestWorkspace(database.db, 'draft-owns-elsewhere')
     const elsewhereEditor = await member(elsewhere, 'draft-owns-elsewhere-editor', 'owner')
-    okValue(await records().create(elsewhereEditor, elsewhere.slug, page(w, 'Out of reach')))
+    const elsewherePerson = okValue(
+      await records().create(elsewhereEditor, elsewhere.slug, {
+        type: 'person',
+        title: 'Elsewhere Person',
+        slug: `person-${randomUUID()}`,
+        status: 'active',
+        body: '',
+        fields: { email: uniqueEmail('draft-owns-elsewhere-person') },
+        classification: 'personal_information',
+      }),
+    )
+    expect(await records().create(elsewhereEditor, elsewhere.slug, page({ person: w.person }, 'Out of reach'))).toMatchObject({ refusal: 'invalid_owner' })
+    expect(okValue(await records().create(elsewhereEditor, elsewhere.slug, page({ person: elsewherePerson }, 'Out of reach'))).ownerId).toBe(elsewherePerson.id)
 
-    const owns = okValue(await links().listForRecord(w.viewer, w.directory.slug, w.person.id)).incoming.filter((link) => link.derived)
-    expect(mentionsDraft(w, owns)).toBe(false)
-    expect(owns.filter((link) => !link.far.restricted).map((link) => (link.far.restricted ? null : link.far.title)).sort()).toEqual([
-      'Lumen',
-      'Published child',
-      'Published page',
-    ])
-    expect(owns.filter((link) => link.far.restricted).map((link) => link.far.workspace.id)).toEqual([elsewhere.id])
-
-    const editorOwns = okValue(await links().listForRecord(w.editor, w.directory.slug, w.person.id)).incoming.filter((link) => link.derived)
+    const editorOwns = okValue(await links().listForRecord(w.editor, w.workspace.slug, w.person.id)).incoming.filter((link) => link.derived)
     expect(editorOwns.some((link) => !link.far.restricted && link.far.id === w.draft.id)).toBe(true)
   })
 
@@ -302,7 +319,18 @@ describe('a draft page, read by a viewer of its workspace', () => {
     // An editor in another workspace who is only a viewer here.
     const elsewhere = await createTestWorkspace(database.db, 'draft-targets-elsewhere')
     await addMembership(database.db, elsewhere.id, w.viewer.actor.account.id, 'owner')
-    const theirs = okValue(await records().create(w.viewer, elsewhere.slug, page(w, 'Their page')))
+    const theirPerson = okValue(
+      await records().create(w.viewer, elsewhere.slug, {
+        type: 'person',
+        title: 'Their Person',
+        slug: `person-${randomUUID()}`,
+        status: 'active',
+        body: '',
+        fields: { email: uniqueEmail('draft-targets-their-person') },
+        classification: 'personal_information',
+      }),
+    )
+    const theirs = okValue(await records().create(w.viewer, elsewhere.slug, page({ person: theirPerson }, 'Their page')))
 
     expect(await links().create(w.viewer, elsewhere.slug, theirs.id, { targetId: w.draft.id, kind: 'related' })).toEqual({
       kind: 'refused',

@@ -1,8 +1,8 @@
 ---
 title: Customise workspaces, people, tags, entities, record types and tables
-description: How to change the seeded workspaces, the workspace that holds every Person, the starter tags, the contracting entities, the record types and their layouts, and the instance's own tables of a Lumen instance.
+description: How to change the seeded workspaces, the starter tags, the contracting entities, the record types and their layouts, and the instance's own tables of a Lumen instance.
 status: active
-updated: 2026-12-08
+updated: 2026-12-15
 type: Guide
 ---
 
@@ -15,7 +15,6 @@ The server reads these choices from `src/instance/server/`. Each change is made 
 | What | File | Field |
 |---|---|---|
 | The workspaces `make seed` creates | `src/instance/server/settings.ts` | `seedWorkspaces` (slug and name) |
-| The workspace that holds every Person | `src/instance/server/settings.ts` | `personDirectorySlug` |
 | The tags `make seed` creates in each seeded workspace | `src/instance/server/settings.ts` | `starterTags` |
 | The contracting entities `make seed` creates | `src/instance/server/settings.ts` | `starterContractingEntities` (key and name) |
 | The keys each old contracting entity value becomes when `make seed` converts records | `src/instance/server/settings.ts` | `legacyContractingEntities` |
@@ -27,7 +26,7 @@ The server reads these choices from `src/instance/server/`. Each change is made 
 ## The rules the check applies
 
 - A workspace slug is lower-case letters, digits and single hyphens. No slug appears twice.
-- `personDirectorySlug` must be one of the seeded slugs. The workspace name in messages and field help, such as "A current Person in the Company workspace", comes from that seeded workspace.
+- There is no person directory. A Person lives in any workspace, and an owner is a Person in the record's own workspace (ADR-0031). An old `personDirectorySlug` setting is refused as an unknown setting: delete it.
 - A starter tag follows the tag rule in the app: at most 80 characters, no hidden characters, and spaces normalised. No two starter tags differ only in letter case or spacing.
 - A slug is at most 100 characters.
 - A starter contracting entity's key is lower-case letters, digits and single underscores, at most 100 characters. No key appears twice, and no two names differ only in letter case. Records store the key, so it never changes.
@@ -103,7 +102,7 @@ The example shows the shape only. Its field keys are not a real type's.
 
 To group sections, give an entry a `slug`, a `label` and a `sections` list of `records` sections, in place of `icon` and `shows`. The top menu shows the group as one item that opens its first section, and the sidebar lists its sections while one of them is open. The phone drawer shows the group as one item that opens to show its sections. Each section keeps its own slug, so its URL does not change.
 
-The section that lists Persons opens in the person directory from `settings.ts`. Every other section shows each workspace's own records. The section that lists Pages opens on the handbook tree. The search box in the top bar links to the section whose `shows.kind` is `search`, and is hidden when there is none. The search section has no menu link of its own. The settings section sits at the foot of the sidebar. Every other top-level entry is an item of the top menu.
+Every records section, the one that lists Persons included, shows each workspace's own records (ADR-0031). The section that lists Pages opens on the handbook tree. The search box in the top bar links to the section whose `shows.kind` is `search`, and is hidden when there is none. The search section has no menu link of its own. The settings section sits at the foot of the sidebar. Every other top-level entry is an item of the top menu.
 
 A new icon name needs a core change in three places: `SECTION_ICON_NAMES` in `src/server/instance/sections.ts`, `SECTION_ICON_NAMES` in `src/web/api/sectionsApi.ts`, and its Lucide icon in `src/web/shell/sectionIcons.ts`. The web refuses a rail that names an icon it cannot draw.
 
@@ -129,8 +128,7 @@ An instance table that references a core table depends on that table's shape. A 
 
 ## What is not yet configurable
 
-- The refusal code `person_outside_company`, and its message in `src/web/records/recordMessages.ts`, still name Company.
-- The `invalid_owner` and `manager_invalid` messages in `src/web/records/recordMessages.ts` still say "Company".
+Nothing is listed here at present. The Person messages no longer name a workspace (ADR-0031).
 
 ## Check the change
 

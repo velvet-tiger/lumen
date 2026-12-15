@@ -1,13 +1,11 @@
 import { randomUUID } from 'node:crypto'
 
-import { and, eq, isNull } from 'drizzle-orm'
 import type { Hono } from 'hono'
 import { expect } from 'vitest'
 
 import { createInvitation } from '../auth/invitations.ts'
 import type { Database } from '../db/connection.ts'
-import { record, workspace, workspaceMember } from '../db/schema/index.ts'
-import { serverInstance } from '../../instance/server/settings.ts'
+import { workspace, workspaceMember } from '../db/schema/index.ts'
 import type { WorkspaceRole } from '../workspaceRole.ts'
 import { signInWithGoogle, testAuthConfig, uniqueEmail, workspaceClaims } from './auth.ts'
 
@@ -56,34 +54,6 @@ export async function createTestWorkspace(db: Database, label: string): Promise<
 
   await db.insert(workspace).values(created)
   return created
-}
-
-/** The instance's person directory workspace, created when missing. It is the one `make seed` creates, matched by slug. */
-export async function ensureDirectoryWorkspace(db: Database): Promise<TestWorkspace> {
-  await db.insert(workspace).values({ id: randomUUID(), ...serverInstance.personDirectory }).onConflictDoNothing({ target: workspace.slug })
-
-  const [row] = await db.select({ id: workspace.id, slug: workspace.slug, name: workspace.name }).from(workspace).where(eq(workspace.slug, serverInstance.personDirectory.slug)).limit(1)
-
-  if (row === undefined) {
-    throw new Error(`The ${serverInstance.personDirectory.slug} workspace is missing after it was created`)
-  }
-
-  return row
-}
-
-/**
- * Archives every current Person in the person directory, written straight to the table.
- * The test database outlives a run, and every test team adds a Person there,
- * so a test of the capped owner-candidate list starts from none. Archived
- * Persons still own their records. Only for tests that need the list short.
- */
-export async function archiveDirectoryPersons(db: Database): Promise<void> {
-  const directory = await ensureDirectoryWorkspace(db)
-
-  await db
-    .update(record)
-    .set({ archivedAt: new Date() })
-    .where(and(eq(record.workspaceId, directory.id), eq(record.type, 'person'), isNull(record.archivedAt)))
 }
 
 export async function addMembership(db: Database, workspaceId: string, accountId: string, role: WorkspaceRole): Promise<void> {

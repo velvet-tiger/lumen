@@ -7,13 +7,13 @@ import type { RailGroup } from './sections.ts'
 // Neutral slugs, so the helpers cannot pass by matching an adopter's rail.
 const served: ServedSections = {
   sections: [
-    { slug: 'guides', label: 'Guides', icon: 'book-open', shows: { kind: 'records', recordType: 'page', homeWorkspace: null } },
+    { slug: 'guides', label: 'Guides', icon: 'book-open', shows: { kind: 'records', recordType: 'page' } },
     {
       slug: 'library',
       label: 'Library',
       sections: [
-        { slug: 'suppliers', label: 'Suppliers', icon: 'boxes', shows: { kind: 'records', recordType: 'vendor', homeWorkspace: null } },
-        { slug: 'staff', label: 'Staff', icon: 'users', shows: { kind: 'records', recordType: 'person', homeWorkspace: null } },
+        { slug: 'suppliers', label: 'Suppliers', icon: 'boxes', shows: { kind: 'records', recordType: 'vendor' } },
+        { slug: 'staff', label: 'Staff', icon: 'users', shows: { kind: 'records', recordType: 'person' } },
       ],
     },
     { slug: 'find', label: 'Find', icon: 'search', shows: { kind: 'search' } },

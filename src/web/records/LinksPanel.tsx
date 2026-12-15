@@ -33,8 +33,7 @@ const LINK_NOTE_MAX_CHARACTERS = 500
  * reads, so "Works on" and "People on it" sit apart. A far end the person
  * can see links to its page, marked when it is archived. One they cannot see
  * reads as a restricted record in its workspace, with nothing else about it,
- * except a current Person, who reads as their name with their workspace in
- * brackets (decision 22). Neither links to a page.
+ * Persons included (ADR-0031). It does not link to a page.
  * Owner links come from the record's owner: shown, never removable here.
  *
  * Editors and owners of the record's workspace add and remove the links this

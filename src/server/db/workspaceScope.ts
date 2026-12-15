@@ -44,8 +44,10 @@ import type { ApiKeyRole, OAuthAccessLevel } from './schema/index.ts'
  * outside a viewer's scope too (ADR-0011): `withinScope` on `record` leaves it
  * out for a caller whose role in its workspace is viewer.
  *
+ * Persons follow the same scope as every other record (ADR-0031).
+ *
  * Each exception to that rule is here too, named for what it lets through:
- * Person names for choosing an owner, the ends of a visible record's links
+ * the ends of a visible record's links
  * (one record's, or the links into several for the coverage view), the link
  * changes touching a visible record, and invitations addressed to the caller.
  *
@@ -350,21 +352,6 @@ export function revisionEditorOnlyForViewer(scope: WorkspaceScope): SQL {
   const editorOnly = or(...statuses.map((entry) => and(eq(record.type, entry.type), eq(recordRevision.status, entry.status))))
 
   return sql`(${inArray(recordRevision.workspaceId, viewerWorkspaces)} and ${editorOnly})`
-}
-
-/**
- * The Persons in the directory workspace, for a caller in any workspace: an
- * exception to membership scope. A member of any workspace sees
- * their names, to choose an owner (plan §3, §5.3). The rest of a Person's
- * record still needs membership of the directory workspace, through
- * `withinScope`. A caller with no membership sees no name.
- */
-export function withinDirectoryNames(scope: WorkspaceScope, directorySlug: string): SQL {
-  if (scope.workspaces.length === 0) {
-    return sql`false`
-  }
-
-  return sql`${record.workspaceId} in (select ${workspace.id} from ${workspace} where ${workspace.slug} = ${directorySlug})`
 }
 
 /** A record a scoped read gave back to this caller: its id, its workspace and its owner. */

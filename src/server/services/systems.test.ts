@@ -9,7 +9,7 @@ import { connectTestDatabase } from '../testing/database.ts'
 import type { TestDatabase } from '../testing/database.ts'
 import { silentLogger } from '../testing/logger.ts'
 import { ensureTestContractingEntity, okValue, recordCaller, TEST_CONTRACTING_ENTITY } from '../testing/records.ts'
-import { addMembership, createTestWorkspace, ensureDirectoryWorkspace } from '../testing/workspaces.ts'
+import { addMembership, createTestWorkspace } from '../testing/workspaces.ts'
 import type { TestWorkspace } from '../testing/workspaces.ts'
 import type { WorkspaceRole } from '../workspaceRole.ts'
 import { createLinkService } from './links.ts'
@@ -20,8 +20,8 @@ import type { AccountRecordCaller } from '../testing/records.ts'
 
 /**
  * The System type end to end, with the production registry against real
- * Postgres (VEL-536): a system outside the person directory with a Person in the person directory as owner
- * and access grantor, its links to a Project, Vendors and another System,
+ * Postgres (VEL-536): a system with a Person of its own workspace as owner
+ * and access grantor (ADR-0031), its links to a Project, Vendors and another System,
  * the list that hides retired systems, the restore-test sort, and a
  * Person's hard delete while a system names them.
  */
@@ -53,26 +53,21 @@ function links(): LinkService {
 }
 
 interface SystemWorld {
-  /** A team workspace, not the person directory. */
   readonly workspace: TestWorkspace
+  readonly owner: AccountRecordCaller
   readonly editor: AccountRecordCaller
-  readonly directory: TestWorkspace
-  readonly directoryOwner: AccountRecordCaller
-  /** A current Person in the person directory. */
+  /** A current Person in `workspace`. An owner or access grantor must sit in the record's own workspace (ADR-0031). */
   readonly person: RecordView
 }
 
 async function world(label: string): Promise<SystemWorld> {
   const workspace = await createTestWorkspace(database.db, `${label}-team`)
-  // A workspace with members keeps an owner, so the first member is one.
-  await member(workspace, `${label}-owner`, 'owner')
+  // The owner writes the Person. A workspace with members keeps an owner anyway.
+  const owner = await member(workspace, `${label}-owner`, 'owner')
   const editor = await member(workspace, `${label}-editor`, 'editor')
 
-  const directory = await ensureDirectoryWorkspace(database.db)
-  const directoryOwner = await member(directory, `${label}-directory-owner`, 'owner')
-
   const person = okValue(
-    await records().create(directoryOwner, directory.slug, {
+    await records().create(owner, workspace.slug, {
       type: 'person',
       title: 'Ari Grantor',
       slug: `person-${randomUUID()}`,
@@ -83,7 +78,7 @@ async function world(label: string): Promise<SystemWorld> {
     }),
   )
 
-  return { workspace, editor, directory, directoryOwner, person }
+  return { workspace, owner, editor, person }
 }
 
 function system(w: SystemWorld, title: string, fields: Readonly<Record<string, unknown>> = {}): CreateRecordInput {
@@ -108,7 +103,7 @@ function shown(views: readonly LinkView[]): readonly (readonly [string, string |
 }
 
 describe('systems with the production types', () => {
-  it('records a system outside the person directory with a Person in the person directory as owner and access grantor, and refuses a made-up grantor', async () => {
+  it('records a system with a Person of its workspace as owner and access grantor, and refuses a made-up grantor', async () => {
     const w = await world('system-grantor')
     const service = records()
 
@@ -131,12 +126,10 @@ describe('systems with the production types', () => {
     const w = await world('system-grantor-refused')
     const service = records()
 
-    const archived = okValue(
-      await service.archive(w.directoryOwner, w.directory.slug, w.person.id, { expectedRevision: w.person.revision }),
-    )
+    const archived = okValue(await service.archive(w.owner, w.workspace.slug, w.person.id, { expectedRevision: w.person.revision }))
     // The archived Person cannot own the system either, so another Person does.
     const owner = okValue(
-      await service.create(w.directoryOwner, w.directory.slug, {
+      await service.create(w.owner, w.workspace.slug, {
         type: 'person',
         title: 'Olive Owner',
         slug: `person-${randomUUID()}`,
@@ -149,11 +142,22 @@ describe('systems with the production types', () => {
     const withArchived = await service.create(w.editor, w.workspace.slug, { ...system(w, 'Back office', { accessGrantor: archived.id }), ownerId: owner.id })
     expect(withArchived).toMatchObject({ kind: 'refused', refusal: 'invalid_fields', issues: [{ path: 'fields.accessGrantor' }] })
 
-    // A Project in a workspace the editor is not in.
+    // A Project in a workspace the editor is not in, owned by a Person of that workspace.
     const other = await createTestWorkspace(database.db, 'system-grantor-other')
     const otherOwner = await member(other, 'system-grantor-other-owner', 'owner')
+    const otherPerson = okValue(
+      await service.create(otherOwner, other.slug, {
+        type: 'person',
+        title: 'Other Person',
+        slug: `person-${randomUUID()}`,
+        status: 'active',
+        body: '',
+        fields: { email: uniqueEmail('system-grantor-other-person') },
+        classification: 'personal_information',
+      }),
+    )
     const hidden = okValue(
-      await service.create(otherOwner, other.slug, { type: 'project', title: 'Hidden', status: 'active', ownerId: owner.id, body: '', fields: {} }),
+      await service.create(otherOwner, other.slug, { type: 'project', title: 'Hidden', status: 'active', ownerId: otherPerson.id, body: '', fields: {} }),
     )
 
     const unreachable = await service.create(w.editor, w.workspace.slug, { ...system(w, 'Connector', { accessGrantor: hidden.id }), ownerId: owner.id })
@@ -171,8 +175,19 @@ describe('systems with the production types', () => {
     const other = await createTestWorkspace(database.db, 'system-links-other')
     const otherOwner = await member(other, 'system-links-other-owner', 'owner')
     await addMembership(database.db, other.id, w.editor.actor.account.id, 'viewer')
+    const otherPerson = okValue(
+      await service.create(otherOwner, other.slug, {
+        type: 'person',
+        title: 'Other Person',
+        slug: `person-${randomUUID()}`,
+        status: 'active',
+        body: '',
+        fields: { email: uniqueEmail('system-links-other-person') },
+        classification: 'personal_information',
+      }),
+    )
     const project = okValue(
-      await service.create(otherOwner, other.slug, { type: 'project', title: 'Ravana', status: 'active', ownerId: w.person.id, body: '', fields: {} }),
+      await service.create(otherOwner, other.slug, { type: 'project', title: 'Ravana', status: 'active', ownerId: otherPerson.id, body: '', fields: {} }),
     )
 
     const server = okValue(await service.create(w.editor, w.workspace.slug, system(w, 'ravana-server', { kind: 'service' })))
@@ -252,7 +267,7 @@ describe('systems with the production types', () => {
     await grantPlatformAdmin(database.db, admin.actor.account.id)
     // Another Person owns the system, so only the access grantor field names this one.
     const owner = okValue(
-      await service.create(w.directoryOwner, w.directory.slug, {
+      await service.create(w.owner, w.workspace.slug, {
         type: 'person',
         title: 'Olive Owner',
         slug: `person-${randomUUID()}`,
@@ -265,7 +280,7 @@ describe('systems with the production types', () => {
     const granted = okValue(
       await service.create(w.editor, w.workspace.slug, { ...system(w, 'Back office', { accessGrantor: w.person.id }), ownerId: owner.id }),
     )
-    const archived = okValue(await service.archive(w.directoryOwner, w.directory.slug, w.person.id, { expectedRevision: w.person.revision }))
+    const archived = okValue(await service.archive(w.owner, w.workspace.slug, w.person.id, { expectedRevision: w.person.revision }))
 
     expect(await service.hardDelete(admin, w.person.id, { expectedRevision: archived.revision })).toMatchObject({ kind: 'refused', refusal: 'person_field_in_use' })
 

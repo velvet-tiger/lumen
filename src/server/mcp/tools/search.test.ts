@@ -7,7 +7,7 @@ import { connectTestDatabase } from '../../testing/database.ts'
 import type { TestDatabase } from '../../testing/database.ts'
 import { silentLogger } from '../../testing/logger.ts'
 import type { AccountRecordCaller } from '../../testing/records.ts'
-import { createIn, pageInput, searchWorld, systemInput, uniqueWord, vendorInput } from '../../testing/search.ts'
+import { createIn, ownerIn, pageInput, searchWorld, systemInput, uniqueWord, vendorInput } from '../../testing/search.ts'
 import { MCP_PATH } from '../mcpRoutes.ts'
 import { UNKNOWN_WORKSPACE_MESSAGE } from '../workspaceArgument.ts'
 
@@ -124,10 +124,10 @@ describe('the search tool (VEL-538)', () => {
     const viewerKey = await keyFor(w.person, 'viewer')
     const word = uniqueWord()
     const vendor = await createIn(database.db, w.homeOwner, w.home, vendorInput(w, `${word} Hosting`))
-    const system = await createIn(database.db, w.secondOwner, w.second, systemInput(w, `${word} Portal`))
+    const system = await createIn(database.db, w.secondOwner, w.second, systemInput(w, `${word} Portal`, { ownerId: ownerIn(w, w.second).id }))
     const page = await createIn(database.db, w.homeOwner, w.home, pageInput(w, 'Travel', { body: `Book travel through ${word} before you fly.` }))
     await createIn(database.db, w.homeOwner, w.home, pageInput(w, `${word} Draft`, { status: 'draft', body: `${word} draft text` }))
-    await createIn(database.db, w.elsewhereOwner, w.elsewhere, vendorInput(w, `${word} Secret`, { body: `${word} secret body` }))
+    await createIn(database.db, w.elsewhereOwner, w.elsewhere, vendorInput(w, `${word} Secret`, { ownerId: ownerIn(w, w.elsewhere).id, body: `${word} secret body` }))
 
     // A viewer key: a viewer in home too, so the draft there is out of its reach.
     const { text, answer } = await searchAnswer(viewerKey, { query: word })
@@ -151,8 +151,8 @@ describe('the search tool (VEL-538)', () => {
     const key = await keyFor(w.person, 'viewer')
     const word = uniqueWord()
     const inHome = await createIn(database.db, w.homeOwner, w.home, vendorInput(w, `${word} One`))
-    await createIn(database.db, w.secondOwner, w.second, vendorInput(w, `${word} Two`))
-    await createIn(database.db, w.elsewhereOwner, w.elsewhere, vendorInput(w, `${word} Three`))
+    await createIn(database.db, w.secondOwner, w.second, vendorInput(w, `${word} Two`, { ownerId: ownerIn(w, w.second).id }))
+    await createIn(database.db, w.elsewhereOwner, w.elsewhere, vendorInput(w, `${word} Three`, { ownerId: ownerIn(w, w.elsewhere).id }))
 
     expect((await searchAnswer(key, { query: word, workspace: w.home.id })).answer.results.map((result) => result.id)).toEqual([inHome.id])
     expect(await searchRefusal(key, { query: word, workspace: w.elsewhere.id })).toBe(UNKNOWN_WORKSPACE_MESSAGE)

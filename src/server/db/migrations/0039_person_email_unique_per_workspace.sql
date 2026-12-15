@@ -1,0 +1,2 @@
+DROP INDEX "record_person_email_unique";--> statement-breakpoint
+CREATE UNIQUE INDEX "record_person_workspace_email_unique" ON "record" USING btree ("workspace_id",lower("fields" ->> 'email')) WHERE "record"."type" = 'person';

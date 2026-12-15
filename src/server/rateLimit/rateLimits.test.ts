@@ -119,8 +119,16 @@ function writeWithKey(app: Hono, team: RecordTeam, secret: string, title: string
   return Promise.resolve(app.request(recordsPath(team), { method: 'POST', headers: bearer(secret), body: JSON.stringify(pageBody(team.person.id, title)) }))
 }
 
+/**
+ * A list of Pages only. The team's Person is a test type in its workspace
+ * (ADR-0031), which this app's production registry cannot read.
+ */
+function pagesPath(team: RecordTeam): string {
+  return `${recordsPath(team)}?type=page`
+}
+
 function readWithKey(app: Hono, team: RecordTeam, secret: string): Promise<Response> {
-  return Promise.resolve(app.request(recordsPath(team), { headers: bearer(secret) }))
+  return Promise.resolve(app.request(pagesPath(team), { headers: bearer(secret) }))
 }
 
 function exceededEntriesFor(credentialId: string) {
@@ -224,11 +232,11 @@ describe('rate limits on /v1 (VEL-549)', () => {
     const statuses: number[] = []
 
     for (let index = 0; index < 10; index += 1) {
-      statuses.push((await app.request(recordsPath(team), as(person))).status)
+      statuses.push((await app.request(pagesPath(team), as(person))).status)
     }
 
     expect(statuses.slice(0, 9).every((status) => status === 200)).toBe(true)
-    await expectRateLimited(await app.request(recordsPath(team), as(person)), 60)
+    await expectRateLimited(await app.request(pagesPath(team), as(person)), 60)
     expect(statuses[9]).toBe(429)
     // Routes only a person reaches are guarded the same way.
     expect((await app.request('/v1/session', as(person))).status).toBe(429)

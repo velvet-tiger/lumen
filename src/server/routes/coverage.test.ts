@@ -14,7 +14,7 @@ import type { TestDatabase } from '../testing/database.ts'
 import { silentLogger } from '../testing/logger.ts'
 import { ensureTestContractingEntity, okValue, recordCaller, TEST_CONTRACTING_ENTITY } from '../testing/records.ts'
 import type { AccountRecordCaller } from '../testing/records.ts'
-import { addMembership, createTestWorkspace, ensureDirectoryWorkspace } from '../testing/workspaces.ts'
+import { addMembership, createTestWorkspace } from '../testing/workspaces.ts'
 import type { TestWorkspace } from '../testing/workspaces.ts'
 import type { WorkspaceRole } from '../workspaceRole.ts'
 
@@ -103,16 +103,26 @@ async function world(label: string): Promise<World> {
   const both = await member(hidden, `${label}-both`, 'owner')
   await addMembership(database.db, compliance.id, both.actor.account.id, 'viewer')
 
-  const directory = await ensureDirectoryWorkspace(database.db)
-  const directoryOwner = await member(directory, `${label}-directory-owner`, 'owner')
+  // Each workspace's records need a Person of their own, written by its owner (ADR-0031).
   const person = okValue(
-    await records().create(directoryOwner, directory.slug, {
+    await records().create(editor, compliance.slug, {
       type: 'person',
       title: 'Kim Controls',
       slug: `person-${randomUUID()}`,
       status: 'active',
       body: '',
       fields: { email: uniqueEmail(`${label}-person`) },
+      classification: 'personal_information',
+    }),
+  )
+  const hiddenPerson = okValue(
+    await records().create(both, hidden.slug, {
+      type: 'person',
+      title: 'Hidden Controls',
+      slug: `person-${randomUUID()}`,
+      status: 'active',
+      body: '',
+      fields: { email: uniqueEmail(`${label}-hidden-person`) },
       classification: 'personal_information',
     }),
   )
@@ -130,7 +140,7 @@ async function world(label: string): Promise<World> {
 
   const framework = await create(editor, compliance, input('framework', 'A standard', 'in_scope', { kind: 'standard', appliesTo }))
   const obligation = await create(editor, compliance, input('obligation', 'Keep an asset list', 'applies', { reference: 'A.5.9', appliesTo }))
-  const control = await create(both, hidden, input('control', 'Asset register', 'in_place', { appliesTo }))
+  const control = await create(both, hidden, { ...input('control', 'Asset register', 'in_place', { appliesTo }), ownerId: hiddenPerson.id })
 
   okValue(await links().create(editor, compliance.slug, obligation.id, { targetId: framework.id, kind: 'part_of' }))
   okValue(await links().create(both, hidden.slug, control.id, { targetId: obligation.id, kind: 'addresses' }))

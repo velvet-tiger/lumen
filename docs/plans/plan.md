@@ -2,7 +2,7 @@
 title: Lumen plan
 description: What Lumen is, its information model, surfaces, phases, and every decision so far.
 status: draft
-updated: 2026-12-08
+updated: 2026-12-15
 type: Plan
 ---
 
@@ -70,7 +70,7 @@ Three workspaces to start (decided):
 
 | Workspace | Holds (proposal) |
 |---|---|
-| **Company** | What both entities share: the general handbook, the people directory, shared vendors (Google Workspace, Xero, Render), and policies that apply to both |
+| **Company** | What both entities share: the general handbook, shared vendors (Google Workspace, Xero, Render), and policies that apply to both. Persons may live in any workspace (decision 176, ADR-0031) |
 | **Nextrad** | The teleradiology business: its operations handbook, its vendors (Adva, Kailo Hub), its projects |
 | **Literad** | The platform: its projects, systems, engineering handbook, and vendors used only to build or run it |
 
@@ -235,14 +235,14 @@ Examples: `ravana-server`, the Literad back office, the Adva connector, Lumen.
 |---|---|
 | name*, email* | Work email. Used to match a platform account and a Kelpie user |
 | title, team | |
-| tags | What they can be asked about: tags from the Company list, on the envelope (decision 39) |
+| tags | What they can be asked about: tags from their workspace's list, on the envelope (decision 39) |
 | manager | Person |
 | employment | Employee, contractor, advisor |
 | start date, end date | |
 | location, timezone | |
 | account | Optional link to a platform account |
 
-No pay, leave, performance, health, home address or emergency contacts. Those belong in Xero (decided). Person records live in the Company workspace.
+No pay, leave, performance, health, home address or emergency contacts. Those belong in Xero (decided). A Person lives in any workspace and follows that workspace's scope, like any record. A record's owner, and every Person field such as a manager or a Vendor's reviewer, must be a current Person in the same workspace. Work email is unique within a workspace (decisions 176 to 179, ADR-0031, VEL-711).
 
 **Compliance**. Designed (VEL-566, decisions 122 to 132), built in L4 (VEL-567). The full design is [`../architecture/compliance-design.md`](../architecture/compliance-design.md). In short:
 
@@ -257,10 +257,10 @@ No pay, leave, performance, health, home address or emergency contacts. Those be
 
 A `record_link` table (built, VEL-528, ADR-0008): from record, to record, link kind, optional note of up to 500 characters. Foreign keys hold both ends. Kinds are declared per type pair in the type registry, by the source type, with a label for each end (for example Person "Works on" Project, and Project "People on it"). Links are shown on both ends. Owners stay in `record.owner_id` and show as derived `owned_by` links, so "everything Alex owns" is one query (decision 27).
 
-**Cross-workspace links are allowed** (decided). For example, a Nextrad Project can use a Literad System, and any record's owner is a Person in the Company workspace. Rules (decided, decision 30):
+**Cross-workspace links are allowed** (decided). For example, a Nextrad Project can use a Literad System. A record's owner is a Person in its own workspace (decision 177). Rules (decided, decision 30):
 
 - Creating a link needs edit rights on the source record's workspace and at least view rights on the target's. A target the caller cannot reach answers "not found", like one that does not exist.
-- A user who cannot see the far end of a link sees it as "restricted record in workspace X": the workspace only. Its id, title, status, archive state and fields stay hidden. Its type is not sent, but the link's kind and label can hint at it (ADR-0008). A link's note and id belong to its source, so both are hidden when the source is restricted. A restricted end that is a current Person also shows the Person's name, as "{name} ({workspace})", because every member may see Person names (decisions 22 and 31). An archived Person shows as a plain restricted record, so a reader outside Company can tell that a Person at a link's end is archived. Owner candidates already leave archived Persons out, so this was mostly inferable before.
+- A user who cannot see the far end of a link sees it as "restricted record in workspace X": the workspace only. Its id, title, status, archive state and fields stay hidden. Its type is not sent, but the link's kind and label can hint at it (ADR-0008). A link's note and id belong to its source, so both are hidden when the source is restricted. A Person is no exception: a Person in a workspace the reader cannot reach shows as a plain restricted record (decision 178, ADR-0031).
 - A link to or from a record the caller cannot see in a workspace they reach, such as a draft page (decision 53, ADR-0011), is left out of their link lists entirely, both ways and on a Person's owner links, and is not counted towards the list's limit. Only ends in workspaces the caller cannot reach show as restricted.
 - Search and MCP results never include records from a workspace the credential cannot reach. They return the link as a bare restricted reference. (Search and MCP are not built yet.)
 - Archiving a record keeps its links, both ways, and marks them as pointing at an archived record to anyone who can see it. An archived record gains and loses no links until it is restored. The one exception: an editor of the source may remove a link whose target is in a workspace they cannot reach, since refusing would tell them the target is archived.
@@ -492,8 +492,8 @@ L1 and L2 can overlap: an early read-only MCP server helps seed content.
 | 19 | A platform admin administers Lumen through **`/v1/admin`**: create and rename workspaces, give any account a role, invite to sign in, revoke and reinstate. Anyone else gets 404. Some of these writes bypass the organization plugin's permission model (§3, §7, ADR-0005) |
 | 20 | Workspace invitations last **seven days**, and an owner can resend one, which replaces it with a new invitation (§3) |
 | 21 | Records are stored in **one generic `record` table** with a type column, typed fields in JSONB checked by Zod in code, and a markdown body (D3, VEL-525, §5.1, ADR-0006) |
-| 22 | **Person names are visible to every member** of any workspace, to choose an owner. A full Person record and its owned records are for Company members only (VEL-537, §5.3, ADR-0007) |
-| 23 | A Person **matches a platform account by work email**, compared when read. No link is stored. Work emails are unique among Persons (VEL-537, §5.3) |
+| 22 | ~~**Person names are visible to every member** of any workspace, to choose an owner. A full Person record and its owned records are for Company members only (VEL-537, §5.3, ADR-0007)~~ Superseded by 176 and 178 |
+| 23 | A Person **matches a platform account by work email**, compared when read. No link is stored. ~~Work emails are unique among Persons~~ Uniqueness superseded by 179 (VEL-537, §5.3) |
 | 24 | A Person's **manager is a Person id in the typed fields**, checked by the service, until links (VEL-528) can hold it (VEL-537, §5.3) |
 | 25 | Superseded by decision 39. It was: a Person's **capabilities are short text values** until the capabilities taxonomy (VEL-529) replaces them (VEL-537, §5.2) |
 | 26 | **Every Person record is classified as personal information**. A Person's page lists current owned records only, at most 500 (VEL-537, §5.3, §5.6) |
@@ -501,7 +501,7 @@ L1 and L2 can overlap: an early read-only MCP server helps seed content.
 | 28 | A Person's **manager stays in the typed fields** for now (decision 24). A follow-up will move it to a link (VEL-528, §5.3) |
 | 29 | A **hard delete removes the record's links**, both ways, and the `record.deleted` audit entry counts them (VEL-528, §5.4, ADR-0008) |
 | 30 | A link's far end that the caller cannot reach **shows only its workspace** (VEL-528, §5.4, ADR-0008) |
-| 31 | A restricted far end that is a **current Person shows the Person's name**, with the workspace in brackets, as decision 22 allows. Nothing else about the Person, and no link to their page. An archived Person stays restricted (VEL-528, §5.4, ADR-0008) |
+| 31 | ~~A restricted far end that is a **current Person shows the Person's name**, with the workspace in brackets, as decision 22 allows. Nothing else about the Person, and no link to their page. An archived Person stays restricted (VEL-528, §5.4, ADR-0008)~~ Superseded by 178 |
 | 32 | Capabilities are renamed **Tags** throughout: the domain term, the plan, the code and the UI (VEL-529, §5.2, ADR-0009) |
 | 33 | **Each workspace has its own tag list.** Owners and editors manage it; viewers read it (VEL-529, §5.2, ADR-0009) |
 | 34 | `make seed` gives Company, Nextrad and Literad the **starter tags**: HR, IT, Software engineering, Finance, Legal, Clinical operations, Sales and marketing (VEL-529, §5.2) |
@@ -646,19 +646,7 @@ L1 and L2 can overlap: an early read-only MCP server helps seed content.
 | 173 | **A Contract is signed by one contracting entity.** Its `contractingEntity` holds one key from the managed list; the Vendor keeps its own list. The marker may sit on a top-level text field (VEL-608, ADR-0025, decided 2026-12-06) |
 | 174 | **Each record type's page and form follow a layout declared in code in the instance.** One layout is shared by the record page and the create and edit form. It holds sections with an optional heading and one to three columns of items. Each column may take a whole-number share of the width from 1 to 4. A type with no layout gets the default order: the record page's previous order, which the form now follows too (VEL-649, ADR-0029, decided 2026-12-08) |
 | 175 | **The first platform admin comes from `make bootstrap` or `BOOTSTRAP_ADMIN_EMAIL`.** Both mark the address's sign-in invitation with a pending admin grant, which its next sign-in applies once. The setting works only while no platform admin has ever been granted, by `platform_admin` or the audit log (VEL-652, ADR-0030, decided 2026-12-09) |
-
-### To decide
-
-| # | Decision | Proposal |
-|---|---|---|
-| D2 | Auth library | Better Auth (user's suggestion). Pin the version at the start of L0 and check its Google, organization, API key and MCP/OAuth plugins work together |
-| D4 | Hosting region | Open. Render Singapore, Fly.io Sydney, or another Australian host (§10) |
-| D5 | Which agent writes need human approval | Policies and People (§9.1) |
-
-## 13. Open questions
-
-| # | Question |
-|---|---|
-| Q11 | Which Kelpie Cloud workspace or workspaces hold Nextrad's and Literad's external relationships, and does each Lumen workspace connect to its own? |
-
-Q1 to Q10, Q12 and Q13 were answered on 2026-11-28. They became these decided items: Q1 → 2 and 11, Q2 → 3, Q3 → 4, Q4 → 5, Q5 → 6, Q6 → 7, Q7 → 8, Q8 → 9, Q9 → 10, Q10 → 12, Q12 → 13, Q13 → 14. D1 became decision 1, D6 became decision 15 and D3 became decision 21. Q11 is to be confirmed.
+| 176 | **A Person lives in any workspace**, as an ordinary record under that workspace's scope. There is no person directory, and the instance contract names none. The People section lists the Persons of the workspace being viewed. Supersedes decision 22 and ADR-0007 (VEL-711, §3, §5.3, ADR-0031, decided 2026-12-15) |
+| 177 | **A record's owner is a current Person in the same workspace.** Every Person field, such as a manager, a Vendor's reviewer or a System's access grantor, follows the same rule. Owner candidates are read per workspace at `GET /v1/workspaces/:slug/owner-candidates` (VEL-711, §5.3, ADR-0031, decided 2026-12-15) |
+| 178 | **No exception for Person names.** A Person the reader cannot reach shows at a link's end as a plain restricted record, and owner names and revision owners name only Persons the reader can read. Supersedes decisions 22 and 31 (VEL-711, §5.4, ADR-0031, decided 2026-12-15) |
+| 179 | **Work email is unique within a workspace**, by service check and by a unique index on the workspace and the lower-case email. Supersedes the uniqueness part of decision 23. A Person matches Kelpie members of their own workspace's connection only (VEL-711, §5.3, ADR-0031, decided 2026-12-15) |

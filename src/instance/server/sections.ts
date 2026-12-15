@@ -23,8 +23,8 @@ export type {
  * its sections in the sidebar. Its sections keep their own slugs and URLs.
  * Search and settings stay at the top level of the rail.
  *
- * No section names a home workspace. A section that lists the Person type opens
- * in the person directory from `settings.ts`, so an instance sets that once.
+ * No section names a home workspace. Every records section, People included,
+ * lists the records of the workspace being viewed (ADR-0031).
  *
  * The order of `sections` is the rail order: the first entry is at the top.
  */

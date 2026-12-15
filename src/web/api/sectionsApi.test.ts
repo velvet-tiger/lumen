@@ -6,8 +6,8 @@ import { createApiSectionsSource, parseServedSections, SECTIONS_URL, SectionsPar
 
 const served = {
   sections: [
-    { slug: 'guides', label: 'Guides', icon: 'book-open', shows: { kind: 'records', recordType: 'page', homeWorkspace: null } },
-    { slug: 'staff', label: 'Staff', icon: 'users', shows: { kind: 'records', recordType: 'person', homeWorkspace: 'head-office' } },
+    { slug: 'guides', label: 'Guides', icon: 'book-open', shows: { kind: 'records', recordType: 'page' } },
+    { slug: 'staff', label: 'Staff', icon: 'users', shows: { kind: 'records', recordType: 'person' } },
     { slug: 'admin', label: 'Admin', icon: 'settings', shows: { kind: 'settings' } },
   ],
   landingSection: 'guides',
@@ -49,7 +49,7 @@ describe('the API sections source', () => {
   it.each([
     ['an icon the web cannot draw', { ...served, sections: [{ ...served.sections[0], icon: 'rocket' }, served.sections[2]] }],
     ['a kind the web does not know', { ...served, sections: [served.sections[0], { slug: 'feed', label: 'Feed', icon: 'boxes', shows: { kind: 'feed' } }, served.sections[2]] }],
-    ['a records section with no home workspace field', { ...served, sections: [{ ...served.sections[0], shows: { kind: 'records', recordType: 'page' } }, served.sections[2]] }],
+    ['a records section that still names a home workspace', { ...served, sections: [{ ...served.sections[0], shows: { kind: 'records', recordType: 'page', homeWorkspace: null } }, served.sections[2]] }],
     ['an unknown field', { ...served, extra: true }],
     ['a landing section that is not served', { ...served, landingSection: 'missing' }],
     ['no settings section', { ...served, sections: served.sections.slice(0, 2) }],

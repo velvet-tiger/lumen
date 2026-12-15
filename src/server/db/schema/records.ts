@@ -95,8 +95,8 @@ export const record = pgTable(
     index('record_review_by_idx').on(table.reviewBy),
     index('record_status_idx').on(table.status),
     index('record_search_vector_idx').using('gin', table.searchVector),
-    // One work email, one Person (plan §5.3). Only Persons: other types may repeat an address.
-    uniqueIndex('record_person_email_unique').on(sql`lower(${table.fields} ->> 'email')`).where(sql`${table.type} = 'person'`),
+    // One work email, one Person, within a workspace (plan §5.3, ADR-0031). Only Persons: other types may repeat an address.
+    uniqueIndex('record_person_workspace_email_unique').on(table.workspaceId, sql`lower(${table.fields} ->> 'email')`).where(sql`${table.type} = 'person'`),
     check('record_title_check', sql`length(btrim(title)) > 0`),
     check('record_slug_check', sql.raw(`slug ~ '${RECORD_SLUG_PATTERN}'`)),
     check(

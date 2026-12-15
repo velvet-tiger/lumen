@@ -1,10 +1,11 @@
 import { randomUUID } from 'node:crypto'
 
+import { eq } from 'drizzle-orm'
 import type { Hono } from 'hono'
 import { afterAll, beforeAll, describe, expect, it } from 'vitest'
 import { z } from 'zod'
 
-import { contractingEntity } from '../../db/schema/index.ts'
+import { contractingEntity, record } from '../../db/schema/index.ts'
 import { RECORD_TYPES } from '../../records/registry.ts'
 import { createAttachmentService } from '../../services/attachments.ts'
 import { createLinkService } from '../../services/links.ts'
@@ -18,7 +19,7 @@ import type { TestDatabase } from '../../testing/database.ts'
 import { silentLogger } from '../../testing/logger.ts'
 import { ensureTestContractingEntity, okValue, recordCaller, TEST_CONTRACTING_ENTITY } from '../../testing/records.ts'
 import type { AccountRecordCaller } from '../../testing/records.ts'
-import { addMembership, createTestWorkspace, ensureDirectoryWorkspace } from '../../testing/workspaces.ts'
+import { addMembership, createTestWorkspace } from '../../testing/workspaces.ts'
 import type { TestWorkspace } from '../../testing/workspaces.ts'
 import type { WorkspaceRole } from '../../workspaceRole.ts'
 import { MCP_PATH } from '../mcpRoutes.ts'
@@ -123,7 +124,6 @@ const farEndSchema = z.union([
       restricted: z.literal(true),
       workspace_id: z.string(),
       workspace_name: z.string(),
-      person_name: z.string().nullable(),
       note: z.string().optional(),
     })
     .strict(),
@@ -181,8 +181,9 @@ async function keyFor(person: AccountRecordCaller, role: 'editor' | 'viewer'): P
 /**
  * A person who is editor in `home` and viewer in `second`, with an editor key
  * and a viewer key. `elsewhere` is a workspace they cannot reach, with an
- * editor of its own. The owner of every record is a Person in the person directory, which
- * the person is not in.
+ * editor of its own. An owner must be a Person in the record's own workspace
+ * (ADR-0031): `owner` owns the records in `home`, `elsewhereOwner` those in
+ * `elsewhere`.
  */
 interface ReadWorld {
   readonly app: Hono
@@ -191,10 +192,11 @@ interface ReadWorld {
   readonly elsewhere: TestWorkspace
   readonly person: AccountRecordCaller
   readonly elsewhereEditor: AccountRecordCaller
+  /** A Person in `home`, written by `homeOwner`. */
   readonly owner: RecordView
-  /** The person directory, where `owner` lives, and an owner of it. */
-  readonly directory: TestWorkspace
-  readonly directoryOwner: AccountRecordCaller
+  readonly homeOwner: AccountRecordCaller
+  /** A Person in `elsewhere`, which the person cannot reach. */
+  readonly elsewhereOwner: RecordView
   readonly editorKey: string
   readonly viewerKey: string
 }
@@ -203,25 +205,26 @@ async function world(label: string): Promise<ReadWorld> {
   const home = await createTestWorkspace(database.db, `${label}-home`)
   const second = await createTestWorkspace(database.db, `${label}-second`)
   const elsewhere = await createTestWorkspace(database.db, `${label}-elsewhere`)
-  await member(home, `${label}-home-owner`, 'owner')
+  const homeOwner = await member(home, `${label}-home-owner`, 'owner')
   await member(second, `${label}-second-owner`, 'owner')
   const elsewhereEditor = await member(elsewhere, `${label}-elsewhere-owner`, 'owner')
   const person = await member(home, `${label}-person`, 'editor')
   await addMembership(database.db, second.id, person.actor.account.id, 'viewer')
 
-  const directory = await ensureDirectoryWorkspace(database.db)
-  const directoryOwner = await member(directory, `${label}-directory-owner`, 'owner')
-  const owner = okValue(
-    await records().create(directoryOwner, directory.slug, {
-      type: 'person',
-      title: `Robin Owner ${label}`,
-      slug: `person-${randomUUID()}`,
-      status: 'active',
-      body: '',
-      fields: { email: uniqueEmail(`${label}-owner-person`) },
-      classification: 'personal_information',
-    }),
-  )
+  const personIn = async (writer: AccountRecordCaller, workspace: TestWorkspace, title: string): Promise<RecordView> =>
+    okValue(
+      await records().create(writer, workspace.slug, {
+        type: 'person',
+        title,
+        slug: `person-${randomUUID()}`,
+        status: 'active',
+        body: '',
+        fields: { email: uniqueEmail(`${label}-owner-person`) },
+        classification: 'personal_information',
+      }),
+    )
+  const owner = await personIn(homeOwner, home, `Robin Owner ${label}`)
+  const elsewhereOwner = await personIn(elsewhereEditor, elsewhere, `Secret Owner ${label}`)
 
   return {
     app: createTestApp(database.db, silentLogger),
@@ -231,8 +234,8 @@ async function world(label: string): Promise<ReadWorld> {
     person,
     elsewhereEditor,
     owner,
-    directory,
-    directoryOwner,
+    homeOwner,
+    elsewhereOwner,
     editorKey: await keyFor(person, 'editor'),
     viewerKey: await keyFor(person, 'viewer'),
   }
@@ -364,7 +367,7 @@ describe('records_list (VEL-544)', () => {
     const w = await world('mcpread-find')
     const acme = await createIn(w.person, w.home, vendor(w, 'Acme Hosting'))
     await createIn(w.person, w.home, vendor(w, 'Other Supplier'))
-    await createIn(w.elsewhereEditor, w.elsewhere, vendor(w, 'Acme Elsewhere'))
+    await createIn(w.elsewhereEditor, w.elsewhere, { ...vendor(w, 'Acme Elsewhere'), ownerId: w.elsewhereOwner.id })
 
     const found = listAnswerSchema.parse(await answer(w.app, w.viewerKey, 'records_list', { workspace_id: w.home.id, type: 'vendor', title: 'aCmE' }))
 
@@ -447,29 +450,41 @@ describe('records_list (VEL-544)', () => {
 })
 
 describe('owner names in records_list and record_get (VEL-544)', () => {
-  it('name an archived owner only for a credential that can read the Person, the same in both tools', async () => {
+  /** The owner answer from both tools, which must agree. */
+  async function ownerAnswers(w: ReadWorld, secret: string, recordId: string) {
+    const listed = listAnswerSchema
+      .parse(await answer(w.app, secret, 'records_list', { workspace_id: w.home.id, type: 'vendor' }))
+      .records.find((row) => row.id === recordId)?.owner
+    const got = getAnswerSchema.parse(await answer(w.app, secret, 'record_get', { workspace_id: w.home.id, record_id: recordId })).owner
+
+    expect(listed).toEqual(got)
+    return got
+  }
+
+  it('name the owner, archived or not, for a credential that reads the Person’s workspace, the same in both tools', async () => {
     const w = await world('mcpread-owner')
     const hosted = await createIn(w.person, w.home, vendor(w, 'Acme Hosting'))
-    // A second person who is also in the person directory, so they can read the owner's record.
-    const directoryMember = await member(w.home, 'mcpread-owner-directory', 'viewer')
-    await addMembership(database.db, w.directory.id, directoryMember.actor.account.id, 'viewer')
-    const directoryKey = await keyFor(directoryMember, 'viewer')
-    const ownerIn = async (secret: string) => {
-      const listed = listAnswerSchema.parse(await answer(w.app, secret, 'records_list', { workspace_id: w.home.id, type: 'vendor' })).records[0]?.owner
-      const got = getAnswerSchema.parse(await answer(w.app, secret, 'record_get', { workspace_id: w.home.id, record_id: hosted.id })).owner
 
-      expect(listed).toEqual(got)
-      return got
-    }
+    expect(await ownerAnswers(w, w.viewerKey, hosted.id)).toEqual({ id: w.owner.id, name: w.owner.title })
 
-    expect(await ownerIn(w.viewerKey)).toEqual({ id: w.owner.id, name: w.owner.title })
-    expect(await ownerIn(directoryKey)).toEqual({ id: w.owner.id, name: w.owner.title })
+    okValue(await records().archive(w.homeOwner, w.home.slug, w.owner.id, { expectedRevision: w.owner.revision }))
 
-    okValue(await records().archive(w.directoryOwner, w.directory.slug, w.owner.id, { expectedRevision: w.owner.revision }))
+    // The Person is in the record's own workspace, so whoever reads the record reads them too.
+    expect(await ownerAnswers(w, w.viewerKey, hosted.id)).toEqual({ id: w.owner.id, name: w.owner.title })
+  })
 
-    // Outside the person directory only a current Person's name may be seen (decision 31).
-    expect(await ownerIn(w.viewerKey)).toEqual({ id: w.owner.id, name: null })
-    expect(await ownerIn(directoryKey)).toEqual({ id: w.owner.id, name: w.owner.title })
+  it('do not name an owner in a workspace the key cannot reach, nor show them on the owner link (ADR-0031)', async () => {
+    const w = await world('mcpread-owner-out-of-scope')
+    const hosted = await createIn(w.person, w.home, vendor(w, 'Acme Hosting'))
+    // A record from before ADR-0031 can still name an owner in another workspace. The service refuses such a write now, so set it directly.
+    await database.db.update(record).set({ ownerId: w.elsewhereOwner.id }).where(eq(record.id, hosted.id))
+
+    const text = await answerText(w.app, w.viewerKey, 'record_get', { workspace_id: w.home.id, record_id: hosted.id })
+    expect(text).not.toContain(w.elsewhereOwner.title)
+    expect(await ownerAnswers(w, w.viewerKey, hosted.id)).toEqual({ id: w.elsewhereOwner.id, name: null })
+    expect(getAnswerSchema.parse(JSON.parse(text)).links.find((group) => group.kind === 'owned_by')?.records).toEqual([
+      { restricted: true, workspace_id: w.elsewhere.id, workspace_name: w.elsewhere.name },
+    ])
   })
 })
 
@@ -514,7 +529,7 @@ describe('record_get (VEL-544)', () => {
     const secretTitle = `Secret project ${randomUUID()}`
     const linker = await member(w.elsewhere, 'mcpread-get-linker', 'editor')
     await addMembership(database.db, w.home.id, linker.actor.account.id, 'viewer')
-    const secret = await createIn(linker, w.elsewhere, { type: 'project', title: secretTitle, status: 'active', ownerId: w.owner.id, body: '', fields: {} })
+    const secret = await createIn(linker, w.elsewhere, { type: 'project', title: secretTitle, status: 'active', ownerId: w.elsewhereOwner.id, body: '', fields: {} })
     okValue(await links().create(linker, w.elsewhere.slug, secret.id, { targetId: hosted.id, kind: 'depends_on', note: 'secret note' }))
 
     const text = await answerText(w.app, w.viewerKey, 'record_get', { workspace_id: w.home.id, record_id: hosted.id })
@@ -530,11 +545,16 @@ describe('record_get (VEL-544)', () => {
       archived: false,
       body: hosted.body,
       fields: { contractingEntities: [TEST_CONTRACTING_ENTITY], renewalDate: '2027-07-01' },
-      // The owner is in the person directory, which the key cannot reach: a current Person's name is still shown (decision 31).
       owner: { id: w.owner.id, name: w.owner.title },
     })
     expect(got.links).toEqual([
-      { label: 'Owner', kind: 'owned_by', direction: 'out', derived: true, records: [{ restricted: true, workspace_id: w.owner.workspaceId, workspace_name: w.directory.name, person_name: w.owner.title }] },
+      {
+        label: 'Owner',
+        kind: 'owned_by',
+        direction: 'out',
+        derived: true,
+        records: [{ id: w.owner.id, workspace_id: w.home.id, type: 'person', title: w.owner.title, status: w.owner.status, archived: false }],
+      },
       {
         label: 'Hosts',
         kind: 'hosted_on',
@@ -548,7 +568,7 @@ describe('record_get (VEL-544)', () => {
         kind: 'depends_on',
         direction: 'in',
         derived: false,
-        records: [{ restricted: true, workspace_id: w.elsewhere.id, workspace_name: w.elsewhere.name, person_name: null }],
+        records: [{ restricted: true, workspace_id: w.elsewhere.id, workspace_name: w.elsewhere.name }],
       },
     ])
     expect(got.links_truncated).toBe(false)

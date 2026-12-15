@@ -15,16 +15,16 @@ import { formatCalendarDate } from './recordLabels.ts'
 /**
  * The record screens with a type that exists only in this test. The
  * Projects section is pointed at it, so the screens can only be using what
- * the types API says: no code anywhere knows `test_widget`. People open in
- * the `hub` workspace, as the served rail says.
+ * the types API says: no code anywhere knows `test_widget`. People is an
+ * ordinary records section, so each workspace lists its own Persons.
  */
 const widgetRail: ServedSections = {
   ...testRail,
   sections: testRail.sections.map((section) =>
     section.slug === 'projects'
-      ? { ...section, shows: { kind: 'records', recordType: 'test_widget', homeWorkspace: null } }
+      ? { ...section, shows: { kind: 'records', recordType: 'test_widget' } }
       : section.slug === 'people'
-        ? { ...section, shows: { kind: 'records', recordType: 'person', homeWorkspace: 'hub' } }
+        ? { ...section, shows: { kind: 'records', recordType: 'person' } }
         : section,
   ),
 }
@@ -197,7 +197,7 @@ function widgetApi(slug = 'alpha'): FakeApi {
   return stubApi({
     'GET /v1/record-types/test_widget': () => Response.json(withDefaultLayout(widgetType)),
     'GET /v1/record-types': () => Response.json({ types: [{ name: 'test_widget' }, { name: 'person' }] }),
-    'GET /v1/owner-candidates': () => Response.json({ candidates }),
+    [`GET /v1/workspaces/${slug}/owner-candidates`]: () => Response.json({ candidates }),
     [`GET /v1/workspaces/${slug}/records`]: () => page([widget()]),
     [`GET /v1/workspaces/${slug}/records/w-1`]: () => Response.json({ record: widget() }),
     [`GET /v1/workspaces/${slug}/records/w-1/links`]: () => Response.json(noLinks),
@@ -1277,7 +1277,7 @@ describe('link changes in the history (VEL-581)', () => {
               linkChange('c-2', {
                 action: 'deleted',
                 // Anything more than the workspace is never shown, even if a server sent it.
-                far: { deleted: false, restricted: true, workspace: beta, personName: null, title: 'Hidden title', id: 'hidden-id' },
+                far: { deleted: false, restricted: true, workspace: beta, title: 'Hidden title', id: 'hidden-id' },
                 provenance: { actor: { kind: 'account', accountId: 'account-1', name: 'Editor Person', credential: null }, surface: 'ui', summary: null, sources: [] },
               }),
               linkChange('c-3', {
@@ -1286,7 +1286,7 @@ describe('link changes in the history (VEL-581)', () => {
                 direction: 'incoming',
                 kind: 'works_on',
                 label: 'People on it',
-                far: { deleted: false, restricted: true, workspace: hub, personName: 'Sam Hidden' },
+                far: { deleted: false, restricted: true, workspace: hub },
                 provenance: null,
               }),
             ],
@@ -1319,7 +1319,7 @@ describe('link changes in the history (VEL-581)', () => {
 
     // Made from a record the person cannot see: no who, where from, why or from what.
     const third = within(incoming as HTMLElement)
-    expect(third.getByText('Sam Hidden (Hub)')).toBeInTheDocument()
+    expect(third.getByText('Restricted record in Hub')).toBeInTheDocument()
     expect(third.getByText('Made from a record you cannot see, so who made it and why are hidden.')).toBeInTheDocument()
     expect(third.queryByText(/^via /u)).toBeNull()
     expect(third.queryByRole('list', { name: 'Sources' })).toBeNull()
@@ -1493,7 +1493,7 @@ describe('the people directory', () => {
   function peopleApi(): FakeApi {
     return stubApi({
       'GET /v1/record-types/person': () => Response.json(withDefaultLayout(personType)),
-      'GET /v1/owner-candidates': () => Response.json({ candidates: people }),
+      'GET /v1/workspaces/hub/owner-candidates': () => Response.json({ candidates: people }),
       'GET /v1/workspaces/hub/records/person-1': () => Response.json({ record: alex() }),
       'GET /v1/workspaces/hub/records/person-1/links': () => Response.json(noLinks),
       'GET /v1/record-types': () => Response.json({ types: [{ name: 'person' }] }),
@@ -1515,15 +1515,15 @@ describe('the people directory', () => {
     })
   }
 
-  it('points the People section of another workspace to Hub, or says who can see it', async () => {
-    stubApi({})
-    renderApp(fakeSessionSource({ session: hubSession }), '/w/alpha/people')
-    expect(await screen.findByRole('link', { name: 'Open People in Hub' })).toHaveAttribute('href', '/w/hub/people')
+  it('lists the Persons of the workspace the People section is opened in', async () => {
+    const api = widgetApi()
+    api.on('GET', '/v1/record-types/person', () => Response.json(withDefaultLayout(personType)))
+    api.on('GET', '/v1/workspaces/alpha/records', () => page([alex({ workspaceId: 'ws-1' })]))
+    renderApp(fakeSessionSource({ session }), '/w/alpha/people')
 
-    vi.unstubAllGlobals()
-    stubApi({})
-    renderApp(fakeSessionSource({ session }), '/w/alpha/people/person-1')
-    expect(await screen.findAllByText(/You are not a member of that workspace/u)).not.toHaveLength(0)
+    expect(await screen.findByRole('link', { name: 'Alex Example' })).toHaveAttribute('href', '/w/alpha/people/person-1')
+    expect(lastListQuery(api, 'alpha').get('type')).toBe('person')
+    expect(api.sent('GET', '/v1/workspaces/hub/records')).toHaveLength(0)
   })
 
   it('offers no upload on a Person, whose type takes no files (VEL-530)', async () => {
@@ -1639,7 +1639,7 @@ describe('the links panel', () => {
         direction: 'outgoing',
         note: null,
         // Anything more than the workspace is never shown, even if a server sent it.
-        far: { restricted: true, workspace: beta, personName: null, title: 'Hidden title', id: 'hidden-id' },
+        far: { restricted: true, workspace: beta, title: 'Hidden title', id: 'hidden-id' },
       },
     ],
     incoming: [
@@ -1651,17 +1651,17 @@ describe('the links panel', () => {
         label: 'Related from',
         direction: 'incoming',
         note: null,
-        far: { restricted: true, workspace: beta, personName: null },
+        far: { restricted: true, workspace: beta },
       },
       {
-        // A current Person the person cannot open: their name, with the workspace in brackets.
+        // A Person the person cannot open: a restricted record in its workspace, with no name.
         id: null,
         derived: false,
         kind: 'works_on',
         label: 'People on it',
         direction: 'incoming',
         note: null,
-        far: { restricted: true, workspace: hub, personName: 'Sam Hidden' },
+        far: { restricted: true, workspace: hub },
       },
     ],
     truncated: false,
@@ -1693,7 +1693,7 @@ describe('the links panel', () => {
     expect(document.body).not.toHaveTextContent('Hidden title')
     expect(document.body.innerHTML).not.toContain('hidden-id')
 
-    const person = panel.getByText('Sam Hidden (Hub)')
+    const person = panel.getByText('Restricted record in Hub')
     expect(person.closest('a')).toBeNull()
 
     // Only the links this record makes can be removed here: not the owner, not an incoming link.
@@ -1910,24 +1910,24 @@ describe('the links panel', () => {
     expect(within(owner).queryByText('A person you cannot see')).toBeNull()
   })
 
-  it('shows an owner the person cannot open by name, with the workspace in brackets', async () => {
+  it('shows an owner the person cannot open as a restricted record in its workspace', async () => {
     const api = widgetApi()
     api.on('GET', '/v1/workspaces/alpha/records/w-1', () => Response.json({ record: widget({ ownerId: 'person-9' }) }))
     api.on('GET', '/v1/workspaces/alpha/records/w-1/links', () =>
-      Response.json({ ...noLinks, outgoing: [{ ...links.outgoing[0], far: { restricted: true, workspace: hub, personName: 'Sam Hidden' } }] }),
+      Response.json({ ...noLinks, outgoing: [{ ...links.outgoing[0], far: { restricted: true, workspace: hub } }] }),
     )
     renderApp(fakeSessionSource({ session }), '/w/alpha/projects/w-1')
 
     const fields = within(await screen.findByRole('region', { name: 'Fields' }))
     const owner = (await fields.findByText('Owner')).closest('div') as HTMLElement
-    expect(await within(owner).findByText('Sam Hidden (Hub)')).toBeInTheDocument()
+    expect(await within(owner).findByText('Restricted record in Hub')).toBeInTheDocument()
   })
 
   it('shows an owner the person cannot see, and who is not a current Person, as a restricted record in its workspace', async () => {
     const api = widgetApi()
     api.on('GET', '/v1/workspaces/alpha/records/w-1', () => Response.json({ record: widget({ ownerId: 'person-9' }) }))
     api.on('GET', '/v1/workspaces/alpha/records/w-1/links', () =>
-      Response.json({ ...noLinks, outgoing: [{ ...links.outgoing[0], far: { restricted: true, workspace: hub, personName: null } }] }),
+      Response.json({ ...noLinks, outgoing: [{ ...links.outgoing[0], far: { restricted: true, workspace: hub } }] }),
     )
     renderApp(fakeSessionSource({ session }), '/w/alpha/projects/w-1')
 

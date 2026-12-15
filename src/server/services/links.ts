@@ -14,7 +14,6 @@ import { deleteLinkFromSource, insertLink, lockLinkEndForShare, lockLinkSourceFo
 import { findRecord, findRecordInScope, listRecordSummaries } from '../db/recordReads.ts'
 import type { RecordRow, RecordSummaryRow } from '../db/recordReads.ts'
 import { RECORD_LINK_NOTE_MAX_CHARACTERS } from '../db/schema/index.ts'
-import { listDirectoryPersonNamesById } from '../db/personReads.ts'
 import { lockActorForShare } from '../db/workspaceWrites.ts'
 import { findReachableWorkspace, loadWorkspaceScope } from '../db/workspaceScope.ts'
 import type { ScopedWorkspace, WorkspaceScope } from '../db/workspaceScope.ts'
@@ -48,9 +47,7 @@ import { writeRoute } from './writeRoute.ts'
  * Reading the links of a record the caller can see shows every link that
  * touches it. A far end in a workspace the caller cannot reach is a
  * restricted record in that workspace: no id, type, title, status, archive
- * state or fields. The one addition: a restricted end that is a current
- * Person also carries the Person's name, which every member may see
- * (decision 22). A link's note belongs to its source, so it is hidden when
+ * state or fields. A Person is no exception (ADR-0031). A link's note belongs to its source, so it is hidden when
  * the source is restricted.
  *
  * Owners stay in `record.owner_id` and show as derived `owned_by` links: on
@@ -116,12 +113,8 @@ export type LinkEndView =
       readonly status: string
       readonly archived: boolean
     }
-  /**
-   * A record in a workspace the caller cannot reach: which workspace it is in.
-   * For a current Person, also their name, which every member may see
-   * (decision 22). Null for any other record, and for an archived Person.
-   */
-  | { readonly restricted: true; readonly workspace: LinkWorkspace; readonly personName: string | null }
+  /** A record in a workspace the caller cannot reach: which workspace it is in, and nothing else, Persons included (ADR-0031). */
+  | { readonly restricted: true; readonly workspace: LinkWorkspace }
 
 export interface LinkView {
   /** Null for a derived owner link, which is not stored as a link, and for a link whose source the caller cannot see. */
@@ -290,10 +283,9 @@ function declaredLink(registry: RecordTypeRegistry, sourceType: string, kind: st
   return registry.find(sourceType)?.links.find((link) => link.kind === kind && link.targetType === targetType) ?? null
 }
 
-/** What the caller may see of the far ends: full summaries from a scoped read, and Person names from the directory-names exception. */
+/** What the caller may see of the far ends: full summaries from a scoped read. */
 interface VisibleEnds {
   readonly summaries: ReadonlyMap<string, RecordSummaryRow>
-  readonly personNames: ReadonlyMap<string, string>
 }
 
 /** A far end's view: visible when a scoped read gave back its summary, restricted otherwise. Pure. */
@@ -302,7 +294,7 @@ function farEndView(far: LinkFarEnd, visible: VisibleEnds): LinkEndView {
   const summary = visible.summaries.get(far.id)
 
   if (summary === undefined) {
-    return { restricted: true, workspace, personName: visible.personNames.get(far.id) ?? null }
+    return { restricted: true, workspace }
   }
 
   return { restricted: false, id: summary.id, workspace, type: summary.type, title: summary.title, status: summary.status, archived: summary.archivedAt !== null }
@@ -419,12 +411,8 @@ async function listForRecord(dependencies: LinkServiceDependencies, caller: Reco
       const farIds = [...outgoing.map((row) => row.far.id), ...incoming.map((row) => row.far.id), ...(owner === null ? [] : [owner.id]), ...owned.map((far) => far.id)]
       // A scoped read: a far end outside the scope never comes back, so it stays restricted.
       const summaries = new Map((await listRecordSummaries(tx, scope, [...new Set(farIds)])).map((summary) => [summary.id, summary]))
-      // A restricted end may still be a current Person, whose name every member may see (decision 22).
-      const hidden = [...new Set(farIds)].filter((id) => !summaries.has(id))
-      const names = await listDirectoryPersonNamesById(tx, scope, hidden)
-      const personNames = new Map(names.map((person) => [person.id, person.title]))
 
-      return ok(toRecordLinks(registry, scope, record, withoutHiddenInScope(scope, ends, summaries), { summaries, personNames }))
+      return ok(toRecordLinks(registry, scope, record, withoutHiddenInScope(scope, ends, summaries), { summaries }))
     },
     { isolationLevel: 'repeatable read', accessMode: 'read only' },
   )

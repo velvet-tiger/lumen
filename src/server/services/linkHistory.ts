@@ -4,7 +4,6 @@ import type { DatabaseExecutor } from '../db/connection.ts'
 import { listLinkChanges } from '../db/linkChangeReads.ts'
 import type { LinkChangePosition, LinkChangeWithActorRow } from '../db/linkChangeReads.ts'
 import type { LinkDirection } from '../db/linkReads.ts'
-import { listDirectoryPersonNamesById } from '../db/personReads.ts'
 import { listRecordSummaries } from '../db/recordReads.ts'
 import type { RecordSummaryRow } from '../db/recordReads.ts'
 import type { RevisionSurface } from '../db/revisionWrites.ts'
@@ -157,10 +156,9 @@ function foundFarEnd(row: LinkChangeWithActorRow): FoundFarEnd | null {
   return { id: farId, type: farType, workspace: { id: farWorkspaceId, slug: farWorkspaceSlug, name: farWorkspaceName } }
 }
 
-/** What the caller may see of the far ends: full summaries from a scoped read, and Person names from the directory-names exception. */
+/** What the caller may see of the far ends: full summaries from a scoped read. */
 interface VisibleEnds {
   readonly summaries: ReadonlyMap<string, RecordSummaryRow>
-  readonly personNames: ReadonlyMap<string, string>
 }
 
 /** A far end's view, as the Links panel shows it, or deleted. Pure. */
@@ -172,7 +170,7 @@ function farView(far: FoundFarEnd | null, visible: VisibleEnds): LinkChangeFarVi
   const summary = visible.summaries.get(far.id)
 
   if (summary === undefined) {
-    return { deleted: false, restricted: true, workspace: far.workspace, personName: visible.personNames.get(far.id) ?? null }
+    return { deleted: false, restricted: true, workspace: far.workspace }
   }
 
   return {
@@ -272,13 +270,7 @@ export async function readLinkChangePage(
   const farIds = [...new Set(shown.flatMap((row) => (row.farId === null ? [] : [row.farId])))]
   // A scoped read: a far end outside the scope never comes back, so it stays restricted.
   const summaries = new Map((await listRecordSummaries(db, scope, farIds)).map((summary) => [summary.id, summary]))
-  // A restricted end may still be a current Person, whose name every member may see (decision 22).
-  const names = await listDirectoryPersonNamesById(
-    db,
-    scope,
-    farIds.filter((id) => !summaries.has(id)),
-  )
-  const visible: VisibleEnds = { summaries, personNames: new Map(names.map((person) => [person.id, person.title])) }
+  const visible: VisibleEnds = { summaries }
   // The read leaves out a far end kept from the caller in a workspace they reach, such as a draft page
   // for a viewer (`listLinkChanges`). This keeps the rule if the read ever stops doing so.
   const hiddenInScope = (row: LinkChangeWithActorRow) =>

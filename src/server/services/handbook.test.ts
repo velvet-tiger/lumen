@@ -14,7 +14,7 @@ import { connectTestDatabase } from '../testing/database.ts'
 import type { TestDatabase } from '../testing/database.ts'
 import { createRecordingLogger, silentLogger } from '../testing/logger.ts'
 import { okValue, recordCaller, withStepBeforeTransaction } from '../testing/records.ts'
-import { addMembership, createTestWorkspace, ensureDirectoryWorkspace } from '../testing/workspaces.ts'
+import { addMembership, createTestWorkspace } from '../testing/workspaces.ts'
 import type { TestWorkspace } from '../testing/workspaces.ts'
 import type { WorkspaceRole } from '../workspaceRole.ts'
 import { createHandbookService } from './handbook.ts'
@@ -64,13 +64,12 @@ interface HandbookWorld {
 
 async function world(label: string): Promise<HandbookWorld> {
   const workspace = await createTestWorkspace(database.db, `${label}-ws`)
-  await member(workspace, `${label}-owner`, 'owner')
+  // The owner writes the Person, which must sit in the same workspace as the pages it owns (ADR-0031).
+  const owner = await member(workspace, `${label}-owner`, 'owner')
   const editor = await member(workspace, `${label}-editor`, 'editor')
   const viewer = await member(workspace, `${label}-viewer`, 'viewer')
-  const directory = await ensureDirectoryWorkspace(database.db)
-  const directoryOwner = await member(directory, `${label}-directory-owner`, 'owner')
   const person = okValue(
-    await records().create(directoryOwner, directory.slug, {
+    await records().create(owner, workspace.slug, {
       type: 'person',
       title: 'Robin Writer',
       slug: `person-${randomUUID()}`,

@@ -2,7 +2,7 @@
 title: Domain terms
 description: The terms Lumen uses. Use these names in code, the API, MCP tools and docs. Do not invent others.
 status: active
-updated: 2026-11-29
+updated: 2026-12-15
 type: Context
 related:
   - ../plans/plan.md
@@ -38,7 +38,7 @@ Use these names in code, the API, MCP tools and docs. If a concept is missing, a
 | **Vendor** | A system or service provider we buy from or outsource to |
 | **Project** | Something we run or operate |
 | **System** | Something we build and deploy for a Project |
-| **Person** | One of our internal people. Lives in the Company workspace. Owners are always Persons |
+| **Person** | One of our internal people. Lives in one workspace, like any record. A record's owner is always a current Person in the same workspace (ADR-0031) |
 | **Tag** | An area of the business, such as HR, IT or Software engineering, used to group records. Each workspace has its own list. A record can have several. Called a capability until VEL-529 (decision 32) |
 | **Classification** | How sensitive a record's data is: none, internal, personal information, health information |
 | **Contracting entity** | A legal entity on a contract or policy, such as Literad or Nextrad. A Vendor or policy names one or more. A platform admin keeps the list (ADR-0025) |

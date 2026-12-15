@@ -12,7 +12,7 @@ import { fakeKelpie } from '../testing/kelpie.ts'
 import type { FakeKelpieOptions } from '../testing/kelpie.ts'
 import { silentLogger } from '../testing/logger.ts'
 import { recordCaller, testRecordTypes } from '../testing/records.ts'
-import { addMembership, as, createTestWorkspace, ensureDirectoryWorkspace, signInPerson } from '../testing/workspaces.ts'
+import { addMembership, as, createTestWorkspace, signInPerson } from '../testing/workspaces.ts'
 import type { SignedInPerson, TestWorkspace } from '../testing/workspaces.ts'
 
 let database: TestDatabase
@@ -93,19 +93,17 @@ async function world(label: string, options: FakeKelpieOptions): Promise<World> 
   const editor = await signInPerson(database.db, app, `${label}-editor`)
   const viewer = await signInPerson(database.db, app, `${label}-viewer`)
   const outsider = await signInPerson(database.db, app, `${label}-outsider`)
-  const directoryOwner = await signInPerson(database.db, app, `${label}-directory-owner`)
   const workspace = await createTestWorkspace(database.db, label)
-  const directory = await ensureDirectoryWorkspace(database.db)
   await addMembership(database.db, workspace.id, editor.accountId, 'owner')
   await addMembership(database.db, workspace.id, viewer.accountId, 'viewer')
-  await addMembership(database.db, directory.id, directoryOwner.accountId, 'owner')
 
   const connected = await app.request(`/v1/workspaces/${workspace.slug}/kelpie`, as(editor, { method: 'PUT', body: { baseUrl: ADDRESS, apiKey: KEY } }))
   expect(connected.status).toBe(200)
 
+  // The owner writes the Person, which must sit in the same workspace as the note it owns (ADR-0031).
   const person = await app.request(
-    `/v1/workspaces/${directory.slug}/records`,
-    as(directoryOwner, { method: 'POST', body: { type: 'person', title: `Owner ${label}`, slug: `owner-${randomUUID()}`, status: 'current', body: '', fields: { role: 'Engineer' } } }),
+    `/v1/workspaces/${workspace.slug}/records`,
+    as(editor, { method: 'POST', body: { type: 'person', title: `Owner ${label}`, slug: `owner-${randomUUID()}`, status: 'current', body: '', fields: { role: 'Engineer' } } }),
   )
   const personId = createdRecordSchema.parse(await person.json()).record.id
   const note = await app.request(
