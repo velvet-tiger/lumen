@@ -26,7 +26,7 @@ export type Brand = {
 const notSet = (issue: { readonly input: unknown }): string =>
   issue.input === undefined ? 'is not set' : 'has the wrong type'
 
-const hexColour = z.string().regex(/^#[0-9a-f]{6}$/iu, 'must be a 6-digit hex colour such as #0e7068')
+const hexColour = z.string().regex(/^#[0-9a-f]{6}$/iu, 'must be a 6-digit hex colour such as #0f766e')
 
 const brandSchema = z.object({
   name: z.string({ error: notSet }).trim().min(1, 'is empty'),
@@ -61,8 +61,8 @@ export function parseBrand(input: unknown): Brand {
 export const brand: Brand = parseBrand({
   name: 'Lumen',
   colours: {
-    accent: '#0e7068',
-    accentHover: '#0b5c55',
+    accent: '#0f766e',
+    accentHover: '#115e59',
     accentFg: '#ffffff',
   },
   Mark: BrandMark,

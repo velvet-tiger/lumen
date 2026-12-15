@@ -371,7 +371,7 @@ function TagChips({ tags }: { readonly tags: readonly RecordTag[] }) {
 function Item({ term, children }: { readonly term: string; readonly children: ReactNode }) {
   return (
     <div className="flex flex-col gap-0.5">
-      <dt className="font-medium text-ink-muted">{term}</dt>
+      <dt className="text-xs font-medium tracking-[0.05em] text-ink-muted uppercase">{term}</dt>
       <dd className="text-ink">{children}</dd>
     </div>
   )

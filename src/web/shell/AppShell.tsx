@@ -83,9 +83,9 @@ export function AppShell({ workspace, section, children }: AppShellProps) {
   const railProps = { workspaces: session.workspaces, workspace, ...(section === undefined ? {} : { section }) }
 
   return (
-    // The open plane: the canvas stays on the page ground, the top bar is a
-    // stronger tint, and the sidebar is a quieter one. Screens set their white
-    // cards on the ground. On a phone or tablet the top bar is 48px tall, the
+    // The open plane: the canvas, the top bar and the sidebar share the page
+    // ground, and hairlines set them apart. Screens set their white cards on
+    // the ground. On a phone or tablet the top bar is 48px tall, the
     // top menu and the sidebar fold into a drawer, and the brand gives way to
     // the workspace name.
     <div className="min-h-dvh bg-chrome">

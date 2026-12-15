@@ -36,7 +36,7 @@ The name then appears in:
 
 ## Change the colours
 
-1. Choose three colours as six-digit hex values, such as `#0e7068`.
+1. Choose three colours as six-digit hex values, such as `#0f766e`.
 2. Set them in `colours` in `src/instance/brand.ts`:
    - `accent` is the main colour. It colours the mark and the main data element.
    - `accentHover` is the main colour on hover. Use a darker shade.

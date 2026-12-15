@@ -59,6 +59,11 @@ function ScalarValueView({ control, value, candidates }: { readonly control: Sca
     return <ExternalLink href={text}>{text}</ExternalLink>
   }
 
+  // Email addresses read in the mono face, so each one reads as a fixed string.
+  if (control.kind === 'text' && control.inputType === 'email') {
+    return <span className="font-mono">{text}</span>
+  }
+
   return <span className={control.kind === 'multiline' ? 'whitespace-pre-wrap' : undefined}>{text}</span>
 }
 
