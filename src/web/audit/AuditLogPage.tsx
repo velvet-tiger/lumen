@@ -149,7 +149,7 @@ export function AuditLogPage() {
 
   return (
     <AccountScreen>
-      <div className="flex flex-col gap-6">
+      <div className="flex flex-col gap-4">
         <div>
           {/* Focusable from script only: the shell moves focus here after navigation. */}
           <h1 tabIndex={-1} className="text-2xl font-medium text-ink outline-none">

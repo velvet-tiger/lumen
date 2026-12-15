@@ -66,7 +66,7 @@ export function RecordDetailPage({ workspace, section, typeName, recordId }: Det
   // The heading is the same element in every state, so focus that lands on it
   // survives the record arriving.
   return (
-    <div className="mx-auto flex max-w-5xl flex-col gap-6">
+    <div className="mx-auto flex max-w-5xl flex-col gap-4">
       <RecordHeader
         workspace={workspace}
         section={section}
@@ -268,7 +268,7 @@ function RecordDetail({
     switch (id) {
       case 'body':
         return (
-          <section aria-label="Body" className="min-w-0 rounded-lg border border-border bg-surface p-5">
+          <section aria-label="Body" className="min-w-0 rounded-lg border border-border bg-surface p-4">
             {record.body.trim() === '' ? <p className="text-ink-muted">No body yet.</p> : <Markdown source={record.body} shown={{ workspaceSlug: workspace.slug, recordId: record.id }} />}
           </section>
         )
@@ -371,7 +371,7 @@ function TagChips({ tags }: { readonly tags: readonly RecordTag[] }) {
 function Item({ term, children }: { readonly term: string; readonly children: ReactNode }) {
   return (
     <div className="flex flex-col gap-0.5">
-      <dt className="text-xs font-medium tracking-[0.05em] text-ink-muted uppercase">{term}</dt>
+      <dt className="text-[11px] font-medium tracking-[0.05em] text-ink-muted uppercase">{term}</dt>
       <dd className="text-ink">{children}</dd>
     </div>
   )

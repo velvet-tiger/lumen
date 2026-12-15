@@ -56,7 +56,7 @@ export function CoveragePage({ workspace, section, frameworkId }: CoverageProps)
   }
 
   return (
-    <div className="mx-auto flex max-w-5xl flex-col gap-6">
+    <div className="mx-auto flex max-w-5xl flex-col gap-4">
       <div className="flex flex-col gap-2">
         <Link className="text-sm text-ink-muted hover:underline" to={recordPath(workspace.slug, section.slug, frameworkId)}>
           Back to the framework
@@ -196,7 +196,7 @@ function CoverageView({ value }: { readonly value: FrameworkCoverage }) {
 
   return (
     <>
-      <section aria-labelledby="verdict-heading" className="flex flex-col gap-3 rounded-lg border border-border bg-surface p-5">
+      <section aria-labelledby="verdict-heading" className="flex flex-col gap-3 rounded-lg border border-border bg-surface p-4">
         <div className="flex flex-wrap items-center justify-between gap-3">
           <h2 id="verdict-heading" className="text-lg font-medium text-ink">
             {value.framework.title} for {value.contractingEntity.name}, as at {formatCalendarDate(coverage.asAt)}

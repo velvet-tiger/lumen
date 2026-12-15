@@ -52,9 +52,9 @@ export function AccountMenu({ account, canViewAuditLog, platformAdmin, onSignOut
     <DropdownMenu>
       <DropdownMenuTrigger
         aria-label={`Account menu for ${account.name}`}
-        className="flex min-h-11 shrink-0 items-center gap-2.5 rounded-md px-1.5 text-left hover:bg-sidebar-hover focus-visible:outline-2 focus-visible:outline-ring data-[state=open]:bg-sidebar-hover min-[68.75rem]:px-2"
+        className="flex h-8 shrink-0 items-center gap-2 rounded-md px-1.5 text-left hover:bg-sidebar-hover focus-visible:outline-2 focus-visible:outline-ring data-[state=open]:bg-sidebar-hover min-[68.75rem]:px-2"
       >
-        <Avatar aria-hidden="true" className="size-7">
+        <Avatar aria-hidden="true" className="size-6">
           <AvatarFallback>{initialsOf(account.name)}</AvatarFallback>
         </Avatar>
         <span className="hidden max-w-40 truncate text-sm font-medium min-[68.75rem]:inline">{account.name}</span>

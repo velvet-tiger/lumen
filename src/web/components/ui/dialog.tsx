@@ -52,7 +52,7 @@ export function DialogContent({
         </div>
         {children}
         <DialogPrimitive.Close
-          className="absolute top-2 right-2 inline-flex size-10 items-center justify-center rounded-md text-ink-muted hover:text-ink focus-visible:outline-2 focus-visible:outline-ring"
+          className="absolute top-2 right-2 inline-flex size-8 items-center justify-center rounded-md text-ink-muted hover:text-ink focus-visible:outline-2 focus-visible:outline-ring"
           aria-label={closeLabel}
         >
           <XIcon className="size-5" aria-hidden="true" />

@@ -78,7 +78,7 @@ export function ReceivedInvitations() {
       {state.kind === 'loaded' && state.value.length > 0 ? (
         <ul className="flex flex-col gap-3">
           {state.value.map((invitation) => (
-            <li key={invitation.id} className="flex flex-col gap-3 rounded-md border border-border p-4 sm:flex-row sm:items-center">
+            <li key={invitation.id} className="flex flex-col gap-3 rounded-md border border-border p-3 sm:flex-row sm:items-center">
               <div className="min-w-0 flex-1">
                 <p className="font-medium text-ink">{invitation.workspace.name}</p>
                 <p className="text-sm text-ink-muted">

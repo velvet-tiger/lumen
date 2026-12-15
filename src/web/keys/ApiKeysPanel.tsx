@@ -150,7 +150,7 @@ function NewSecret({ created, onDismiss }: { readonly created: CreatedApiKey; re
   }
 
   return (
-    <div role="region" aria-label={`Secret for ${created.key.name}`} className="flex flex-col gap-2 rounded-md border border-border bg-surface p-4">
+    <div role="region" aria-label={`Secret for ${created.key.name}`} className="flex flex-col gap-2 rounded-md border border-border bg-surface p-3">
       <p className="font-medium text-ink">Copy this key now. Lumen will not show it again.</p>
       <code className="break-all rounded bg-surface-sunken p-2 font-mono text-sm text-ink" aria-label={`The key ${created.key.name}`}>
         {created.secret}

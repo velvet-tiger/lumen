@@ -131,7 +131,7 @@ function LinkGroups({ links, canChange, onRemove }: { readonly links: RecordLink
   const groups = groupLinks(links)
 
   if (groups.length === 0) {
-    return <p className="rounded-lg border border-border bg-surface p-5 text-ink-muted">No links yet.</p>
+    return <p className="rounded-lg border border-border bg-surface p-4 text-ink-muted">No links yet.</p>
   }
 
   return (
@@ -291,7 +291,7 @@ function AddLinkFields({
   }
 
   return (
-    <form aria-label="Add a link" className="flex flex-col gap-3 rounded-lg border border-border bg-surface p-5" onSubmit={(event) => void submit(event)}>
+    <form aria-label="Add a link" className="flex flex-col gap-3 rounded-lg border border-border bg-surface p-4" onSubmit={(event) => void submit(event)}>
       <PanelSubheading className="text-sm font-medium text-ink">Add a link</PanelSubheading>
       <div className="flex flex-col gap-3 sm:flex-row sm:items-end">
         <Label className="sm:w-48">

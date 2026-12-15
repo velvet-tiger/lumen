@@ -103,7 +103,7 @@ function AttachmentItems({
   readonly onRemove: (attachment: Attachment) => Promise<void>
 }) {
   if (list.attachments.length === 0) {
-    return <p className="rounded-lg border border-border bg-surface p-5 text-ink-muted">{empty}</p>
+    return <p className="rounded-lg border border-border bg-surface p-4 text-ink-muted">{empty}</p>
   }
 
   return (

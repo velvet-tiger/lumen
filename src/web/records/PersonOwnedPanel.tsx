@@ -41,7 +41,7 @@ function OwnedList({ page }: { readonly page: PersonPage }) {
       </p>
       <PersonKelpieMatches matches={page.kelpie} />
       {page.owned.length === 0 ? (
-        <p className="rounded-lg border border-border bg-surface p-5 text-ink-muted">Owns no current records in the workspaces you can see.</p>
+        <p className="rounded-lg border border-border bg-surface p-4 text-ink-muted">Owns no current records in the workspaces you can see.</p>
       ) : (
         <ul className="flex flex-col divide-y divide-border rounded-lg border border-border bg-surface">
           {page.owned.map((owned) => {

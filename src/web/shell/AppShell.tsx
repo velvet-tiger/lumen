@@ -85,7 +85,7 @@ export function AppShell({ workspace, section, children }: AppShellProps) {
   return (
     // The open plane: the canvas, the top bar and the sidebar share the page
     // ground, and hairlines set them apart. Screens set their white cards on
-    // the ground. On a phone or tablet the top bar is 48px tall, the
+    // the ground. On every width the top bar is 44px tall. On a phone or tablet the
     // top menu and the sidebar fold into a drawer, and the brand gives way to
     // the workspace name.
     <div className="min-h-dvh bg-chrome">
@@ -97,7 +97,7 @@ export function AppShell({ workspace, section, children }: AppShellProps) {
       </a>
 
       {/* Sticky and in the flow, so the content starts below it and never sits under it. */}
-      <header className="sticky top-0 z-30 flex h-12 shrink-0 items-center gap-2 border-b border-menu-line bg-menu px-2 min-[68.75rem]:h-14 min-[68.75rem]:px-5">
+      <header className="sticky top-0 z-30 flex h-11 shrink-0 items-center gap-2 border-b border-menu-line bg-menu px-2 min-[68.75rem]:px-5">
         <Sheet open={drawerOpen} onOpenChange={setDrawerOpen}>
           <SheetTrigger asChild>
             <Button variant="ghost" size="icon" aria-label="Open navigation" className="min-[68.75rem]:hidden">
@@ -142,14 +142,14 @@ export function AppShell({ workspace, section, children }: AppShellProps) {
         />
       </header>
 
-      <aside className="fixed top-14 bottom-0 left-0 hidden w-60 flex-col border-r border-sidebar-border bg-sidebar text-sidebar-ink min-[68.75rem]:flex">
+      <aside className="fixed top-11 bottom-0 left-0 hidden w-60 flex-col border-r border-sidebar-border bg-sidebar text-sidebar-ink min-[68.75rem]:flex">
         <SidebarRail {...railProps} />
       </aside>
 
       <main
         id={mainContentId}
         tabIndex={-1}
-        className="bg-chrome px-4 pt-4 pb-8 outline-none sm:px-6 min-[68.75rem]:pt-6 min-[68.75rem]:pr-8 min-[68.75rem]:pl-68"
+        className="bg-chrome px-4 pt-4 pb-8 outline-none sm:px-6 min-[68.75rem]:pt-5 min-[68.75rem]:pr-8 min-[68.75rem]:pl-68"
       >
         <div className="mx-auto w-full max-w-[1092px]">{children}</div>
       </main>

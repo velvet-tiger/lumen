@@ -12,7 +12,7 @@ export function Select({ className, ...props }: ComponentProps<'select'>) {
     <select
       data-slot="select"
       className={cn(
-        'h-10 w-full min-w-0 rounded-md border border-input bg-surface px-3 text-sm text-ink',
+        'h-8 w-full min-w-0 rounded-md border border-input bg-surface px-2.5 text-sm text-ink',
         'focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring',
         'disabled:cursor-not-allowed disabled:opacity-50',
         className,

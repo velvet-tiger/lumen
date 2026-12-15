@@ -17,10 +17,10 @@ export const buttonVariants = cva(
         danger: 'border border-danger/40 bg-surface text-danger hover:bg-danger-soft',
       },
       size: {
-        // 40px tall, so it stays a comfortable tap target on a phone.
-        md: 'h-10 px-4',
-        sm: 'h-8 px-3 text-xs',
-        icon: 'size-10',
+        // 32px tall, Kelpie's compact control height.
+        md: 'h-8 px-3',
+        sm: 'h-7 px-2.5 text-xs',
+        icon: 'size-8',
       },
     },
     defaultVariants: {

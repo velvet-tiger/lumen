@@ -46,7 +46,7 @@ export function SheetContent({
         <DialogPrimitive.Title className={cn(hideTitle ? 'sr-only' : 'px-4 pt-4 text-base font-semibold', titleClassName)}>{title}</DialogPrimitive.Title>
         {children}
         <DialogPrimitive.Close
-          className="absolute top-2 right-2 inline-flex size-10 items-center justify-center rounded-md opacity-80 hover:opacity-100 focus-visible:outline-2 focus-visible:outline-ring"
+          className="absolute top-2 right-2 inline-flex size-8 items-center justify-center rounded-md opacity-80 hover:opacity-100 focus-visible:outline-2 focus-visible:outline-ring"
           aria-label={closeLabel}
         >
           <XIcon className="size-5" aria-hidden="true" />

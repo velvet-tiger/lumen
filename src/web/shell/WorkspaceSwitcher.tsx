@@ -51,11 +51,11 @@ export function WorkspaceSwitcher({ workspaces, current, section, onNavigate }: 
 
   return (
     <DropdownMenu>
-      <DropdownMenuTrigger className="group flex min-h-11 w-full items-center rounded-md text-left focus-visible:outline-2 focus-visible:outline-ring">
-        <span className="flex h-9 w-full items-center gap-2 rounded-md border border-border-strong bg-surface pr-3 pl-1.5 group-hover:bg-sidebar-hover group-data-[state=open]:bg-sidebar-hover">
+      <DropdownMenuTrigger className="group flex w-full items-center rounded-md text-left focus-visible:outline-2 focus-visible:outline-ring">
+        <span className="flex h-8 w-full items-center gap-2 rounded-md border border-border-strong bg-surface pr-3 pl-1.5 group-hover:bg-sidebar-hover group-data-[state=open]:bg-sidebar-hover">
           <span
             aria-hidden="true"
-            className="flex size-6 shrink-0 items-center justify-center rounded-sm bg-neutral-soft text-xs font-medium text-neutral-ink"
+            className="flex size-5 shrink-0 items-center justify-center rounded-sm bg-neutral-soft text-xs font-medium text-neutral-ink"
           >
             {current.name.slice(0, 1)}
           </span>

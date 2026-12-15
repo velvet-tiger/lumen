@@ -37,12 +37,11 @@ export function MainMenu({ workspaceSlug, section, className }: MainMenuProps) {
               <Link
                 to={target}
                 aria-current={isPage ? 'page' : isCurrent ? 'true' : undefined}
-                // A 44px hit area, with the visible pill drawn 32px tall inside it.
-                className="group flex min-h-11 items-center rounded-md text-sm text-sidebar-ink focus-visible:outline-2 focus-visible:outline-ring"
+                className="group flex items-center rounded-md text-sm text-sidebar-ink focus-visible:outline-2 focus-visible:outline-ring"
               >
                 <span
                   className={cn(
-                    'flex h-8 items-center rounded-md px-3 transition-colors',
+                    'flex h-7 items-center rounded-md px-2.5 transition-colors',
                     'group-hover:bg-sidebar-hover',
                     isCurrent && 'bg-sidebar-active font-medium group-hover:bg-sidebar-active',
                   )}
