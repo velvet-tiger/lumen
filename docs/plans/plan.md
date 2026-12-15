@@ -650,6 +650,7 @@ L1 and L2 can overlap: an early read-only MCP server helps seed content.
 | 177 | **A record's owner is a current Person in the same workspace.** Every Person field, such as a manager, a Vendor's reviewer or a System's access grantor, follows the same rule. Owner candidates are read per workspace at `GET /v1/workspaces/:slug/owner-candidates` (VEL-711, §5.3, ADR-0031, decided 2026-12-15) |
 | 178 | **No exception for Person names.** A Person the reader cannot reach shows at a link's end as a plain restricted record, and owner names and revision owners name only Persons the reader can read. Supersedes decisions 22 and 31 (VEL-711, §5.4, ADR-0031, decided 2026-12-15) |
 | 179 | **Work email is unique within a workspace**, by service check and by a unique index on the workspace and the lower-case email. Supersedes the uniqueness part of decision 23. A Person matches Kelpie members of their own workspace's connection only (VEL-711, §5.3, ADR-0031, decided 2026-12-15) |
+| 180 | **A Person's page reveals no account or Kelpie user beyond the workspace.** It says an account signs in with the work email only when that account is a member of the Person's workspace. Only owners of the Person's workspace see the Person's Kelpie match. Any editor can write a Person with any address, so without this the page could be used to test addresses (VEL-711 review, ADR-0031, decided 2026-12-16) |
 
 ### To decide
 
