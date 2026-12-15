@@ -322,7 +322,10 @@ If a heading has nothing to say, keep it and say so in one line.
 Reading and searching are allowed before the plan. A ticket or "work on X" is not approval. Only a reply to this plan is. After approval, keep going without stopping, unless the approach, scope or file list changes, or you need a step that the working rules say to ask about first. No "work without asking" mode overrides this gate.
 
 ## 3. Implement
-For large tasks, or tasks that need a code or security review, use the subagent-coding-workflow skill.
+If you can spawn subagents, use the subagent-coding-workflow skill. If you cannot, do the work yourself, run the same reviews afterwards, and state in your final report that the reviews were self-reviews.
+
+Pay attention to the subagent-coding-workflow's Scope rules for spawning agents.
+
 
 ## 4. Verify
 Review your diff as if someone else wrote it. Trace one realistic input through it. Run the tests that cover the code you touched.

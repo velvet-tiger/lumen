@@ -10,7 +10,6 @@
     "_project": [
       "automatic-service",
       "local-git-rules",
-      "local-rules",
       "automatic-choosing-subagents",
       "compact-process",
       "compact-code",
@@ -45,7 +44,17 @@
     "better-typography",
     "better-ui",
     "better-writing",
-    "upgrade-dependencies"
+    "upgrade-dependencies",
+    "architecture-md",
+    "automatic-code-review",
+    "automatic-debugging",
+    "automatic-database-design",
+    "automatic-documentation",
+    "automatic-performance",
+    "automatic-qa-review",
+    "automatic-refactoring",
+    "automatic-security-review",
+    "automatic-testing"
   ],
   "tools": [
     "dev-servers"
