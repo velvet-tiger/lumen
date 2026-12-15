@@ -72,11 +72,11 @@ type WidthsStyle = CSSProperties & { readonly '--layout-columns': string }
  */
 function gridOf(columns: number, widths: readonly number[] | undefined): { readonly className: string; readonly style: WidthsStyle | undefined } {
   if (widths === undefined) {
-    return { className: `grid grid-cols-1 gap-6 ${GRID_COLUMNS[columns] ?? ''}`, style: undefined }
+    return { className: `grid grid-cols-1 gap-4 ${GRID_COLUMNS[columns] ?? ''}`, style: undefined }
   }
 
   return {
-    className: 'grid grid-cols-1 gap-6 md:grid-cols-(--layout-columns)',
+    className: 'grid grid-cols-1 gap-4 md:grid-cols-(--layout-columns)',
     style: { '--layout-columns': widths.map((share) => `minmax(0, ${share}fr)`).join(' ') },
   }
 }
@@ -113,7 +113,7 @@ export function RecordLayoutView({ layout, renderItem, groupOf = () => null, ren
   }
 
   return (
-    <div className="flex flex-col gap-6">
+    <div className="flex flex-col gap-4">
       {layout.sections.map((section, sectionIndex) => {
         const context: LayoutItemContext = { underHeading: section.heading !== undefined }
         const grid = gridOf(section.columns.length, section.widths)
@@ -122,7 +122,7 @@ export function RecordLayoutView({ layout, renderItem, groupOf = () => null, ren
           <LayoutSection key={sectionIndex} heading={section.heading}>
             <div className={grid.className} style={grid.style}>
               {section.columns.map((ids, columnIndex) => (
-                <div key={columnIndex} className="flex min-w-0 flex-col gap-6">
+                <div key={columnIndex} className="flex min-w-0 flex-col gap-4">
                   {runsOf(ids, (id) => renderItem(id, context), groupOf).map((run) => (
                     <Fragment key={run.ids[0]}>
                       {run.group === null || renderGroup === undefined ? run.drawn : renderGroup(run.group, run.drawn, section.columns.length, nthOf(run.group))}

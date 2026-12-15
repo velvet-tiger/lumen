@@ -49,7 +49,7 @@ export function ConnectPage() {
   const oauthQuery = oauthQueryFrom(search)
 
   return (
-    <main className="mx-auto flex max-w-xl flex-col gap-6 p-4 sm:p-8">
+    <main className="mx-auto flex max-w-xl flex-col gap-4 p-4 sm:p-8">
       {/* Focusable from script only: the shell moves focus here after navigation. */}
       <h1 tabIndex={-1} className="text-2xl font-medium text-ink outline-none">
         Connect an app to Lumen
@@ -135,7 +135,7 @@ function ConsentForm({ oauthQuery, request }: { readonly oauthQuery: string; rea
 
   return (
     <form aria-label="Approve the app" className="flex flex-col gap-5" onSubmit={allow}>
-      <div className="flex flex-col gap-1 rounded-md border border-border bg-surface p-4">
+      <div className="flex flex-col gap-1 rounded-md border border-border bg-surface p-3">
         <p className="text-ink">
           <span className="font-medium">{name}</span> wants to use Lumen as you.
         </p>
@@ -211,7 +211,7 @@ function ExistingConnections({ request }: { readonly request: ConsentRequest }) 
   }
 
   return (
-    <section aria-labelledby="existing-connections-heading" className="flex flex-col gap-2 rounded-md border border-border p-4">
+    <section aria-labelledby="existing-connections-heading" className="flex flex-col gap-2 rounded-md border border-border p-3">
       <h2 id="existing-connections-heading" className="font-medium text-ink">
         You have already connected this app
       </h2>

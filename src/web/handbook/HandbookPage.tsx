@@ -57,7 +57,7 @@ export function HandbookPage({ workspace, section }: HandbookPageProps) {
   const writable = canWriteIn(workspace)
 
   return (
-    <div className="mx-auto flex max-w-5xl flex-col gap-6">
+    <div className="mx-auto flex max-w-5xl flex-col gap-4">
       <div className="flex flex-wrap items-center justify-between gap-3">
         {/* Focusable from script only: the shell moves focus here after navigation. */}
         <h1 tabIndex={-1} className="text-2xl font-medium text-ink outline-none">

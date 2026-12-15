@@ -41,14 +41,14 @@ function OwnedList({ page }: { readonly page: PersonPage }) {
       </p>
       <PersonKelpieMatches matches={page.kelpie} />
       {page.owned.length === 0 ? (
-        <p className="rounded-lg border border-border bg-surface p-5 text-ink-muted">Owns no current records in the workspaces you can see.</p>
+        <p className="text-ink-muted">Owns no current records in the workspaces you can see.</p>
       ) : (
         <ul className="flex flex-col divide-y divide-border rounded-lg border border-border bg-surface">
           {page.owned.map((owned) => {
             const section = sectionForRecordType(rail, owned.type)
 
             return (
-              <li key={owned.id} className="flex flex-wrap items-baseline justify-between gap-2 p-3 text-sm">
+              <li key={owned.id} className="flex flex-wrap items-baseline justify-between gap-2 px-3 py-2 text-sm">
                 <span className="flex flex-col">
                   {section === undefined ? (
                     <span className="font-medium text-ink">{owned.title}</span>

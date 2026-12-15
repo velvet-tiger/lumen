@@ -61,7 +61,7 @@ export function RecordPicker({ label, type, excludeId, chosen, onChange }: Recor
           }}
         />
       ) : (
-        <div className="flex h-10 items-center gap-3 rounded-md border border-input bg-surface pr-1 pl-3 text-sm text-ink" role="group" aria-labelledby={labelId}>
+        <div className="flex h-8 items-center gap-3 rounded-md border border-input bg-surface pr-1 pl-3 text-sm text-ink" role="group" aria-labelledby={labelId}>
           <span className="min-w-0 flex-1 truncate">
             {chosen.title} ({chosen.workspace.name})
           </span>

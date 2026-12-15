@@ -70,7 +70,7 @@ export function RecordListPage({ workspace, section, typeName }: { readonly work
   const tags = useWorkspaceTags(workspace.slug)
 
   return (
-    <div className="mx-auto flex max-w-5xl flex-col gap-6">
+    <div className="mx-auto flex max-w-5xl flex-col gap-4">
       <div className="flex flex-wrap items-center justify-between gap-3">
         {/* Focusable from script only: the shell moves focus here after navigation. */}
         <h1 tabIndex={-1} className="text-2xl font-medium text-ink outline-none">
@@ -362,7 +362,7 @@ function ListControls({ type, candidates, tags, preferences, onChange, onSave, o
     <form
       id={panelId}
       aria-label="Filter and sort"
-      className="flex flex-col gap-3 rounded-lg border border-border bg-surface p-5"
+      className="flex flex-col gap-3 rounded-lg border border-border bg-surface p-3"
       onSubmit={(event) => event.preventDefault()}
     >
       <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">

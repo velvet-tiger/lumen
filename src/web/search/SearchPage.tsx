@@ -37,7 +37,7 @@ export function SearchPage({ section }: { readonly workspace: Workspace; readonl
   const change = (next: SearchQuery): void => setParams(searchUrlParameters(next))
 
   return (
-    <div className="mx-auto flex max-w-5xl flex-col gap-6">
+    <div className="mx-auto flex max-w-5xl flex-col gap-4">
       {/* Focusable from script only: the shell moves focus here after navigation. */}
       <h1 tabIndex={-1} className="text-2xl font-medium text-ink outline-none">
         {section.label}
@@ -73,7 +73,7 @@ function SearchForm({ query, onChange }: { readonly query: SearchQuery; readonly
     <form
       role="search"
       aria-label="Search records"
-      className="flex flex-col gap-3 rounded-lg border border-border bg-surface p-5"
+      className="flex flex-col gap-3 rounded-lg border border-border bg-surface p-3"
       onSubmit={(event) => {
         event.preventDefault()
         onChange({ ...query, q: draft.trim() })
@@ -275,7 +275,7 @@ function ResultItem({ result }: { readonly result: SearchResult }) {
   const owner = result.owner === null ? 'None' : (result.owner.name ?? HIDDEN_OWNER_LABEL)
 
   return (
-    <li className="flex flex-col gap-2 rounded-lg border border-border bg-surface p-4">
+    <li className="flex flex-col gap-2 rounded-lg border border-border bg-surface p-3">
       <div className="flex flex-wrap items-center gap-2">
         {path === null ? (
           <span className="font-medium text-ink">{result.title}</span>

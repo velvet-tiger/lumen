@@ -110,13 +110,13 @@ function RailLink({ section, workspaceSlug, onNavigate }: RailLinkProps) {
     <NavLink
       to={sectionPath(workspaceSlug, section.slug)}
       onClick={onNavigate}
-      // A 44px hit area, with the visible pill drawn 34px tall inside it.
-      className="group flex min-h-11 items-center rounded-md text-sm text-sidebar-ink focus-visible:outline-2 focus-visible:outline-ring"
+      // A compact 30px row, in step with Kelpie's sidebar.
+      className="group flex items-center rounded-md text-sm text-sidebar-ink focus-visible:outline-2 focus-visible:outline-ring"
     >
       {({ isActive }) => (
         <span
           className={cn(
-            'flex h-8 w-full items-center gap-2.5 rounded-md px-3 transition-colors',
+            'flex h-7.5 w-full items-center gap-2.5 rounded-md px-3 transition-colors',
             'group-hover:bg-sidebar-hover',
             isActive && 'bg-sidebar-active font-medium group-hover:bg-sidebar-active',
           )}
@@ -164,9 +164,9 @@ function RailGroupItem({ group, workspaceSlug, current, onNavigate }: RailGroupI
         aria-expanded={open}
         aria-controls={listId}
         onClick={() => setOpen((previous) => !previous)}
-        className="group flex min-h-11 w-full items-center rounded-md text-sm text-sidebar-ink focus-visible:outline-2 focus-visible:outline-ring"
+        className="group flex w-full items-center rounded-md text-sm text-sidebar-ink focus-visible:outline-2 focus-visible:outline-ring"
       >
-        <span className="flex h-8 w-full items-center justify-between gap-2.5 rounded-md px-3 transition-colors group-hover:bg-sidebar-hover">
+        <span className="flex h-7.5 w-full items-center justify-between gap-2.5 rounded-md px-3 transition-colors group-hover:bg-sidebar-hover">
           {group.label}
           <ChevronDownIcon
             className={cn('size-4 shrink-0 text-sidebar-muted transition-transform', open && 'rotate-180')}

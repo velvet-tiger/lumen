@@ -130,7 +130,7 @@ function LinkGroups({ links, canChange, onRemove }: { readonly links: RecordLink
   const groups = groupLinks(links)
 
   if (groups.length === 0) {
-    return <p className="rounded-lg border border-border bg-surface p-5 text-ink-muted">No links yet.</p>
+    return <p className="text-ink-muted">No links yet.</p>
   }
 
   return (
@@ -152,7 +152,7 @@ function LinkGroups({ links, canChange, onRemove }: { readonly links: RecordLink
 
 function LinkItem({ link, canRemove, onRemove }: { readonly link: RecordLink; readonly canRemove: boolean; readonly onRemove: (link: RecordLink) => Promise<void> }) {
   return (
-    <li className="flex flex-wrap items-center justify-between gap-2 p-3 text-sm">
+    <li className="flex flex-wrap items-center justify-between gap-2 px-3 py-2 text-sm">
       <span className="flex flex-col gap-0.5">
         <FarEnd far={link.far} />
         {link.note === null ? null : <span className="text-ink-muted">{link.note}</span>}
@@ -290,7 +290,7 @@ function AddLinkFields({
   }
 
   return (
-    <form aria-label="Add a link" className="flex flex-col gap-3 rounded-lg border border-border bg-surface p-5" onSubmit={(event) => void submit(event)}>
+    <form aria-label="Add a link" className="flex flex-col gap-3 rounded-lg border border-border bg-surface p-3" onSubmit={(event) => void submit(event)}>
       <PanelSubheading className="text-sm font-medium text-ink">Add a link</PanelSubheading>
       <div className="flex flex-col gap-3 sm:flex-row sm:items-end">
         <Label className="sm:w-48">

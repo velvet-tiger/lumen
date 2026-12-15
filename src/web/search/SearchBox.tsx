@@ -42,7 +42,7 @@ export function SearchBox({ className, ...target }: SearchBoxProps) {
         onFocus={box.onFocus}
         onBlur={box.onBlur}
         className={cn(
-          'h-9 w-full min-w-0 rounded-md border border-border bg-surface pr-3 pl-9 text-sm text-ink placeholder:text-ink-muted hover:border-border-strong',
+          'h-8 w-full min-w-0 rounded-md border border-border bg-surface pr-3 pl-9 text-sm text-ink placeholder:text-ink-muted hover:border-border-strong',
           'focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring',
         )}
       />

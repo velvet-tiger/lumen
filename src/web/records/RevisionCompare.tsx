@@ -51,7 +51,7 @@ export function RevisionCompare({ workspaceSlug, recordId, revisions, controls, 
   const read = useApiRead((signal) => fetchPair(workspaceSlug, recordId, pair, signal), `${workspaceSlug}:${recordId}:compare:${pair[0]}:${pair[1]}`)
 
   return (
-    <section aria-label={`Changes from revision ${pair[0]} to revision ${pair[1]}`} className="flex flex-col gap-3 rounded-lg border border-border bg-surface p-5">
+    <section aria-label={`Changes from revision ${pair[0]} to revision ${pair[1]}`} className="flex flex-col gap-3 rounded-lg border border-border bg-surface p-3">
       <h3 className="font-semibold text-ink">
         Revision {pair[0]} compared with revision {pair[1]}
       </h3>

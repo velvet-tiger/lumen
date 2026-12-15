@@ -41,6 +41,25 @@
   --font-sans: "IBM Plex Sans", system-ui, sans-serif;
   --font-mono: "IBM Plex Mono", ui-monospace, monospace;
 
+  /*
+   * A compact type scale, in step with Kelpie: 13px body, 12px meta, 22px
+   * page titles. Lumen is read mostly by agents, so the screens favour density
+   * over large touch targets. Overriding the scale here keeps every screen's
+   * `text-*` classes as they are.
+   */
+  --text-xs: 0.75rem;
+  --text-xs--line-height: 1rem;
+  --text-sm: 0.8125rem;
+  --text-sm--line-height: 1.25rem;
+  --text-base: 0.875rem;
+  --text-base--line-height: 1.375rem;
+  --text-lg: 0.9375rem;
+  --text-lg--line-height: 1.375rem;
+  --text-xl: 1.125rem;
+  --text-xl--line-height: 1.5rem;
+  --text-2xl: 1.375rem;
+  --text-2xl--line-height: 1.75rem;
+
   /* Surfaces: cards and inputs are white; the ground is one step off it. */
   --color-surface: #ffffff;
   --color-surface-raised: #ffffff;
@@ -140,16 +159,16 @@
     height: 100%;
   }
 
-  /* Keeps a focused or scrolled-to element clear of the sticky top bar, which is 3.5rem at its tallest. */
+  /* Keeps a focused or scrolled-to element clear of the sticky top bar, which is 2.75rem tall. */
   html {
-    scroll-padding-top: 3.5rem;
+    scroll-padding-top: 2.75rem;
   }
 
   body {
     background-color: var(--color-chrome);
     color: var(--color-ink);
     font-family: var(--font-sans);
-    font-size: 0.875rem;
+    font-size: 0.8125rem;
     line-height: 1.25rem;
     -webkit-font-smoothing: antialiased;
   }

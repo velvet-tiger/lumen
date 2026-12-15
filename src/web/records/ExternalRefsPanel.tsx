@@ -194,7 +194,7 @@ function RefGroups({
     declared.some((entry) => entry.provider === ref.provider && entry.objectType === ref.objectType && entry.contacts)
 
   if (groups.length === 0) {
-    return <p className="rounded-lg border border-border bg-surface p-5 text-ink-muted">No external references yet.</p>
+    return <p className="text-ink-muted">No external references yet.</p>
   }
 
   return (
@@ -255,7 +255,7 @@ function RefItem({
   }
 
   return (
-    <li className="flex flex-wrap items-start justify-between gap-2 p-3 text-sm">
+    <li className="flex flex-wrap items-start justify-between gap-2 px-3 py-2 text-sm">
       <span className="flex flex-col gap-0.5">
         <span className="flex flex-wrap items-center gap-2">
           <span className="font-medium text-ink">{externalRef.displayName}</span>
@@ -343,7 +343,7 @@ function AddRefForm({
   }
 
   return (
-    <div aria-label="Add an external reference" role="form" className="flex flex-col gap-3 rounded-lg border border-border bg-surface p-5">
+    <div aria-label="Add an external reference" role="form" className="flex flex-col gap-3 rounded-lg border border-border bg-surface p-3">
       <PanelSubheading className="text-sm font-medium text-ink">Add an external reference</PanelSubheading>
       <div className="flex flex-col gap-3 sm:flex-row sm:items-start">
         <KindSelect declared={declared} choice={choice} onChoose={setChoice} />
