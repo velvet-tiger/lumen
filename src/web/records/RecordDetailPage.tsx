@@ -7,6 +7,7 @@ import { useApiRead } from '../api/useApiRead.ts'
 import type { ReadState } from '../api/useApiRead.ts'
 import { coveragePath, hasCoverage } from '../compliance/coveragePaths.ts'
 import { ConfirmDialog } from '../components/ConfirmDialog.tsx'
+import { useHandbookChanges } from '../handbook/handbookChangesContext.ts'
 import { PageBreadcrumb } from '../handbook/PageBreadcrumb.tsx'
 import { Notice } from '../components/Notice.tsx'
 import type { NoticeValue } from '../components/Notice.tsx'
@@ -54,6 +55,12 @@ export function RecordDetailPage({ workspace, section, typeName, recordId }: Det
   const type = useRecordType(typeName)
   const candidates = useOwnerCandidates()
   const record = useApiRead((signal) => fetchRecord(workspace.slug, recordId, signal), `${workspace.slug}:${recordId}`)
+  const handbook = useHandbookChanges()
+  // A page's title, status or archive state shows in the handbook's sidebar tree too.
+  const onChanged = (): void => {
+    record.reload()
+    handbook?.changed()
+  }
   const [notice, setNotice] = useState<NoticeValue | null>(null)
 
   // A record of another type has no screen in this section: the same answer as a missing one.
@@ -87,7 +94,7 @@ export function RecordDetailPage({ workspace, section, typeName, recordId }: Det
                 </Link>
               ) : null}
               {canWriteIn(workspace) ? (
-                <RecordActions workspace={workspace} section={section} record={loaded} onNotice={setNotice} onChanged={record.reload} />
+                <RecordActions workspace={workspace} section={section} record={loaded} onNotice={setNotice} onChanged={onChanged} />
               ) : null}
             </div>
           )
@@ -101,7 +108,7 @@ export function RecordDetailPage({ workspace, section, typeName, recordId }: Det
       ) : candidates.kind !== 'loaded' ? (
         <ReadStatus state={candidates} what="the people who can own records" />
       ) : (
-        <RecordDetail workspace={workspace} type={type.value} candidates={candidates.value} record={loaded} onChanged={record.reload} />
+        <RecordDetail workspace={workspace} type={type.value} candidates={candidates.value} record={loaded} onChanged={onChanged} />
       )}
     </div>
   )

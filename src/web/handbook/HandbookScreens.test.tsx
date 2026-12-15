@@ -8,9 +8,10 @@ import { fakeSessionSource, renderApp } from '../testing/renderApp.tsx'
 import { withDefaultLayout } from '../testing/recordTypes.ts'
 
 /**
- * The handbook screens (VEL-533): the tree, its keyboard moves and their
- * refusals, the tag filter, the parent picker on a new page, and a page's
- * breadcrumb. Dragging is not driven here: jsdom has no layout for dnd-kit
+ * The handbook screens (VEL-533): the tree on the Arrange screen, its
+ * keyboard moves and their refusals, the tag filter, the parent picker on a
+ * new page, and a page's breadcrumb. Also the landing on the first page and
+ * the page tree in the sidebar (VEL-715). Dragging is not driven here: jsdom has no layout for dnd-kit
  * to measure. The move a drop sends is tested in `treeMoves.test.ts`.
  */
 
@@ -94,6 +95,8 @@ function handbookApi(slug = 'alpha', tree: readonly unknown[] = pages): FakeApi 
     'GET /v1/record-types/page': () => Response.json(withDefaultLayout(pageType)),
     'GET /v1/record-types': () => Response.json({ types: [{ name: 'page' }] }),
     'GET /v1/owner-candidates': () => Response.json({ candidates }),
+    [`GET /v1/workspaces/${slug}/records/a`]: () => Response.json({ record: record('a') }),
+    [`GET /v1/workspaces/${slug}/records/a/links`]: () => Response.json({ outgoing: [], incoming: [], truncated: false }),
     [`GET /v1/workspaces/${slug}/records/a1`]: () => Response.json({ record: record('a1') }),
     [`GET /v1/workspaces/${slug}/records/a1/links`]: () => Response.json({ outgoing: [], incoming: [], truncated: false }),
   })
@@ -110,7 +113,7 @@ async function treeList(): Promise<HTMLElement> {
 describe('the handbook tree', () => {
   it('nests pages, marks drafts, and links each page and a new child page', async () => {
     handbookApi()
-    renderApp(fakeSessionSource({ session }), '/w/alpha/handbook')
+    renderApp(fakeSessionSource({ session }), '/w/alpha/handbook?view=arrange')
     const tree = await treeList()
 
     const a1 = within(tree).getByRole('link', { name: 'Page a1' })
@@ -126,7 +129,7 @@ describe('the handbook tree', () => {
 
   it('shows a viewer no controls', async () => {
     handbookApi('beta')
-    renderApp(fakeSessionSource({ session }), '/w/beta/handbook')
+    renderApp(fakeSessionSource({ session }), '/w/beta/handbook?view=arrange')
     await treeList()
 
     expect(screen.queryByRole('button', { name: /Move|Drag/u })).toBeNull()
@@ -138,7 +141,7 @@ describe('the handbook tree', () => {
     const moved = (body: unknown) => api.sent('POST', '/v1/workspaces/alpha/handbook/a2/move').some((request) => JSON.stringify(request.body) === JSON.stringify(body))
     api.on('POST', '/v1/workspaces/alpha/handbook/a2/move', () => Response.json({ page: handbookPage('a2', 'a', { revision: 3 }) }))
     api.on('POST', '/v1/workspaces/alpha/handbook/b/move', () => Response.json({ page: handbookPage('b', 'a', { revision: 3 }) }))
-    const { user } = renderApp(fakeSessionSource({ session }), '/w/alpha/handbook')
+    const { user } = renderApp(fakeSessionSource({ session }), '/w/alpha/handbook?view=arrange')
     await treeList()
 
     expect(screen.getByRole('button', { name: 'Move Page a up' })).toBeDisabled()
@@ -167,7 +170,7 @@ describe('the handbook tree', () => {
       release = resolve
     })
     api.on('POST', '/v1/workspaces/alpha/handbook/a1/move', () => Response.json({ page: handbookPage('a1', 'a', { revision: 3 }) }))
-    const { user } = renderApp(fakeSessionSource({ session }), '/w/alpha/handbook')
+    const { user } = renderApp(fakeSessionSource({ session }), '/w/alpha/handbook?view=arrange')
     await treeList()
     // From now on the tree's reload waits until the test lets it go.
     api.on('GET', '/v1/workspaces/alpha/handbook', async () => {
@@ -189,7 +192,7 @@ describe('the handbook tree', () => {
   it('says so and reloads the tree when someone else changed the page first', async () => {
     const api = handbookApi()
     api.on('POST', '/v1/workspaces/alpha/handbook/a1/move', () => Response.json({ error: 'stale', page: handbookPage('a1', 'a', { revision: 9 }) }, { status: 409 }))
-    const { user } = renderApp(fakeSessionSource({ session }), '/w/alpha/handbook')
+    const { user } = renderApp(fakeSessionSource({ session }), '/w/alpha/handbook?view=arrange')
     await treeList()
     const reads = api.sent('GET', '/v1/workspaces/alpha/handbook').length
 
@@ -202,7 +205,7 @@ describe('the handbook tree', () => {
   it('shows a readable message for a refused move', async () => {
     const api = handbookApi()
     api.on('POST', '/v1/workspaces/alpha/handbook/a1/move', () => refusal(422, 'page_cycle'))
-    const { user } = renderApp(fakeSessionSource({ session }), '/w/alpha/handbook')
+    const { user } = renderApp(fakeSessionSource({ session }), '/w/alpha/handbook?view=arrange')
     await treeList()
 
     await user.click(screen.getByRole('button', { name: 'Move Page a1 down' }))
@@ -215,22 +218,23 @@ describe('the handbook tree', () => {
     api.on('GET', '/v1/workspaces/alpha/handbook', (request) =>
       Response.json({ pages: new URLSearchParams(request.query).get('tag') === 'tag-garden' ? [handbookPage('a2', 'a')] : pages, truncated: false }),
     )
-    const { user } = renderApp(fakeSessionSource({ session }), '/w/alpha/handbook')
+    const { user } = renderApp(fakeSessionSource({ session }), '/w/alpha/handbook?view=arrange')
     await treeList()
 
     await user.click(screen.getByRole('button', { name: 'Filter' }))
     await user.selectOptions(screen.getByRole('combobox', { name: 'Tag' }), 'tag-garden')
 
-    expect(await screen.findByRole('link', { name: 'Page a2' })).toBeInTheDocument()
-    expect(screen.queryByRole('list', { name: 'Handbook pages' })).toBeNull()
-    expect(screen.queryByRole('link', { name: 'Page a' })).toBeNull()
+    const main = screen.getByRole('main')
+    expect(await within(main).findByRole('link', { name: 'Page a2' })).toBeInTheDocument()
+    expect(within(main).queryByRole('list', { name: 'Handbook pages' })).toBeNull()
+    expect(within(main).queryByRole('link', { name: 'Page a' })).toBeNull()
     expect(screen.queryByRole('button', { name: /Move/u })).toBeNull()
   })
 
   it('offers a detached page only a move to the top', async () => {
     const api = handbookApi('alpha', [handbookPage('a', null), handbookPage('x', null, { detached: true })])
     api.on('POST', '/v1/workspaces/alpha/handbook/x/move', () => Response.json({ page: handbookPage('x', null, { revision: 3 }) }))
-    const { user } = renderApp(fakeSessionSource({ session }), '/w/alpha/handbook')
+    const { user } = renderApp(fakeSessionSource({ session }), '/w/alpha/handbook?view=arrange')
     await treeList()
 
     expect(screen.getByText('Its parent page is archived.')).toBeInTheDocument()
@@ -282,5 +286,93 @@ describe('a page’s own screens', () => {
 
     const crumbs = await screen.findByRole('navigation', { name: 'Where this page sits' })
     expect(within(crumbs).getByRole('link', { name: 'Page a' })).toHaveAttribute('href', '/w/alpha/handbook/a')
+  })
+})
+
+async function sidebarTree(): Promise<HTMLElement> {
+  return screen.findByRole('list', { name: 'Handbook contents' })
+}
+
+describe('the handbook landing and the sidebar tree (VEL-715)', () => {
+  it('opens the section on its first page', async () => {
+    handbookApi()
+    const { router } = renderApp(fakeSessionSource({ session }), '/w/alpha/handbook')
+
+    expect(await screen.findByRole('heading', { level: 1, name: 'Page a' })).toBeInTheDocument()
+    expect(router.state.location.pathname).toBe('/w/alpha/handbook/a')
+  })
+
+  it('passes over a page whose parent is archived when it picks the first page', async () => {
+    handbookApi('alpha', [handbookPage('x', null, { detached: true }), handbookPage('a', null)])
+    const { router } = renderApp(fakeSessionSource({ session }), '/w/alpha/handbook')
+
+    await waitFor(() => expect(router.state.location.pathname).toBe('/w/alpha/handbook/a'))
+  })
+
+  it('says so when the handbook has no pages, and offers a new one', async () => {
+    handbookApi('alpha', [])
+    const { router } = renderApp(fakeSessionSource({ session }), '/w/alpha/handbook')
+
+    expect(await screen.findByRole('heading', { level: 1, name: 'Handbook in Alpha' })).toBeInTheDocument()
+    expect(await within(screen.getByRole('main')).findByText('No pages yet.')).toBeInTheDocument()
+    expect(screen.getByRole('link', { name: 'New page' })).toHaveAttribute('href', '/w/alpha/handbook/new')
+    expect(router.state.location.pathname).toBe('/w/alpha/handbook')
+  })
+
+  it('marks the page on screen and opens the pages above it', async () => {
+    handbookApi()
+    renderApp(fakeSessionSource({ session }), '/w/alpha/handbook/a1')
+    const tree = await sidebarTree()
+
+    expect(within(tree).getByRole('link', { name: 'Page a1' })).toHaveAttribute('aria-current', 'page')
+    expect(within(tree).getByRole('link', { name: 'Page a' })).not.toHaveAttribute('aria-current')
+    expect(within(tree).getByRole('button', { name: 'Hide the pages under Page a' })).toHaveAttribute('aria-expanded', 'true')
+    expect(within(tree).getByRole('link', { name: /Page b/u })).toHaveTextContent('Draft')
+  })
+
+  it('shows and hides the pages under a page', async () => {
+    handbookApi()
+    const { user } = renderApp(fakeSessionSource({ session }), '/w/alpha/handbook/a1')
+    const tree = await sidebarTree()
+
+    await user.click(within(tree).getByRole('button', { name: 'Hide the pages under Page a' }))
+
+    expect(within(tree).queryByRole('link', { name: 'Page a1' })).toBeNull()
+    await user.click(within(tree).getByRole('button', { name: 'Show the pages under Page a' }))
+    expect(within(tree).getByRole('link', { name: 'Page a2' })).toHaveAttribute('href', '/w/alpha/handbook/a2')
+  })
+
+  it('gives an editor a new page link and the Arrange screen', async () => {
+    handbookApi()
+    renderApp(fakeSessionSource({ session }), '/w/alpha/handbook/a1')
+    await sidebarTree()
+    const sidebar = screen.getAllByRole('navigation', { name: 'Alpha sections' })[0]
+
+    expect(within(sidebar!).getByRole('link', { name: 'New handbook page' })).toHaveAttribute('href', '/w/alpha/handbook/new')
+    expect(within(sidebar!).getByRole('link', { name: 'Arrange pages' })).toHaveAttribute('href', '/w/alpha/handbook?view=arrange')
+  })
+
+  it('gives a viewer the full tree to read, and no new page link', async () => {
+    handbookApi('beta')
+    renderApp(fakeSessionSource({ session }), '/w/beta/handbook?view=arrange')
+    await sidebarTree()
+    const sidebar = screen.getAllByRole('navigation', { name: 'Beta sections' })[0]
+
+    expect(within(sidebar!).getByRole('link', { name: 'All pages' })).toHaveAttribute('aria-current', 'page')
+    expect(within(sidebar!).queryByRole('link', { name: /New/u })).toBeNull()
+  })
+
+  it('reads the tree again after a move on the Arrange screen', async () => {
+    const api = handbookApi()
+    api.on('POST', '/v1/workspaces/alpha/handbook/b/move', () => Response.json({ page: handbookPage('b', null, { revision: 3 }) }))
+    const { user } = renderApp(fakeSessionSource({ session }), '/w/alpha/handbook?view=arrange')
+    await treeList()
+    const tree = await sidebarTree()
+    expect(within(tree).getAllByRole('link').map((link) => link.textContent)).toEqual(['Page a', 'Page bDraft'])
+    api.on('GET', '/v1/workspaces/alpha/handbook', () => Response.json({ pages: [handbookPage('b', null, { revision: 3 }), ...pages.slice(0, 3)], truncated: false }))
+
+    await user.click(screen.getByRole('button', { name: 'Move Page b up' }))
+
+    await waitFor(() => expect(within(tree).getAllByRole('link').map((link) => link.textContent)).toEqual(['Page b', 'Page a']))
   })
 })

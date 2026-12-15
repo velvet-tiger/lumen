@@ -19,6 +19,12 @@ export type AppShellProps = {
   readonly workspace: Workspace
   /** Absent on account pages, which have no section to mark in the rail. */
   readonly section?: Section
+  /**
+   * What a section adds to the sidebar under its own menu, such as the
+   * handbook's page tree. Given the drawer's close function in the drawer,
+   * and undefined in the fixed sidebar.
+   */
+  readonly sidebar?: (onNavigate: (() => void) | undefined) => ReactNode
   readonly children: ReactNode
 }
 
@@ -64,7 +70,7 @@ function useCloseWhenRailFixed(close: () => void): void {
  * current group's sections and settings. Below 1100px a button in the top bar
  * opens all of that in a drawer, so the content gets the full width of a phone.
  */
-export function AppShell({ workspace, section, children }: AppShellProps) {
+export function AppShell({ workspace, section, sidebar, children }: AppShellProps) {
   const { session, signOut } = useSignedInSession()
   const { search } = useRail()
   const [drawerOpen, setDrawerOpen] = useState(false)
@@ -116,7 +122,7 @@ export function AppShell({ workspace, section, children }: AppShellProps) {
               }
             }}
           >
-            <DrawerRail {...railProps} onNavigate={navigateFromDrawer} />
+            <DrawerRail {...railProps} onNavigate={navigateFromDrawer} {...(sidebar === undefined ? {} : { extra: sidebar })} />
           </SheetContent>
         </Sheet>
         {/* Lines the brand up with the sidebar below it, so the top menu starts over the content. */}
@@ -143,7 +149,7 @@ export function AppShell({ workspace, section, children }: AppShellProps) {
       </header>
 
       <aside className="fixed top-11 bottom-0 left-0 hidden w-60 flex-col border-r border-sidebar-border bg-sidebar text-sidebar-ink min-[68.75rem]:flex">
-        <SidebarRail {...railProps} />
+        <SidebarRail {...railProps} {...(sidebar === undefined ? {} : { extra: sidebar })} />
       </aside>
 
       <main

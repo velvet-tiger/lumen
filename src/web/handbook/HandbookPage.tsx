@@ -20,10 +20,12 @@ import type { Section } from '../shell/sections.ts'
 import { humanise } from '../records/fieldControls.ts'
 import { statusLabel } from '../records/recordLabels.ts'
 import { handbookRefusalMessage } from '../records/recordMessages.ts'
-import { newRecordPath, recordPath } from '../records/recordSections.ts'
+import { recordPath } from '../records/recordSections.ts'
 import { canWriteIn, useWorkspaceTags } from '../records/useRecordType.ts'
 import { fetchHandbook, movePage } from './handbookApi.ts'
-import { HANDBOOK_LIST_VIEW, newChildPagePath } from './handbookPaths.ts'
+import { useHandbookChanges } from './handbookChangesContext.ts'
+import { HandbookHeader } from './HandbookHeader.tsx'
+import { newChildPagePath } from './handbookPaths.ts'
 import type { HandbookPage as Page, PageMove } from './handbookApi.ts'
 import { buildTree, dropMove, dropTargetId, keyboardMove, parseDropTargetId } from './treeMoves.ts'
 import type { DropTarget, KeyboardMove, TreeNode } from './treeMoves.ts'
@@ -34,7 +36,9 @@ interface HandbookPageProps {
 }
 
 /**
- * The handbook section's landing screen: the workspace's pages as a tree.
+ * The handbook's Arrange screen (`?view=arrange`): the workspace's pages as a
+ * tree. The section opens on its first page instead (`HandbookLanding`), with
+ * the tree in the sidebar for reading.
  * Editors and owners move pages by dragging, or with the buttons on each
  * row: up, down, indent (under the page above) and outdent (after its
  * parent). Each move names the page's revision; when someone else changed
@@ -54,26 +58,9 @@ export function HandbookPage({ workspace, section }: HandbookPageProps) {
     (signal) => fetchHandbook(workspace.slug, { tagId, includeArchived }, signal),
     `${workspace.slug}:handbook:${tagId ?? ''}:${String(includeArchived)}`,
   )
-  const writable = canWriteIn(workspace)
-
   return (
     <div className="mx-auto flex max-w-5xl flex-col gap-4">
-      <div className="flex flex-wrap items-center justify-between gap-3">
-        {/* Focusable from script only: the shell moves focus here after navigation. */}
-        <h1 tabIndex={-1} className="text-2xl font-medium text-ink outline-none">
-          {section.label} in {workspace.name}
-        </h1>
-        <div className="flex gap-2">
-          <Link className={buttonVariants({ variant: 'ghost' })} to={`/w/${encodeURIComponent(workspace.slug)}/${encodeURIComponent(section.slug)}?view=${HANDBOOK_LIST_VIEW}`}>
-            Show as a list
-          </Link>
-          {writable ? (
-            <Link className={buttonVariants()} to={newRecordPath(workspace.slug, section.slug)}>
-              New page
-            </Link>
-          ) : null}
-        </div>
-      </div>
+      <HandbookHeader workspace={workspace} section={section} />
       {tags.kind !== 'loaded' ? (
         <ReadStatus state={tags} what="the tags" />
       ) : (
@@ -153,6 +140,7 @@ function HandbookBody({ workspace, section, pages, flat, truncated, onReload }: 
   // never goes out with the revision the first one replaced.
   const [movedFrom, setMovedFrom] = useState<readonly Page[] | null>(null)
   const [dragging, setDragging] = useState<Page | null>(null)
+  const changes = useHandbookChanges()
   const moving = movedFrom !== null && movedFrom === pages
   const writable = canWriteIn(workspace) && !flat
   const sensors = useSensors(useSensor(PointerSensor, { activationConstraint: { distance: 5 } }))
@@ -175,6 +163,7 @@ function HandbookBody({ workspace, section, pages, flat, truncated, onReload }: 
 
     // After a refusal too: a stale page means the tree on screen is out of date.
     onReload()
+    changes?.changed()
   }
 
   const onDragStart = (event: DragStartEvent): void => {

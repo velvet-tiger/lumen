@@ -1,10 +1,13 @@
+import type { ReactNode } from 'react'
 import { Navigate, useParams, useSearchParams } from 'react-router'
 
 import { ADMIN_PAGE_PATH } from '../admin/adminPaths.ts'
 import { CoveragePage } from '../compliance/CoveragePage.tsx'
 import { FRAMEWORK_TYPE_NAME } from '../compliance/coveragePaths.ts'
+import { HandbookLanding } from '../handbook/HandbookLanding.tsx'
 import { HandbookPage } from '../handbook/HandbookPage.tsx'
-import { HANDBOOK_LIST_VIEW } from '../handbook/handbookPaths.ts'
+import { HANDBOOK_ARRANGE_VIEW, HANDBOOK_LIST_VIEW } from '../handbook/handbookPaths.ts'
+import { HandbookShell } from '../handbook/HandbookShell.tsx'
 import { ReceivedInvitations } from '../invitations/ReceivedInvitations.tsx'
 
 import type { Workspace } from '../session/session.ts'
@@ -42,6 +45,19 @@ function recordTypeOf(section: Section): string | null {
 /** The workspace that holds every record of a section, or null when each workspace has its own. */
 function homeWorkspaceOf(section: Section): string | null {
   return section.shows.kind === 'records' ? section.shows.homeWorkspace : null
+}
+
+/** The frame for a section's screens: the handbook's, with its page tree in the sidebar, or the usual one. */
+function SectionShell({ workspace, section, children }: { readonly workspace: Workspace; readonly section: Section; readonly children: ReactNode }) {
+  return recordTypeOf(section) === PAGE_TYPE_NAME ? (
+    <HandbookShell workspace={workspace} section={section}>
+      {children}
+    </HandbookShell>
+  ) : (
+    <AppShell workspace={workspace} section={section}>
+      {children}
+    </AppShell>
+  )
 }
 
 /** `/`: opens the first workspace the person can see. */
@@ -87,11 +103,12 @@ export function WorkspaceSectionScreen() {
 
   const recordType = recordTypeOf(section)
   const home = homeWorkspaceOf(section)
-  // The section that lists Pages opens on the handbook tree. `?view=list` shows the plain list of its pages.
-  const showTree = recordType === PAGE_TYPE_NAME && search.get('view') !== HANDBOOK_LIST_VIEW
-
+  // The section that lists Pages opens on its first page, with the tree in the sidebar.
+  // `?view=arrange` shows the full tree with its controls, and `?view=list` the plain list of its pages.
+  const view = search.get('view')
+  const handbook = recordType === PAGE_TYPE_NAME && view !== HANDBOOK_LIST_VIEW ? (view === HANDBOOK_ARRANGE_VIEW ? 'arrange' : 'landing') : null
   return (
-    <AppShell workspace={workspace} section={section}>
+    <SectionShell workspace={workspace} section={section}>
       {home !== null && home !== workspace.slug ? (
         <RecordsElsewherePage workspace={workspace} section={section} homeSlug={home} />
       ) : section.shows.kind === 'search' ? (
@@ -99,14 +116,16 @@ export function WorkspaceSectionScreen() {
       ) : section.shows.kind === 'settings' ? (
         // Keyed by workspace, so switching workspaces starts the page afresh.
         <WorkspaceSettingsPage key={workspace.slug} workspace={workspace} />
-      ) : showTree ? (
+      ) : handbook === 'arrange' ? (
         <HandbookPage key={workspace.slug} workspace={workspace} section={section} />
+      ) : handbook === 'landing' ? (
+        <HandbookLanding key={workspace.slug} workspace={workspace} section={section} />
       ) : recordType !== null ? (
         <RecordListPage key={`${workspace.slug}:${recordType}`} workspace={workspace} section={section} typeName={recordType} />
       ) : (
         <SectionPlaceholderPage workspace={workspace} section={section} />
       )}
-    </AppShell>
+    </SectionShell>
   )
 }
 
@@ -146,7 +165,7 @@ export function WorkspaceRecordScreen({ mode }: { readonly mode: 'view' | 'edit'
   const key = `${workspace.slug}:${recordType}:${recordId ?? 'new'}`
 
   return (
-    <AppShell workspace={workspace} section={section}>
+    <SectionShell workspace={workspace} section={section}>
       {mode === 'coverage' && recordId !== undefined ? (
         <CoveragePage key={key} workspace={workspace} section={section} frameworkId={recordId} />
       ) : mode === 'view' && recordId !== undefined ? (
@@ -154,6 +173,6 @@ export function WorkspaceRecordScreen({ mode }: { readonly mode: 'view' | 'edit'
       ) : (
         <RecordEditPage key={key} workspace={workspace} section={section} typeName={recordType} recordId={mode === 'create' ? null : (recordId ?? null)} />
       )}
-    </AppShell>
+    </SectionShell>
   )
 }

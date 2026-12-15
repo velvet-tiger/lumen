@@ -1,5 +1,6 @@
 import { ChevronDownIcon } from 'lucide-react'
 import { useId, useState } from 'react'
+import type { ReactNode } from 'react'
 import { NavLink } from 'react-router'
 
 import { Separator } from '../components/ui/separator.tsx'
@@ -17,15 +18,18 @@ export type RailProps = {
   readonly section?: Section
   /** Called after any navigation, so a mobile drawer can close. */
   readonly onNavigate?: (() => void) | undefined
+  /** What the current section adds below the menu, such as the handbook's page tree. Given `onNavigate`. */
+  readonly extra?: (onNavigate: (() => void) | undefined) => ReactNode
 }
 
 /**
  * The sidebar on wide screens, under the top bar: the workspace switcher, the
  * sub-menu of the top menu's current item, and the settings section at the
- * foot. Only a group has a sub-menu. A plain section, or an account page,
- * shows the switcher and settings only.
+ * foot. Only a group has a sub-menu. A section may add its own content
+ * below, as the handbook adds its page tree. Otherwise a plain section, or an
+ * account page, shows the switcher and settings only.
  */
-export function SidebarRail({ workspaces, workspace, section }: RailProps) {
+export function SidebarRail({ workspaces, workspace, section, extra }: RailProps) {
   const rail = useRail()
   const current = topLevelItemFor(rail, section?.slug)
   const group = current !== undefined && isRailGroup(current) ? current : undefined
@@ -47,6 +51,7 @@ export function SidebarRail({ workspaces, workspace, section }: RailProps) {
               </ul>
             </>
           )}
+          {extra?.(undefined)}
         </div>
         <Separator className="bg-sidebar-border" />
         <ul className="flex flex-col">
@@ -61,10 +66,11 @@ export function SidebarRail({ workspaces, workspace, section }: RailProps) {
 
 /**
  * The drawer on narrow screens: the workspace switcher, then every item of the
- * top menu with each group's sections beneath it, then the settings section.
+ * top menu with each group's sections beneath it, then what the current
+ * section adds, then the settings section.
  * The search box and account menu stay in the header.
  */
-export function DrawerRail({ workspaces, workspace, section, onNavigate }: RailProps) {
+export function DrawerRail({ workspaces, workspace, section, onNavigate, extra }: RailProps) {
   const rail = useRail()
 
   return (
@@ -76,17 +82,20 @@ export function DrawerRail({ workspaces, workspace, section, onNavigate }: RailP
         {...(onNavigate === undefined ? {} : { onNavigate })}
       />
       <nav aria-label={`${workspace.name} sections`} className="flex min-h-0 flex-1 flex-col gap-2">
-        <ul className="flex min-h-0 flex-1 flex-col overflow-y-auto">
-          {mainMenuItems(rail).map((item) =>
-            isRailGroup(item) ? (
-              <RailGroupItem key={item.slug} group={item} workspaceSlug={workspace.slug} current={section} onNavigate={onNavigate} />
-            ) : (
-              <li key={item.slug}>
-                <RailLink section={item} workspaceSlug={workspace.slug} onNavigate={onNavigate} />
-              </li>
-            ),
-          )}
-        </ul>
+        <div className="min-h-0 flex-1 overflow-y-auto">
+          <ul className="flex flex-col">
+            {mainMenuItems(rail).map((item) =>
+              isRailGroup(item) ? (
+                <RailGroupItem key={item.slug} group={item} workspaceSlug={workspace.slug} current={section} onNavigate={onNavigate} />
+              ) : (
+                <li key={item.slug}>
+                  <RailLink section={item} workspaceSlug={workspace.slug} onNavigate={onNavigate} />
+                </li>
+              ),
+            )}
+          </ul>
+          {extra?.(onNavigate)}
+        </div>
         <Separator className="bg-sidebar-border" />
         <ul className="flex flex-col">
           <li>

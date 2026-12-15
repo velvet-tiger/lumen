@@ -88,7 +88,7 @@ describe('the served rail', () => {
   })
 
   it('pins the settings section to the sidebar, and gives the search section no link', async () => {
-    render('/w/alpha/guides')
+    render('/w/alpha/find')
 
     const sidebar = await screen.findByRole('navigation', { name: 'Alpha sections' })
 
@@ -241,11 +241,19 @@ describe('a group in the served rail', () => {
   })
 
   it('shows only settings in the sidebar on a section outside any group', async () => {
-    render('/w/alpha/guides', groupedRail)
+    render('/w/alpha/find', groupedRail)
 
     const sidebar = await screen.findByRole('navigation', { name: 'Alpha sections' })
 
     expect(within(sidebar).getAllByRole('link').map((link) => link.textContent)).toEqual(['Admin'])
+  })
+
+  it('adds the page tree, under its own slug, to the sidebar of the section that lists Pages (VEL-715)', async () => {
+    render('/w/alpha/guides', groupedRail)
+
+    const sidebar = await screen.findByRole('navigation', { name: 'Alpha sections' })
+
+    expect(within(sidebar).getAllByRole('link').map((link) => link.getAttribute('href'))).toEqual(['/w/alpha/guides/new', '/w/alpha/guides?view=arrange', '/w/alpha/admin'])
   })
 })
 
