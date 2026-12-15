@@ -94,7 +94,7 @@ function handbookApi(slug = 'alpha', tree: readonly unknown[] = pages): FakeApi 
       }),
     'GET /v1/record-types/page': () => Response.json(withDefaultLayout(pageType)),
     'GET /v1/record-types': () => Response.json({ types: [{ name: 'page' }] }),
-    'GET /v1/owner-candidates': () => Response.json({ candidates }),
+    [`GET /v1/workspaces/${slug}/owner-candidates`]: () => Response.json({ candidates }),
     [`GET /v1/workspaces/${slug}/records/a`]: () => Response.json({ record: record('a') }),
     [`GET /v1/workspaces/${slug}/records/a/links`]: () => Response.json({ outgoing: [], incoming: [], truncated: false }),
     [`GET /v1/workspaces/${slug}/records/a1`]: () => Response.json({ record: record('a1') }),

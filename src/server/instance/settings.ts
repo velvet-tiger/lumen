@@ -6,7 +6,7 @@ import { firstRepeated, notSet, slugSchema, visibleName } from './schemaRules.ts
 
 /**
  * The server's slice of the instance contract (ADR-0020): the workspaces
- * `make seed` creates, the one that holds every Person, the starter tags, the
+ * `make seed` creates, the starter tags, the
  * starter contracting entities and how `make seed` converts the values
  * records held before contracting entities became data (ADR-0025). Core owns
  * the shape and the parser. An instance
@@ -19,8 +19,6 @@ import { firstRepeated, notSet, slugSchema, visibleName } from './schemaRules.ts
 export type ServerInstanceSettings = {
   /** Created by `make seed` when missing, matched by slug. */
   readonly seedWorkspaces: readonly SeedWorkspace[]
-  /** The seeded workspace that holds every Person record (ADR-0007). */
-  readonly personDirectory: SeedWorkspace
   /** Created in every seeded workspace by `make seed`, matched by name ignoring case. */
   readonly starterTags: readonly string[]
   /** Created by `make seed` when missing, matched by key. An existing entry is never renamed (ADR-0025). */
@@ -62,7 +60,6 @@ const inputSchema = z
   .object({
     // A seeded name is shown in the UI, so it follows the visible-name rule.
     seedWorkspaces: z.array(z.object({ slug, name: visibleName(NAME_MAX_CHARACTERS) }).strict(), { error: notSet }).min(1, 'is empty'),
-    personDirectorySlug: slug,
     // The tag service's own rule, so a starter tag is stored exactly as a person would type it.
     starterTags: z.array(visibleName(TAG_NAME_MAX_CHARACTERS), { error: notSet }),
     starterContractingEntities: z.array(
@@ -79,10 +76,6 @@ const inputSchema = z
 
     if (repeatedSlug !== undefined) {
       context.addIssue({ code: 'custom', path: ['seedWorkspaces'], message: `names "${repeatedSlug}" twice`, input: input.seedWorkspaces })
-    }
-
-    if (!slugs.includes(input.personDirectorySlug)) {
-      context.addIssue({ code: 'custom', path: ['personDirectorySlug'], message: 'must be the slug of a seeded workspace', input: input.personDirectorySlug })
     }
 
     // The database matches a tag's name ignoring case, so two that differ only in case are the same tag.
@@ -146,13 +139,5 @@ export function parseServerInstanceSettings(input: unknown): ServerInstanceSetti
     throw new Error(`The server settings in ${FILE} are invalid: ${problems.join('; ')}.`)
   }
 
-  const { personDirectorySlug, ...settings } = result.data
-  const personDirectory = settings.seedWorkspaces.find((seed) => seed.slug === personDirectorySlug)
-
-  // The refinement above makes this unreachable. Kept so the type needs no cast.
-  if (personDirectory === undefined) {
-    throw new Error(`The server settings in ${FILE} are invalid: personDirectorySlug must be the slug of a seeded workspace.`)
-  }
-
-  return { ...settings, personDirectory }
+  return result.data
 }

@@ -93,7 +93,7 @@ export interface SuggestionView {
 }
 
 export interface SearchResultView extends SuggestionView {
-  /** The owner's id and, when the caller may see it, their name (decision 31). */
+  /** The owner's id and, when the caller can read the Person, their name (ADR-0031). */
   readonly owner: { readonly id: string; readonly name: string | null } | null
   /** Tag names, by name ignoring case. */
   readonly tags: readonly string[]

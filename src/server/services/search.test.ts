@@ -4,7 +4,7 @@ import { connectTestDatabase } from '../testing/database.ts'
 import { SNIPPET_START, SNIPPET_STOP } from '../search/snippet.ts'
 import type { TestDatabase } from '../testing/database.ts'
 import { ensureTestContractingEntity, okValue, TEST_CONTRACTING_ENTITY } from '../testing/records.ts'
-import { createIn, pageInput, searchRecords, searchService, searchWorld, systemInput, uniqueWord, vendorInput } from '../testing/search.ts'
+import { createIn, ownerIn, pageInput, searchRecords, searchService, searchWorld, systemInput, uniqueWord, vendorInput } from '../testing/search.ts'
 import type { SearchWorld } from '../testing/search.ts'
 import { createTagService } from './tags.ts'
 import { RECORD_TYPES } from '../records/registry.ts'
@@ -44,7 +44,7 @@ function titles(page: SearchPage): readonly string[] {
 /** A world and the records every caller is barred from: one in `elsewhere` whose title and body match `word` exactly. */
 async function worldWithForeignMatch(label: string, word: string): Promise<SearchWorld> {
   const w = await searchWorld(database.db, label)
-  await createIn(database.db, w.elsewhereOwner, w.elsewhere, vendorInput(w, `${word} Secret`, { body: `${word} secret body ${word}` }))
+  await createIn(database.db, w.elsewhereOwner, w.elsewhere, vendorInput(w, `${word} Secret`, { ownerId: ownerIn(w, w.elsewhere).id, body: `${word} secret body ${word}` }))
 
   return w
 }
@@ -56,7 +56,7 @@ describe('search finds what the caller can read (VEL-538)', () => {
     const systemWord = uniqueWord()
     const pageWord = uniqueWord()
     const vendor = await createIn(database.db, w.homeOwner, w.home, vendorInput(w, `${vendorWord} Cloud Hosting`))
-    const system = await createIn(database.db, w.secondOwner, w.second, systemInput(w, `${systemWord} Portal`))
+    const system = await createIn(database.db, w.secondOwner, w.second, systemInput(w, `${systemWord} Portal`, { ownerId: ownerIn(w, w.second).id }))
     const page = await createIn(
       database.db,
       w.homeOwner,
@@ -152,7 +152,7 @@ describe('search never shows what the caller cannot read (VEL-538)', () => {
   it('keeps a draft page from a viewer and shows it to an editor', async () => {
     const w = await searchWorld(database.db, 'search-draft')
     const word = uniqueWord()
-    const draft = await createIn(database.db, w.secondOwner, w.second, pageInput(w, `${word} Draft`, { status: 'draft', body: `${word} draft body` }))
+    const draft = await createIn(database.db, w.secondOwner, w.second, pageInput(w, `${word} Draft`, { ownerId: ownerIn(w, w.second).id, status: 'draft', body: `${word} draft body` }))
 
     expect(okValue(await search().search(w.person, { q: word })).results).toEqual([])
     expect(okValue(await search().suggest(w.person, { q: word.slice(0, 6) }))).toEqual([])
@@ -171,7 +171,7 @@ describe('search filters (VEL-538)', () => {
     const tag = okValue(await tags.create(w.homeOwner, w.home.slug, { name: `Finance ${word}` }))
     const vendor = await createIn(database.db, w.homeOwner, w.home, vendorInput(w, `${word} Vendor`, { tagIds: [tag.id] }))
     const evaluating = await createIn(database.db, w.homeOwner, w.home, vendorInput(w, `${word} Trial`, { status: 'evaluating' }))
-    const system = await createIn(database.db, w.secondOwner, w.second, systemInput(w, `${word} System`))
+    const system = await createIn(database.db, w.secondOwner, w.second, systemInput(w, `${word} System`, { ownerId: ownerIn(w, w.second).id }))
     const archived = await createIn(database.db, w.homeOwner, w.home, systemInput(w, `${word} Old`))
     okValue(await searchRecords(database.db).archive(w.homeOwner, w.home.slug, archived.id, { expectedRevision: archived.revision }))
 
@@ -185,7 +185,9 @@ describe('search filters (VEL-538)', () => {
     expect(await ids({ type: 'vendor' })).toEqual([vendor.id, evaluating.id].toSorted())
     expect(await ids({ type: 'vendor', status: 'evaluating' })).toEqual([evaluating.id])
     expect(await ids({ status: 'live' })).toEqual([system.id])
-    expect(await ids({ ownerId: w.owner.id })).toEqual([vendor.id, evaluating.id, system.id].toSorted())
+    // Each workspace's records have their own owner (ADR-0031).
+    expect(await ids({ ownerId: w.owner.id })).toEqual([vendor.id, evaluating.id].toSorted())
+    expect(await ids({ ownerId: ownerIn(w, w.second).id })).toEqual([system.id])
     expect(await ids({ ownerId: 'nobody' })).toEqual([])
     expect(await ids({ workspace: w.home.slug, tag: `finance ${word.toUpperCase()}` })).toEqual([vendor.id])
     expect(await ids({ includeArchived: true })).toEqual([vendor.id, evaluating.id, system.id, archived.id].toSorted())
@@ -198,7 +200,7 @@ describe('search filters (VEL-538)', () => {
     const w = await searchWorld(database.db, 'search-suggest-type')
     const word = uniqueWord()
     const home = await createIn(database.db, w.homeOwner, w.home, systemInput(w, `${word} Home`))
-    const second = await createIn(database.db, w.secondOwner, w.second, systemInput(w, `${word} Second`))
+    const second = await createIn(database.db, w.secondOwner, w.second, systemInput(w, `${word} Second`, { ownerId: ownerIn(w, w.second).id }))
     await createIn(database.db, w.homeOwner, w.home, vendorInput(w, `${word} Vendor`))
     const archived = await createIn(database.db, w.homeOwner, w.home, systemInput(w, `${word} Old`))
     okValue(await searchRecords(database.db).archive(w.homeOwner, w.home.slug, archived.id, { expectedRevision: archived.revision }))

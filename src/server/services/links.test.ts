@@ -53,12 +53,16 @@ function refusalOf(outcome: LinkOutcome<unknown>): string | undefined {
  * Team workspace A, with the team's notes, and workspace B, which only
  * `otherOwner` and `crossEditor` are in. `crossEditor` is an editor in A and
  * a viewer in B. The team's viewer is in A only, so B is out of their reach.
+ * B has its own Person, `otherPerson`, to own its notes: an owner must be in
+ * the record's own workspace (ADR-0031).
  */
 interface LinkWorld {
   readonly t: RecordTeam
   readonly other: TestWorkspace
   readonly otherOwner: AccountRecordCaller
   readonly crossEditor: AccountRecordCaller
+  /** A current Person in B. Its title and id must never reach someone outside B. */
+  readonly otherPerson: RecordView
   readonly noteA: RecordView
   readonly secondA: RecordView
   /** In B. Its title, topic and status are what must never leak. */
@@ -67,6 +71,7 @@ interface LinkWorld {
 
 const SECRET_TITLE = 'Secret B title'
 const SECRET_TOPIC = 'secret-topic'
+const SECRET_PERSON = 'Secret B person'
 
 async function linkWorld(label: string): Promise<LinkWorld> {
   const t = await createRecordTeam(database.db, label)
@@ -77,13 +82,24 @@ async function linkWorld(label: string): Promise<LinkWorld> {
   await addMembership(database.db, t.workspace.id, crossEditor.actor.account.id, 'editor')
   await addMembership(database.db, other.id, crossEditor.actor.account.id, 'viewer')
 
+  const otherPerson = okValue(
+    await records().create(otherOwner, other.slug, {
+      type: 'person',
+      title: SECRET_PERSON,
+      slug: `person-${randomUUID()}`,
+      status: 'current',
+      body: '',
+      fields: { role: 'Engineer' },
+    }),
+  )
+
   const noteA = okValue(await records().create(t.editor, t.workspace.slug, testNote(t, { title: 'Note in A' })))
   const secondA = okValue(await records().create(t.editor, t.workspace.slug, testNote(t, { title: 'Second note in A' })))
   const noteB = okValue(
-    await records().create(otherOwner, other.slug, testNote(t, { title: SECRET_TITLE, status: 'published', fields: { topic: SECRET_TOPIC } })),
+    await records().create(otherOwner, other.slug, testNote(t, { title: SECRET_TITLE, status: 'published', ownerId: otherPerson.id, fields: { topic: SECRET_TOPIC } })),
   )
 
-  return { t, other, otherOwner, crossEditor, noteA, secondA, noteB }
+  return { t, other, otherOwner, crossEditor, otherPerson, noteA, secondA, noteB }
 }
 
 function stored(list: readonly LinkView[]): readonly LinkView[] {
@@ -427,17 +443,15 @@ describe('archiving and deleting a linked record', () => {
 
     // Someone who cannot see B still sees the link, with nothing about the far end, not even that it is archived.
     const restricted = stored(okValue(await links().listForRecord(w.t.viewer, w.t.workspace.slug, w.noteA.id)).outgoing)
-    expect(restricted.map((link) => link.far)).toEqual([{ restricted: true, workspace: { id: w.other.id, slug: w.other.slug, name: w.other.name }, personName: null }])
+    expect(restricted.map((link) => link.far)).toEqual([{ restricted: true, workspace: { id: w.other.id, slug: w.other.slug, name: w.other.name } }])
   })
 
   it('removes a hard-deleted record’s links, both ways, and counts them in the audit entry', async () => {
     const w = await linkWorld('links-hard-delete')
     const admin = await recordCaller(database.db, 'links-hard-delete-admin')
     await grantPlatformAdmin(database.db, admin.actor.account.id)
-    // A Person in the person directory is a target only for someone who can see the person directory.
-    await addMembership(database.db, w.t.directory.id, w.otherOwner.actor.account.id, 'viewer')
     okValue(await links().create(w.crossEditor, w.t.workspace.slug, w.noteA.id, { targetId: w.noteB.id, kind: 'relates_to' }))
-    okValue(await links().create(w.otherOwner, w.other.slug, w.noteB.id, { targetId: w.t.person.id, kind: 'about' }))
+    okValue(await links().create(w.otherOwner, w.other.slug, w.noteB.id, { targetId: w.otherPerson.id, kind: 'about' }))
     okValue(await records().archive(w.otherOwner, w.other.slug, w.noteB.id, { expectedRevision: 1 }))
 
     expect(await records().hardDelete(admin, w.noteB.id, { expectedRevision: 2 })).toEqual({ kind: 'ok', value: null })
@@ -545,8 +559,6 @@ describe('archiving and deleting a linked record', () => {
 describe('owner links', () => {
   it('shows a record’s owner as a derived owned_by link, and a Person’s records as derived links back', async () => {
     const w = await linkWorld('links-owner')
-    // A viewer of the person directory who is also in A sees the owner by name.
-    await addMembership(database.db, w.t.directory.id, w.t.editor.actor.account.id, 'viewer')
 
     const fromNote = okValue(await links().listForRecord(w.t.editor, w.t.workspace.slug, w.noteA.id))
     expect(fromNote.outgoing[0]).toEqual({
@@ -559,7 +571,7 @@ describe('owner links', () => {
       far: {
         restricted: false,
         id: w.t.person.id,
-        workspace: { id: w.t.directory.id, slug: w.t.directory.slug, name: w.t.directory.name },
+        workspace: { id: w.t.workspace.id, slug: w.t.workspace.slug, name: w.t.workspace.name },
         type: 'person',
         title: 'Alex Example',
         status: 'current',
@@ -567,19 +579,18 @@ describe('owner links', () => {
       },
     })
 
-    const fromPerson = okValue(await links().listForRecord(w.t.editor, w.t.directory.slug, w.t.person.id))
+    const fromPerson = okValue(await links().listForRecord(w.t.editor, w.t.workspace.slug, w.t.person.id))
     const owns = fromPerson.incoming.filter((link) => link.derived)
     expect(owns.every((link) => link.label === OWNS_LABEL && link.id === null)).toBe(true)
-    // The editor sees A's notes by title, and B's note as restricted.
+    // B's note is owned by B's Person, so it is not among them.
     expect(owns.map((link) => (link.far.restricted ? `restricted in ${link.far.workspace.slug}` : link.far.title)).sort()).toEqual(
-      ['Note in A', 'Second note in A', `restricted in ${w.other.slug}`].sort(),
+      ['Note in A', 'Second note in A'].sort(),
     )
   })
 
   it('shows an archived owner by name and marked archived, to those who can see them', async () => {
     const w = await linkWorld('links-archived-owner')
-    okValue(await records().archive(w.t.directoryOwner, w.t.directory.slug, w.t.person.id, { expectedRevision: 1 }))
-    await addMembership(database.db, w.t.directory.id, w.t.editor.actor.account.id, 'viewer')
+    okValue(await records().archive(w.t.owner, w.t.workspace.slug, w.t.person.id, { expectedRevision: 1 }))
 
     expect(okValue(await links().listForRecord(w.t.editor, w.t.workspace.slug, w.noteA.id)).outgoing[0]?.far).toMatchObject({
       restricted: false,
@@ -609,25 +620,22 @@ describe('a far end the caller cannot see', () => {
     return { ...w, incomingId: incoming.id ?? '' }
   }
 
-  it('never leaks its id, type, title, status, fields, archive state or the note of a restricted source, and names only a current Person', async () => {
+  it('never leaks its id, type, title, status, fields, archive state or the note of a restricted source', async () => {
     const w = await withLinksBothWays('links-leak')
     okValue(await records().archive(w.otherOwner, w.other.slug, w.noteB.id, { expectedRevision: 1 }))
     const { json, value } = await serialisedLinks(w, w.noteA.id)
 
-    for (const secret of [w.noteB.id, w.incomingId, SECRET_TITLE, SECRET_TOPIC, 'published', 'Secret note on B', w.t.person.id]) {
+    for (const secret of [w.noteB.id, w.incomingId, SECRET_TITLE, SECRET_TOPIC, 'published', 'Secret note on B', w.otherPerson.id, SECRET_PERSON]) {
       expect(json).not.toContain(secret)
     }
 
-    const ends = [...value.outgoing, ...value.incoming].map((link) => link.far)
-    // The owner (in the person directory), the outgoing link and the incoming link: all three are restricted.
-    expect(ends).toHaveLength(3)
+    // The owner is in A, so the viewer sees them. The outgoing and incoming links both end in B.
+    const restrictedEnds = [...value.outgoing, ...value.incoming].map((link) => link.far).filter((far) => far.restricted)
+    expect(restrictedEnds).toHaveLength(2)
 
-    for (const far of ends) {
-      expect(Object.keys(far).sort()).toEqual(['personName', 'restricted', 'workspace'])
+    for (const far of restrictedEnds) {
+      expect(Object.keys(far).sort()).toEqual(['restricted', 'workspace'])
     }
-
-    // The owner is a current Person, so every member sees their name (decision 22). The notes are not Persons.
-    expect(ends.map((far) => (far.restricted ? far.personName : 'visible'))).toEqual([w.t.person.title, null, null])
 
     // A link from a restricted source has no id: the caller cannot act on it.
     expect(stored(value.incoming)).toMatchObject([{ id: null, note: null, far: { restricted: true, workspace: { id: w.other.id } } }])
@@ -635,31 +643,31 @@ describe('a far end the caller cannot see', () => {
     expect(stored(value.outgoing)).toMatchObject([{ id: expect.any(String), note: 'Visible note on A' }])
   })
 
-  it('does not name an archived Person to someone outside the person directory, as owner candidates leave them out', async () => {
-    const w = await linkWorld('links-leak-archived-person')
-    okValue(await records().archive(w.t.directoryOwner, w.t.directory.slug, w.t.person.id, { expectedRevision: w.t.person.revision }))
+  it('shows a current Person in a workspace the caller cannot reach as a plain restricted end, with no name', async () => {
+    const w = await linkWorld('links-leak-person')
+    // crossEditor reaches A and B, so may make the link. The team's viewer reaches A only.
+    okValue(await links().create(w.crossEditor, w.t.workspace.slug, w.noteA.id, { targetId: w.otherPerson.id, kind: 'about' }))
     const { json, value } = await serialisedLinks(w, w.noteA.id)
 
-    expect(json).not.toContain(w.t.person.title)
-    expect(json).not.toContain(w.t.person.id)
-    expect(value.outgoing.map((link) => link.far)).toEqual([
-      { restricted: true, workspace: { id: w.t.directory.id, slug: w.t.directory.slug, name: w.t.directory.name }, personName: null },
-    ])
+    expect(json).not.toContain(SECRET_PERSON)
+    expect(json).not.toContain(w.otherPerson.id)
+    const [far] = stored(value.outgoing).map((link) => link.far)
+    expect(far).toEqual({ restricted: true, workspace: { id: w.other.id, slug: w.other.slug, name: w.other.name } })
+    expect(Object.keys(far ?? {}).sort()).toEqual(['restricted', 'workspace'])
+    // Nor does the owner name lookup reveal them.
+    expect((await records().ownerNames(w.t.viewer, [w.otherPerson.id])).has(w.otherPerson.id)).toBe(false)
   })
 
-  it('names only Persons: another record in the person directory stays a plain restricted record', async () => {
-    const w = await linkWorld('links-leak-directory-note')
-    // An owner of the person directory who can see A links a note in the person directory to A's note, so A's viewer sees it come in.
-    // The person directory is shared by every test, so the note needs its own slug.
-    await addMembership(database.db, w.t.workspace.id, w.t.directoryOwner.actor.account.id, 'viewer')
-    const directoryNote = okValue(await records().create(w.t.directoryOwner, w.t.directory.slug, testNote(w.t, { title: 'Directory-only note', slug: `directory-note-${randomUUID()}` })))
-    okValue(await links().create(w.t.directoryOwner, w.t.directory.slug, directoryNote.id, { targetId: w.noteA.id, kind: 'relates_to' }))
+  it('shows an archived Person in a workspace the caller cannot reach the same way', async () => {
+    const w = await linkWorld('links-leak-archived-person')
+    okValue(await links().create(w.crossEditor, w.t.workspace.slug, w.noteA.id, { targetId: w.otherPerson.id, kind: 'about' }))
+    okValue(await records().archive(w.otherOwner, w.other.slug, w.otherPerson.id, { expectedRevision: w.otherPerson.revision }))
     const { json, value } = await serialisedLinks(w, w.noteA.id)
 
-    expect(json).not.toContain('Directory-only note')
-    expect(json).not.toContain(directoryNote.id)
-    expect(stored(value.incoming).map((link) => link.far)).toEqual([
-      { restricted: true, workspace: { id: w.t.directory.id, slug: w.t.directory.slug, name: w.t.directory.name }, personName: null },
+    expect(json).not.toContain(SECRET_PERSON)
+    expect(json).not.toContain(w.otherPerson.id)
+    expect(stored(value.outgoing).map((link) => link.far)).toEqual([
+      { restricted: true, workspace: { id: w.other.id, slug: w.other.slug, name: w.other.name } },
     ])
   })
 

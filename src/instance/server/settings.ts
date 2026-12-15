@@ -12,8 +12,8 @@ export type { SeedWorkspace, ServerInstanceSettings, StarterContractingEntity } 
  */
 
 /**
- * Literad's instance (plan §3, decisions 2 and 34). Company holds every
- * Person. Literad and Nextrad are separate legal entities with no parent.
+ * Literad's instance (plan §3, decisions 2 and 34). Literad and Nextrad are
+ * separate legal entities with no parent.
  */
 export const serverInstance: ServerInstanceSettings = parseServerInstanceSettings({
   seedWorkspaces: [
@@ -21,7 +21,6 @@ export const serverInstance: ServerInstanceSettings = parseServerInstanceSetting
     { slug: 'nextrad', name: 'Nextrad' },
     { slug: 'literad', name: 'Literad' },
   ],
-  personDirectorySlug: 'company',
   starterTags: ['HR', 'IT', 'Software engineering', 'Finance', 'Legal', 'Clinical operations', 'Sales and marketing'],
   starterContractingEntities: [
     { key: 'literad', name: 'Literad' },

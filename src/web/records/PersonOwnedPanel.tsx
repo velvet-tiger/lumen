@@ -12,11 +12,11 @@ import { recordPath } from './recordSections.ts'
 import { humanise } from './fieldControls.ts'
 
 /**
- * A Person's page (plan §5.3): whether a platform account signs in with
- * their work email, their Kelpie user in each connection the reader reaches
- * (VEL-561), and every current record they own in the workspaces the
- * reader can reach. A record in a workspace the reader cannot reach is never
- * listed.
+ * A Person's page (plan §5.3): whether a member of their workspace signs in
+ * with their work email, their Kelpie user in their own workspace's
+ * connection, shown to that workspace's owners only (VEL-561, ADR-0031), and
+ * every current record they own in the workspaces the reader can reach. A
+ * record in a workspace the reader cannot reach is never listed.
  */
 export function PersonOwnedPanel({ recordId }: { readonly recordId: string }) {
   const page = useApiRead((signal) => fetchPersonPage(recordId, signal), `person:${recordId}`)
@@ -37,7 +37,7 @@ function OwnedList({ page }: { readonly page: PersonPage }) {
   return (
     <>
       <p className="text-sm text-ink-muted">
-        {page.hasAccount ? 'A Lumen account uses this work email.' : 'No Lumen account uses this work email yet.'}
+        {page.hasAccount ? 'A member of this workspace signs in with this work email.' : 'No member of this workspace signs in with this work email yet.'}
       </p>
       <PersonKelpieMatches matches={page.kelpie} />
       {page.owned.length === 0 ? (

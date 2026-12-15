@@ -229,7 +229,7 @@ describe('uploading', () => {
   it('refuses a file on a type that takes none, such as a Person', async () => {
     const w = await world('att-person')
 
-    expect(await w.attachments.upload(w.t.directoryOwner, w.t.directory.slug, w.t.person.id, pdf())).toMatchObject({ refusal: 'attachments_not_accepted' })
+    expect(await w.attachments.upload(w.t.owner, w.t.workspace.slug, w.t.person.id, pdf())).toMatchObject({ refusal: 'attachments_not_accepted' })
     expect(w.store.objects.size).toBe(0)
   })
 

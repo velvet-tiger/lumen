@@ -20,8 +20,6 @@ export const SECTIONS_PATH = '/v1/sections'
 export interface SectionRouteDependencies extends SessionCheckDependencies {
   /** The instance's rail, from `src/instance/server/sections.ts`. */
   readonly sections: InstanceSections
-  /** The workspace that holds every Person, which the People section opens in. */
-  readonly personDirectorySlug: string
   /** The public origin. Changes made with a session cookie must come from it. */
   readonly publicOrigin: string
 }
@@ -31,7 +29,7 @@ type Env = { Variables: SessionVariables }
 export function sectionRoutes(dependencies: SectionRouteDependencies): Hono<Env> {
   const routes = new Hono<Env>()
   // Built once: the rail cannot change while the server runs.
-  const served = describeSections(dependencies.sections, dependencies.personDirectorySlug)
+  const served = describeSections(dependencies.sections)
 
   // `/*` also matches the bare path in Hono.
   routes.use(`${SECTIONS_PATH}/*`, noStore, requireCaller(dependencies), requireSameOriginForCookies(dependencies.publicOrigin))

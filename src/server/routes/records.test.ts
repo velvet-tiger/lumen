@@ -5,7 +5,6 @@ import type { Hono } from 'hono'
 import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from 'vitest'
 import { z } from 'zod'
 
-import { serverInstance } from '../../instance/server/settings.ts'
 import { record } from '../db/schema/index.ts'
 import { RECORD_BODY_MAX_CHARACTERS } from '../records/recordRules.ts'
 import { createTestApp, testAuthConfig, uniqueEmail } from '../testing/auth.ts'
@@ -13,7 +12,7 @@ import { connectTestDatabase } from '../testing/database.ts'
 import type { TestDatabase } from '../testing/database.ts'
 import { silentLogger } from '../testing/logger.ts'
 import { testRecordTypes } from '../testing/records.ts'
-import { addMembership, archiveDirectoryPersons, as, createTestWorkspace, ensureDirectoryWorkspace, signInPerson } from '../testing/workspaces.ts'
+import { addMembership, as, createTestWorkspace, signInPerson } from '../testing/workspaces.ts'
 import type { SignedInPerson, TestWorkspace } from '../testing/workspaces.ts'
 import { encodeRecordCursor } from '../services/records.ts'
 import { listInputFromQuery } from './records.ts'
@@ -107,14 +106,11 @@ async function world(label: string): Promise<World> {
   await addMembership(database.db, workspace.id, viewer.accountId, 'viewer')
   await addMembership(database.db, other.id, outsider.accountId, 'owner')
 
-  // Persons live in the person directory (plan §3), so the Person is written there by an owner of it.
-  const directory = await ensureDirectoryWorkspace(database.db)
-  const directoryOwner = await signInPerson(database.db, app, `${label}-directory-owner`)
-  await addMembership(database.db, directory.id, directoryOwner.accountId, 'owner')
+  // An owner must be a Person in the record's own workspace (ADR-0031).
   const person = await created(
     await app.request(
-      recordsPath(directory.slug),
-      as(directoryOwner, { method: 'POST', body: { type: 'person', title: `Alex ${label}`, slug: `alex-${randomUUID()}`, status: 'current', body: '', fields: { role: 'Engineer' } } }),
+      recordsPath(workspace.slug),
+      as(owner, { method: 'POST', body: { type: 'person', title: `Alex ${label}`, slug: `alex-${randomUUID()}`, status: 'current', body: '', fields: { role: 'Engineer' } } }),
     ),
   )
   const note = await created(await app.request(recordsPath(workspace.slug), as(editor, { method: 'POST', body: noteBody(person.id) })))
@@ -153,7 +149,7 @@ describe('record routes without a session', () => {
       ...everyRecordRoute(w.workspace.slug, w.note.id, w.person.id),
       { path: '/v1/record-types', method: 'GET' },
       { path: '/v1/record-types/test_note', method: 'GET' },
-      { path: '/v1/owner-candidates', method: 'GET' },
+      { path: `/v1/workspaces/${w.workspace.slug}/owner-candidates`, method: 'GET' },
     ]
 
     for (const route of routes) {
@@ -226,8 +222,8 @@ describe('creating and reading records', () => {
     }
 
     const page = await w.app.request(recordsPath(w.workspace.slug), as(w.viewer))
-    // The Person is in the person directory, not in this workspace.
-    expect(pageSchema.parse(await page.json()).records.map((row) => row.id)).toEqual([w.note.id])
+    // The Person lives in this workspace too, made before the note.
+    expect(pageSchema.parse(await page.json()).records.map((row) => row.id)).toEqual([w.note.id, w.person.id])
   })
 
   it('answers each refusal with its status, and names the fields at fault', async () => {
@@ -419,19 +415,24 @@ describe('roles and workspace isolation', () => {
     expect(await storedRevision(w.note.id)).toBe(1)
   })
 
-  it('offers as owners the Persons in the person directory, by name, to a member of any workspace', async () => {
-    await archiveDirectoryPersons(database.db)
+  it("offers as owners the workspace's own Persons, by name, at a path per workspace (ADR-0031)", async () => {
     const w = await world('rec-owners')
     const candidatesSchema = z.object({ candidates: z.array(z.object({ id: z.string(), title: z.string(), workspace: z.object({ slug: z.string() }) })) })
-    const candidatesFor = async (person: SignedInPerson) => candidatesSchema.parse(await (await w.app.request('/v1/owner-candidates', as(person))).json()).candidates
-    const alex = { id: w.person.id, title: 'Alex rec-owners', workspace: { slug: serverInstance.personDirectory.slug } }
+    const candidatesIn = (slug: string, person: SignedInPerson) => w.app.request(`/v1/workspaces/${slug}/owner-candidates`, as(person))
+    const alex = { id: w.person.id, title: 'Alex rec-owners', workspace: { slug: w.workspace.slug } }
 
-    expect(await candidatesFor(w.viewer)).toContainEqual(alex)
-    // The outsider is in another workspace only, and still sees the names.
-    expect(await candidatesFor(w.outsider)).toContainEqual(alex)
+    const mine = await candidatesIn(w.workspace.slug, w.viewer)
+    expect(mine.status).toBe(200)
+    expect(mine.headers.get('cache-control')).toBe('no-store')
+    expect(candidatesSchema.parse(await mine.json()).candidates).toEqual([alex])
 
-    const nobody = await signInPerson(database.db, w.app, 'rec-owners-nobody')
-    expect(await candidatesFor(nobody)).toEqual([])
+    // The outsider's own workspace has no Persons, and the viewer's is out of their reach.
+    expect(candidatesSchema.parse(await (await candidatesIn(w.other.slug, w.outsider)).json()).candidates).toEqual([])
+    const refused = await candidatesIn(w.workspace.slug, w.outsider)
+    expect(refused.status).toBe(404)
+    expect(await refused.json()).toEqual({ error: 'not_found' })
+    // The old organisation-wide path is gone.
+    expect((await w.app.request('/v1/owner-candidates', as(w.viewer))).status).toBe(404)
   })
 })
 
@@ -743,13 +744,11 @@ describe('the production types through the routes', () => {
     const editor = await signInPerson(database.db, app, 'rec-prod-editor')
     const workspace = await createTestWorkspace(database.db, 'rec-prod')
     await addMembership(database.db, workspace.id, editor.accountId, 'owner')
-    // Persons live in the person directory, so the editor also owns it here.
-    const directory = await ensureDirectoryWorkspace(database.db)
-    await addMembership(database.db, directory.id, editor.accountId, 'owner')
 
+    // The owner is a Person in the same workspace (ADR-0031).
     const person = await created(
       await app.request(
-        recordsPath(directory.slug),
+        recordsPath(workspace.slug),
         as(editor, {
           method: 'POST',
           body: {
@@ -793,23 +792,20 @@ describe('the production types through the routes', () => {
 })
 
 describe('a Person page', () => {
-  it('gives a member of the person directory the Person, what they own and whether an account matches, and 404 to anyone else', async () => {
+  it("gives a member of the Person's workspace the Person, what they own and whether an account matches, and 404 to anyone else", async () => {
     const app = createTestApp(database.db, silentLogger)
     const member = await signInPerson(database.db, app, 'rec-page-member')
     const outsider = await signInPerson(database.db, app, 'rec-page-outsider')
-    const directory = await ensureDirectoryWorkspace(database.db)
+    const team = await createTestWorkspace(database.db, 'rec-page-team')
     const elsewhere = await createTestWorkspace(database.db, 'rec-page-elsewhere')
-    const writer = await signInPerson(database.db, app, 'rec-page-writer')
     // An owner first: a workspace's first member must be one.
-    await addMembership(database.db, directory.id, writer.accountId, 'owner')
-    await addMembership(database.db, directory.id, member.accountId, 'viewer')
-    await addMembership(database.db, elsewhere.id, member.accountId, 'owner')
+    await addMembership(database.db, team.id, member.accountId, 'owner')
     await addMembership(database.db, elsewhere.id, outsider.accountId, 'owner')
 
     const person = await created(
       await app.request(
-        recordsPath(directory.slug),
-        as(writer, {
+        recordsPath(team.slug),
+        as(member, {
           method: 'POST',
           body: {
             type: 'person',
@@ -825,7 +821,7 @@ describe('a Person page', () => {
     )
     const project = await created(
       await app.request(
-        recordsPath(elsewhere.slug),
+        recordsPath(team.slug),
         as(member, { method: 'POST', body: { type: 'project', title: 'Owned', status: 'active', ownerId: person.id, body: '', fields: {} } }),
       ),
     )
@@ -835,7 +831,7 @@ describe('a Person page', () => {
     expect(page.headers.get('cache-control')).toBe('no-store')
     expect(await page.json()).toEqual({
       person: expect.objectContaining({ id: person.id, title: 'Page Person' }),
-      owned: [{ id: project.id, workspace: { id: elsewhere.id, slug: elsewhere.slug, name: elsewhere.name }, type: 'project', title: 'Owned', status: 'active', reviewBy: project.reviewBy }],
+      owned: [{ id: project.id, workspace: { id: team.id, slug: team.slug, name: team.name }, type: 'project', title: 'Owned', status: 'active', reviewBy: project.reviewBy }],
       ownedTruncated: false,
       hasAccount: true,
       kelpie: [],
@@ -851,12 +847,12 @@ describe('a Person page', () => {
 })
 
 describe('Person refusals through the routes', () => {
-  it('answers outside the person directory with 422, a taken email with 409, and a bad manager with 422', async () => {
+  it('takes a Person in any workspace, and answers a taken email with 409 and a bad manager with 422', async () => {
     const app = createTestApp(database.db, silentLogger)
     const editor = await signInPerson(database.db, app, 'rec-person-refusals')
-    const directory = await ensureDirectoryWorkspace(database.db)
+    const team = await createTestWorkspace(database.db, 'rec-person-refusals-team')
     const elsewhere = await createTestWorkspace(database.db, 'rec-person-refusals')
-    await addMembership(database.db, directory.id, editor.accountId, 'owner')
+    await addMembership(database.db, team.id, editor.accountId, 'owner')
     await addMembership(database.db, elsewhere.id, editor.accountId, 'owner')
     const email = uniqueEmail('rec-person-refusals')
     const body = (fields: Record<string, unknown>) => ({
@@ -873,14 +869,15 @@ describe('Person refusals through the routes', () => {
       return { status: response.status, json: await response.json() }
     }
 
-    const first = await created(await app.request(recordsPath(directory.slug), as(editor, { method: 'POST', body: body({ email }) })))
+    const first = await created(await app.request(recordsPath(team.slug), as(editor, { method: 'POST', body: body({ email }) })))
 
-    expect(await post(elsewhere.slug, { email: uniqueEmail('rec-elsewhere') })).toEqual({ status: 422, json: { error: 'person_outside_company' } })
-    expect(await post(directory.slug, { email })).toEqual({ status: 409, json: { error: 'email_taken' } })
-    expect(await post(directory.slug, { email: uniqueEmail('rec-no-manager'), manager: randomUUID() })).toEqual({ status: 422, json: { error: 'manager_invalid' } })
+    // The same address in another workspace is another Person's (ADR-0031).
+    expect((await post(elsewhere.slug, { email })).status).toBe(201)
+    expect(await post(team.slug, { email })).toEqual({ status: 409, json: { error: 'email_taken' } })
+    expect(await post(team.slug, { email: uniqueEmail('rec-no-manager'), manager: randomUUID() })).toEqual({ status: 422, json: { error: 'manager_invalid' } })
 
     const loop = await app.request(
-      recordsPath(directory.slug, `/${first.id}`),
+      recordsPath(team.slug, `/${first.id}`),
       as(editor, { method: 'PATCH', body: { fields: { email, manager: first.id } }, headers: { 'if-match': '"1"' } }),
     )
     expect(loop.status).toBe(422)

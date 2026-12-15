@@ -104,8 +104,6 @@ export interface AppDependencies {
   readonly handbook: HandbookService
   /** The instance's rail sections, which `/v1/sections` serves to the UI (VEL-586). */
   readonly sections: InstanceSections
-  /** The workspace that holds every Person. The section that lists Persons opens there. */
-  readonly personDirectorySlug: string
   /**
    * Per-credential request limits on `/v1` and `/mcp` (VEL-549). Not on
    * /healthz, and not on Better Auth's own paths, which have sign-in limits of
@@ -186,7 +184,6 @@ export function createApp(dependencies: AppDependencies): Hono {
     sectionRoutes({
       ...sessionChecks,
       sections: dependencies.sections,
-      personDirectorySlug: dependencies.personDirectorySlug,
       publicOrigin: dependencies.publicOrigin,
     }),
   )

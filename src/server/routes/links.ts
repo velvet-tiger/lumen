@@ -112,11 +112,11 @@ function caller(c: Context<Env>): RecordCaller {
 
 /**
  * A far end as JSON. Built field by field from the view, so a restricted end
- * can only ever carry its workspace, and a current Person's name.
+ * can only ever carry its workspace.
  */
 function farJson(far: LinkEndView) {
   if (far.restricted) {
-    return { restricted: true, workspace: { id: far.workspace.id, slug: far.workspace.slug, name: far.workspace.name }, personName: far.personName }
+    return { restricted: true, workspace: { id: far.workspace.id, slug: far.workspace.slug, name: far.workspace.name } }
   }
 
   return {

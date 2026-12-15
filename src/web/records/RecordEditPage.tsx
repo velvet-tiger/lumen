@@ -62,7 +62,7 @@ const TEXTAREA_CLASS =
  */
 export function RecordEditPage({ workspace, section, typeName, recordId }: EditProps) {
   const type = useRecordType(typeName)
-  const candidates = useOwnerCandidates()
+  const candidates = useOwnerCandidates(workspace.slug)
   const tags = useWorkspaceTags(workspace.slug)
   const record = useApiRead(
     (signal) => (recordId === null ? Promise.resolve({ kind: 'ok', status: 200, value: null } as const) : fetchRecord(workspace.slug, recordId, signal)),

@@ -120,15 +120,15 @@ async function roleOf(workspaceId: string, accountId: string): Promise<string | 
 }
 
 /**
- * The last seeded workspace that is not the person directory. The directory
- * holds the tests' Persons, so a delete there is refused. In the fixture
+ * The last seeded workspace. Tests write their records in workspaces of their
+ * own, never a seeded one, so a delete there is not refused. In the fixture
  * instance this is South, which holds no records.
  */
 function seededWorkspaceWithNoRecords(): SeedWorkspace {
-  const seed = serverInstance.seedWorkspaces.findLast((candidate) => candidate.slug !== serverInstance.personDirectory.slug)
+  const seed = serverInstance.seedWorkspaces.at(-1)
 
   if (seed === undefined) {
-    throw new Error('These tests need a seeded workspace besides the person directory')
+    throw new Error('These tests need a seeded workspace')
   }
 
   return seed

@@ -18,7 +18,6 @@ import type { Section } from '../shell/sections.ts'
 import { RecordDetailPage } from '../records/RecordDetailPage.tsx'
 import { RecordEditPage } from '../records/RecordEditPage.tsx'
 import { RecordListPage } from '../records/RecordListPage.tsx'
-import { RecordsElsewherePage } from '../records/RecordsElsewherePage.tsx'
 import { PAGE_TYPE_NAME } from '../records/recordSections.ts'
 import { SearchPage } from '../search/SearchPage.tsx'
 import { WorkspaceSettingsPage } from '../workspace/WorkspaceSettingsPage.tsx'
@@ -40,11 +39,6 @@ function useVisibleWorkspace(slug: string | undefined): Workspace | undefined {
 /** The record type a section lists, or null for a section that is not a list of records. */
 function recordTypeOf(section: Section): string | null {
   return section.shows.kind === 'records' ? section.shows.recordType : null
-}
-
-/** The workspace that holds every record of a section, or null when each workspace has its own. */
-function homeWorkspaceOf(section: Section): string | null {
-  return section.shows.kind === 'records' ? section.shows.homeWorkspace : null
 }
 
 /** The frame for a section's screens: the handbook's, with its page tree in the sidebar, or the usual one. */
@@ -102,16 +96,13 @@ export function WorkspaceSectionScreen() {
   }
 
   const recordType = recordTypeOf(section)
-  const home = homeWorkspaceOf(section)
   // The section that lists Pages opens on its first page, with the tree in the sidebar.
   // `?view=arrange` shows the full tree with its controls, and `?view=list` the plain list of its pages.
   const view = search.get('view')
   const handbook = recordType === PAGE_TYPE_NAME && view !== HANDBOOK_LIST_VIEW ? (view === HANDBOOK_ARRANGE_VIEW ? 'arrange' : 'landing') : null
   return (
     <SectionShell workspace={workspace} section={section}>
-      {home !== null && home !== workspace.slug ? (
-        <RecordsElsewherePage workspace={workspace} section={section} homeSlug={home} />
-      ) : section.shows.kind === 'search' ? (
+      {section.shows.kind === 'search' ? (
         <SearchPage workspace={workspace} section={section} />
       ) : section.shows.kind === 'settings' ? (
         // Keyed by workspace, so switching workspaces starts the page afresh.
@@ -149,16 +140,6 @@ export function WorkspaceRecordScreen({ mode }: { readonly mode: 'view' | 'edit'
     (mode === 'coverage' && recordType !== FRAMEWORK_TYPE_NAME)
   ) {
     return <NotFoundPage />
-  }
-
-  const home = homeWorkspaceOf(section)
-
-  if (home !== null && home !== workspace.slug) {
-    return (
-      <AppShell workspace={workspace} section={section}>
-        <RecordsElsewherePage workspace={workspace} section={section} homeSlug={home} />
-      </AppShell>
-    )
   }
 
   // Keyed by workspace and record, so moving between them starts the screen afresh.

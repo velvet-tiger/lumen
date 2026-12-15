@@ -66,7 +66,7 @@ const HIDDEN_HINT_ID = 'record-list-hidden-hint'
  */
 export function RecordListPage({ workspace, section, typeName }: { readonly workspace: Workspace; readonly section: Section; readonly typeName: string }) {
   const type = useRecordType(typeName)
-  const candidates = useOwnerCandidates()
+  const candidates = useOwnerCandidates(workspace.slug)
   const tags = useWorkspaceTags(workspace.slug)
 
   return (

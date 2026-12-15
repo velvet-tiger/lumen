@@ -472,7 +472,7 @@ export const noRecords: RecordService = {
   createIdempotent: () => Promise.resolve(notFound),
   get: () => Promise.resolve(notFound),
   list: () => Promise.resolve(notFound),
-  listOwnerCandidates: () => Promise.resolve([]),
+  listOwnerCandidates: () => Promise.resolve(notFound),
   ownerNames: () => Promise.resolve(new Map()),
   getPerson: () => Promise.resolve(notFound),
   update: () => Promise.resolve(notFound),
@@ -611,12 +611,11 @@ export const noHandbook: HandbookService = {
 }
 
 /**
- * The instance's own rail and person directory, for apps that serve
- * `/v1/sections` as the server does. Spread into `createApp`'s dependencies.
+ * The instance's own rail, for apps that serve `/v1/sections` as the server
+ * does. Spread into `createApp`'s dependencies.
  */
-export const instanceRail: { readonly sections: InstanceSections; readonly personDirectorySlug: string } = {
+export const instanceRail: { readonly sections: InstanceSections } = {
   sections: serverInstanceContract.sections,
-  personDirectorySlug: serverInstanceContract.settings.personDirectory.slug,
 }
 
 /** A registry with no types, for tests that never reach a record. */

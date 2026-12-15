@@ -55,7 +55,7 @@ describe('fixtureInstancePath', () => {
 
 describe('the server test project', () => {
   it('reads the fixture instance through the real instance paths', () => {
-    expect(serverInstance.personDirectory.slug).toBe('head-office')
+    expect(serverInstance.seedWorkspaces[0]?.slug).toBe('head-office')
     expect(serverInstanceContract.settings).toBe(serverInstance)
     expect(serverInstanceContract.sections.landingSection).toBe('suppliers')
   })
@@ -64,7 +64,7 @@ describe('the server test project', () => {
 describe('a command a test spawns with FIXTURE_INSTANCE_NODE_ARGUMENTS', () => {
   it('reads the fixture instance too', async () => {
     const instanceUrl = pathToFileURL(join(INSTANCE_DIRECTORY, 'instance.ts')).href
-    const program = `const { serverInstanceContract: c } = await import(${JSON.stringify(instanceUrl)}); console.log(c.settings.personDirectory.slug, c.sections.landingSection)`
+    const program = `const { serverInstanceContract: c } = await import(${JSON.stringify(instanceUrl)}); console.log(c.settings.seedWorkspaces[0].slug, c.sections.landingSection)`
 
     const result = await new Promise<{ readonly code: number | null; readonly stdout: string; readonly stderr: string }>((resolve, reject) => {
       const child = spawn(process.execPath, [...FIXTURE_INSTANCE_NODE_ARGUMENTS, '--input-type=module', '--eval', program], { env: {} })

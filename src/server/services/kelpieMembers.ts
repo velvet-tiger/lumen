@@ -4,10 +4,10 @@ import type { Caller } from '../actor.ts'
 import { SecretOpenError } from '../crypto/secretCipher.ts'
 import type { SecretCipher } from '../crypto/secretCipher.ts'
 import type { Database } from '../db/connection.ts'
-import { listActiveDirectoryPersonsForMatching } from '../db/personReads.ts'
+import { listActivePersonsForMatching } from '../db/personReads.ts'
 import { kelpieConnection, record, workspace } from '../db/schema/index.ts'
 import { findReachableWorkspace, loadWorkspaceScope, withinScope } from '../db/workspaceScope.ts'
-import type { WorkspaceScope } from '../db/workspaceScope.ts'
+import type { ScopedWorkspace, WorkspaceScope } from '../db/workspaceScope.ts'
 import { cleanName } from '../externalRefs/kelpieProvider.ts'
 import { EXTERNAL_REF_DISPLAY_NAME_MAX_CHARACTERS, truncateText } from '../externalRefs/provider.ts'
 import { KELPIE_FAILURE_MESSAGES } from '../kelpie/kelpieClient.ts'
@@ -17,7 +17,6 @@ import type { PersonMemberMatch } from '../kelpie/memberMatch.ts'
 import { createTimedCache } from '../kelpie/timedCache.ts'
 import type { TimedCache } from '../kelpie/timedCache.ts'
 import type { Logger } from '../logger.ts'
-import { serverInstance } from '../../instance/server/settings.ts'
 import { editorOnlyStatusesOf, PERSON_RECORD_TYPE } from '../records/recordTypes.ts'
 import type { RecordTypeRegistry } from '../records/recordTypes.ts'
 import { isStorableId } from '../records/textRules.ts'
@@ -34,13 +33,17 @@ import { isStorableId } from '../records/textRules.ts'
  * at a time, however many Person pages open. Matching uses the addresses as
  * Kelpie sent them. Only the copies shown are cleaned.
  *
- * A Person's matches follow the Person page's access: Company membership.
- * They cover the connections of the workspaces the caller reaches only. A
- * connection in another workspace is left out, so its existence is not shown.
+ * A Person's matches follow the Person page's access: the usual scope of the
+ * Person's own workspace. A Person matches members of their own workspace's
+ * Kelpie connection only (ADR-0031). A connection in another workspace is
+ * never read for them. The match is shown only to owners of the Person's
+ * workspace, who may read the whole members list anyway. Any other reader
+ * gets no matches, so an editor cannot write a Person with a guessed address
+ * and learn who is in Kelpie.
  *
- * The unmatched list is for a workspace's owners. It names current Persons by
- * id and name only, as the owner-candidate list does. Their emails never leave
- * this service. Kelpie members are shown with name, email and role, because
+ * The unmatched list is for a workspace's owners. It covers that workspace's
+ * current Persons, named by id and name only, as the owner-candidate list
+ * does. Their emails never leave this service. Kelpie members are shown with name, email and role, because
  * the owner reads them in Kelpie anyway.
  *
  * A connection that cannot be read answers an unavailable state with a reason,
@@ -96,7 +99,7 @@ export type UnmatchedMembersView =
     }
 
 export interface KelpieMemberService {
-  /** The Person's match in each Kelpie connection the caller reaches. Refuses as the Person page does. */
+  /** The Person's match in their own workspace's Kelpie connection, if it has one, for an owner of that workspace; empty for anyone else. Refuses as the Person page does. */
   readonly matchesForPerson: (caller: Caller, personId: string) => Promise<KelpieMemberOutcome<readonly PersonKelpieMatch[]>>
   /** The current Persons and Kelpie members with no match, for an owner of the workspace. */
   readonly unmatched: (caller: Caller, workspaceSlug: string) => Promise<KelpieMemberOutcome<UnmatchedMembersView>>
@@ -169,6 +172,11 @@ interface ConnectionRow {
   readonly kelpieWorkspaceName: string | null
 }
 
+/** The workspace with this id in the scope, or null. */
+function findReachableWorkspaceById(scope: WorkspaceScope, workspaceId: string): ScopedWorkspace | null {
+  return scope.workspaces.find((candidate) => candidate.id === workspaceId) ?? null
+}
+
 function ok<Value>(value: Value): { readonly kind: 'ok'; readonly value: Value } {
   return { kind: 'ok', value }
 }
@@ -190,16 +198,10 @@ async function matchesForPerson(dependencies: KelpieMemberServiceDependencies, c
   }
 
   const scope = await loadWorkspaceScope(dependencies.db, caller.actor, editorOnlyStatusesOf(dependencies.registry))
-  const directory = findReachableWorkspace(scope, serverInstance.personDirectory.slug)
-
-  if (directory === null) {
-    return refused('not_found')
-  }
-
   const [person] = await dependencies.db
-    .select({ email: sql<string | null>`${record.fields} ->> 'email'` })
+    .select({ email: sql<string | null>`${record.fields} ->> 'email'`, workspaceId: record.workspaceId })
     .from(record)
-    .where(and(withinScope(scope, record, directory.id), eq(record.id, personId), eq(record.type, PERSON_RECORD_TYPE)))
+    .where(and(withinScope(scope, record), eq(record.id, personId), eq(record.type, PERSON_RECORD_TYPE)))
 
   if (person === undefined) {
     return refused('not_found')
@@ -207,7 +209,13 @@ async function matchesForPerson(dependencies: KelpieMemberServiceDependencies, c
 
   // The Person type requires an email, stored in lower case. A row without one simply matches no one.
   const email = person.email
-  const connections = await reachableConnections(dependencies.db, scope)
+  // Owners only, as for the unmatched list: a match tells whether an address is a Kelpie member.
+  if (findReachableWorkspaceById(scope, person.workspaceId)?.role !== 'owner') {
+    return ok([])
+  }
+
+  // The Person's own workspace only: it is in the scope, since the Person was read through it.
+  const connections = await connectionRows(dependencies.db, scope, person.workspaceId)
 
   const matches = await Promise.all(
     connections.map(async (connection): Promise<PersonKelpieMatch> => {
@@ -258,13 +266,13 @@ async function unmatched(dependencies: KelpieMemberServiceDependencies, caller: 
     return ok(read)
   }
 
-  const people = await listActiveDirectoryPersonsForMatching(dependencies.db, scope)
+  const people = await listActivePersonsForMatching(dependencies.db, scope, reached.id)
   const result = matchMembers(people, read.members)
 
   return ok({
     kind: 'read',
     kelpieWorkspaceName: connection.kelpieWorkspaceName,
-    // Never the email: an owner outside the directory sees Persons' names only.
+    // Never the email: the list names Persons by id and name only.
     people: result.unmatchedPeople.map((person) => ({ id: person.id, name: person.title })),
     members: result.unmatchedMembers.map(memberView),
     ambiguous: result.ambiguous.map((group) => ({ email: cleanText(group.email), members: group.members.map(memberView) })),
@@ -275,11 +283,6 @@ function memberView(member: KelpieMember): KelpieMemberView {
   const shown = cleanMember(member)
 
   return { name: shown.name, email: shown.email, role: shown.role }
-}
-
-/** The Kelpie connections of every workspace the scope reaches, in workspace name order. Includes those with no saved key. */
-function reachableConnections(db: Database, scope: WorkspaceScope): Promise<readonly ConnectionRow[]> {
-  return connectionRows(db, scope, undefined)
 }
 
 function connectionRows(db: Database, scope: WorkspaceScope, workspaceId: string | undefined): Promise<readonly ConnectionRow[]> {

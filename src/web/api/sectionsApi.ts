@@ -37,7 +37,7 @@ export type SectionIconName = (typeof SECTION_ICON_NAMES)[number]
 
 const slugSchema = z.string().regex(/^[a-z0-9]+(?:-[a-z0-9]+)*$/u)
 
-const recordsShowsSchema = z.object({ kind: z.literal('records'), recordType: z.string().min(1), homeWorkspace: slugSchema.nullable() }).strict()
+const recordsShowsSchema = z.object({ kind: z.literal('records'), recordType: z.string().min(1) }).strict()
 
 const showsSchema = z.discriminatedUnion('kind', [
   recordsShowsSchema,

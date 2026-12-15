@@ -2,13 +2,14 @@ import { z } from 'zod'
 
 import { revisionActorOf } from '../actor.ts'
 import type { DatabaseExecutor } from '../db/connection.ts'
-import { listDirectoryPersonNamesById } from '../db/personReads.ts'
+import { listRecordSummaries } from '../db/recordReads.ts'
 import { countHiddenRevisions, findRevision, listRevisions } from '../db/revisionReads.ts'
 import type { RevisionWithActorRow } from '../db/revisionReads.ts'
 import type { RevisionActorKind, RevisionExternalRef, RevisionProvenance, RevisionSurface, RevisionTag } from '../db/revisionWrites.ts'
 import { REVISION_ACTOR_KINDS, REVISION_SURFACES } from '../db/schema/index.ts'
 import type { WorkspaceScope } from '../db/workspaceScope.ts'
 import type { Provenance } from '../records/provenance.ts'
+import { PERSON_RECORD_TYPE } from '../records/recordTypes.ts'
 import type { RecordCaller } from './records.ts'
 
 /**
@@ -69,7 +70,7 @@ export interface RevisionView extends RevisionSummaryView {
   readonly externalRefs: readonly RevisionExternalRef[]
 }
 
-/** The owner a revision names. `name` is the Person's name now when they are a current Person, which every member may see (decision 22), else null. */
+/** The owner a revision names. `name` is the Person's name now when they are a current Person the caller can read (ADR-0031), else null. */
 export interface RevisionOwnerView {
   readonly id: string
   readonly name: string | null
@@ -220,7 +221,8 @@ export async function readRevision(db: DatabaseExecutor, target: HistoryTarget, 
   }
 
   const ownerId = row.revision.ownerId
-  const [owner] = ownerId === null ? [] : await listDirectoryPersonNamesById(db, target.scope, [ownerId])
+  const [owner] = ownerId === null ? [] : await listRecordSummaries(db, target.scope, [ownerId])
+  const ownerName = owner !== undefined && owner.type === PERSON_RECORD_TYPE && owner.archivedAt === null ? owner.title : null
 
-  return toView(row, owner?.title ?? null)
+  return toView(row, ownerName)
 }

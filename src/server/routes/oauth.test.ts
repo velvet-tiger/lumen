@@ -53,7 +53,7 @@ import {
 } from '../testing/oauth.ts'
 import type { ConnectedClient } from '../testing/oauth.ts'
 import { ensureTestContractingEntity, okValue, recordCaller, TEST_CONTRACTING_ENTITY } from '../testing/records.ts'
-import { addMembership, as, createTestWorkspace, ensureDirectoryWorkspace, signInPerson } from '../testing/workspaces.ts'
+import { addMembership, as, createTestWorkspace, signInPerson } from '../testing/workspaces.ts'
 import type { SignedInPerson, TestWorkspace } from '../testing/workspaces.ts'
 import type { WorkspaceRole } from '../workspaceRole.ts'
 
@@ -1194,14 +1194,13 @@ describe('signing in from the consent page (VEL-550)', () => {
 })
 
 describe('fix round 2 (VEL-550)', () => {
-  /** A Person in the person directory to own records, written with the production types. */
-  async function ownerPerson(label: string) {
-    const directory = await ensureDirectoryWorkspace(database.db)
-    const directoryOwner = await recordCaller(database.db, `${label}-directory-owner`)
-    await addMembership(database.db, directory.id, directoryOwner.actor.account.id, 'owner')
+  /** A Person in `workspace` to own its records, written with the production types by a new owner there (ADR-0031). */
+  async function ownerPerson(label: string, workspace: TestWorkspace) {
+    const workspaceOwner = await recordCaller(database.db, `${label}-workspace-owner`)
+    await addMembership(database.db, workspace.id, workspaceOwner.actor.account.id, 'owner')
 
     return okValue(
-      await createRecordService({ db: database.db, registry: RECORD_TYPES, logger: silentLogger, now: () => new Date() }).create(directoryOwner, directory.slug, {
+      await createRecordService({ db: database.db, registry: RECORD_TYPES, logger: silentLogger, now: () => new Date() }).create(workspaceOwner, workspace.slug, {
         type: 'person',
         title: `Owner ${label}`,
         slug: `person-${randomUUID()}`,
@@ -1215,7 +1214,7 @@ describe('fix round 2 (VEL-550)', () => {
 
   it('steps up from read to write with exactly the 403 challenge’s scope, and keeps a working refresh token', async () => {
     const { person, first } = await personInTwo('oauth-step-up', ['editor', 'viewer'])
-    const owner = await ownerPerson('oauth-step-up')
+    const owner = await ownerPerson('oauth-step-up', first)
     const clientId = await registerClient(app)
     const readPkce = newPkce()
     const readQuery = consentQueryOf(await authorize(app, authorizeQuery(clientId, readPkce, { scope: 'lumen:read offline_access' }), person))
@@ -1855,14 +1854,13 @@ describe('more refresh logging and body caps (VEL-550)', () => {
 
 
 describe('search with an OAuth token (VEL-538)', () => {
-  /** A Person in the person directory, to own the pages. */
-  async function pageOwner(label: string) {
-    const directory = await ensureDirectoryWorkspace(database.db)
-    const directoryOwner = await recordCaller(database.db, `${label}-directory-owner`)
-    await addMembership(database.db, directory.id, directoryOwner.actor.account.id, 'owner')
+  /** A Person in `workspace`, to own the pages written there (ADR-0031). */
+  async function pageOwner(label: string, workspace: TestWorkspace) {
+    const workspaceOwner = await recordCaller(database.db, `${label}-workspace-owner`)
+    await addMembership(database.db, workspace.id, workspaceOwner.actor.account.id, 'owner')
 
     return okValue(
-      await createRecordService({ db: database.db, registry: RECORD_TYPES, logger: silentLogger, now: () => new Date() }).create(directoryOwner, directory.slug, {
+      await createRecordService({ db: database.db, registry: RECORD_TYPES, logger: silentLogger, now: () => new Date() }).create(workspaceOwner, workspace.slug, {
         type: 'person',
         title: `Owner ${label}`,
         slug: `person-${randomUUID()}`,
@@ -1886,10 +1884,11 @@ describe('search with an OAuth token (VEL-538)', () => {
 
   it('searches only the workspaces ticked on the connection, over MCP', async () => {
     const { person, first, second } = await personInTwo('oauth-search', ['editor', 'editor'])
-    const owner = await pageOwner('oauth-search')
+    const firstOwner = await pageOwner('oauth-search-first', first)
+    const secondOwner = await pageOwner('oauth-search-second', second)
     const word = `zqoauth${randomUUID().replace(/[^a-f]/gu, '')}`
-    const ticked = await createPage(person, first, owner.id, `${word} Ticked`)
-    await createPage(person, second, owner.id, `${word} Unticked`)
+    const ticked = await createPage(person, first, firstOwner.id, `${word} Ticked`)
+    await createPage(person, second, secondOwner.id, `${word} Unticked`)
     const { tokens } = await connectClient(app, person, { workspaceIds: [first.id], access: 'read' })
 
     const response = await callTool(app, tokens.access_token, 'search', { query: word })

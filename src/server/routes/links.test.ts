@@ -5,7 +5,6 @@ import type { Hono } from 'hono'
 import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from 'vitest'
 import { z } from 'zod'
 
-import { serverInstance } from '../../instance/server/settings.ts'
 import { RECORD_LINK_NOTE_MAX_CHARACTERS, recordLinkChange, REVISION_SOURCE_MAX_CHARACTERS, REVISION_SOURCES_MAX, REVISION_SUMMARY_MAX_CHARACTERS } from '../db/schema/index.ts'
 import { createTestApp, noRateLimits, testAuthConfig } from '../testing/auth.ts'
 import { connectTestDatabase } from '../testing/database.ts'
@@ -15,7 +14,7 @@ import { KELPIE_PROVIDER_DECLARATION } from '../externalRefs/kelpieProvider.ts'
 import { createRecordTypeRegistry } from '../records/recordTypes.ts'
 import type { RecordTypeRegistry } from '../records/recordTypes.ts'
 import { steppingClock, TEST_EVENT_TYPE, TEST_NOTE_TYPE, TEST_PERSON_TYPE, testRecordTypes } from '../testing/records.ts'
-import { addMembership, as, createTestWorkspace, ensureDirectoryWorkspace, signInPerson } from '../testing/workspaces.ts'
+import { addMembership, as, createTestWorkspace, signInPerson } from '../testing/workspaces.ts'
 import type { SignedInPerson, TestWorkspace } from '../testing/workspaces.ts'
 import { LINK_REQUEST_MAX_BYTES } from './links.ts'
 
@@ -42,7 +41,7 @@ const linkSchema = z.object({
   direction: z.enum(['outgoing', 'incoming']),
   note: z.string().nullable(),
   far: z.union([
-    z.object({ restricted: z.literal(true), workspace: z.object({ id: z.string(), slug: z.string(), name: z.string() }), personName: z.string().nullable() }).strict(),
+    z.object({ restricted: z.literal(true), workspace: z.object({ id: z.string(), slug: z.string(), name: z.string() }) }).strict(),
     z
       .object({
         restricted: z.literal(false),
@@ -74,7 +73,10 @@ interface World {
   readonly cross: SignedInPerson
   /** Owner of `other`, and a viewer in `workspace`. */
   readonly otherOwner: SignedInPerson
+  /** A current Person in `workspace`, who owns its notes. */
   readonly personId: string
+  /** A current Person in `other`, who owns its note: an owner must be in the record's workspace (ADR-0031). */
+  readonly otherPersonId: string
   readonly noteA: string
   readonly secondA: string
   /** In `other`. */
@@ -103,26 +105,19 @@ async function world(label: string, linkClock: () => Date = () => new Date(), re
   const viewer = await signInPerson(database.db, app, `${label}-viewer`)
   const cross = await signInPerson(database.db, app, `${label}-cross`)
   const otherOwner = await signInPerson(database.db, app, `${label}-other-owner`)
-  const directoryOwner = await signInPerson(database.db, app, `${label}-directory-owner`)
   const workspace = await createTestWorkspace(database.db, `${label}-a`)
   const other = await createTestWorkspace(database.db, `${label}-b`)
-  const directory = await ensureDirectoryWorkspace(database.db)
   await addMembership(database.db, workspace.id, editor.accountId, 'owner')
   await addMembership(database.db, workspace.id, viewer.accountId, 'viewer')
   await addMembership(database.db, workspace.id, cross.accountId, 'editor')
   await addMembership(database.db, workspace.id, otherOwner.accountId, 'viewer')
   await addMembership(database.db, other.id, otherOwner.accountId, 'owner')
   await addMembership(database.db, other.id, cross.accountId, 'viewer')
-  await addMembership(database.db, directory.id, directoryOwner.accountId, 'owner')
 
-  const personId = await createRecord(app, directoryOwner, directory.slug, {
-    type: 'person',
-    title: `Owner ${label}`,
-    slug: `owner-${randomUUID()}`,
-    status: 'current',
-    body: '',
-    fields: { role: 'Engineer' },
-  })
+  const personIn = (owner: SignedInPerson, slug: string, title: string) =>
+    createRecord(app, owner, slug, { type: 'person', title, slug: `owner-${randomUUID()}`, status: 'current', body: '', fields: { role: 'Engineer' } })
+  const personId = await personIn(editor, workspace.slug, `Owner ${label}`)
+  const otherPersonId = await personIn(otherOwner, other.slug, `Secret owner ${label}`)
   const note = (title: string, overrides: Record<string, unknown> = {}) => ({
     type: 'test_note',
     title,
@@ -135,9 +130,9 @@ async function world(label: string, linkClock: () => Date = () => new Date(), re
   })
   const noteA = await createRecord(app, editor, workspace.slug, note('Note A'))
   const secondA = await createRecord(app, editor, workspace.slug, note('Second A'))
-  const noteB = await createRecord(app, otherOwner, other.slug, note(SECRET_TITLE, { status: 'published', fields: { topic: SECRET_TOPIC } }))
+  const noteB = await createRecord(app, otherOwner, other.slug, note(SECRET_TITLE, { status: 'published', ownerId: otherPersonId, fields: { topic: SECRET_TOPIC } }))
 
-  return { app, workspace, other, editor, viewer, cross, otherOwner, personId, noteA, secondA, noteB }
+  return { app, workspace, other, editor, viewer, cross, otherOwner, personId, otherPersonId, noteA, secondA, noteB }
 }
 
 describe('link routes without a session', () => {
@@ -317,13 +312,15 @@ describe('link refusals', () => {
 })
 
 describe('a far end the caller cannot see, through the API', () => {
-  it('carries only its workspace, and a current Person\'s name: no id, type, title, status, fields, archive state or restricted note', async () => {
+  it('carries only its workspace, even for a current Person: no id, name, type, title, status, fields, archive state or restricted note', async () => {
     const w = await world('link-leak')
     const outgoing = await w.app.request(
       linksPath(w.workspace.slug, w.noteA),
       as(w.cross, { method: 'POST', body: { targetId: w.noteB, kind: 'relates_to', note: 'Visible note' } }),
     )
     expect(outgoing.status).toBe(201)
+    const toPerson = await w.app.request(linksPath(w.workspace.slug, w.noteA), as(w.cross, { method: 'POST', body: { targetId: w.otherPersonId, kind: 'about' } }))
+    expect(toPerson.status).toBe(201)
     const incoming = await w.app.request(
       linksPath(w.other.slug, w.noteB),
       as(w.otherOwner, { method: 'POST', body: { targetId: w.noteA, kind: 'relates_to', note: 'Secret incoming note' } }),
@@ -338,19 +335,19 @@ describe('a far end the caller cannot see, through the API', () => {
     expect(response.status).toBe(200)
     const text = await response.text()
 
-    for (const secret of [w.noteB, incomingId, SECRET_TITLE, SECRET_TOPIC, 'published', 'Secret incoming note', w.personId, '"archived"']) {
+    for (const secret of [w.noteB, incomingId, SECRET_TITLE, SECRET_TOPIC, 'published', 'Secret incoming note', w.otherPersonId, 'Secret owner']) {
       expect(text, secret).not.toContain(secret)
     }
 
     const parsed = linksSchema.parse(JSON.parse(text))
     const ends = [...parsed.outgoing, ...parsed.incoming]
-    // The owner, in the person directory, and both links: each restricted, with its workspace. The owner is a
-    // current Person, so their name shows too (decision 22); the other records carry nothing more.
-    expect(ends.map((link) => link.far)).toEqual([
-      { restricted: true, workspace: expect.objectContaining({ slug: serverInstance.personDirectory.slug }), personName: 'Owner link-leak' },
-      { restricted: true, workspace: { id: w.other.id, slug: w.other.slug, name: w.other.name }, personName: null },
-      { restricted: true, workspace: { id: w.other.id, slug: w.other.slug, name: w.other.name }, personName: null },
-    ])
+    // The owner is in the viewer's workspace, so it shows. The note, the Person and the incoming source are in
+    // `other`: each carries its workspace and nothing more, the Person no name (ADR-0031).
+    expect(ends.filter((link) => !link.far.restricted).map((link) => link.far)).toEqual([expect.objectContaining({ id: w.personId, title: 'Owner link-leak' })])
+    const restrictedB = { restricted: true, workspace: { id: w.other.id, slug: w.other.slug, name: w.other.name } }
+    expect(ends.filter((link) => link.far.restricted).map((link) => link.far)).toEqual([restrictedB, restrictedB, restrictedB])
+    // The visible owner has an archive state of its own; no restricted end does.
+    expect(JSON.stringify(ends.filter((link) => link.far.restricted))).not.toContain('"archived"')
     expect(parsed.outgoing.find((link) => !link.derived)?.note).toBe('Visible note')
     // A link from a source the caller cannot see has no id; one from a source they can see keeps it.
     expect(parsed.incoming.map((link) => link.id)).toEqual([null])
@@ -413,7 +410,7 @@ describe('link changes (VEL-581)', () => {
       ['deleted', 'Relates to', 'outgoing'],
       ['created', 'Relates to', 'outgoing'],
     ])
-    expect(page.changes[1]?.far).toEqual({ deleted: false, restricted: true, workspace: { id: w.other.id, slug: w.other.slug, name: w.other.name }, personName: null })
+    expect(page.changes[1]?.far).toEqual({ deleted: false, restricted: true, workspace: { id: w.other.id, slug: w.other.slug, name: w.other.name } })
     expect(page.changes[1]?.provenance).toEqual({
       actor: { kind: 'account', accountId: w.cross.accountId, name: expect.any(String), credential: null },
       surface: 'ui',

@@ -1,6 +1,5 @@
 import { z } from 'zod'
 
-import { serverInstance } from '../../instance/server/settings.ts'
 import { contractingEntityKeysSchema } from './contractingEntityKeys.ts'
 import { BILLING_FREQUENCIES, CONTRACT_DAYS_MAX, CONTRACT_MONTHS_MAX, CONTRACT_VALUE_MAX, checkContractDateOrder, currencySchema, paymentMethodSchema } from './contractTerms.ts'
 import { MULTILINE, PERSON_PICKER } from './fieldWidgets.ts'
@@ -100,7 +99,7 @@ const vendorFieldsSchema = z
       .min(1)
       .max(100)
       .optional()
-      .meta({ title: 'Due diligence: reviewer', description: `A current Person in the ${serverInstance.personDirectory.name} workspace.`, ...PERSON_PICKER }),
+      .meta({ title: 'Due diligence: reviewer', description: 'A current Person in the same workspace.', ...PERSON_PICKER }),
     certifications: z
       .array(certificationSchema)
       .max(CERTIFICATIONS_MAX)

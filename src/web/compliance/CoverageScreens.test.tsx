@@ -19,9 +19,9 @@ const complianceRail: ServedSections = {
   ...testRail,
   sections: [
     ...testRail.sections.slice(0, 4),
-    { slug: 'frameworks', label: 'Frameworks', icon: 'scale', shows: { kind: 'records', recordType: 'framework', homeWorkspace: null } },
-    { slug: 'obligations', label: 'Obligations', icon: 'list-checks', shows: { kind: 'records', recordType: 'obligation', homeWorkspace: null } },
-    { slug: 'controls', label: 'Controls', icon: 'shield-check', shows: { kind: 'records', recordType: 'control', homeWorkspace: null } },
+    { slug: 'frameworks', label: 'Frameworks', icon: 'scale', shows: { kind: 'records', recordType: 'framework' } },
+    { slug: 'obligations', label: 'Obligations', icon: 'list-checks', shows: { kind: 'records', recordType: 'obligation' } },
+    { slug: 'controls', label: 'Controls', icon: 'shield-check', shows: { kind: 'records', recordType: 'control' } },
     ...testRail.sections.slice(4),
   ],
 }
@@ -180,7 +180,7 @@ describe('the Coverage link (VEL-567)', () => {
   function detailHandlers(record: Record<string, unknown>): Record<string, ApiHandler> {
     return {
       'GET /v1/record-types/framework': () => Response.json(withDefaultLayout(frameworkType)),
-      'GET /v1/owner-candidates': () => Response.json({ candidates: [] }),
+      'GET /v1/workspaces/alpha/owner-candidates': () => Response.json({ candidates: [] }),
       'GET /v1/workspaces/alpha/records/f-1': () => Response.json({ record }),
       'GET /v1/workspaces/alpha/records/f-1/links': () => Response.json({ outgoing: [], incoming: [], truncated: false }),
       'GET /v1/workspaces/alpha/records/f-1/revisions': () => Response.json({ revisions: [], nextCursor: null, hiddenCount: 0 }),

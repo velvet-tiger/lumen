@@ -160,11 +160,11 @@ const personPageSchema = z.object({
   kelpie: z.array(personKelpieMatchSchema).readonly(),
 })
 
-/** A Person's match in one Kelpie connection the reader reaches. */
+/** A Person's match in their own workspace's Kelpie connection, given to that workspace's owners only (ADR-0031). */
 export type PersonKelpieMatch = Readonly<z.infer<typeof personKelpieMatchSchema>>
 
 export type OwnedRecord = Readonly<z.infer<typeof ownedRecordSchema>>
-/** A Person, what they own in the workspaces the person reaches, whether an account signs in with their address, and their Kelpie matches. */
+/** A Person, what they own in the workspaces the person reaches, whether a member of their workspace signs in with their address, and their Kelpie match. */
 export type PersonPage = Readonly<z.infer<typeof personPageSchema>>
 
 /** One problem the server found with a field, such as `fields.summary`. */
@@ -298,13 +298,14 @@ export async function fetchRecord(workspaceSlug: string, recordId: string, signa
   return result.kind === 'ok' ? { ...result, value: result.value.record } : result
 }
 
-/** A Person's page. Members of the person directory workspace only: anyone else gets 404. */
+/** A Person's page, in any workspace the person reaches. Anyone else gets 404. */
 export async function fetchPersonPage(recordId: string, signal: AbortSignal): Promise<ApiResult<PersonPage>> {
   return callApiFor({ method: 'GET', url: `/v1/people/${encodeURIComponent(recordId)}`, signal }, personPageSchema)
 }
 
-export async function fetchOwnerCandidates(signal: AbortSignal): Promise<ApiResult<readonly OwnerCandidate[]>> {
-  const result = await callApiFor({ method: 'GET', url: '/v1/owner-candidates', signal }, candidatesSchema)
+/** The current Persons in this workspace, who may own its records and fill its Person fields (ADR-0031). */
+export async function fetchOwnerCandidates(workspaceSlug: string, signal: AbortSignal): Promise<ApiResult<readonly OwnerCandidate[]>> {
+  const result = await callApiFor({ method: 'GET', url: `/v1/workspaces/${encodeURIComponent(workspaceSlug)}/owner-candidates`, signal }, candidatesSchema)
 
   return result.kind === 'ok' ? { ...result, value: result.value.candidates } : result
 }
@@ -390,11 +391,10 @@ const linkWorkspaceSchema = z.object({ id: z.string().min(1), slug: z.string().m
 
 /**
  * The record at the other end of a link. A restricted one carries its
- * workspace, and a current Person's name, and nothing else
- * (`src/server/routes/links.ts`).
+ * workspace and nothing else (`src/server/routes/links.ts`).
  */
 const linkEndSchema = z.discriminatedUnion('restricted', [
-  z.object({ restricted: z.literal(true), workspace: linkWorkspaceSchema, personName: z.string().min(1).nullable() }),
+  z.object({ restricted: z.literal(true), workspace: linkWorkspaceSchema }),
   z.object({
     restricted: z.literal(false),
     id: z.string().min(1),
@@ -485,7 +485,7 @@ const revisionPageSchema = z.object({
 
 const revisionSchema = revisionSummarySchema.extend({
   slug: z.string(),
-  // `name` is a current Person's name, or null when the owner is no longer a current Person.
+  // `name` is a current Person's name, or null when the owner is no longer a current Person the person can read.
   owner: z.object({ id: z.string().min(1), name: z.string().nullable() }).nullable(),
   body: z.string(),
   fields: z.record(z.string(), z.unknown()),

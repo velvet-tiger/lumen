@@ -14,7 +14,7 @@ import type { TestDatabase } from '../../testing/database.ts'
 import { silentLogger } from '../../testing/logger.ts'
 import { ensureTestContractingEntity, okValue, recordCaller, TEST_CONTRACTING_ENTITY } from '../../testing/records.ts'
 import type { AccountRecordCaller } from '../../testing/records.ts'
-import { addMembership, createTestWorkspace, ensureDirectoryWorkspace } from '../../testing/workspaces.ts'
+import { addMembership, createTestWorkspace } from '../../testing/workspaces.ts'
 import type { TestWorkspace } from '../../testing/workspaces.ts'
 import type { WorkspaceRole } from '../../workspaceRole.ts'
 import { MCP_PATH } from '../mcpRoutes.ts'
@@ -142,34 +142,36 @@ async function world(label: string): Promise<World> {
   const both = await member(hidden, `${label}-both`, 'owner')
   await addMembership(database.db, compliance.id, both.actor.account.id, 'viewer')
 
-  const directory = await ensureDirectoryWorkspace(database.db)
-  const directoryOwner = await member(directory, `${label}-directory-owner`, 'owner')
-  const person = okValue(
-    await records().create(directoryOwner, directory.slug, {
-      type: 'person',
-      title: 'Kim Controls',
-      slug: `person-${randomUUID()}`,
-      status: 'active',
-      body: '',
-      fields: { email: uniqueEmail(`${label}-person`) },
-      classification: 'personal_information',
-    }),
-  )
+  // An owner must be a Person in the record's own workspace (ADR-0031), so each workspace has one.
+  const personIn = async (writer: AccountRecordCaller, workspace: TestWorkspace): Promise<RecordView> =>
+    okValue(
+      await records().create(writer, workspace.slug, {
+        type: 'person',
+        title: 'Kim Controls',
+        slug: `person-${randomUUID()}`,
+        status: 'active',
+        body: '',
+        fields: { email: uniqueEmail(`${label}-person`) },
+        classification: 'personal_information',
+      }),
+    )
+  const complianceOwner = await personIn(editor, compliance)
+  const hiddenOwner = await personIn(both, hidden)
   const appliesTo = [TEST_CONTRACTING_ENTITY]
-  const input = (type: string, title: string, status: string, fields: Readonly<Record<string, unknown>>): CreateRecordInput => ({
+  const input = (owner: RecordView, type: string, title: string, status: string, fields: Readonly<Record<string, unknown>>): CreateRecordInput => ({
     type,
     title,
     slug: `${type}-${randomUUID()}`,
     status,
-    ownerId: person.id,
+    ownerId: owner.id,
     body: '',
     fields,
   })
   const create = async (caller: AccountRecordCaller, workspace: TestWorkspace, record: CreateRecordInput): Promise<RecordView> => okValue(await records().create(caller, workspace.slug, record))
 
-  const framework = await create(editor, compliance, input('framework', 'A standard', 'in_scope', { kind: 'standard', appliesTo }))
-  const obligation = await create(editor, compliance, input('obligation', 'Keep an asset list', 'applies', { reference: 'A.5.9', group: 'Annex A.5', appliesTo }))
-  const control = await create(both, hidden, input('control', 'Asset register', 'in_place', { appliesTo }))
+  const framework = await create(editor, compliance, input(complianceOwner, 'framework', 'A standard', 'in_scope', { kind: 'standard', appliesTo }))
+  const obligation = await create(editor, compliance, input(complianceOwner, 'obligation', 'Keep an asset list', 'applies', { reference: 'A.5.9', group: 'Annex A.5', appliesTo }))
+  const control = await create(both, hidden, input(hiddenOwner, 'control', 'Asset register', 'in_place', { appliesTo }))
 
   okValue(await links().create(editor, compliance.slug, obligation.id, { targetId: framework.id, kind: 'part_of' }))
   okValue(await links().create(both, hidden.slug, control.id, { targetId: obligation.id, kind: 'addresses' }))

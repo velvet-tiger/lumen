@@ -1,6 +1,5 @@
 import type { InstanceSection, InstanceSections, SectionIconName } from '../../instance/server/sections.ts'
 import { isInstanceGroup } from '../instance/sections.ts'
-import { PERSON_RECORD_TYPE } from '../records/recordTypes.ts'
 
 /**
  * The rail as the API serves it (plan §7.1, ADR-0020). The web reads the rail
@@ -9,9 +8,9 @@ import { PERSON_RECORD_TYPE } from '../records/recordTypes.ts'
  * `routes/sections.ts` is the adapter.
  */
 
-/** What one section shows. A records section names the workspace that holds all its records, or null when each workspace has its own. */
+/** What one section shows. A records section lists one type's records in the current workspace. */
 export type SectionShowsView =
-  | { readonly kind: 'records'; readonly recordType: string; readonly homeWorkspace: string | null }
+  | { readonly kind: 'records'; readonly recordType: string }
   | { readonly kind: 'search' }
   | { readonly kind: 'settings' }
 
@@ -39,33 +38,24 @@ export type SectionsView = {
 }
 
 /**
- * Builds the served rail from an instance's rail. Every Person lives in one
- * workspace (ADR-0007), so the section that lists Persons names
- * `personDirectorySlug` as its home. Every other section has none.
+ * Builds the served rail from an instance's rail. Every records section,
+ * People included, lists the records of the workspace being viewed
+ * (ADR-0031).
  */
-export function describeSections(sections: InstanceSections, personDirectorySlug: string): SectionsView {
+export function describeSections(sections: InstanceSections): SectionsView {
   return {
     sections: sections.sections.map((entry): RailEntryView =>
-      isInstanceGroup(entry)
-        ? { slug: entry.slug, label: entry.label, sections: entry.sections.map((section) => describeSection(section, personDirectorySlug)) }
-        : describeSection(entry, personDirectorySlug),
+      isInstanceGroup(entry) ? { slug: entry.slug, label: entry.label, sections: entry.sections.map(describeSection) } : describeSection(entry),
     ),
     landingSection: sections.landingSection,
   }
 }
 
-function describeSection(section: InstanceSection, personDirectorySlug: string): SectionView {
+function describeSection(section: InstanceSection): SectionView {
   return {
     slug: section.slug,
     label: section.label,
     icon: section.icon,
-    shows:
-      section.shows.kind === 'records'
-        ? {
-            kind: 'records',
-            recordType: section.shows.recordType,
-            homeWorkspace: section.shows.recordType === PERSON_RECORD_TYPE ? personDirectorySlug : null,
-          }
-        : section.shows,
+    shows: section.shows.kind === 'records' ? { kind: 'records', recordType: section.shows.recordType } : section.shows,
   }
 }

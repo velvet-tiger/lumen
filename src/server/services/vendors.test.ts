@@ -11,7 +11,7 @@ import { connectTestDatabase } from '../testing/database.ts'
 import type { TestDatabase } from '../testing/database.ts'
 import { silentLogger } from '../testing/logger.ts'
 import { ensureTestContractingEntity, okValue, recordCaller, TEST_CONTRACTING_ENTITY } from '../testing/records.ts'
-import { addMembership, createTestWorkspace, ensureDirectoryWorkspace } from '../testing/workspaces.ts'
+import { addMembership, createTestWorkspace } from '../testing/workspaces.ts'
 import type { TestWorkspace } from '../testing/workspaces.ts'
 import { createLinkService } from './links.ts'
 import { createRecordService } from './records.ts'
@@ -20,8 +20,8 @@ import type { AccountRecordCaller } from '../testing/records.ts'
 
 /**
  * The Vendor type end to end, with the production registry against real
- * Postgres (VEL-534): a vendor outside the person directory with a Person in the person directory as
- * reviewer, the renewal order, a Project that depends on it, and a Person's
+ * Postgres (VEL-534): a vendor with a Person of its own workspace as reviewer
+ * (ADR-0031), the renewal order, a Project that depends on it, and a Person's
  * hard delete while a vendor names them.
  */
 
@@ -49,26 +49,21 @@ function records(): RecordService {
 }
 
 interface VendorWorld {
-  /** A team workspace, not the person directory. */
   readonly workspace: TestWorkspace
+  readonly owner: AccountRecordCaller
   readonly editor: AccountRecordCaller
-  readonly directory: TestWorkspace
-  readonly directoryOwner: AccountRecordCaller
-  /** A current Person in the person directory. */
+  /** A current Person in `workspace`. An owner or reviewer must sit in the record's own workspace (ADR-0031). */
   readonly person: RecordView
 }
 
 async function world(label: string): Promise<VendorWorld> {
   const workspace = await createTestWorkspace(database.db, `${label}-team`)
-  // The editor writes; this workspace's owner exists only because a workspace with members needs one.
-  await member(workspace, `${label}-owner`, 'owner')
+  // The owner writes the Person. The editor writes the vendors. A workspace with members keeps an owner anyway.
+  const owner = await member(workspace, `${label}-owner`, 'owner')
   const editor = await member(workspace, `${label}-editor`, 'editor')
 
-  const directory = await ensureDirectoryWorkspace(database.db)
-  const directoryOwner = await member(directory, `${label}-directory-owner`, 'owner')
-
   const person = okValue(
-    await records().create(directoryOwner, directory.slug, {
+    await records().create(owner, workspace.slug, {
       type: 'person',
       title: 'Sam Reviewer',
       slug: `person-${randomUUID()}`,
@@ -79,7 +74,7 @@ async function world(label: string): Promise<VendorWorld> {
     }),
   )
 
-  return { workspace, editor, directory, directoryOwner, person }
+  return { workspace, owner, editor, person }
 }
 
 /** A contracting entity with a key no other test uses, archived when asked. */
@@ -107,7 +102,7 @@ function vendor(w: VendorWorld, title: string, fields: Readonly<Record<string, s
 }
 
 describe('vendors with the production types', () => {
-  it('records a vendor outside the person directory with a Person in the person directory as reviewer, and refuses a made-up one', async () => {
+  it('records a vendor with a Person of its workspace as reviewer, and refuses a made-up one', async () => {
     const w = await world('vendor-reviewer')
     const service = records()
 
@@ -121,11 +116,22 @@ describe('vendors with the production types', () => {
   it('refuses as reviewer a record in a workspace the caller cannot reach, with the same answer as a made-up one', async () => {
     const w = await world('vendor-reviewer-unreachable')
     const service = records()
-    // A Project in a workspace the editor is not in.
+    // A Project in a workspace the editor is not in, owned by a Person of that workspace.
     const other = await createTestWorkspace(database.db, 'vendor-reviewer-other')
     const otherEditor = await member(other, 'vendor-reviewer-other-owner', 'owner')
+    const otherPerson = okValue(
+      await service.create(otherEditor, other.slug, {
+        type: 'person',
+        title: 'Other Person',
+        slug: `person-${randomUUID()}`,
+        status: 'active',
+        body: '',
+        fields: { email: uniqueEmail('vendor-reviewer-other-person') },
+        classification: 'personal_information',
+      }),
+    )
     const hidden = okValue(
-      await service.create(otherEditor, other.slug, { type: 'project', title: 'Hidden', status: 'active', ownerId: w.person.id, body: '', fields: {} }),
+      await service.create(otherEditor, other.slug, { type: 'project', title: 'Hidden', status: 'active', ownerId: otherPerson.id, body: '', fields: {} }),
     )
 
     const outcome = await service.create(w.editor, w.workspace.slug, vendor(w, 'Hosting', { renewalDate: '2027-07-01', reviewer: hidden.id }))
@@ -183,7 +189,7 @@ describe('vendors with the production types', () => {
     await grantPlatformAdmin(database.db, admin.actor.account.id)
     // Another Person owns the vendor, so only the reviewer field names this one.
     const owner = okValue(
-      await service.create(w.directoryOwner, w.directory.slug, {
+      await service.create(w.owner, w.workspace.slug, {
         type: 'person',
         title: 'Olive Owner',
         slug: `person-${randomUUID()}`,
@@ -196,7 +202,7 @@ describe('vendors with the production types', () => {
     const reviewed = okValue(
       await service.create(w.editor, w.workspace.slug, { ...vendor(w, 'Hosting', { renewalDate: '2027-07-01', reviewer: w.person.id }), ownerId: owner.id }),
     )
-    const archived = okValue(await service.archive(w.directoryOwner, w.directory.slug, w.person.id, { expectedRevision: w.person.revision }))
+    const archived = okValue(await service.archive(w.owner, w.workspace.slug, w.person.id, { expectedRevision: w.person.revision }))
 
     expect(await service.hardDelete(admin, w.person.id, { expectedRevision: archived.revision })).toMatchObject({ kind: 'refused', refusal: 'person_field_in_use' })
 

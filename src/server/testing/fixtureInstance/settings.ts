@@ -7,7 +7,7 @@ export type { SeedWorkspace, ServerInstanceSettings, StarterContractingEntity } 
 /**
  * The fixture instance's server settings, which core tests read in place of
  * `src/instance/server/settings.ts` (see `redirect.ts`). The names are made up
- * and belong to no adopter. Head office holds every Person.
+ * and belong to no adopter.
  */
 export const serverInstance: ServerInstanceSettings = parseServerInstanceSettings({
   seedWorkspaces: [
@@ -15,7 +15,6 @@ export const serverInstance: ServerInstanceSettings = parseServerInstanceSetting
     { slug: 'north', name: 'North' },
     { slug: 'south', name: 'South' },
   ],
-  personDirectorySlug: 'head-office',
   starterTags: ['Facilities', 'Procurement', 'Research'],
   starterContractingEntities: [
     { key: 'north', name: 'North' },

@@ -1,6 +1,5 @@
 import { z } from 'zod'
 
-import { serverInstance } from '../../../instance/server/settings.ts'
 import { CLASSIFICATIONS } from '../../records/classification.ts'
 import type { RecordTypeRegistry } from '../../records/recordTypes.ts'
 import type { LinkService } from '../../services/links.ts'
@@ -38,7 +37,7 @@ export function recordCreateTool(
       body: z.string().optional().describe('Markdown. Left out: empty, which a type that needs a body refuses.'),
       fields: z.record(z.string(), z.unknown()).optional().describe('The type’s typed fields, as type_describe’s fields schema says. Left out: none.'),
       slug: z.string().min(1).max(100).optional().describe('A short name: lower-case letters, digits and single hyphens. Left out: made from the title.'),
-      owner_id: recordIdArgument.nullable().optional().describe(`The id of the current Person in ${serverInstance.personDirectory.name} who owns it. Needed by most types.`),
+      owner_id: recordIdArgument.nullable().optional().describe('The id of the current Person in the same workspace who owns it. Needed by most types.'),
       tag_ids: z.array(recordIdArgument).optional().describe('Ids of this workspace’s tags, at most 20.'),
       classification: z.enum(CLASSIFICATIONS).nullable().optional().describe('How sensitive it is, if the type has a classification. type_describe says which.'),
       review_by: z.string().nullable().optional().describe('A YYYY-MM-DD review date. Left out: today plus the type’s review interval. Null: no review date.'),

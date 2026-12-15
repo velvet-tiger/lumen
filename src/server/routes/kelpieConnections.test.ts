@@ -14,7 +14,7 @@ import { FAKE_KELPIE_WORKSPACE, fakeKelpie } from '../testing/kelpie.ts'
 import type { FakeKelpie } from '../testing/kelpie.ts'
 import { silentLogger } from '../testing/logger.ts'
 import { okValue, recordCaller, testRecordTypes } from '../testing/records.ts'
-import { addMembership, as, createTestWorkspace, ensureDirectoryWorkspace, signInPerson } from '../testing/workspaces.ts'
+import { addMembership, as, createTestWorkspace, signInPerson } from '../testing/workspaces.ts'
 import type { SignedInPerson, TestWorkspace } from '../testing/workspaces.ts'
 import { KELPIE_REQUEST_MAX_BYTES } from './kelpieConnections.ts'
 
@@ -262,8 +262,8 @@ interface MatchWorld extends World {
 
 /**
  * A world whose workspace is connected to a fake Kelpie, with a current
- * Person in the person directory. The owner is a viewer of the directory, so
- * they can open the Person's page.
+ * Person in that workspace (ADR-0031). The owner is a member there, so they
+ * can open the Person's page.
  */
 async function matchWorld(label: string, fake: FakeKelpie): Promise<MatchWorld> {
   const app = createTestApp(database.db, silentLogger, testAuthConfig, RECORD_TYPES, undefined, undefined, undefined, createKelpieClient({ fetch: fake.fetch, timeoutMs: 1_000 }))
@@ -273,16 +273,14 @@ async function matchWorld(label: string, fake: FakeKelpie): Promise<MatchWorld> 
   const workspace = await createTestWorkspace(database.db, label)
   await addMembership(database.db, workspace.id, owner.accountId, 'owner')
   await addMembership(database.db, workspace.id, editor.accountId, 'editor')
-  const directory = await ensureDirectoryWorkspace(database.db)
   const writer = await recordCaller(database.db, `${label}-writer`)
-  await addMembership(database.db, directory.id, writer.actor.account.id, 'owner')
-  await addMembership(database.db, directory.id, owner.accountId, 'viewer')
+  await addMembership(database.db, workspace.id, writer.actor.account.id, 'owner')
 
   const email = uniqueEmail(`${label}-person`)
   const name = `Person ${label}`
   const records = createRecordService({ db: database.db, registry: RECORD_TYPES, logger: silentLogger, now: () => new Date() })
   const created = okValue(
-    await records.create(writer, directory.slug, {
+    await records.create(writer, workspace.slug, {
       type: 'person',
       title: name,
       slug: `person-${randomUUID()}`,

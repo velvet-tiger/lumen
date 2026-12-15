@@ -51,7 +51,7 @@ The types connect through the existing `record_link` table (ADR-0008). There are
 
 ## 3. What every compliance type shares
 
-- **Owner required.** A Person in the instance's person directory workspace, as for every other type.
+- **Owner required.** A current Person in the record's own workspace (ADR-0031), as for every other type.
 - **No classification.** The shared scale describes the data a Vendor, System or Page handles. It does not fit these types.
 - **Attachments accepted.** Evidence needs them most.
 - **Tags** work as on any record. They are also how an instance groups controls by theme, such as ISO 27001's organisational, people, physical and technological controls. Tags are data each workspace manages, so core fixes no themes.

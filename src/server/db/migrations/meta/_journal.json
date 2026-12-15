@@ -274,6 +274,13 @@
       "when": 1796761708807,
       "tag": "0038_invitation_pending_admin_grant",
       "breakpoints": true
+    },
+    {
+      "idx": 39,
+      "version": "7",
+      "when": 1797331320549,
+      "tag": "0039_person_email_unique_per_workspace",
+      "breakpoints": true
     }
   ]
 }

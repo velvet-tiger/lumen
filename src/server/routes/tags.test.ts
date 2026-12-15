@@ -9,7 +9,7 @@ import { connectTestDatabase } from '../testing/database.ts'
 import type { TestDatabase } from '../testing/database.ts'
 import { silentLogger } from '../testing/logger.ts'
 import { testRecordTypes } from '../testing/records.ts'
-import { addMembership, as, createTestWorkspace, ensureDirectoryWorkspace, signInPerson } from '../testing/workspaces.ts'
+import { addMembership, as, createTestWorkspace, signInPerson } from '../testing/workspaces.ts'
 import type { SignedInPerson, TestWorkspace } from '../testing/workspaces.ts'
 
 let database: TestDatabase
@@ -67,16 +67,14 @@ async function world(label: string): Promise<World> {
   const editor = await signInPerson(database.db, app, `${label}-editor`)
   const viewer = await signInPerson(database.db, app, `${label}-viewer`)
   const outsider = await signInPerson(database.db, app, `${label}-outsider`)
-  const directoryOwner = await signInPerson(database.db, app, `${label}-directory-owner`)
   const workspace = await createTestWorkspace(database.db, label)
-  const directory = await ensureDirectoryWorkspace(database.db)
   await addMembership(database.db, workspace.id, editor.accountId, 'owner')
   await addMembership(database.db, workspace.id, viewer.accountId, 'viewer')
-  await addMembership(database.db, directory.id, directoryOwner.accountId, 'owner')
 
+  // The owner writes the Person, which must sit in the same workspace as the notes it owns (ADR-0031).
   const person = await app.request(
-    recordsPath(directory.slug),
-    as(directoryOwner, {
+    recordsPath(workspace.slug),
+    as(editor, {
       method: 'POST',
       body: { type: 'person', title: `Owner ${label}`, slug: `owner-${randomUUID()}`, status: 'current', body: '', fields: { role: 'Engineer' } },
     }),

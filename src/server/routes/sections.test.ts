@@ -44,7 +44,7 @@ function allSections(entries: readonly ServedRailEntry[]): readonly ServedSectio
 }
 
 describe('GET /v1/sections', () => {
-  it('serves the instance rail to a session, uncached, with the People section at home in the person directory', async () => {
+  it('serves the instance rail to a session, uncached, with no home workspace on any section', async () => {
     const app = createTestApp(database.db, silentLogger)
     const t = await createRecordTeam(database.db, 'sections-session')
     const person = await signInPerson(database.db, app, 'sections-session-member')
@@ -60,8 +60,8 @@ describe('GET /v1/sections', () => {
 
     for (const section of allSections(served.sections)) {
       if (section.shows.kind === 'records') {
-        const expected = section.shows.recordType === PERSON_RECORD_TYPE ? serverInstanceContract.settings.personDirectory.slug : null
-        expect(section.shows.homeWorkspace, section.slug).toBe(expected)
+        // No home workspace: People lists the Persons of the workspace being viewed (ADR-0031).
+        expect(Object.keys(section.shows).sort(), section.slug).toEqual(['kind', 'recordType'])
       }
     }
 

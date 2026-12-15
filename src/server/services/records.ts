@@ -21,6 +21,7 @@ import {
   findOwnerCandidate,
   findRecord,
   findRecordForPlatformAdmin,
+  findRecordInScope,
   isFieldPosition,
   listRecords,
   listRecordSummaries,
@@ -36,16 +37,15 @@ import { insertRevision } from '../db/revisionWrites.ts'
 import { externalRefsForRevision, listExternalRefsOnRecords } from '../db/externalRefReads.ts'
 import {
   findPersonIdByEmail,
-  hasAccountWithEmail,
-  listDirectoryPersonLinks,
-  listDirectoryPersonNames,
-  listDirectoryPersonNamesById,
+  hasMemberAccountWithEmail,
   listOwnedRecords,
+  listOwnerCandidates as listOwnerCandidateRows,
+  listWorkspacePersonLinks,
   namesPersonAsManager,
   namesPersonInFields,
 } from '../db/personReads.ts'
 import type { PersonFieldReference } from '../db/personReads.ts'
-import { lockPersonDirectory } from '../db/personWrites.ts'
+import { lockPersonWorkspace } from '../db/personWrites.ts'
 import { TAG_NAME_MAX_CHARACTERS } from '../db/schema/index.ts'
 import { classifyTagConstraint } from '../db/tagConstraints.ts'
 import { findTagByName, listTagsOnRecords } from '../db/tagReads.ts'
@@ -59,7 +59,6 @@ import { classificationSchema } from '../records/classification.ts'
 import type { Classification } from '../records/classification.ts'
 import { PERSON_PICKER_KEYWORD } from '../records/fieldWidgets.ts'
 import { managerChainReaches } from '../records/personRules.ts'
-import { serverInstance } from '../../instance/server/settings.ts'
 import { PAGE_RECORD_TYPE } from '../records/pageType.ts'
 import { missingProvenanceIssues, provenanceShape } from '../records/provenance.ts'
 import type { Provenance } from '../records/provenance.ts'
@@ -114,9 +113,9 @@ import { writeRoute } from './writeRoute.ts'
  * fields, and sort by last update, title, review date or one of the type's
  * sortable date fields (ADR-0010), each with its own cursor.
  *
- * A field a type marks as holding a Person's id, such as a Vendor's
- * reviewer, must name a current Person in the person directory when it is set or
- * changed, as an owner must.
+ * An owner must be a current Person in the same workspace as the record
+ * (ADR-0031). A field a type marks as holding a Person's id, such as a
+ * Vendor's reviewer, follows the same rule when it is set or changed.
  *
  * A field a type marks as holding contracting entity keys, such as a
  * Vendor's contracting entities, must name current entries when a key is
@@ -189,15 +188,13 @@ export type RecordRefusal =
   | EnvelopeRefusal
   /** Not on the classification scale. */
   | 'invalid_classification'
-  /** The owner is not a current (unarchived) record of type `person`, or does not exist. */
+  /** The owner is not a current (unarchived) record of type `person` in the record's workspace, or does not exist. */
   | 'invalid_owner'
   /** Hard delete: another record, in any workspace, still names this one as its owner. */
   | 'owner_in_use'
-  /** A Person is written outside the person directory workspace. */
-  | 'person_outside_company'
-  /** Another Person has this work email. */
+  /** Another Person in the workspace has this work email. */
   | 'email_taken'
-  /** The manager is not a current Person in the person directory. */
+  /** The manager is not a current Person in the same workspace. */
   | 'manager_invalid'
   /** The manager chain would loop back to this Person, or a Person would manage themselves. */
   | 'manager_cycle'
@@ -396,7 +393,7 @@ export interface ListRecordsInput {
   readonly cursor?: string
 }
 
-/** A Person a caller may choose as an owner: one they can read, in a workspace they reach. */
+/** A Person a caller may choose as an owner in a workspace: a current Person there that they can read. */
 export interface OwnerCandidateView {
   readonly id: string
   readonly title: string
@@ -425,12 +422,13 @@ export interface OwnedRecordView {
   readonly reviewBy: string | null
 }
 
-/** A Person's page: the Person, the current records they own in every workspace the viewer reaches, and whether a platform account signs in with their address. */
+/** A Person's page: the Person, the current records they own in every workspace the viewer reaches, and whether a member of their workspace signs in with their address. */
 export interface PersonPage {
   readonly person: RecordView
   readonly owned: readonly OwnedRecordView[]
   /** True when more records are owned than `owned` holds. */
   readonly ownedTruncated: boolean
+  /** True only when an account with the Person's work email is a member of the Person's workspace (ADR-0031). */
   readonly hasAccount: boolean
 }
 
@@ -478,19 +476,19 @@ export interface RecordService {
   /** In the type's default order, or most recently updated first with no type, unless `sort` says otherwise. Archived records only with `includeArchived`. */
   readonly list: (caller: RecordCaller, workspaceSlug: string, input: ListRecordsInput) => Promise<RecordOutcome<RecordPage>>
   /**
-   * Every current Person in the person directory, by name, for a caller who reaches any
-   * workspace. For choosing an owner. Names only: a full Person record needs
-   * membership of the person directory (`getPerson`).
+   * Every current Person in the workspace that the caller can read, by name,
+   * for choosing an owner or a Person field there (ADR-0031). `not_found` for
+   * a workspace the caller cannot reach.
    */
-  readonly listOwnerCandidates: (caller: RecordCaller) => Promise<readonly OwnerCandidateView[]>
+  readonly listOwnerCandidates: (caller: RecordCaller, workspaceSlug: string) => Promise<RecordOutcome<readonly OwnerCandidateView[]>>
   /**
    * The names of these owners, by id, as the record page shows them: the
-   * title of a Person the caller can read, archived or not, and otherwise a
-   * current Person's name, which every member may see (decision 31). An id
-   * with neither is left out. At most OWNER_NAMES_MAX ids.
+   * title of a Person the caller can read, archived or not. An id the caller
+   * cannot read is left out, so a Person outside their scope is never named.
+   * At most OWNER_NAMES_MAX ids.
    */
   readonly ownerNames: (caller: RecordCaller, ownerIds: readonly string[]) => Promise<ReadonlyMap<string, string>>
-  /** A Person's record with what they own and whether they have an account. Members of the person directory only; anyone else gets `not_found`. */
+  /** A Person's record with what they own and whether they have an account. In any workspace the caller reaches; anyone else gets `not_found`. */
   readonly getPerson: (caller: RecordCaller, recordId: string) => Promise<RecordOutcome<PersonPage>>
   readonly update: (
     caller: RecordCaller,
@@ -788,8 +786,11 @@ async function tagsRefusal(
   return locked.some((tag) => tag.archivedAt !== null && !kept.has(tag.id)) ? 'tag_invalid' : null
 }
 
-/** Why the owner may not own a record, or null when it may. Only a current Person in the person directory can own (plan §3, §4). */
-async function ownerRefusal(db: Database, ownerId: string | null): Promise<RecordRefusal | null> {
+/**
+ * Why the owner may not own a record in `workspaceId`, or null when it may.
+ * Only a current Person in the same workspace can own (plan §3, §4, ADR-0031).
+ */
+async function ownerRefusal(db: Database, ownerId: string | null, workspaceId: string): Promise<RecordRefusal | null> {
   if (ownerId === null) {
     return null
   }
@@ -798,7 +799,7 @@ async function ownerRefusal(db: Database, ownerId: string | null): Promise<Recor
 
   const isCurrentPerson = candidate?.type === PERSON_RECORD_TYPE && candidate.archivedAt === null
 
-  return isCurrentPerson && candidate.workspaceSlug === serverInstance.personDirectory.slug ? null : 'invalid_owner'
+  return isCurrentPerson && candidate.workspaceId === workspaceId ? null : 'invalid_owner'
 }
 
 const propertySchema = z.object({ type: z.string().optional() })
@@ -808,7 +809,7 @@ const personPickerSchema = z.object({ type: z.literal('string'), [PERSON_PICKER_
 /**
  * The top-level fields a type marks as holding a Person's id, such as a
  * Vendor's reviewer. The Person type's own manager is left out: it has a
- * stricter rule, checked under the directory's lock (`managerRefusal`).
+ * stricter rule, checked under the workspace's lock (`managerRefusal`).
  */
 function personFieldKeys(definition: RecordTypeDefinition): readonly string[] {
   const cached = personFieldKeysByType.get(definition)
@@ -841,12 +842,13 @@ function personFieldReferences(registry: RecordTypeRegistry): readonly PersonFie
 
 /**
  * Issues with the Person fields of `fields`: each must name a current Person
- * in the person directory, as an owner must. A value the record already held is not
+ * in the record's workspace, as an owner must. A value the record already held is not
  * checked again, so editing other fields never fails on a Person who has
  * since left. Reads only.
  */
 async function personFieldIssues(
   db: Database,
+  workspaceId: string,
   definition: RecordTypeDefinition,
   fields: RecordFields,
   before: RecordFields | null,
@@ -856,8 +858,8 @@ async function personFieldIssues(
   for (const key of personFieldKeys(definition)) {
     const value = stringValue(fields[key])
 
-    if (value !== null && value !== stringValue(before?.[key]) && (await ownerRefusal(db, value)) !== null) {
-      issues.push({ path: `fields.${key}`, message: `Choose a current Person in the ${serverInstance.personDirectory.name} workspace` })
+    if (value !== null && value !== stringValue(before?.[key]) && (await ownerRefusal(db, value, workspaceId)) !== null) {
+      issues.push({ path: `fields.${key}`, message: 'Choose a current Person in this workspace' })
     }
   }
 
@@ -891,16 +893,17 @@ async function contractingEntityFieldIssues(
 /** Issues with the fields that name a Person or a contracting entity. Reads only. */
 async function referenceFieldIssues(
   db: Database,
+  workspaceId: string,
   definition: RecordTypeDefinition,
   fields: RecordFields,
   before: RecordFields | null,
 ): Promise<readonly RecordIssue[]> {
-  return [...(await personFieldIssues(db, definition, fields, before)), ...(await contractingEntityFieldIssues(db, definition, fields, before))]
+  return [...(await personFieldIssues(db, workspaceId, definition, fields, before)), ...(await contractingEntityFieldIssues(db, definition, fields, before))]
 }
 
 /** What a Person write sets, for the database rules. `before` is what the Person held, or null for a new one. */
 interface PersonWrite {
-  readonly workspaceSlug: string
+  readonly workspaceId: string
   readonly recordId: string
   readonly fields: RecordFields
   readonly before: PersonValues | null
@@ -920,12 +923,12 @@ function personValuesOf(fields: RecordFields): PersonValues {
 }
 
 /** The Person write a create makes, or null for any other type. */
-function personWriteForCreate(workspaceSlug: string, definition: RecordTypeDefinition, created: { readonly row: NewRecordRow; readonly fields: RecordFields }): PersonWrite | null {
+function personWriteForCreate(workspaceId: string, definition: RecordTypeDefinition, created: { readonly row: NewRecordRow; readonly fields: RecordFields }): PersonWrite | null {
   if (definition.name !== PERSON_RECORD_TYPE) {
     return null
   }
 
-  return { workspaceSlug, recordId: created.row.id, fields: created.fields, before: null }
+  return { workspaceId, recordId: created.row.id, fields: created.fields, before: null }
 }
 
 /** The Person write a change makes, or null for a record of any other type. `fields` are the record's fields after the change. */
@@ -934,52 +937,53 @@ function personWriteFor(target: ChangeTarget, fields: RecordFields): PersonWrite
     return null
   }
 
-  return { workspaceSlug: target.reached.workspace.slug, recordId: target.view.id, fields, before: personValuesOf(target.view.fields) }
+  return { workspaceId: target.view.workspaceId, recordId: target.view.id, fields, before: personValuesOf(target.view.fields) }
 }
 
 /**
  * The Person rules that read the database (plan §3, §5.3), checked under the
- * directory's lock. Null for any other type. A Person's address and manager
- * are checked only when they change, so editing other fields never fails on
- * an old value.
+ * lock of the Person's own workspace. Null for any other type. A Person's
+ * address and manager are checked only when they change, so editing other
+ * fields never fails on an old value. `lock` takes the lock only.
  */
-async function personWriteRefusal(tx: DatabaseExecutor, write: PersonWrite | 'lock' | null): Promise<RecordRefusal | null> {
+async function personWriteRefusal(tx: DatabaseExecutor, write: PersonWrite | { readonly lock: string } | null): Promise<RecordRefusal | null> {
   if (write === null) {
     return null
   }
 
-  await lockPersonDirectory(tx)
-  return write === 'lock' ? null : personRefusal(tx, write)
+  if ('lock' in write) {
+    await lockPersonWorkspace(tx, write.lock)
+    return null
+  }
+
+  await lockPersonWorkspace(tx, write.workspaceId)
+  return personRefusal(tx, write)
 }
 
 async function personRefusal(db: DatabaseExecutor, write: PersonWrite): Promise<RecordRefusal | null> {
-  if (write.workspaceSlug !== serverInstance.personDirectory.slug) {
-    return 'person_outside_company'
-  }
-
   // The schema requires a work email, so every Person has one. A value that is not text is left to the schema.
   const email = stringValue(write.fields.email)
 
-  if (email !== null && email !== write.before?.email && (await findPersonIdByEmail(db, email, write.recordId)) !== null) {
+  if (email !== null && email !== write.before?.email && (await findPersonIdByEmail(db, write.workspaceId, email, write.recordId)) !== null) {
     return 'email_taken'
   }
 
   const manager = stringValue(write.fields.manager)
 
   if (manager !== null && manager !== write.before?.manager) {
-    return managerRefusal(db, manager, write.recordId)
+    return managerRefusal(db, write.workspaceId, manager, write.recordId)
   }
 
   return null
 }
 
-/** Why `manager` may not manage `personId`, or null when it may: a current Person in the person directory, and no loop back. */
-async function managerRefusal(db: DatabaseExecutor, manager: string, personId: string): Promise<RecordRefusal | null> {
+/** Why `manager` may not manage `personId`, or null when it may: a current Person in the same workspace, and no loop back. */
+async function managerRefusal(db: DatabaseExecutor, workspaceId: string, manager: string, personId: string): Promise<RecordRefusal | null> {
   if (manager === personId) {
     return 'manager_cycle'
   }
 
-  const links = await listDirectoryPersonLinks(db)
+  const links = await listWorkspacePersonLinks(db, workspaceId)
   const current = links.find((link) => link.id === manager)
 
   if (current === undefined || current.archived) {
@@ -1038,7 +1042,7 @@ export function createRecordService(dependencies: RecordServiceDependencies): Re
     createIdempotent: (caller, workspaceSlug, input, options) => createRecordOnce(dependencies, caller, workspaceSlug, input, options),
     get: (caller, workspaceSlug, recordId) => getRecord(dependencies, caller, workspaceSlug, recordId),
     list: (caller, workspaceSlug, input) => listRecordPage(dependencies, caller, workspaceSlug, input),
-    listOwnerCandidates: (caller) => listOwnerCandidates(dependencies, caller),
+    listOwnerCandidates: (caller, workspaceSlug) => listOwnerCandidates(dependencies, caller, workspaceSlug),
     getPerson: (caller, recordId) => getPerson(dependencies, caller, recordId),
     ownerNames: (caller, ownerIds) => ownerNames(dependencies, caller, ownerIds),
     update: (caller, workspaceSlug, recordId, input, options = {}) => updateRecord(dependencies, caller, workspaceSlug, recordId, input, options),
@@ -1116,13 +1120,13 @@ async function prepareCreate(
     return refused('invalid_fields', recordIssues)
   }
 
-  const ownerProblem = await ownerRefusal(dependencies.db, envelope.ownerId)
+  const ownerProblem = await ownerRefusal(dependencies.db, envelope.ownerId, workspaceId)
 
   if (ownerProblem !== null) {
     return refused(ownerProblem)
   }
 
-  const referenceIssues = await referenceFieldIssues(dependencies.db, definition, fields.fields, null)
+  const referenceIssues = await referenceFieldIssues(dependencies.db, workspaceId, definition, fields.fields, null)
 
   if (referenceIssues.length > 0) {
     return refused('invalid_fields', referenceIssues)
@@ -1368,7 +1372,7 @@ async function createRecord(
           return { kind: 'refused', refusal: denied }
         }
 
-        const personProblem = await personWriteRefusal(tx, personWriteForCreate(reached.value.workspace.slug, definition, prepared.value))
+        const personProblem = await personWriteRefusal(tx, personWriteForCreate(reached.value.workspace.id, definition, prepared.value))
 
         if (personProblem !== null) {
           return { kind: 'refused', refusal: personProblem }
@@ -1763,27 +1767,27 @@ async function ownerNames(dependencies: RecordServiceDependencies, caller: Recor
   }
 
   const scope = await loadWorkspaceScope(dependencies.db, caller.actor, editorOnlyStatusesOf(dependencies.registry))
-  // Like a link's far end: what the scope reaches by its title, then a current Person's name for the rest.
+  // A scoped read: a Person outside the caller's scope is not named (ADR-0031).
   const readable = (await listRecordSummaries(dependencies.db, scope, ids)).filter((row) => row.type === PERSON_RECORD_TYPE)
-  const names = new Map(readable.map((row) => [row.id, row.title]))
-  const rest = ids.filter((id) => !names.has(id))
 
-  for (const person of await listDirectoryPersonNamesById(dependencies.db, scope, rest)) {
-    names.set(person.id, person.title)
-  }
-
-  return names
+  return new Map(readable.map((row) => [row.id, row.title]))
 }
 
-async function listOwnerCandidates(dependencies: RecordServiceDependencies, caller: RecordCaller): Promise<readonly OwnerCandidateView[]> {
-  const scope = await loadWorkspaceScope(dependencies.db, caller.actor, editorOnlyStatusesOf(dependencies.registry))
-  const persons = await listDirectoryPersonNames(dependencies.db, scope, OWNER_CANDIDATES_MAX)
+async function listOwnerCandidates(
+  dependencies: RecordServiceDependencies,
+  caller: RecordCaller,
+  workspaceSlug: string,
+): Promise<RecordOutcome<readonly OwnerCandidateView[]>> {
+  const reached = await reach(dependencies, caller, workspaceSlug, 'read')
 
-  return persons.map((person) => ({
-    id: person.id,
-    title: person.title,
-    workspace: { id: person.workspaceId, slug: person.workspaceSlug, name: person.workspaceName },
-  }))
+  if (reached.kind === 'refused') {
+    return reached
+  }
+
+  const { scope, workspace } = reached.value
+  const persons = await listOwnerCandidateRows(dependencies.db, scope, workspace.id, OWNER_CANDIDATES_MAX)
+
+  return ok(persons.map((person) => ({ id: person.id, title: person.title, workspace: { id: workspace.id, slug: workspace.slug, name: workspace.name } })))
 }
 
 /** A Person's record, what they own in the workspaces the caller reaches, and whether an account signs in with their address. */
@@ -1794,22 +1798,18 @@ async function getPerson(dependencies: RecordServiceDependencies, caller: Record
     return refused('not_found')
   }
 
-  const reached = await reach(dependencies, caller, serverInstance.personDirectory.slug, 'read')
-
-  if (reached.kind === 'refused') {
-    return reached
-  }
-
-  const row = await findRecord(db, reached.value.scope, reached.value.workspace.id, recordId)
+  const scope = await loadWorkspaceScope(db, caller.actor, editorOnlyStatusesOf(registry))
+  // A Person in any workspace the caller reaches, under the usual scope (ADR-0031).
+  const row = await findRecordInScope(db, scope, recordId)
 
   if (row === null || row.type !== PERSON_RECORD_TYPE) {
     return refused('not_found')
   }
 
-  const person = await toViewOf(db, registry, reached.value.scope, row)
-  const owned = await listOwnedRecords(db, reached.value.scope, person.id, OWNED_RECORDS_MAX + 1)
+  const person = await toViewOf(db, registry, scope, row)
+  const owned = await listOwnedRecords(db, scope, person.id, OWNED_RECORDS_MAX + 1)
   const email = stringValue(person.fields.email)
-  const hasAccount = email !== null && (await hasAccountWithEmail(db, email))
+  const hasAccount = email !== null && (await hasMemberAccountWithEmail(db, person.workspaceId, email))
 
   return ok({
     person,
@@ -1881,8 +1881,8 @@ async function applyChange(
     readonly changes: RecordChanges
     /** What the caller said about the change, for its revision. */
     readonly provenance: Provenance
-    /** The Person rules for this change; `lock` to take the directory lock only; null for a record of another type. */
-    readonly person: PersonWrite | 'lock' | null
+    /** The Person rules for this change; `lock` to take the Person's workspace lock only; null for a record of another type. */
+    readonly person: PersonWrite | { readonly lock: string } | null
     /** The tags the record will carry, replacing those it has; null to leave them. */
     readonly tagIds: readonly string[] | null
     /** Checked before the commit; an aborted one rolls the change back as `cancelled`. */
@@ -2023,14 +2023,14 @@ async function prepareChanges(
   }
 
   if (changes.ownerId !== undefined && changes.ownerId !== view.ownerId) {
-    const ownerProblem = await ownerRefusal(dependencies.db, changes.ownerId)
+    const ownerProblem = await ownerRefusal(dependencies.db, changes.ownerId, view.workspaceId)
 
     if (ownerProblem !== null) {
       return refused(ownerProblem)
     }
   }
 
-  const referenceIssues = fields === null ? [] : await referenceFieldIssues(dependencies.db, definition, fields.fields, view.fields)
+  const referenceIssues = fields === null ? [] : await referenceFieldIssues(dependencies.db, view.workspaceId, definition, fields.fields, view.fields)
 
   if (referenceIssues.length > 0) {
     return refused('invalid_fields', referenceIssues)
@@ -2136,9 +2136,8 @@ async function moveRecord(
     action: { kind: archiving ? 'record.archived' : 'record.restored' },
     changes: { archivedAt: archiving ? now : null, updatedAt: now },
     provenance: parsed.value,
-    // Lock only: an archive must not slip between a write's manager check and its commit. No directory
-    // check, so a Person left outside the directory can still be archived, and then deleted.
-    person: target.value.view.type === PERSON_RECORD_TYPE ? 'lock' : null,
+    // Lock only: an archive must not slip between a write's manager check and its commit.
+    person: target.value.view.type === PERSON_RECORD_TYPE ? { lock: target.value.view.workspaceId } : null,
     tagIds: null,
     signal: options.signal,
   })
@@ -2401,10 +2400,11 @@ async function hardDeleteRecord(
     return refused('not_found')
   }
 
-  const refusal = deleteRefusal(await findRecordForPlatformAdmin(db, recordId), expectedRevision)
+  const found = await findRecordForPlatformAdmin(db, recordId)
+  const refusal = deleteRefusal(found, expectedRevision)
 
-  if (refusal !== null) {
-    return refusal
+  if (refusal !== null || found === null) {
+    return refusal ?? refused('not_found')
   }
 
   const deleted = await refusingOnConstraint('delete', () =>
@@ -2422,8 +2422,9 @@ async function hardDeleteRecord(
         return { kind: 'refused', refusal: 'owner_in_use' }
       }
 
-      // Locks the directory, so a Person write naming this one as manager cannot commit between the check and the delete.
-      await lockPersonDirectory(tx)
+      // Locks the record's workspace, so a Person write there naming this one as manager cannot commit
+      // between the check and the delete. A manager is always in the same workspace (ADR-0031).
+      await lockPersonWorkspace(tx, found.workspaceId)
 
       if (await namesPersonAsManager(tx, recordId)) {
         return { kind: 'refused', refusal: 'manager_in_use' }
@@ -2456,7 +2457,7 @@ async function hardDeleteRecord(
         const at = dependencies.now()
 
         // No summary or sources: the admin's text is about this record, and the source may be in a
-        // workspace that cannot see it (ADR-0008, decision 31). The row says who removed the link, and when.
+        // workspace that cannot see it (ADR-0008). The row says who removed the link, and when.
         for (const link of fromOthers) {
           await insertLinkChange(tx, linkChangeRow(caller, 'deleted', link, {}, at))
         }

@@ -36,7 +36,7 @@ const KEY_ROUTE_PREFIXES = [
   '/v1/workspaces/:slug/tags',
   '/v1/workspaces/:slug/handbook',
   '/v1/record-types',
-  '/v1/owner-candidates',
+  '/v1/workspaces/:slug/owner-candidates',
   '/v1/sections',
   // Search reaches every workspace the key's person is in, at the key's role (VEL-538).
   '/v1/search',
@@ -167,7 +167,8 @@ describe('workspace API keys over HTTP (VEL-542)', () => {
     if (key.kind === 'refused') {
       throw new Error('Could not create the key')
     }
-    const path = `/v1/workspaces/${t.workspace.slug}/records`
+    // Tags, not records: the team's Person is a test type this app's production registry would not read.
+    const path = `/v1/workspaces/${t.workspace.slug}/tags`
 
     for (const scheme of ['bearer', 'BEARER', 'BeArEr']) {
       expect((await app.request(path, { headers: { authorization: `${scheme} ${key.value.secret}` } })).status, scheme).toBe(200)
@@ -183,7 +184,8 @@ describe('workspace API keys over HTTP (VEL-542)', () => {
     if (key.kind === 'refused') {
       throw new Error('Could not create the key')
     }
-    const path = `/v1/workspaces/${t.workspace.slug}/records`
+    // Tags, not records: the team's Person is a test type this app's production registry would not read.
+    const path = `/v1/workspaces/${t.workspace.slug}/tags`
 
     expect((await app.request(path, { headers: bearer(key.value.secret) })).status).toBe(200)
     await keyService().revokeMine(t.editor, key.value.key.id)

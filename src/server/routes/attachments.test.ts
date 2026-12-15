@@ -15,7 +15,7 @@ import { connectTestDatabase } from '../testing/database.ts'
 import type { TestDatabase } from '../testing/database.ts'
 import { silentLogger } from '../testing/logger.ts'
 import { recordCaller, testRecordTypes } from '../testing/records.ts'
-import { addMembership, as, createTestWorkspace, ensureDirectoryWorkspace, signInPerson } from '../testing/workspaces.ts'
+import { addMembership, as, createTestWorkspace, signInPerson } from '../testing/workspaces.ts'
 import type { SignedInPerson, TestWorkspace } from '../testing/workspaces.ts'
 import { contentDisposition, isAttachmentPath, MAX_CONCURRENT_UPLOADS, MAX_UPLOADS_PER_CALLER, MULTIPART_OVERHEAD_BYTES } from './attachments.ts'
 import { ATTACHMENTS_LIST_MAX } from '../services/attachments.ts'
@@ -61,8 +61,6 @@ interface World {
   readonly editor: SignedInPerson
   readonly viewer: SignedInPerson
   readonly stranger: SignedInPerson
-  readonly directoryOwner: SignedInPerson
-  readonly directorySlug: string
   readonly personId: string
   readonly noteId: string
 }
@@ -88,18 +86,16 @@ async function world(label: string, maxBytes: number = MAX_BYTES, options: World
   const editor = await signInPerson(database.db, app, `${label}-editor`)
   const viewer = await signInPerson(database.db, app, `${label}-viewer`)
   const stranger = await signInPerson(database.db, app, `${label}-stranger`)
-  const directoryOwner = await signInPerson(database.db, app, `${label}-directory-owner`)
   const workspace = await createTestWorkspace(database.db, label)
-  const directory = await ensureDirectoryWorkspace(database.db)
 
   // The workspace needs an owner before anyone else joins; the editor of these tests is it.
   await addMembership(database.db, workspace.id, editor.accountId, 'owner')
   await addMembership(database.db, workspace.id, viewer.accountId, 'viewer')
-  await addMembership(database.db, directory.id, directoryOwner.accountId, 'owner')
 
+  // The owner writes the Person, which must sit in the same workspace as the note it owns (ADR-0031).
   const person = await app.request(
-    `/v1/workspaces/${directory.slug}/records`,
-    as(directoryOwner, { method: 'POST', body: { type: 'person', title: `Owner ${label}`, slug: `owner-${randomUUID()}`, status: 'current', body: '', fields: { role: 'Engineer' } } }),
+    `/v1/workspaces/${workspace.slug}/records`,
+    as(editor, { method: 'POST', body: { type: 'person', title: `Owner ${label}`, slug: `owner-${randomUUID()}`, status: 'current', body: '', fields: { role: 'Engineer' } } }),
   )
   const personId = createdRecordSchema.parse(await person.json()).record.id
   const note = await app.request(
@@ -115,8 +111,6 @@ async function world(label: string, maxBytes: number = MAX_BYTES, options: World
     editor,
     viewer,
     stranger,
-    directoryOwner,
-    directorySlug: directory.slug,
     personId,
     noteId: createdRecordSchema.parse(await note.json()).record.id,
   }
@@ -351,8 +345,8 @@ describe('more upload rules (VEL-530 review)', () => {
   })
 
   it('counts an upload against the write limit', async () => {
-    // The editor spends one write making the note in world(), so two allows one upload.
-    const limits = { ...CREDENTIAL_RATE_LIMITS, account: { requests: 100, writes: 2 } }
+    // The editor spends two writes making the Person and the note in world(), so three allows one upload.
+    const limits = { ...CREDENTIAL_RATE_LIMITS, account: { requests: 100, writes: 3 } }
     const w = await world('att-route-limited', MAX_BYTES, { rateLimits: testRateLimits(database.db, limits) })
 
     await uploadOk(w, pdfFile())
@@ -453,6 +447,8 @@ describe('more upload rules (VEL-530 review)', () => {
     const gate = heldUploads()
     const w = await world('att-route-precheck', MAX_BYTES, { storeOver: gate.storeOver })
     const writers = [w.editor, w.editor, ...(await extraEditors(w, 'att-route-precheck', 1)).flatMap((person) => [person, person])]
+    // A member who has no upload in flight, so only the Person refusal can answer it (its per-credential limit is free).
+    const personEditor = (await extraEditors(w, 'att-route-precheck-person', 1))[0]!
     const path = attachmentsPath(w.workspace.slug, w.noteId)
     const pending = writers.map((person) => w.app.request(path, upload(person, pdfFile())))
 
@@ -460,7 +456,7 @@ describe('more upload rules (VEL-530 review)', () => {
 
     const viewer = await w.app.request(path, upload(w.viewer, pdfFile()))
     const stranger = await w.app.request(path, upload(w.stranger, pdfFile()))
-    const person = await w.app.request(attachmentsPath(w.directorySlug, w.personId), upload(w.directoryOwner, pdfFile()))
+    const person = await w.app.request(attachmentsPath(w.workspace.slug, w.personId), upload(personEditor, pdfFile()))
 
     expect([viewer.status, stranger.status, person.status]).toEqual([403, 404, 409])
     expect(await viewer.json()).toEqual({ error: 'forbidden' })

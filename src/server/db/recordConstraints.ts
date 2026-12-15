@@ -16,8 +16,8 @@ const OWNER_FOREIGN_KEY = 'record_owner_id_record_id_fk'
 /** A Page's parent (`db/schema/pageTree.ts`). */
 const PAGE_PARENT_FOREIGN_KEY = 'page_tree_parent_fk'
 
-/** One work email, one Person (`db/schema/records.ts`). */
-const PERSON_EMAIL_UNIQUE = 'record_person_email_unique'
+/** One work email, one Person, within a workspace (`db/schema/records.ts`, ADR-0031). */
+const PERSON_EMAIL_UNIQUE = 'record_person_workspace_email_unique'
 
 const REFUSAL_BY_CONSTRAINT: Readonly<Record<string, RecordConstraintRefusal>> = {
   // Two writes with the same slug at once: the second waits for the first, then fails here.

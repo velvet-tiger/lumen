@@ -28,9 +28,10 @@ import { WORKSPACES_PATH } from './workspaces.ts'
  *
  *   GET   /v1/record-types                                 every type, without its fields
  *   GET   /v1/record-types/:name                           one type, with the JSON Schema of its fields
- *   GET   /v1/owner-candidates                             Persons the caller may choose as an owner
- *   GET   /v1/people/:id                                   a Person, what they own, whether an account matches,
- *                                                          and their match in each Kelpie connection the caller reaches (VEL-561)
+ *   GET   /v1/workspaces/:slug/owner-candidates            current Persons in the workspace the caller may choose as an owner
+ *   GET   /v1/people/:id                                   a Person in any workspace the caller reaches, what they own,
+ *                                                          whether an account matches, and their match in their own
+ *                                                          workspace's Kelpie connection (VEL-561, ADR-0031)
  *   GET   /v1/workspaces/:slug/records                     a page of records; `tag=<id>` keeps those with that tag;
  *                                                          `tagName=<name>` keeps those with the tag of that name,
  *                                                          and a name with no tag answers 422 `tag_invalid`;
@@ -67,9 +68,9 @@ import { WORKSPACES_PATH } from './workspaces.ts'
  */
 
 export const RECORD_TYPES_PATH = '/v1/record-types'
-export const OWNER_CANDIDATES_PATH = '/v1/owner-candidates'
 export const PEOPLE_PATH = '/v1/people'
 const RECORDS_PATH = `${WORKSPACES_PATH}/:slug/records`
+const OWNER_CANDIDATES_PATH = `${WORKSPACES_PATH}/:slug/owner-candidates`
 
 export interface RecordRouteDependencies extends SessionCheckDependencies {
   readonly records: RecordService
@@ -111,7 +112,6 @@ export const RECORD_REFUSAL_STATUSES = {
   invalid_owner: 422,
   // Hard delete only, which has no route here.
   owner_in_use: 409,
-  person_outside_company: 422,
   email_taken: 409,
   manager_invalid: 422,
   manager_cycle: 422,
@@ -478,7 +478,17 @@ export function recordRoutes(dependencies: RecordRouteDependencies): Hono<Env> {
     return described === null ? refusal(c, 'not_found') : c.json({ type: described, classifications: CLASSIFICATIONS }, 200)
   })
 
-  routes.get(OWNER_CANDIDATES_PATH, async (c) => c.json({ candidates: await records.listOwnerCandidates(caller(c)) }, 200))
+  routes.get(OWNER_CANDIDATES_PATH, async (c) => {
+    const slug = slugSchema.safeParse(c.req.param('slug'))
+
+    if (!slug.success) {
+      return refusal(c, 'not_found')
+    }
+
+    const outcome = await records.listOwnerCandidates(caller(c), slug.data)
+
+    return outcome.kind === 'refused' ? refusal(c, outcome.refusal, outcome.issues) : c.json({ candidates: outcome.value }, 200)
+  })
 
   routes.get(`${PEOPLE_PATH}/:recordId`, async (c) => {
     const id = idSchema.safeParse(c.req.param('recordId'))

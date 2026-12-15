@@ -1,6 +1,5 @@
 import { z } from 'zod'
 
-import { serverInstance } from '../../../instance/server/settings.ts'
 import { REVISION_SOURCE_MAX_CHARACTERS, REVISION_SOURCES_MAX } from '../../records/provenance.ts'
 import type { RecordIssue } from '../../records/recordRules.ts'
 import type { RecordTypeRegistry } from '../../records/recordTypes.ts'
@@ -47,8 +46,8 @@ const REFUSAL_WORDS: Readonly<Partial<Record<ServiceRefusal, string>>> = {
   link_exists: 'These two records are already linked with that kind.',
   link_limit_reached: 'The source record’s type allows one link of that kind to that type, and the record already has one. record_get lists its links; link_delete removes one first.',
   self_link: 'A record cannot link to itself.',
-  invalid_owner: `The owner must be the id of a current Person in ${serverInstance.personDirectory.name}. records_list with type person finds them, in a workspace where they can be read.`,
-  owner_required: `This type needs an owner_id: the id of a current Person in ${serverInstance.personDirectory.name}.`,
+  invalid_owner: 'The owner must be the id of a current Person in the same workspace as the record. records_list with type person in that workspace finds them.',
+  owner_required: 'This type needs an owner_id: the id of a current Person in the same workspace.',
   slug_taken: 'Another record of this type in this workspace has that slug. Pass another slug, or change the title.',
   invalid_status: 'That status is not one of the type’s. type_describe lists them.',
   invalid_cursor: 'Pass back a next_cursor from the same list, with the same type and sort.',
@@ -172,8 +171,7 @@ export function tagNames(tags: readonly RecordTagView[]): readonly string[] {
 
 /**
  * The record at a link's far end. A restricted end keeps only what the link
- * service gives: its workspace and, for a current Person, the name. Never a
- * title. `link_id` is there for a stored link whose source the caller can
+ * service gives: its workspace, Persons included (ADR-0031). Never a title. `link_id` is there for a stored link whose source the caller can
  * read: link_delete takes it, from an editor of that source.
  */
 export type LinkEndAnswer =
@@ -192,7 +190,6 @@ export type LinkEndAnswer =
       readonly restricted: true
       readonly workspace_id: string
       readonly workspace_name: string
-      readonly person_name: string | null
       readonly note?: string
     }
 
@@ -211,7 +208,7 @@ export function farEndAnswer(far: LinkEndView, linkId: string | null, note: stri
   const identified = linkId === null ? {} : { link_id: linkId }
 
   if (far.restricted) {
-    return { ...identified, restricted: true, workspace_id: far.workspace.id, workspace_name: far.workspace.name, person_name: far.personName, ...noted }
+    return { ...identified, restricted: true, workspace_id: far.workspace.id, workspace_name: far.workspace.name, ...noted }
   }
 
   return { ...identified, id: far.id, workspace_id: far.workspace.id, type: far.type, title: far.title, status: far.status, archived: far.archived, ...noted }

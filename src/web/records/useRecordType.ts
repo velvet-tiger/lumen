@@ -43,9 +43,9 @@ export function useRecordType(typeName: string): ReadState<LoadedType> {
   return state
 }
 
-/** The Persons the person may choose as an owner, read once per screen. */
-export function useOwnerCandidates(): ReadState<readonly OwnerCandidate[]> {
-  return useApiRead(fetchOwnerCandidates, 'owner-candidates').state
+/** The Persons in this workspace the person may choose as an owner, read once per workspace. */
+export function useOwnerCandidates(workspaceSlug: string): ReadState<readonly OwnerCandidate[]> {
+  return useApiRead((signal) => fetchOwnerCandidates(workspaceSlug, signal), `owner-candidates:${workspaceSlug}`).state
 }
 
 /** The workspace's tags, archived ones included, read once per workspace. Pickers offer only the current ones. */

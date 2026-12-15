@@ -11,7 +11,7 @@ import type { TestDatabase } from '../testing/database.ts'
 import { silentLogger } from '../testing/logger.ts'
 import { ensureTestContractingEntity, okValue, recordCaller, TEST_CONTRACTING_ENTITY } from '../testing/records.ts'
 import type { AccountRecordCaller } from '../testing/records.ts'
-import { addMembership, createTestWorkspace, ensureDirectoryWorkspace } from '../testing/workspaces.ts'
+import { addMembership, createTestWorkspace } from '../testing/workspaces.ts'
 import type { TestWorkspace } from '../testing/workspaces.ts'
 import { createLinkService } from './links.ts'
 import type { LinkOutcome, LinkService } from './links.ts'
@@ -57,24 +57,20 @@ function refusalOf(outcome: LinkOutcome<unknown>): string | undefined {
 }
 
 interface ContractWorld {
-  /** A team workspace, not the person directory. */
   readonly workspace: TestWorkspace
   readonly editor: AccountRecordCaller
-  /** A current Person in the person directory, who owns every record here. */
+  /** A current Person in `workspace`, who owns every record here. An owner must be in the record's own workspace (ADR-0031). */
   readonly person: RecordView
 }
 
 async function world(label: string): Promise<ContractWorld> {
   const workspace = await createTestWorkspace(database.db, `${label}-team`)
-  // The editor writes; this workspace's owner exists only because a workspace with members needs one.
-  await member(workspace, `${label}-owner`, 'owner')
+  // The owner writes the Person. The editor writes the records.
+  const owner = await member(workspace, `${label}-owner`, 'owner')
   const editor = await member(workspace, `${label}-editor`, 'editor')
 
-  const directory = await ensureDirectoryWorkspace(database.db)
-  const directoryOwner = await member(directory, `${label}-directory-owner`, 'owner')
-
   const person = okValue(
-    await records().create(directoryOwner, directory.slug, {
+    await records().create(owner, workspace.slug, {
       type: 'person',
       title: 'Casey Owner',
       slug: `person-${randomUUID()}`,
@@ -221,6 +217,18 @@ describe('contracts with the production types (VEL-608)', () => {
     const w = await world('contract-single-scope')
     const elsewhere = await createTestWorkspace(database.db, 'contract-single-scope-elsewhere')
     const elsewhereOwner = await member(elsewhere, 'contract-single-scope-elsewhere-owner', 'owner')
+    // The remote Vendor's owner must be a Person of its own workspace (ADR-0031).
+    const elsewherePerson = okValue(
+      await records().create(elsewhereOwner, elsewhere.slug, {
+        type: 'person',
+        title: 'Elsewhere Person',
+        slug: `person-${randomUUID()}`,
+        status: 'active',
+        body: '',
+        fields: { email: uniqueEmail('contract-single-scope-elsewhere-person') },
+        classification: 'personal_information',
+      }),
+    )
     // An editor here who can also see the other workspace makes the first link.
     const cross = await member(w.workspace, 'contract-single-scope-cross', 'editor')
     await addMembership(database.db, elsewhere.id, cross.actor.account.id, 'viewer')
@@ -230,7 +238,7 @@ describe('contracts with the production types (VEL-608)', () => {
         type: 'vendor',
         title: 'Remote vendor',
         status: 'active',
-        ownerId: w.person.id,
+        ownerId: elsewherePerson.id,
         body: '',
         fields: { contractingEntities: [TEST_CONTRACTING_ENTITY], renewalDate: '2027-07-01' },
         classification: 'internal',

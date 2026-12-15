@@ -16,7 +16,7 @@ import type { FakeKelpieOptions } from '../../testing/kelpie.ts'
 import { silentLogger } from '../../testing/logger.ts'
 import { okValue, recordCaller, TEST_NOTE_TYPE, TEST_PERSON_TYPE } from '../../testing/records.ts'
 import type { AccountRecordCaller } from '../../testing/records.ts'
-import { addMembership, as, createTestWorkspace, ensureDirectoryWorkspace, signInPerson } from '../../testing/workspaces.ts'
+import { addMembership, as, createTestWorkspace, signInPerson } from '../../testing/workspaces.ts'
 import type { TestWorkspace } from '../../testing/workspaces.ts'
 import { LUMEN_GUIDE_URI } from '../lumenGuideText.ts'
 import { MCP_PATH } from '../mcpRoutes.ts'
@@ -116,13 +116,13 @@ interface ReferenceWorld {
   readonly home: TestWorkspace
   readonly editorSecret: string
   readonly viewerSecret: string
-  readonly directoryOwnerId: string
+  readonly ownerId: string
 }
 
 /**
  * A workspace with a connected Kelpie that answers as `options`, an editor key
- * and a viewer key. Records in it need an owner: a Person in the person
- * directory.
+ * and a viewer key. Records in it need an owner: a Person in the same
+ * workspace (ADR-0031), written by the workspace's owner.
  */
 async function world(label: string, options: FakeKelpieOptions = { records: KELPIE_RECORDS }): Promise<ReferenceWorld> {
   const client = createKelpieClient({ fetch: fakeKelpie(options).fetch, timeoutMs: 1_000 })
@@ -137,10 +137,8 @@ async function world(label: string, options: FakeKelpieOptions = { records: KELP
   const connected = await app.request(`/v1/workspaces/${home.slug}/kelpie`, as(kelpieOwner, { method: 'PUT', body: { baseUrl: ADDRESS, apiKey: KEY } }))
   expect(connected.status).toBe(200)
 
-  const directory = await ensureDirectoryWorkspace(database.db)
-  const directoryOwner = await member(directory, `${label}-directory-owner`, 'owner')
   const owner = okValue(
-    await records().create(directoryOwner, directory.slug, {
+    await records().create(await member(home, `${label}-person-writer`, 'editor'), home.slug, {
       type: 'person',
       title: `Robin Owner ${label}`,
       slug: `person-${randomUUID()}`,
@@ -155,7 +153,7 @@ async function world(label: string, options: FakeKelpieOptions = { records: KELP
     home,
     editorSecret: okValue(await testApiKeyService(database.db).createMine(editor, { name: 'Editor agent', role: 'editor' })).secret,
     viewerSecret: okValue(await testApiKeyService(database.db).createMine(viewer, { name: 'Viewer agent', role: 'viewer' })).secret,
-    directoryOwnerId: owner.id,
+    ownerId: owner.id,
   }
 }
 
@@ -167,7 +165,7 @@ async function createNote(w: ReferenceWorld, title: string): Promise<string> {
       type: 'test_note',
       title,
       status: 'published',
-      owner_id: w.directoryOwnerId,
+      owner_id: w.ownerId,
       body: `# ${title}\n\nA note the reference is attached to.`,
       fields: { topic: 'hosting' },
       classification: 'internal',
