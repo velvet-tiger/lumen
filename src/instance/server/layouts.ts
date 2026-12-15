@@ -192,13 +192,13 @@ export const EVIDENCE_LAYOUT: RecordLayout = {
   ],
 }
 
-/** The body, then what kind of page it is and whom it binds, on the left; the record's facts and links on the right. */
+/** The body and its files on the left; the record's facts, what kind of page it is, whom it binds and its links on the right. */
 export const PAGE_LAYOUT: RecordLayout = {
   sections: [
     {
       columns: [
-        ['body', 'field:kind', 'field:appliesTo', 'classification', 'updated', 'attachments', 'history'],
-        ['status', 'owner', 'tags', 'reviewBy', 'links'],
+        ['body', 'updated', 'attachments', 'history'],
+        ['status', 'owner', 'tags', 'reviewBy', 'field:kind', 'field:appliesTo', 'classification', 'links'],
       ],
       widths: [2, 1],
     },
