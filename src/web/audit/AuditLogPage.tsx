@@ -33,14 +33,14 @@ const timeFormat = new Intl.DateTimeFormat(undefined, { dateStyle: 'medium', tim
 function EntryRow({ entry }: { readonly entry: AuditLogEntry }) {
   return (
     <tr className="border-t border-border align-top">
-      <td className="py-2 pr-4 whitespace-nowrap">
+      <td className="py-2 pr-3 whitespace-nowrap">
         <time dateTime={entry.occurredAt}>{timeFormat.format(new Date(entry.occurredAt))}</time>
       </td>
-      <td className="py-2 pr-4 font-mono text-xs">{entry.action}</td>
-      <td className="py-2 pr-4">{describeActor(entry)}</td>
-      <td className="py-2 pr-4">{entry.workspace === null ? '–' : (entry.workspace.slug ?? entry.workspace.id)}</td>
-      <td className="py-2 pr-4 uppercase">{entry.surface}</td>
-      <td className="py-2 pr-4 text-ink-muted">{describeDetails(entry)}</td>
+      <td className="py-2 pr-3 font-mono text-xs">{entry.action}</td>
+      <td className="py-2 pr-3">{describeActor(entry)}</td>
+      <td className="py-2 pr-3">{entry.workspace === null ? '–' : (entry.workspace.slug ?? entry.workspace.id)}</td>
+      <td className="py-2 pr-3 uppercase">{entry.surface}</td>
+      <td className="py-2 pr-3 text-ink-muted">{describeDetails(entry)}</td>
       <td className="py-2 font-mono text-xs">{entry.clientReportedIp ?? '–'}</td>
     </tr>
   )
@@ -191,13 +191,13 @@ export function AuditLogPage() {
             <table className="w-full text-left text-sm text-ink">
               <thead>
                 <tr className="text-ink-muted">
-                  <th scope="col" className="py-2 pr-4 font-medium">When</th>
-                  <th scope="col" className="py-2 pr-4 font-medium">Action</th>
-                  <th scope="col" className="py-2 pr-4 font-medium">Who</th>
-                  <th scope="col" className="py-2 pr-4 font-medium">Workspace</th>
-                  <th scope="col" className="py-2 pr-4 font-medium">Surface</th>
-                  <th scope="col" className="py-2 pr-4 font-medium">Details</th>
-                  <th scope="col" className="py-2 font-medium">Client-reported IP</th>
+                  <th scope="col" className="py-2 pr-3 text-[11px] font-medium">When</th>
+                  <th scope="col" className="py-2 pr-3 text-[11px] font-medium">Action</th>
+                  <th scope="col" className="py-2 pr-3 text-[11px] font-medium">Who</th>
+                  <th scope="col" className="py-2 pr-3 text-[11px] font-medium">Workspace</th>
+                  <th scope="col" className="py-2 pr-3 text-[11px] font-medium">Surface</th>
+                  <th scope="col" className="py-2 pr-3 text-[11px] font-medium">Details</th>
+                  <th scope="col" className="py-2 text-[11px] font-medium">Client-reported IP</th>
                 </tr>
               </thead>
               <tbody>

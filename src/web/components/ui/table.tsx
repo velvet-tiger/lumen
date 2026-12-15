@@ -28,9 +28,9 @@ export function TableRow({ className, ...props }: ComponentProps<'tr'>) {
 }
 
 export function TableHead({ className, ...props }: ComponentProps<'th'>) {
-  return <th data-slot="table-head" scope="col" className={cn('h-9 pr-4 text-xs font-normal whitespace-nowrap last:pr-0', className)} {...props} />
+  return <th data-slot="table-head" scope="col" className={cn('h-8 pr-3 text-[11px] font-medium whitespace-nowrap last:pr-0', className)} {...props} />
 }
 
 export function TableCell({ className, ...props }: ComponentProps<'td'>) {
-  return <td data-slot="table-cell" className={cn('py-3.5 pr-4 last:pr-0', className)} {...props} />
+  return <td data-slot="table-cell" className={cn('py-2 pr-3 last:pr-0', className)} {...props} />
 }
