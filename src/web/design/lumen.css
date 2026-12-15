@@ -10,8 +10,8 @@
    The 8 + 4 split meets the third strip divider; the 6 + 6 split meets the second.
    Record page 8 + 4 on the same lines. */
 
-@font-face { font-family: "Geist"; src: url("../fonts/Geist-wght.ttf") format("truetype"); font-weight: 100 900; font-style: normal; font-display: swap; }
-@font-face { font-family: "Geist Mono"; src: url("../fonts/GeistMono-wght.ttf") format("truetype"); font-weight: 100 900; font-style: normal; font-display: swap; }
+@font-face { font-family: "IBM Plex Sans"; src: url("../fonts/IBMPlexSans-wght.ttf") format("truetype"); font-weight: 100 700; font-style: normal; font-display: swap; }
+@font-face { font-family: "IBM Plex Mono"; src: url("../fonts/IBMPlexMono-wght.ttf") format("truetype"); font-weight: 100 700; font-style: normal; font-display: swap; }
 
 body { background: var(--ground); }
 .mono { font-family: var(--font-mono); font-size: var(--fs-small); }
