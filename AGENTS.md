@@ -472,29 +472,6 @@ Applies to everything a person reads, chat replies included.
 
 When laying out next steps — in a plan or in ordinary conversation — classify them and flag where the effort level should differ from the current one. Trigger only when three or more steps are in view and at least one differs; otherwise say nothing. Recommend down for mechanical steps (running a script and reporting output, bulk edits following an already-decided pattern, file moves, regenerating derived artefacts, session-end checklists) and up for steps involving judgement about correctness, client-facing prose, or edits to a source-of-truth record. Name the step, the level, and the reason in a clause. If a step classified as mechanical turns out to need judgement, stop and say so rather than continuing at the lower effort. Recommend a model change only when the difference is large enough to matter on its own — effort is the default lever.
 
-# Automatic-managed .gitignore
-
-This project ignores the agent configuration that Automatic generates.
-
-Automatic writes the instruction files and agent config directories in this
-project. It also keeps a managed block in `.gitignore` that lists those paths.
-The block is bounded by these markers:
-
-```
-# BEGIN Automatic-managed
-...
-# END Automatic-managed
-```
-
-Follow these rules:
-
-1. Do not commit the ignored files. They are generated. Automatic rewrites them
-   on every sync, so committing them causes churn and merge conflicts.
-2. Do not edit inside the managed block. Automatic regenerates it on each sync.
-   Any manual change between the markers is lost.
-3. Do not remove the managed block to force these files into version control. If
-   the team wants to share agent config through git, turn off "Manage .gitignore"
-   for this project in Automatic instead. That removes the block cleanly.
-4. Add your own ignore entries outside the markers. Automatic never touches the
-   rest of the file.
+# Managed .gitignore
+Automatic keeps a block in `.gitignore` between `# BEGIN Automatic-managed` and `# END Automatic-managed`. Do not edit or remove it. Do not commit the paths it lists, because sync regenerates them. Add your own entries outside the markers. To track agent config in git, turn off "Manage .gitignore" for the project in Automatic.
 <!-- automatic:rules:end -->
