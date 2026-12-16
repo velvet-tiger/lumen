@@ -312,6 +312,10 @@ Effort buys thoroughness on well-specified work. It does not fix a misread task.
 
 Escalate once. If the second attempt fails, do the task yourself.
 
+# Thinking-effort recommendations. 
+
+When laying out next steps — in a plan or in ordinary conversation — classify them and flag where the effort level should differ from the current one. Trigger only when three or more steps are in view and at least one differs; otherwise say nothing. Recommend down for mechanical steps (running a script and reporting output, bulk edits following an already-decided pattern, file moves, regenerating derived artefacts, session-end checklists) and up for steps involving judgement about correctness, client-facing prose, or edits to a source-of-truth record. Name the step, the level, and the reason in a clause. If a step classified as mechanical turns out to need judgement, stop and say so rather than continuing at the lower effort. Recommend a model change only when the difference is large enough to matter on its own — effort is the default lever.
+
 # Agent Problem-Solving Process
 
 Follow these steps for every task that changes files.
@@ -337,10 +341,9 @@ If a heading has nothing to say, keep it and say so in one line.
 Reading and searching are allowed before the plan. A ticket or "work on X" is not approval. Only a reply to this plan is. After approval, keep going without stopping, unless the approach, scope or file list changes, or you need a step that the working rules say to ask about first. No "work without asking" mode overrides this gate.
 
 ## 3. Implement
-If you can spawn subagents, use the subagent-coding-workflow skill. If you cannot, do the work yourself, run the same reviews afterwards, and state in your final report that the reviews were self-reviews.
+If you can spawn subagents, use the automatic-subagent-workflow skill. If you cannot, do the work yourself, run the same reviews afterwards, and state in your final report that the reviews were self-reviews.
 
-Pay attention to the subagent-coding-workflow's Scope rules for spawning agents.
-
+Follow that skill's Scope rules when you spawn agents.
 
 ## 4. Verify
 Review your diff as if someone else wrote it. Trace one realistic input through it. Run the tests that cover the code you touched.
@@ -467,10 +470,6 @@ Applies to everything a person reads, chat replies included.
 - Say it once. Link docs instead of paraphrasing them.
 - Cut: hedges ("arguably", "it's worth noting"), "really", "very", "just", hype words (powerful, robust, seamless, leverage), "not X but Y" lines, lists of three for rhythm, sentences that announce the next one ("The key thing is..."), signposts ("as discussed above", "see below"), and a last sentence that repeats the point.
 - Aim for a grade 8 to 9 reading level.
-
-# Thinking-effort recommendations. 
-
-When laying out next steps — in a plan or in ordinary conversation — classify them and flag where the effort level should differ from the current one. Trigger only when three or more steps are in view and at least one differs; otherwise say nothing. Recommend down for mechanical steps (running a script and reporting output, bulk edits following an already-decided pattern, file moves, regenerating derived artefacts, session-end checklists) and up for steps involving judgement about correctness, client-facing prose, or edits to a source-of-truth record. Name the step, the level, and the reason in a clause. If a step classified as mechanical turns out to need judgement, stop and say so rather than continuing at the lower effort. Recommend a model change only when the difference is large enough to matter on its own — effort is the default lever.
 
 # Managed .gitignore
 Automatic keeps a block in `.gitignore` between `# BEGIN Automatic-managed` and `# END Automatic-managed`. Do not edit or remove it. Do not commit the paths it lists, because sync regenerates them. Add your own entries outside the markers. To track agent config in git, turn off "Manage .gitignore" for the project in Automatic.

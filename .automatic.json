@@ -11,11 +11,11 @@
       "automatic-service",
       "local-git-rules",
       "automatic-choosing-subagents",
-      "compact-process",
-      "compact-code",
-      "compact-general",
-      "compact-prose",
-      "thinking-effort"
+      "thinking-effort",
+      "automatic-process",
+      "automatic-code",
+      "automatic-general",
+      "automatic-prose"
     ]
   },
   "id": "1df6a9bd-008c-4812-b22b-cc642c7fc545",
