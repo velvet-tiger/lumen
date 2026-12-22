@@ -4,9 +4,9 @@ status: superseded
 date: 2026-11-29
 type: ADR
 supersedes: ~
-superseded-by: 0031-person-is-an-ordinary-workspace-scoped-type.md
+superseded-by: ../../../../docs/adr/0031-person-is-an-ordinary-workspace-scoped-type.md
 related:
-  - 0006-one-generic-records-table.md
+  - ../../../../docs/adr/0006-one-generic-records-table.md
   - ../plans/plan.md
   - ../plans/state-tracker.md
 ---
@@ -15,7 +15,7 @@ related:
 
 ## Status
 
-Superseded by [ADR-0031](0031-person-is-an-ordinary-workspace-scoped-type.md) on 2026-12-15 (VEL-711). Persons now live in any workspace and follow normal scope. Kept as the record of the earlier decision.
+Superseded by [ADR-0031](../../../../docs/adr/0031-person-is-an-ordinary-workspace-scoped-type.md) on 2026-12-15 (VEL-711). Persons now live in any workspace and follow normal scope. Kept as the record of the earlier decision.
 
 Accepted. The owner chose the recommended options D1 to D7 on the VEL-537 plan on 2026-11-29.
 

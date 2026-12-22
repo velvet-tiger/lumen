@@ -580,6 +580,20 @@ Run it in your app's folder, as `npx --no-install lumen <command>` or from a scr
 
 Run `lumen migrate` after every update of this package, before you start the server.
 
+## Update Lumen
+
+`CHANGELOG.md` in this package says what changed in each release. Its "When you update" parts say what your app must change.
+
+1. Read "When you update" for every version between yours and the new one.
+2. Back up the database. A migration cannot be undone.
+3. Install the new version of this package and of `@velvet-tiger/lumen-web`. Both must have the same version.
+4. If your app installs `zod`, `drizzle-orm` or `react` itself, move each to the version the changelog names.
+5. Check the types of your app, and run its tests. If you have tables of your own, apply your migrations to a new database too: `migrateScratchDatabase` does that.
+6. Build the UI again.
+7. Stop the server and the worker. Run `npx --no-install lumen migrate`, then start both.
+
+Release the server and the built UI together. A person with a tab open keeps the old UI until they load the page again.
+
 ## Entries
 
 | Import | For |

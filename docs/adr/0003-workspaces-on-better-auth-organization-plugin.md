@@ -7,8 +7,8 @@ supersedes: ~
 superseded-by: ~
 related:
   - 0002-better-auth-provisional.md
-  - ../plans/plan.md
-  - ../plans/state-tracker.md
+  - ../../apps/literad/docs/plans/plan.md
+  - ../../apps/literad/docs/plans/state-tracker.md
 ---
 
 # ADR-0003: Workspaces on Better Auth's organization plugin, behind Lumen's routes
@@ -112,7 +112,7 @@ Rejected by the owner in favour of a database constraint, which holds for every 
 
 ## References
 
-- Plan §3 and §5.4: [plan.md](../plans/plan.md)
+- Plan §3 and §5.4: [plan.md](../../apps/literad/docs/plans/plan.md)
 - ADR-0002: [Better Auth as the auth library (provisional)](0002-better-auth-provisional.md)
 - VEL-521: https://linear.app/velvet-tiger/issue/VEL-521
 - Better Auth 1.7.28 source, `node_modules/better-auth/dist/plugins/organization/`

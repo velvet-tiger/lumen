@@ -9,7 +9,7 @@ related:
   - 0006-one-generic-records-table.md
   - 0011-statuses-only-editors-see.md
   - 0016-stateless-mcp-endpoint-with-bearer-tokens.md
-  - ../plans/plan.md
+  - ../../apps/literad/docs/plans/plan.md
 ---
 
 # ADR-0022: Postgres full-text search behind a search index interface

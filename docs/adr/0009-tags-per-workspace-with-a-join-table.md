@@ -7,10 +7,10 @@ supersedes: ~
 superseded-by: ~
 related:
   - 0006-one-generic-records-table.md
-  - 0007-people-directory-in-company.md
+  - ../../apps/literad/docs/adr/0007-people-directory-in-company.md
   - 0008-links-table-and-restricted-references.md
-  - ../plans/plan.md
-  - ../plans/state-tracker.md
+  - ../../apps/literad/docs/plans/plan.md
+  - ../../apps/literad/docs/plans/state-tracker.md
 ---
 
 # ADR-0009: Tags in a per-workspace table, joined to records with composite keys
@@ -65,7 +65,7 @@ No foreign keys, so a renamed or deleted tag would leave stale names on records,
 
 ### One list shared by every workspace
 
-Simpler, but a workspace is the data boundary, and Literad and Nextrad are separate entities (decision 11). Each workspace owns its own list.
+Simpler, but a workspace is the data boundary, and an app's workspaces may belong to separate legal entities, as Literad's do (decision 11). Each workspace owns its own list.
 
 ### A hierarchy now
 

@@ -5,7 +5,7 @@ status: active
 updated: 2026-12-05
 type: Reference
 related:
-  - ../plans/plan.md
+  - ../../apps/literad/docs/plans/plan.md
 ---
 
 # Kelpie Cloud API for Lumen

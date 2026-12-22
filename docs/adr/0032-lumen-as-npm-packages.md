@@ -13,14 +13,14 @@ related:
   - 0033-instance-extensions-as-operations.md
   - 0034-instance-screens-and-record-panels.md
   - ../customisation/index.md
-  - ../plans/plan.md
+  - ../../apps/literad/docs/plans/plan.md
 ---
 
 # ADR-0032: Lumen as npm packages, with the instance passed in
 
 ## Status
 
-Accepted. The owner chose the direction and seven of its terms on 2026-12-22 (decisions 181 to 187 in the plan's §12, listed under "Decided" below). The owner accepted the design and the order of work the same day (decision 188). The work is VEL-766, with one sub-issue for each step below. What is built is in the [state tracker](../plans/state-tracker.md).
+Accepted. The owner chose the direction and seven of its terms on 2026-12-22 (decisions 181 to 187 in the plan's §12, listed under "Decided" below). The owner accepted the design and the order of work the same day (decision 188). The work is VEL-766, with one sub-issue for each step below. What is built is in the [state tracker](../../apps/literad/docs/plans/state-tracker.md).
 
 This ADR supersedes ADR-0020's update path. ADR-0020's instance contract carries over as the package's extension surface, as ADR-0020 foresaw under "Core as npm packages".
 
@@ -110,12 +110,14 @@ Every extension keeps Lumen's rules. REST, MCP and the UI share one service laye
 
 - Semantic versions, starting at 0.x. 1.0 ships when the three extension points are built (decision 187).
 - The instance contract and the extension interfaces are the public API. Changing them in a breaking way is a major version once past 1.0.
-- Every release has a changelog entry. A release with a core migration, a contract change or a fork change has upgrade notes. VEL-591 now covers this.
+- Every release has a changelog entry. A release with a core migration, a contract change or a fork change has upgrade notes. VEL-591 now covers this. The process is in [`docs/releasing.md`](../releasing.md), written on 2026-12-23. Nothing has been published through it yet.
 - The published files are `dist/`, the migrations inside it, the `lumen` bin, the licence and a README. Lumen's internal docs, plan and ADRs are not published.
 
 #### Docs
 
 Starter docs move with the packages: architecture, the customisation guides rewritten for the package, and the extension guides. Literad's plan, state tracker and instance choices move to `apps/literad/`. VEL-590 now covers this.
+
+Built on 2026-12-23. Lumen's docs stay in `docs/`, and are written for any app. Literad's are in `apps/literad/docs/`: the plan, the state tracker, its product and compliance choices, ADR-0001 and ADR-0007. Every other ADR stays with Lumen. The numbers did not change (decision 195).
 
 ### Order of work
 

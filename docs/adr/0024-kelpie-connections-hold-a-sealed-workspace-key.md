@@ -9,7 +9,7 @@ related:
   - 0004-append-only-audit-log-in-the-same-transaction.md
   - 0014-workspace-api-keys-on-the-api-key-plugin.md
   - ../architecture/kelpie-api.md
-  - ../plans/plan.md
+  - ../../apps/literad/docs/plans/plan.md
 ---
 
 # ADR-0024: Kelpie connections hold a sealed workspace key
@@ -96,7 +96,7 @@ Dropped from VEL-556. The owner said Lumen's base system does not need it.
 
 ## References
 
-- [Plan §8, Kelpie integration](../plans/plan.md)
+- [Plan §8, Kelpie integration](../../apps/literad/docs/plans/plan.md)
 - [Kelpie Cloud API for Lumen](../architecture/kelpie-api.md), from VEL-555
 - [ADR-0014](0014-workspace-api-keys-on-the-api-key-plugin.md), which keeps only hashes of Lumen keys
 - [ADR-0004](0004-append-only-audit-log-in-the-same-transaction.md), which sets the audit rule

@@ -1,30 +1,32 @@
 ---
 title: Customise workspaces, tags, entities, record types, tables, routes, tools and outside systems
-description: How to change the seeded workspaces, the starter tags, the contracting entities, the record types and their layouts, the instance's own tables, REST routes and MCP tools, and the outside systems records point at.
+description: How to change the seeded workspaces, the starter tags, the contracting entities, the record types and their layouts, and how to add tables, REST routes, MCP tools and outside systems of your own.
 status: active
-updated: 2026-12-22
+updated: 2026-12-23
 type: Guide
 ---
 
 # Customise workspaces, tags, entities, record types, tables, routes, tools and outside systems
 
-These choices are in `apps/literad/src/server/`, and each change is made there. `instance.ts` gathers them, and the entry files beside it pass them to core.
+These choices are fields of the `instance` object, which your entry files and the `lumen` command pass to Lumen. The [server package's README](../../packages/server/README.md#3-write-the-instance) has a complete small one in `src/server/instance.ts`. As yours grows, split it into files beside that one. This guide calls them `settings.ts`, `recordTypes.ts`, `layouts.ts` and `sections.ts`, as Literad's app does. The names are yours to choose.
+
+Paths start from your app's folder. Commands run there too.
 
 ## Where each value lives
 
-| What | File | Field |
-|---|---|---|
-| The workspaces `make seed` creates | `apps/literad/src/server/settings.ts` | `seedWorkspaces` (slug and name) |
-| The tags `make seed` creates in each seeded workspace | `apps/literad/src/server/settings.ts` | `starterTags` |
-| The contracting entities `make seed` creates | `apps/literad/src/server/settings.ts` | `starterContractingEntities` (key and name) |
-| The keys each old contracting entity value becomes when `make seed` converts records | `apps/literad/src/server/settings.ts` | `legacyContractingEntities` |
-| The record types the server registers, in order | `apps/literad/src/server/recordTypes.ts` | `instanceRecordTypes` |
-| The rail: its sections and groups in order, and the landing section | `apps/literad/src/server/sections.ts` | `instanceSections` (`sections` and `landingSection`) |
-| The instance's own REST routes and MCP tools | `apps/literad/src/server/instance.ts` | `extensions` (a list, or left out) |
-| The outside systems a record may point at | `apps/literad/src/server/instance.ts` | `externalRefProviders` (a list, or left out) |
-| Where the instance's own migrations are | `apps/literad/src/server/instance.ts` | `migrationsFolder` (an absolute path, or left out) |
+| What | Field of `instance` |
+|---|---|
+| The workspaces `lumen seed` creates | `settings.seedWorkspaces` (slug and name) |
+| The tags `lumen seed` creates in each seeded workspace | `settings.starterTags` |
+| The contracting entities `lumen seed` creates | `settings.starterContractingEntities` (key and name) |
+| The keys each old contracting entity value becomes when `lumen seed` converts records | `settings.legacyContractingEntities`. A new app has no old values, so it is `{}` |
+| The record types the server registers, in order | `recordTypes` |
+| The rail: its sections and groups in order, and the landing section | `sections` (`sections` and `landingSection`) |
+| Your own REST routes and MCP tools | `extensions` (a list, or left out) |
+| The outside systems a record may point at | `externalRefProviders` (a list, or left out) |
+| Where your own migrations are | `migrationsFolder` (an absolute path, or left out) |
 
-The files hold plain values. Core checks them all with `checkServerInstance` when the server, the worker or any command starts.
+They are plain values. Core checks them all with `checkServerInstance` when the server, the worker or any command starts.
 
 ## The rules the check applies
 
@@ -39,7 +41,7 @@ The files hold plain values. Core checks them all with `checkServerInstance` whe
 - The Person type is registered.
 - `migrationsFolder` is left out, for an instance with no tables of its own, or is an absolute path to a folder with a readable `meta/_journal.json`. `lumen db-generate-instance` is the one command that accepts a folder that does not exist yet, and it creates the folder and the journal. A folder that holds `.sql` files and no journal is always refused.
 
-The check applies these rules to `instanceSections`:
+The check applies these rules to `sections`:
 
 - A section's slug is a workspace slug of at most 100 characters. It is not `new`, which is reserved. No slug appears twice, whether it names a section or a group.
 - A section's label is a visible name of at most 40 characters.
@@ -55,29 +57,27 @@ A bad value stops the server, the worker and every command before they open the 
 
 ## Change a value
 
-1. Open `apps/literad/src/server/settings.ts`.
-2. Change the values in `instanceSettings`.
-3. Run `make seed` to create any new workspace, starter tag or starter contracting entity. It changes no workspace, tag or contracting entity that already exists. It does rewrite any Vendor or policy Page that still holds one contracting entity value from before ADR-0025: each becomes a list of keys through `legacyContractingEntities`, with a new revision by the operator. It stops, converting nothing, if a record holds a value the map does not name, or the map names a key with no entry.
+1. Change the values in `settings`.
+2. Run `npx --no-install lumen seed` to create any new workspace, starter tag or starter contracting entity. It changes no workspace, tag or contracting entity that already exists. It does rewrite any Vendor or policy Page that still holds one contracting entity value from before ADR-0025: each becomes a list of keys through `legacyContractingEntities`, with a new revision by the operator. It stops, converting nothing, if a record holds a value the map does not name, or the map names a key with no entry.
 
-`make seed` never renames or removes a workspace, a tag or a contracting entity. Rename one in the app, on `/admin` or in the workspace's Settings. A platform admin adds, renames, archives and restores contracting entities on `/admin` (ADR-0025), so a new company needs no change here.
+`lumen seed` never renames or removes a workspace, a tag or a contracting entity. Rename one in the app, on `/admin` or in the workspace's Settings. A platform admin adds, renames, archives and restores contracting entities on `/admin` (ADR-0025), so a new company needs no change here.
 
 ## Change the record types
 
-1. Open `apps/literad/src/server/recordTypes.ts`.
-2. Add or remove a type in `instanceRecordTypes`. Import the core types from `@velvet-tiger/lumen-server`. Put an instance's own type in `apps/literad/src/server/` too.
-3. Keep the Person type. Owners are always Persons, and core refuses to start without it.
+1. Add or remove a type in `recordTypes`. Import the core types from `@velvet-tiger/lumen-server`. Put a type of your own in `src/server/`.
+2. Keep the Person type. Owners are always Persons, and core refuses to start without it.
 
 The registry checks every definition when the server starts (ADR-0006). A new type needs no migration.
 
 ### Write a record type
 
-A type is a `RecordTypeDefinition`. Its `fields` are a Zod object, so import `z` from `zod`, and add `zod` to `dependencies` in `apps/literad/package.json` at the version `packages/server/package.json` names. Import the rest from `@velvet-tiger/lumen-server`:
+A type is a `RecordTypeDefinition`. Its `fields` are a Zod object, so import `z` from `zod`. Install `zod` at the version the server package depends on. Two copies do not work together. Import the rest from `@velvet-tiger/lumen-server`:
 
 | Export | Use it for |
 |---|---|
 | `RecordTypeDefinition` | The type itself |
 | `RecordLinkDefinition` | A link in `links` |
-| `RecordExternalRefDefinition`, `KELPIE_PROVIDER_NAME` | An outside item in `externalRefs`, and Kelpie's provider name. The instance must [list the provider](#point-at-items-in-another-system) |
+| `RecordExternalRefDefinition`, `KELPIE_PROVIDER_NAME` | An outside item in `externalRefs`, and Kelpie's provider name. Your instance must [list the provider](#point-at-items-in-another-system) |
 | `RecordLayout` | The `layout` |
 | `RecordUnderCheck`, `RecordIssue` | What a `checkRecord` rule takes and returns |
 | `visibleText(schema)`, `multilineText(schema)` | A one-line or multiline text field with no hidden characters |
@@ -88,17 +88,17 @@ A type is a `RecordTypeDefinition`. Its `fields` are a Zod object, so import `z`
 | `contractingEntityKeyField(meta)`, `contractingEntityKeysSchema(meta)` | One contracting entity, or a list of them |
 | `fieldSort(key)` | A `defaultSort` on one of the `sortableDateFields` |
 
-`packages/server/src/instance/ownRecordType.test.ts` defines a type that uses every one of these.
+In Lumen's repository, `packages/server/src/instance/ownRecordType.test.ts` defines a type that uses every one of these.
 
 ## Lay out a record type's page and form
 
 A type may declare where each item of its record page and its create and edit form goes ([ADR-0029](../adr/0029-type-declared-layouts-for-the-record-page-and-form.md)). A type with no layout shows every item in one column, in the default order.
 
-1. Open `apps/literad/src/server/layouts.ts`. Add a `RecordLayout` for the type, or change one.
+1. Write a `RecordLayout` for the type, in `layouts.ts`, or change one.
 2. Give it one or more sections. Each section has an optional `heading`, one to three `columns` of item ids, and optional `widths`, one share from 1 to 4 per column.
-3. Place every item the type has exactly once: `status`, `owner`, `tags`, `reviewBy`, `updated`, `body`, `links`, `attachments`, `history`, `classification` when the type has one, `externalRefs` when it declares an external reference, `ownedRecords` for the Person type, and `field:<key>` for each top-level field. You may also place [a panel of the instance's own](web.md#add-a-panel) once, as `panel:<key>`.
+3. Place every item the type has exactly once: `status`, `owner`, `tags`, `reviewBy`, `updated`, `body`, `links`, `attachments`, `history`, `classification` when the type has one, `externalRefs` when it declares an external reference, `ownedRecords` for the Person type, and `field:<key>` for each top-level field. You may also place [a panel of your own](web.md#add-a-panel) once, as `panel:<key>`.
 4. Optionally set `formActions: 'column'` to put the form's "About this change" and its Save and Cancel buttons at the foot of the last column, beside the body. Left out, they sit under the whole layout.
-5. Attach the layout to its type in `apps/literad/src/server/recordTypes.ts`, as `layout`.
+5. Attach the layout to its type in `recordTypes`, as `layout`. For a core type, write `{ ...VENDOR_TYPE, layout: VENDOR_LAYOUT }`.
 
 The registry refuses a layout that leaves out an item, places one twice or names one the type does not have, so the server will not start. When you add a field to a type that has a layout, place the field in the layout too.
 
@@ -122,44 +122,46 @@ The example shows the shape only. Its field keys are not a real type's.
 
 ## Change the rail
 
-1. Open `apps/literad/src/server/sections.ts` and change `instanceSections`. Keep the entries in rail order.
+1. Change `sections`. Keep the entries in rail order.
 2. Restart the server. The web reads the rail from `GET /v1/sections` after sign-in, so it needs no change of its own. A browser tab that was already open keeps the old rail until the page is reloaded.
 
 To group sections, give an entry a `slug`, a `label` and a `sections` list of `records` sections, in place of `icon` and `shows`. The top menu shows the group as one item that opens its first section, and the sidebar lists its sections while one of them is open. The phone drawer shows the group as one item that opens to show its sections. Each section keeps its own slug, so its URL does not change.
 
 Every records section, the one that lists Persons included, shows each workspace's own records (ADR-0031). The section that lists Pages opens on the handbook tree. The search box in the top bar links to the section whose `shows.kind` is `search`, and is hidden when there is none. The search section has no menu link of its own. The settings section sits at the foot of the sidebar. Every other top-level entry is an item of the top menu.
 
-A new icon name needs a core change in three places: `SECTION_ICON_NAMES` in `packages/server/src/instance/sections.ts`, `SECTION_ICON_NAMES` in `packages/web/src/api/sectionsApi.ts`, and its Lucide icon in `packages/web/src/shell/sectionIcons.ts`. The web refuses a rail that names an icon it cannot draw.
+A new icon name needs a change to Lumen itself, in three places: `SECTION_ICON_NAMES` in `packages/server/src/instance/sections.ts`, `SECTION_ICON_NAMES` in `packages/web/src/api/sectionsApi.ts`, and its Lucide icon in `packages/web/src/shell/sectionIcons.ts`. The web refuses a rail that names an icon it cannot draw.
 
-## Add a table of the instance's own
+## Add a table of your own
 
 Instances add record types, not tables. A new type needs no migration, because one `record` table holds every type (ADR-0006). Add a table only when the instance truly needs one that a record type cannot hold.
 
-1. Write the table in `apps/literad/src/server/db/schema.ts` with Drizzle's `pgTable`. Add `drizzle-orm` to `dependencies` in `apps/literad/package.json`, at the version `packages/server/package.json` names. Start its name with your instance's name, such as `acme_contract`. A later core release could add a table with an unprefixed name, and the two would clash.
-2. To reference a core table, import it from `@velvet-tiger/lumen-server/schema`. It exports `workspace`, `record` and `user`. `record` is unique on its id and workspace id together, so a foreign key on both keeps a row in its record's workspace. Never re-export a core table from this file. drizzle-kit generates every table the file exports, so a re-exported core table would be created twice.
-3. If the table holds rows that belong to a workspace, give it a `workspace_id` column that references `workspace`. Read and write it only through [an extension](#add-routes-and-tools-of-the-instances-own), whose helpers keep one workspace's rows from another. Put `workspace_id` in each unique constraint.
-4. Run `make db-generate-instance`. It runs `lumen db-generate-instance`, which reads the schema's path from `lumen.schema` in `apps/literad/package.json` and needs `drizzle-kit` in `devDependencies`. Node must be able to load the schema file, so write it in erasable TypeScript, with `.ts` in its import paths. The command writes a numbered SQL file and a snapshot into `apps/literad/src/server/db/migrations/`. It never touches core's folder, `packages/server/src/db/migrations/`. The first time, it also creates the folder and its journal, if `migrationsFolder` names one that does not exist. For SQL a schema cannot hold, such as a trigger, run `npm run db:generate:instance -- --custom --name add_guard`. It writes an empty migration to fill in. The command takes no other argument.
-5. Read the SQL file. Check it creates or changes only your tables. Instance migrations run as the application role, and nothing stops them changing core. They must never alter or drop a core table, column, constraint or trigger. Core's guards depend on them: the append-only audit log, the revisions that cannot change, and the trigger that keeps a workspace owner.
-6. Run `make migrate`.
-7. Run `make reset`, then `make test`. `make reset` deletes the local database and migrates a new one. On a new database every instance migration runs after every core migration, so each one must still apply against the newest core schema. A migration written against an older core can pass on your upgraded database and fail on a new one. `apps/literad/src/server/db/migrations.test.ts` also applies your folder to a new database.
+The [README](../../packages/server/README.md#add-a-table) has the steps, with a complete small table. These are the rules behind them.
 
-`make migrate` applies core's migrations first, then the instance's, then the job queue's schema. It skips the instance's step when the instance has no `migrationsFolder`. Core runs first so an instance table can reference a core table.
+- **Start the table's name with your app's name**, such as `acme_contract`. A later release of Lumen could add a table with an unprefixed name, and the two would clash.
+- **Reference a core table through `@velvet-tiger/lumen-server/schema`.** It exports `workspace`, `record` and `user`. `record` is unique on its id and workspace id together, so a foreign key on both keeps a row in its record's workspace. Never re-export a core table from your schema file. drizzle-kit generates every table the file exports, so a re-exported core table would be created twice.
+- **Give a table whose rows belong to a workspace a `workspace_id` column** that references `workspace`. Put it in each unique constraint. Read and write the table only through [an extension](#add-routes-and-tools-of-your-own), whose helpers keep one workspace's rows from another.
+- **Write the schema file in erasable TypeScript**, with `.ts` in its import paths. Node loads it directly.
+- **For SQL a schema cannot hold, such as a trigger**, run `npx --no-install lumen db-generate-instance --custom --name add_guard`. It writes an empty migration to fill in.
+- **Read each SQL file before you apply it.** Check it creates or changes only your tables. Your migrations run as the application role, and nothing stops them changing core. They must never alter or drop a core table, column, constraint or trigger. Core's guards depend on them: the append-only audit log, the revisions that cannot change, and the trigger that keeps a workspace owner.
+- **Test your migrations on a new database**, not only on your upgraded one. On a new database each of your migrations runs after every core migration, so each must still apply against the newest core schema. `migrateScratchDatabase` does this [in a test](#test-the-instance).
+
+`lumen migrate` applies core's migrations first, then the instance's, then the job queue's schema. It skips the instance's step when the instance has no `migrationsFolder`. Core runs first so an instance table can reference a core table.
 
 The instance's migrations are recorded in their own table, `drizzle.__drizzle_instance_migrations`. Core's stay in `drizzle.__drizzle_migrations`. Drizzle reads only the newest migration in its table and applies every migration newer than it. If both folders shared one table, an instance migration made after a core one would make that core migration look applied. It would then be skipped without an error.
 
-`make migrate` also refuses a folder that holds a migration older than the newest one the database has applied from it, when that older one was never applied. This happens when a migration from another branch is merged with an older timestamp. The error names the folder and the migrations. Regenerate them so they come after the applied ones, then migrate again. It does not detect a migration that was edited after it was applied.
+`lumen migrate` also refuses a folder that holds a migration older than the newest one the database has applied from it, when that older one was never applied. This happens when a migration from another branch is merged with an older timestamp. The error names the folder and the migrations. Regenerate them so they come after the applied ones, then migrate again. It does not detect a migration that was edited after it was applied.
 
-An instance table that references a core table depends on that table's shape. A core release that changes it may need an instance migration too. Read the release's upgrade notes before you upgrade (the release process is VEL-591).
+An instance table that references a core table depends on that table's shape. A core release that changes it may need an instance migration too. Read "When you update" in [the changelog](../../packages/server/CHANGELOG.md) before you update.
 
-## Add routes and tools of the instance's own
+## Add routes and tools of your own
 
-An **extension** gives the instance its own REST routes and MCP tools. The design is in [ADR-0033](../adr/0033-instance-extensions-as-operations.md). The [server package's README](../../packages/server/README.md#add-a-route-and-a-tool) has a complete small one. Literad's instance has none.
+An **extension** gives the instance its own REST routes and MCP tools. The design is in [ADR-0033](../adr/0033-instance-extensions-as-operations.md). The [server package's README](../../packages/server/README.md#add-a-route-and-a-tool) has a complete small one.
 
 You declare **operations**. Core builds each one's route, and its tool if it asks for one. So a tool always has a route, and both check and answer the same. An operation never sees the request, the MCP message or the database.
 
 1. Write the table, if you need one, as above.
 2. Write the extension with `defineExtension` and `defineOperation` from `@velvet-tiger/lumen-server`.
-3. Add it to `extensions` in `apps/literad/src/server/instance.ts`.
+3. Add it to `extensions` in `src/server/instance.ts`.
 4. Test it through the running app, for two workspaces and for a viewer.
 
 ### What an extension declares
@@ -167,7 +169,7 @@ You declare **operations**. Core builds each one's route, and its tool if it ask
 | Field | Holds |
 |---|---|
 | `namespace` | 2 to 20 lower-case letters and digits, starting with a letter. It is in every route and tool name |
-| `tables` | The instance's own tables it reads or writes. Each needs a NOT NULL `workspaceId` that references `workspace`, and no two columns with one name in the database |
+| `tables` | Your own tables it reads or writes. Each needs a NOT NULL `workspaceId` that references `workspace`, and no two columns with one name in the database |
 | `createServices(core)` | Makes your services. Called once, when the instance is checked, so it runs for commands too. Keep `core` and call it only inside an operation |
 | `operations(services)` | The list of operations |
 
@@ -189,7 +191,7 @@ A `GET` reads its input from the path and the query string. Numbers and booleans
 Core's own refusals need no declaration, and you cannot declare one again:
 
 - `not_found` (404), `forbidden` (403), `invalid_input` (400), `conflict` (409), `provenance_required` (422) and `cancelled` (408).
-- Every code of core's record, link and search services, such as `email_taken` or `link_exists`. Each has the status core's own route gives it. They are in `packages/server/src/routes/refusalStatuses.ts`.
+- Every code of core's record, link and search services, such as `email_taken` or `link_exists`. Each has the status core's own route gives it. In Lumen's repository, they are in `packages/server/src/routes/refusalStatuses.ts`.
 
 Any other code must be in `refusals`. TypeScript refuses one that is not, in the answer and in `constraints`. At run time it is a bug, and answers 500.
 
@@ -287,10 +289,10 @@ There are no operations across workspaces, background jobs, webhooks, file downl
 
 A record can hold an **external reference**: a pointer to an item in another system, with a small snapshot of it. A **provider** is the code that knows one system. The design is in [ADR-0026](../adr/0026-external-references-as-cached-snapshots-behind-providers.md). The [server package's README](../../packages/server/README.md#point-at-items-in-another-system) has a complete small provider.
 
-An instance lists its providers in `externalRefProviders`. Core has one of its own, `KELPIE_PROVIDER`. An instance that lists none points at nothing. Literad's lists Kelpie only.
+An instance lists its providers in `externalRefProviders`. Core has one of its own, `KELPIE_PROVIDER`. An instance that lists none points at nothing.
 
 1. Write the provider with `defineExternalRefProvider`, or import `KELPIE_PROVIDER`. Both come from `@velvet-tiger/lumen-server`.
-2. Add it to `externalRefProviders` in `apps/literad/src/server/instance.ts`.
+2. Add it to `externalRefProviders` in `src/server/instance.ts`.
 3. Name it in the `externalRefs` of each type that may point at it. A type may name only a listed provider and one of its object types.
 4. If the type has a layout, place `externalRefs` in it. When a type stops declaring any reference, take the item out again.
 5. Restart the server. Reload each open browser tab.
@@ -319,7 +321,7 @@ An instance lists its providers in `externalRefProviders`. Core has one of its o
 
 ### What core does with an answer
 
-Core does not trust it. Every answer goes through `packages/server/src/externalRefs/guardedProvider.ts`:
+Core does not trust it. Every answer is checked first:
 
 - Text loses its control and hidden characters, and is cut to what the table holds.
 - A web address must be `http` or `https`. A snapshot with any other is refused whole.
@@ -366,28 +368,20 @@ A workspace that was not disconnected in step 1 also leaves its sealed key and w
 
 The references it made stay on their records, with their last snapshot. They show on the record page, in lists, to agents and in the history. A person can remove one. Nobody can refresh it or add another. Put the provider back, and they work again.
 
-## What is not yet configurable
-
-Nothing is listed here at present. The Person messages no longer name a workspace (ADR-0031).
-
 ## Check the change
 
-Run these from the repository root. Each must exit with 0:
+Check the types, then run your tests:
 
 ```bash
-make typecheck
-make lint
-make test
+npx --no-install tsc --project tsconfig.json
 ```
 
-`make test` starts Postgres, so Docker must be running.
+Then start the server. It checks the whole instance first, and names what is wrong.
 
 ### Test the instance
 
-Tests in `apps/literad/src/` import core only through the public entries.
+A test in your app imports Lumen only through its public entries. Use any test runner.
 
 - `checkServerInstance(instance)` from `@velvet-tiger/lumen-server` runs the start-up check. Its answer holds the registered types: `checkServerInstance(instance).recordTypes.find('vendor')`.
 - `parseBrand(brand)` from `@velvet-tiger/lumen-web` runs the check the page makes when it loads.
-- `migrateScratchDatabase(instance)` from `@velvet-tiger/lumen-server/testing` applies core's migrations and then the instance's to a new database, and removes it. It answers with the migrations `declared` and `applied`.
-
-The tests under `apps/literad/src/server/` run in the `instance` Vitest project, against your files. Core tests run against the neutral fixture in `packages/server/src/testing/fixtureInstance/`, so they pass whatever your instance holds.
+- `migrateScratchDatabase(instance)` from `@velvet-tiger/lumen-server/testing` needs `TEST_DATABASE_URL`. It applies core's migrations and then the instance's to a new database, and removes it. It answers with the migrations `declared` and `applied`.

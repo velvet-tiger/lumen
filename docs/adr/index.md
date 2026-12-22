@@ -2,23 +2,25 @@
 title: Architectural decision records
 description: The log of decisions that shape Lumen's architecture.
 status: active
-updated: 2026-12-22
+updated: 2026-12-23
 type: Index
 ---
 
 # Architectural decision records
 
-Write an ADR for a decision that shapes the architecture and would be costly to reverse. Copy [`template.md`](template.md), number it next in sequence, and add it below. Also record the decision in the plan's §12.
+Write an ADR for a decision that shapes the architecture and would be costly to reverse. Copy [`template.md`](template.md), number it next in sequence, and add it below. Also record the decision in the "Decided" table of [the plan's §12](../../apps/literad/docs/plans/plan.md).
+
+A decision about one app goes in that app's docs. ADR-0001 and ADR-0007 are Literad's, and are now in [Literad's docs](../../apps/literad/docs/adr/index.md). They keep their numbers, and no number is used twice.
 
 | ADR | Title | Status | Date |
 |---|---|---|---|
-| [0001](0001-new-application-not-built-on-kelpie.md) | Lumen is a new application, not built on Kelpie | Accepted | 2026-11-28 |
+| [0001](../../apps/literad/docs/adr/0001-new-application-not-built-on-kelpie.md) | Lumen is a new application, not built on Kelpie (in Literad's docs) | Accepted | 2026-11-28 |
 | [0002](0002-better-auth-provisional.md) | Better Auth as the auth library (provisional) | Proposed | 2026-11-28 |
 | [0003](0003-workspaces-on-better-auth-organization-plugin.md) | Workspaces on Better Auth's organization plugin, behind Lumen's routes | Accepted | 2026-11-28 |
 | [0004](0004-append-only-audit-log-in-the-same-transaction.md) | An append-only audit log, written in the same transaction as each change | Accepted | 2026-11-28 |
 | [0005](0005-platform-admin-writes-outside-the-plugin-permission-model.md) | Platform admin administration, with direct writes outside the plugin's permission model | Accepted | 2026-11-28 |
 | [0006](0006-one-generic-records-table.md) | One generic records table, with typed fields checked in code | Accepted | 2026-11-29 |
-| [0007](0007-people-directory-in-company.md) | The people directory lives in Company, with names visible to every member (superseded by 0031) | Superseded | 2026-11-29 |
+| [0007](../../apps/literad/docs/adr/0007-people-directory-in-company.md) | The people directory lives in Company, with names visible to every member (superseded by 0031, in Literad's docs) | Superseded | 2026-11-29 |
 | [0008](0008-links-table-and-restricted-references.md) | A links table with foreign keys, and restricted references across workspaces | Accepted | 2026-11-29 |
 | [0009](0009-tags-per-workspace-with-a-join-table.md) | Tags in a per-workspace table, joined to records with composite keys | Accepted | 2026-11-29 |
 | [0010](0010-type-declared-list-sorts-and-columns.md) | Record types declare their list sorts and columns | Accepted | 2026-11-30 |
@@ -49,9 +51,6 @@ Write an ADR for a decision that shapes the architecture and would be costly to 
 
 ## Expected next
 
-These open decisions shape the architecture, so each should become an ADR when made. D5 (which agent writes need approval, VEL-565) is a product rule, recorded in the plan only.
-
 | Decision | Issue |
 |---|---|
-| D2: auth library | VEL-513 |
-| D4: hosting region | VEL-511 |
+| D2: auth library. ADR-0002 is provisional until it is made | VEL-513 |

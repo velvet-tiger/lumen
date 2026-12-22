@@ -8,7 +8,7 @@ superseded-by: ~
 related:
   - 0002-better-auth-provisional.md
   - 0003-workspaces-on-better-auth-organization-plugin.md
-  - ../plans/plan.md
+  - ../../apps/literad/docs/plans/plan.md
 ---
 
 # ADR-0004: An append-only audit log, written in the same transaction as each change
@@ -102,6 +102,6 @@ Rejected. Most plugin routes run no transaction, so the hooks run after the writ
 
 ## References
 
-- Plan §5.6 and §12: [plan.md](../plans/plan.md)
+- Plan §5.6 and §12: [plan.md](../../apps/literad/docs/plans/plan.md)
 - ADR-0003: [Workspaces on Better Auth's organization plugin](0003-workspaces-on-better-auth-organization-plugin.md)
 - VEL-519: https://linear.app/velvet-tiger/issue/VEL-519

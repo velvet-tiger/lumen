@@ -1,67 +1,94 @@
 ---
 title: Architecture overview
-description: The target architecture for Lumen. A proposal, not a description of running code.
-status: proposed
-updated: 2026-11-28
+description: How Lumen is built. Its packages, its two services and the rules their shape enforces.
+status: active
+updated: 2026-12-23
 type: Architecture
 related:
-  - ../plans/plan.md
-  - ../adr/0001-new-application-not-built-on-kelpie.md
+  - ../adr/0032-lumen-as-npm-packages.md
+  - ../adr/0006-one-generic-records-table.md
 ---
 
 # Architecture overview
 
-**Status: proposed.** Only the scaffold is built (VEL-515): the service, the worker, the database connection and `/healthz`. The rest of this page describes the target. Update it as the code lands, and mark anything still unbuilt.
+## Packages and apps
+
+| Part | Holds |
+|---|---|
+| `packages/server/` (`@velvet-tiger/lumen-server`) | The REST API, the MCP endpoint, the job worker, the migrations and the `lumen` command |
+| `packages/web/` (`@velvet-tiger/lumen-web`) | The React UI, as a library |
+| `packages/better-auth-oauth-provider/` | Lumen's fork of Better Auth's OAuth provider (ADR-0019, ADR-0032) |
+| An app, such as `apps/literad/` | An instance, and thin entry files that pass it to the packages |
+
+An app imports the packages by name. The packages never import an app, and the server and the UI never import each other. Together, the packages are called **core**.
 
 ## Shape
 
-One service and one background worker, sharing a PostgreSQL database.
+An app runs one web service and one background worker. They share a PostgreSQL database.
 
 ```
-                 People (browser)        Agents (MCP clients, scripts)
-                        │                          │
-                        ▼                          ▼
-   ┌──────────────────────────────────────────────────────────────┐
-   │ Lumen service                                                │
-   │                                                              │
-   │   UI (static)      REST /v1             MCP /mcp             │
-   │        └────────────────┬────────────────────┘               │
-   │                         ▼                                    │
-   │   Auth: sessions, API keys, OAuth tokens  (Better Auth?)     │
-   │                         ▼                                    │
-   │   Service layer: records, links, revisions, search,          │
-   │   guardrails. Knows nothing about HTTP                       │
-   │                         ▼                                    │
-   │   Data access: every query scoped to the caller's workspaces │
-   └─────────────────────────┬────────────────────────────────────┘
+            People (browser)        Agents (MCP clients, scripts)
+                   │                          │
+                   ▼                          ▼
+┌──────────────────────────────────────────────────────────────────┐
+│ Web service                                                      │
+│                                                                  │
+│   UI (static)         REST /v1               MCP /mcp            │
+│        └───────────────────┬─────────────────────┘               │
+│                            ▼                                     │
+│   Auth: sessions, API keys, OAuth tokens (Better Auth)           │
+│                            ▼                                     │
+│   Services: records, links, tags, handbook, revisions, search,   │
+│   attachments, coverage. They know nothing about HTTP            │
+│                            ▼                                     │
+│   Data access: every query scoped to the caller's workspaces     │
+└────────────────────────────┬─────────────────────────────────────┘
                              ▼
-                      PostgreSQL  ◄────  Worker (pg-boss jobs)
-                                          Kelpie sync, reminders,
-                                          text extraction
-   Outside: Google (sign-in), Kelpie Cloud, object storage, email
+                        PostgreSQL  ◄────  Worker (pg-boss jobs)
+
+Outside: Google (sign-in), an S3-compatible object store,
+and the systems an instance's providers read, such as Kelpie Cloud
 ```
 
 ## Rules the shape enforces
 
-- **One service layer.** The UI, REST and MCP are thin adapters over it. Behaviour lives in the service layer, so all three surfaces behave the same.
+- **One service layer.** The UI, REST and MCP are thin adapters over it. Behaviour lives in the service layer, so all three behave the same.
 - **Workspace scoping in one place.** The data-access layer adds the workspace filter. Routes and tools never build their own.
-- **The type registry drives everything type-specific.** Validation, the OpenAPI document and MCP tool descriptions come from it. Adding a type should need no new routes or tools.
-- **Writes are traceable.** Every write records a revision and an audit-log entry in the same transaction.
-- **Effects at the edges.** Calls to Kelpie, email and storage go through small adapters passed in as dependencies, so the service layer can be tested without them.
+- **The type registry drives everything type-specific.** Validation, the forms, the record pages and the MCP tool descriptions come from it. A new type needs no new route, tool or migration (ADR-0006).
+- **Writes are traceable.** Every record write makes a revision and an audit entry in the same transaction (ADR-0004, ADR-0013).
+- **Effects at the edges.** Calls to outside systems and storage go through small adapters passed in as dependencies, so the services can be tested without them.
+- **Core checks the instance.** The web service, the worker and every command check it before they open the database. A bad value stops them and is named.
 
-## Stack (proposed)
+## What an instance can add
 
-| Layer | Proposal | Decided? |
+| Part | How | Decision |
 |---|---|---|
-| Language | TypeScript on Node | Proposed. Built in VEL-515 |
-| Server | Hono | Proposed. Built in VEL-515 |
-| Database | PostgreSQL with Drizzle | Proposed. Built in VEL-515 |
-| Record storage | One generic records table with typed JSON fields | Decided: decision 21, ADR-0006 |
-| Jobs | pg-boss | Proposed. Built in VEL-515 |
-| Auth | Better Auth | Open: D2, VEL-513 |
-| UI | React, Vite, React Router, Tailwind, shadcn/ui | Proposed. Built in VEL-515, with shadcn/ui added in VEL-523 |
-| MCP | Official TypeScript MCP SDK, Streamable HTTP | Proposed |
-| Tests | Vitest against real Postgres in Docker | Proposed. Built in VEL-515 |
-| Hosting and region | Render Singapore, Fly.io Sydney, or another Australian host | Open: D4, VEL-511 |
+| Workspaces, tags, contracting entities, record types, layouts, the menu | Plain values in the instance | ADR-0029, ADR-0032 |
+| Tables | Its own migrations, which run after core's | ADR-0032 |
+| REST routes and MCP tools | Operations in an extension | ADR-0033 |
+| Outside systems records point at | External reference providers | ADR-0026 |
+| Pages and parts of a record's page | Screens and panels | ADR-0034, proposed |
 
-The plan's §7 and §10 give the reasons.
+The guides are in [`../customisation/`](../customisation/index.md).
+
+## Stack
+
+| Layer | Choice |
+|---|---|
+| Language | TypeScript on Node 24 or later. Node runs the `.ts` files directly in this repository |
+| Server | Hono |
+| Database | PostgreSQL 18, with Drizzle |
+| Record storage | One generic records table with typed JSON fields (ADR-0006) |
+| Jobs | pg-boss, in a separate worker process |
+| Auth | Better Auth, with Google sign-in only. Provisional: ADR-0002, VEL-513 |
+| UI | React, Vite, React Router, Tailwind, shadcn/ui |
+| MCP | The official TypeScript SDK, over stateless Streamable HTTP (ADR-0016) |
+| Search | Postgres full-text search (ADR-0022) |
+| Object storage | Any S3-compatible store (ADR-0023) |
+| Tests | Vitest, against real Postgres in Docker |
+
+Where an app is hosted is its own choice.
+
+## Not built yet
+
+[The state tracker](../../apps/literad/docs/plans/state-tracker.md) lists what is built and what is next. One gap stops a real deployment behind a proxy: an app cannot yet tell Lumen which proxy header holds a client's IP address (VEL-511).

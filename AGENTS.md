@@ -1,15 +1,16 @@
 # Lumen: agent instructions
 
-Lumen is the internal **context layer** for Literad and Nextrad. It holds what the company knows about itself: the handbook, the vendors it buys from, the projects it runs, the systems it builds, and its people. People use it in a web UI. Agents read and maintain it over MCP and a REST API.
+Lumen is a **context layer** for an organisation. It holds what the organisation knows about itself: its handbook, vendors, contracts, projects, systems and people. People use it in a web UI. Agents read and maintain it over MCP and a REST API. It is a general product, made as npm packages (ADR-0032).
 
-Lumen is an internal tool. It is not part of the Literad product, and Literad's operators never see it.
+This repository also holds the first app built on it, Literad's, in `apps/literad/`. Literad and Nextrad use it internally. It is not part of the Literad product, and Literad's operators never see it.
 
 ## Start here
 
-- What is built, and what to work on next: [`docs/plans/state-tracker.md`](docs/plans/state-tracker.md). Read it first.
-- The full plan, with every decision so far: [`docs/plans/plan.md`](docs/plans/plan.md). Only items in its §12 "Decided" table are decided. Everything else is a proposal.
+- What is built, and what to work on next: [`apps/literad/docs/plans/state-tracker.md`](apps/literad/docs/plans/state-tracker.md). Read it first.
+- The full plan, with every decision so far: [`apps/literad/docs/plans/plan.md`](apps/literad/docs/plans/plan.md). Only items in its §12 "Decided" table are decided. Everything else is a proposal.
 - Decisions with lasting architectural weight: [`docs/adr/`](docs/adr/index.md).
-- How an instance changes its brand, types and settings: [`docs/customisation/`](docs/customisation/index.md).
+- How an app changes its brand, types and settings: [`docs/customisation/`](docs/customisation/index.md). What is particular to Literad's app: [`apps/literad/docs/customising.md`](apps/literad/docs/customising.md).
+- Lumen's docs are in [`docs/`](docs/index.md) and name no app except as an example. Literad's are in [`apps/literad/docs/`](apps/literad/docs/index.md).
 
 ## How the code fits together
 
@@ -39,7 +40,7 @@ Lumen is an internal tool. It is not part of the Literad product, and Literad's 
 
 | Term | Meaning |
 |---|---|
-| **Workspace** | The data boundary. Every record belongs to exactly one. Three to start: **Company**, **Nextrad**, **Literad** |
+| **Workspace** | The data boundary. Every record belongs to exactly one. Literad's app starts with **Company**, **Nextrad** and **Literad** |
 | **Platform account** | A login, shared across workspaces. Signs in with Google Workspace. Not the same as a Person |
 | **Platform admin** | Creates workspaces and invites accounts |
 | **Workspace role** | Owner, editor or viewer, per workspace |
@@ -58,7 +59,7 @@ Lumen is an internal tool. It is not part of the Literad product, and Literad's 
 | **External reference** | A pointer from a Lumen record to an item in an outside system, with a cached snapshot: display name, summary, link, and status (such as a pipeline stage). Adding or removing one makes a revision; a refresh does not. An item the outside system no longer has is marked gone |
 | **Provider** | The code that knows one outside system for external references: its object types, how to fetch a snapshot, and how to read a pasted id or address. Kelpie's is in core, and an instance may add its own. Literad lists Kelpie only |
 | **Kelpie reference** | An external reference whose provider is Kelpie. It points at a Kelpie company, deal, opportunity or partnership |
-| **Contracting entity** | Literad or Nextrad. They are separate legal entities. There is no parent entity. A managed list a platform admin keeps (ADR-0025) |
+| **Contracting entity** | A legal entity that signs a contract or is bound by a policy. A managed list a platform admin keeps (ADR-0025). In Literad's app they are Literad and Nextrad, which are separate, with no parent entity |
 | **Surface** | Where a change came from: UI, API, MCP, or CLI for `make` commands. A CLI change has the actor **operator**, with no account |
 | **Connection** | One approval of an MCP client by a person on the consent page: the ticked workspaces and read or write access. Shown as a **connected app**. Its tokens act as an **OAuth grant**, for that person only. Each approval is its own connection |
 
@@ -123,7 +124,7 @@ The migrate, seed, account and `db-generate-instance` targets wrap the server pa
 - Run Compose through `make`. The Makefile names the project after the repository's folder, so each checkout and worktree keeps its own data. `docker compose` alone refuses to run.
 - Each package exports its TypeScript source under the `lumen-source` condition and `dist/` by default. Everything here asks for the source: `node --conditions=lumen-source`, Vite, Vitest, `tsc` and the `lumen` command. So nothing here needs a build, and a stale `dist/` changes nothing. `npm run build --workspace packages/server` writes one, through `build-package.ts`.
 - Tailwind's own `@import` ignores that condition, so `apps/literad/src/web/main.tsx` imports `@velvet-tiger/lumen-web/styles.css` from the script and not from a stylesheet (ADR-0032).
-- No package is published yet. They are for testing only, until Lumen can be told which proxy header holds a client's IP address (VEL-511).
+- No package is published yet. The process is [`docs/releasing.md`](docs/releasing.md). Only the owner runs `npm publish`, never an agent. They are for testing only, until Lumen can be told which proxy header holds a client's IP address (VEL-511).
 - The API and the worker refuse to start without a valid `SECRET_ENCRYPTION_KEY` (32 random bytes, base64) when the instance lists Kelpie, as Literad does. Without Kelpie it may be left out, and is still checked when set. The API also refuses to start with `BOOTSTRAP_ADMIN_EMAIL` outside `AUTH_ALLOWED_DOMAINS`.
 - The API also refuses to start when `BETTER_AUTH_SECRETS`, `BETTER_AUTH_TRUSTED_ORIGINS`, `BETTER_AUTH_TELEMETRY` or `BETTER_AUTH_TELEMETRY_ENDPOINT` is set. Better Auth reads these itself, and they would override Lumen's settings.
 
@@ -136,6 +137,7 @@ lumen/
 ├── Makefile           # The commands above. Passes the app's own to apps/literad/Makefile
 ├── package.json       # The npm workspaces, and the scripts `make` runs
 ├── build-package.ts   # Builds one package into its `dist/`. Each package's `build` script runs it
+├── release-version.test.ts # Fails when a release misses a file that holds the version (docs/releasing.md)
 ├── verify-packages.ts # `make verify-packages`. verify-packages-app.ts reads the app it installs into from the packages' READMEs, verify-packages-page.ts runs the built page in jsdom, and verify-packages-registry.ts stands in for npm until the fork is published
 ├── vitest.config.ts   # One config for every test, as three projects: `server`, `instance` and `web`
 ├── packages/
@@ -178,13 +180,15 @@ lumen/
 │       ├── docker-compose.yml # Local Postgres and SeaweedFS. Run it through `make`
 │       ├── .env.example   # `make setup` copies it to `.env`
 │       ├── vite.config.ts # Builds the UI into `dist/web`
+│       ├── README.md      # How to run it, set up sign-in and workspaces, and take access away
+│       ├── docs/          # Literad's own docs: the plan, the state tracker, its ADRs, its product and compliance choices
 │       └── src/           # `server/` holds the entry files, settings, record types, layouts and sections. `web/` holds the brand and index.html
-└── docs/
+└── docs/                  # Lumen's docs
     ├── context/       # What Lumen is, and its domain terms
     ├── architecture/  # How it is built
     ├── adr/           # Architectural decision records
-    ├── plans/         # The plan and the state tracker
-    └── customisation/ # How an instance changes its choices without editing core code
+    ├── releasing.md   # How to publish the packages
+    └── customisation/ # How an app changes its choices without editing core code
 ```
 
 Ask before adding a new top-level directory.
@@ -194,12 +198,14 @@ Ask before adding a new top-level directory.
 - Linear workspace **velvet-tiger**, team **Velvet-tiger** (key `VEL`), project **Lumen** (`P-VEL-8`), milestones L0 to L4.
 - Name the Linear issue in every commit message and pull request title, for example `VEL-515: Scaffold the app`.
 - Issues moved from the Literad workspace (team `LIT`) in December 2026. Each old `LIT-n` is now `VEL-(n+506)`. Older text in the SQL migrations and the patches still uses `LIT-n`; read it with that mapping.
-- Issues cite the plan as `docs/lumen/plan.md`. That is the plan's old path. It means [`docs/plans/plan.md`](docs/plans/plan.md) here. Section numbers are unchanged.
+- Issues cite the plan as `docs/lumen/plan.md`. That is an old path, and so is `docs/plans/plan.md`. Both mean [`apps/literad/docs/plans/plan.md`](apps/literad/docs/plans/plan.md). Section numbers are unchanged.
 
 ## Keeping the docs true
 
-- When work lands, update [`docs/plans/state-tracker.md`](docs/plans/state-tracker.md) in the same change. Tick an item only when the code exists and is tested.
-- When a decision is made, move it to the plan's §12 "Decided" table. If it shapes the architecture, also write an ADR from [`docs/adr/template.md`](docs/adr/template.md).
+- When work lands, update [`apps/literad/docs/plans/state-tracker.md`](apps/literad/docs/plans/state-tracker.md) in the same change. Tick an item only when the code exists and is tested.
+- When a decision is made, move it to the plan's §12 "Decided" table. If it shapes the architecture, also write an ADR from [`docs/adr/template.md`](docs/adr/template.md). A decision about Literad's app alone goes in `apps/literad/docs/adr/`. Both folders share one series of numbers.
+- Never put a Literad-only fact in `docs/` or in a package. A guide in `docs/customisation/` is written for any app, with paths from the app's own folder.
+- When a change needs something from an app's developer, add it to "When you update" under "Unreleased" in `packages/server/CHANGELOG.md` in the same change. `docs/releasing.md` lists what counts: a core migration, a new refusal code, a field added to a core type, and more. That file is published, so it names no app and no Linear issue.
 - Keep this file current as the stack, commands and layout settle.
 - Everything from Automatic's "rules start" HTML comment down is generated by Automatic and rewritten on each sync. Edit only above it. Don't quote that comment literally in this file: Automatic matches the quoted text as the real marker and drops everything after it.
 - Automatic's managed `.gitignore` block lists `AGENTS.md` and `CLAUDE.md` by mistake. Two lines below the block re-include them. Remove those lines once Automatic is fixed.

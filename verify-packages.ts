@@ -83,7 +83,7 @@ const STOP_TIMEOUT_MS = 15_000
 const CORE_CLASSES = ['bg-surface-sunken', 'text-ink-faint', 'bg-success-soft'] as const
 
 /** What a package may hold at its top level. */
-const PACKED_ROOTS = new Set(['bin', 'dist', 'LICENSE', 'README.md', 'package.json'])
+const PACKED_ROOTS = new Set(['bin', 'dist', 'CHANGELOG.md', 'LICENSE', 'README.md', 'package.json'])
 const FORK_ROOTS = new Set(['dist', 'LICENSE.md', 'README.md', 'package.json'])
 
 const NOT_FOR_RELEASE = [/\.test\./u, /fixture/iu, /(^|\/)design\//u, /_snapshot\.json$/u, /(^|\/)\.env/u, /\.map$/u, /(?<!\.d)\.tsx?$/u]

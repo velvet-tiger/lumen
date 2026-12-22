@@ -9,8 +9,8 @@ related:
   - 0006-one-generic-records-table.md
   - 0010-type-declared-list-sorts-and-columns.md
   - 0020-lumen-as-a-starter-with-an-instance-folder.md
-  - ../plans/plan.md
-  - ../plans/state-tracker.md
+  - ../../apps/literad/docs/plans/plan.md
+  - ../../apps/literad/docs/plans/state-tracker.md
 ---
 
 # ADR-0029: Record types declare the layout of their page and form

@@ -8,7 +8,7 @@ superseded-by: ~
 related:
   - 0006-one-generic-records-table.md
   - 0009-tags-per-workspace-with-a-join-table.md
-  - ../plans/plan.md
+  - ../../apps/literad/docs/plans/plan.md
 ---
 
 # ADR-0012: Handbook tree in its own table

@@ -8,7 +8,7 @@ superseded-by: ~
 related:
   - 0006-one-generic-records-table.md
   - 0008-links-table-and-restricted-references.md
-  - ../plans/plan.md
+  - ../../apps/literad/docs/plans/plan.md
 ---
 
 # ADR-0011: Statuses only editors see

@@ -7,7 +7,7 @@ supersedes: ~
 superseded-by: ~
 related:
   - 0004-append-only-audit-log-in-the-same-transaction.md
-  - ../plans/plan.md
+  - ../../apps/literad/docs/plans/plan.md
 ---
 
 # ADR-0006: One generic records table, with typed fields checked in code

@@ -11,7 +11,7 @@ related:
   - 0021-removing-one-revisions-content.md
   - 0024-kelpie-connections-hold-a-sealed-workspace-key.md
   - ../architecture/kelpie-api.md
-  - ../plans/plan.md
+  - ../../apps/literad/docs/plans/plan.md
 ---
 
 # ADR-0026: External references as cached snapshots behind providers

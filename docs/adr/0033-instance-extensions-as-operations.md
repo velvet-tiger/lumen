@@ -124,5 +124,5 @@ Not chosen. The registry is typed and closed, so each event's details are known 
 ## References
 
 - [ADR-0032](0032-lumen-as-npm-packages.md), "The three extension points"
-- [The guide](../customisation/server.md#add-routes-and-tools-of-the-instances-own)
+- [The guide](../customisation/server.md#add-routes-and-tools-of-your-own)
 - `packages/server/src/extensions/`, `packages/server/src/db/extensionData.ts`
