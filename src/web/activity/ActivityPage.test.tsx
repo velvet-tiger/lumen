@@ -1,7 +1,6 @@
-import { screen, waitFor, within } from '@testing-library/react'
+import { fireEvent, screen, waitFor, within } from '@testing-library/react'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 
-import { refusalMessage } from '../api/refusalMessages.ts'
 import type { ServedSection, ServedSections } from '../api/sectionsApi.ts'
 import type { Session } from '../session/session.ts'
 import { refusal, stubApi } from '../testing/fakeApi.ts'
@@ -137,7 +136,7 @@ describe('the activity feed screen', () => {
     stubFeed(() => Response.json(feedJson([acmeChange], { hiddenCount: 2 })))
     renderFeed()
 
-    expect(await screen.findByText('2 changes are hidden because they were made while their records were drafts.')).toBeInTheDocument()
+    expect(await screen.findByText('2 changes are hidden because they were made while their records were drafts. The count covers whole days in UTC.')).toBeInTheDocument()
   })
 
   it('shows an empty window as empty', async () => {
@@ -151,7 +150,9 @@ describe('the activity feed screen', () => {
     stubFeed(() => refusal(400, 'invalid_window'))
     renderFeed()
 
-    expect(await screen.findByText(refusalMessage('invalid_window'))).toBeInTheDocument()
+    expect(
+      await screen.findByText('Check the dates. From must be before To, and the two can be at most a year apart. With no To, the feed ends now.'),
+    ).toBeInTheDocument()
   })
 
   it('asks for the feed again with the type filter when the type changes', async () => {
@@ -162,6 +163,62 @@ describe('the activity feed screen', () => {
     await user.selectOptions(typeFilter(), 'vendor')
 
     await waitFor(() => expect(api.sent('GET', FEED).at(-1)?.query).toContain('type=vendor'))
+  })
+
+  it('sends each filter, and Clear filters removes them all', async () => {
+    const api = stubFeed(() => Response.json(feedJson([])))
+    const { user } = renderFeed()
+    await screen.findByText('No changes in this window.')
+    const sent = () => Object.fromEntries(new URLSearchParams(api.sent('GET', FEED).at(-1)?.query))
+    const from = new Date(2026, 11, 1).toISOString()
+    const to = new Date(2026, 11, 6).toISOString()
+
+    await user.selectOptions(screen.getByLabelText('Surface'), 'mcp')
+    await waitFor(() => expect(sent()).toEqual({ surface: 'mcp' }))
+
+    await user.selectOptions(screen.getByLabelText('Who'), 'Agents only')
+    await waitFor(() => expect(sent()).toEqual({ surface: 'mcp', agents: 'true' }))
+
+    await user.selectOptions(screen.getByLabelText('Who'), await screen.findByRole('option', { name: 'Ada Member' }))
+    await waitFor(() => expect(sent()).toEqual({ surface: 'mcp', actor: 'u-2' }))
+
+    fireEvent.change(screen.getByLabelText('From'), { target: { value: '2026-12-01' } })
+    await waitFor(() => expect(sent()).toEqual({ surface: 'mcp', actor: 'u-2', from }))
+
+    // The whole of the To day is in the window.
+    fireEvent.change(screen.getByLabelText('To'), { target: { value: '2026-12-05' } })
+    await waitFor(() => expect(sent()).toEqual({ surface: 'mcp', actor: 'u-2', from, to }))
+
+    await user.click(screen.getByRole('button', { name: 'Clear filters' }))
+    await waitFor(() => expect(sent()).toEqual({}))
+    expect(screen.getByLabelText('From')).toHaveValue('')
+    expect(screen.queryByRole('button', { name: 'Clear filters' })).toBeNull()
+  })
+
+  it.each(['20266-12-01', '0002-12-01'])('asks for nothing while a date holds an unfinished year (%s), and recovers', async (value) => {
+    const api = stubFeed(() => Response.json(feedJson([acmeChange])))
+    renderFeed()
+    await screen.findByRole('link', { name: 'Acme cloud' })
+    const before = api.sent('GET', FEED).length
+
+    fireEvent.change(screen.getByLabelText('From'), { target: { value } })
+
+    expect(await screen.findByText('Check From. Enter a date with a year from 2000 to 2999.')).toBeInTheDocument()
+    expect(screen.queryByRole('link', { name: 'Acme cloud' })).toBeNull()
+    expect(api.sent('GET', FEED)).toHaveLength(before)
+
+    fireEvent.change(screen.getByLabelText('From'), { target: { value: '2026-12-01' } })
+
+    expect(await screen.findByRole('link', { name: 'Acme cloud' })).toBeInTheDocument()
+    expect(screen.queryByText(/^Check From/u)).toBeNull()
+  })
+
+  it('shows no line about hidden changes when the server gives no count', async () => {
+    stubFeed(() => Response.json({ ...feedJson([acmeChange]), hiddenCount: null }))
+    renderFeed()
+
+    await screen.findByRole('link', { name: 'Acme cloud' })
+    expect(screen.queryByText(/hidden/u)).toBeNull()
   })
 
   it('loads older changes with the cursor the last page gave, in the same window', async () => {

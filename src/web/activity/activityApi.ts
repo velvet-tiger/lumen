@@ -50,7 +50,8 @@ const feedSchema = z
   .object({
     changes: z.array(changeSchema).readonly(),
     nextCursor: z.string().min(1).nullable(),
-    hiddenCount: z.number().int().min(0),
+    // Null when a surface, person or agents filter is set: the server gives no count then.
+    hiddenCount: z.number().int().min(0).nullable(),
     window: z.object({ from: z.iso.datetime(), to: z.iso.datetime() }).strict(),
   })
   .strict()

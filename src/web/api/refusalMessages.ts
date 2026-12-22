@@ -2,7 +2,7 @@
  * What to tell a person when the API refuses a change. Each key is an
  * `error` code a Lumen route answers with: the refusals in
  * `src/server/routes/workspaces.ts`, `src/server/routes/admin.ts`,
- * `src/server/routes/contractingEntities.ts` and the shared request checks.
+ * `src/server/routes/contractingEntities.ts`, `src/server/routes/activity.ts` and the shared request checks.
  *
  * An unknown code still gets a message, with the code, so nothing is hidden.
  */
@@ -43,6 +43,8 @@ const MESSAGE_TABLE: Readonly<Record<string, string>> = {
   invalid_address: 'Check the address. Lumen sends the key only to Kelpie Cloud over https, or to a local address on this computer.',
   invalid_key: 'Check the key. A Kelpie workspace key starts with kp_.',
   not_connected: 'No Kelpie key is saved yet. Connect the workspace first.',
+  // The activity feed's dates (VEL-551).
+  invalid_window: 'Check the dates. From must be before To, and the two can be at most a year apart. With no To, the feed ends now.',
   // Any guarded route can answer this (VEL-549), for a read as well as a change.
   rate_limited: 'Too many requests. Wait a minute and try again.',
 }

@@ -15,12 +15,15 @@ import type { Rail } from '../shell/sections.ts'
 import { fetchActivity } from './activityApi.ts'
 import type { ActivityChange, ActivityFeed, ActivityQuery } from './activityApi.ts'
 import {
+  FILTER_DAY_MAX,
+  FILTER_DAY_MIN,
   NO_FILTERS,
   SURFACE_OPTIONS,
   WHO_AGENTS,
   WHO_EVERYONE,
   actionLabel,
   activityQueryFor,
+  dateProblem,
   hasActiveFilters,
   hiddenChangesLabel,
   isAgentChange,
@@ -45,7 +48,8 @@ type FeedState =
   | {
       readonly kind: 'loaded'
       readonly span: FeedSpan
-      readonly hiddenCount: number
+      /** Null when the filters leave no count to give. */
+      readonly hiddenCount: number | null
       readonly changes: readonly ActivityChange[]
       readonly nextCursor: string | null
       readonly loadingMore: boolean
@@ -138,10 +142,16 @@ export function ActivityPage({ workspace }: { readonly workspace: Workspace }) {
   // The "Load older changes" request in flight, if any. A filter change aborts it,
   // so an older page of the previous filters never joins the new feed.
   const olderRequest = useRef<AbortController | null>(null)
+  // A date still being typed can be one no request can carry, so nothing is asked for until it is fixed.
+  const problem = dateProblem(filters)
   const members = useApiRead((signal) => fetchMembers(workspace.slug, signal), workspace.slug)
   const recordTypes = useApiRead((signal) => fetchRecordTypeNames(signal), 'record-types')
 
   useEffect(() => {
+    if (problem !== null) {
+      return
+    }
+
     const controller = new AbortController()
 
     fetchActivity(activityQueryFor(workspace.slug, filters, null), controller.signal).then(
@@ -164,7 +174,7 @@ export function ActivityPage({ workspace }: { readonly workspace: Workspace }) {
       olderRequest.current?.abort()
       olderRequest.current = null
     }
-  }, [workspace.slug, filters])
+  }, [workspace.slug, filters, problem])
 
   const loadOlder = useCallback((query: ActivityQuery) => {
     olderRequest.current?.abort()
@@ -211,7 +221,7 @@ export function ActivityPage({ workspace }: { readonly workspace: Workspace }) {
   const typeOptions = recordTypes.state.kind === 'loaded' ? recordTypes.state.value : []
   const peopleUnavailable = members.state.kind === 'failed' || members.state.kind === 'refused'
   const nextQuery =
-    state.kind === 'loaded' && state.nextCursor !== null ? olderQuery(workspace.slug, filters, state.nextCursor, state.span) : null
+    problem === null && state.kind === 'loaded' && state.nextCursor !== null ? olderQuery(workspace.slug, filters, state.nextCursor, state.span) : null
 
   return (
     <div className="flex flex-col gap-6">
@@ -275,6 +285,8 @@ export function ActivityPage({ workspace }: { readonly workspace: Workspace }) {
           <input
             type="date"
             className="rounded-md border border-border bg-surface px-3 py-2"
+            min={FILTER_DAY_MIN}
+            max={FILTER_DAY_MAX}
             value={filters.from}
             onChange={(event) => changeFilters({ ...filters, from: event.target.value })}
           />
@@ -284,6 +296,8 @@ export function ActivityPage({ workspace }: { readonly workspace: Workspace }) {
           <input
             type="date"
             className="rounded-md border border-border bg-surface px-3 py-2"
+            min={FILTER_DAY_MIN}
+            max={FILTER_DAY_MAX}
             value={filters.to}
             onChange={(event) => changeFilters({ ...filters, to: event.target.value })}
           />
@@ -304,7 +318,8 @@ export function ActivityPage({ workspace }: { readonly workspace: Workspace }) {
       </div>
 
       <div role="status">
-        {state.kind === 'loading' ? <p className="text-ink-muted">Loading the activity feed…</p> : null}
+        {problem === null ? null : <p className="text-danger">{problem}</p>}
+        {problem === null && state.kind === 'loading' ? <p className="text-ink-muted">Loading the activity feed…</p> : null}
         {state.kind === 'failed' ? <p className="text-danger">Could not load the activity feed: {state.message}</p> : null}
         {state.kind === 'refused' ? <p className="text-danger">{state.message}</p> : null}
       </div>
@@ -314,7 +329,7 @@ export function ActivityPage({ workspace }: { readonly workspace: Workspace }) {
           <p className="text-sm text-ink-muted">
             Changes from {timeFormat.format(new Date(state.span.from))} to {timeFormat.format(new Date(state.span.to))}.
           </p>
-          {state.hiddenCount > 0 ? <p className="text-sm text-ink-muted">{hiddenChangesLabel(state.hiddenCount)}</p> : null}
+          {state.hiddenCount !== null && state.hiddenCount > 0 ? <p className="text-sm text-ink-muted">{hiddenChangesLabel(state.hiddenCount)}</p> : null}
 
           {state.changes.length === 0 ? (
             <p className="text-ink-muted">No changes in this window.</p>

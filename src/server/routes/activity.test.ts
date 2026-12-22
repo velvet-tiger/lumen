@@ -2,7 +2,8 @@ import type { Hono } from 'hono'
 import { afterAll, beforeAll, describe, expect, it } from 'vitest'
 import { z } from 'zod'
 
-import { createTestApp, testAuthConfig } from '../testing/auth.ts'
+import type { Caller } from '../actor.ts'
+import { createTestApp, testApiKeyService, testAuthConfig } from '../testing/auth.ts'
 import { connectTestDatabase } from '../testing/database.ts'
 import type { TestDatabase } from '../testing/database.ts'
 import { silentLogger } from '../testing/logger.ts'
@@ -55,7 +56,7 @@ const pageSchema = z
   .object({
     changes: z.array(changeSchema),
     nextCursor: z.string().nullable(),
-    hiddenCount: z.number(),
+    hiddenCount: z.number().nullable(),
     window: z.object({ from: z.iso.datetime(), to: z.iso.datetime() }).strict(),
   })
   .strict()
@@ -80,6 +81,20 @@ async function world(label: string): Promise<World> {
   okValue(await records.create(team.editor, team.workspace.slug, testNote(team, { title: 'Newer note' })))
 
   return { app, team, viewer, outsider }
+}
+
+/** A note made through an API key of the team's editor, as an agent on MCP makes one. */
+async function agentNote(team: RecordTeam): Promise<void> {
+  const created = okValue(await testApiKeyService(database.db).createMine(team.editor, { name: 'Laptop agent', role: 'editor' }))
+  const agent: Caller = { actor: { kind: 'api_key', key: { keyId: created.key.id, accountId: team.editor.actor.account.id, role: 'editor' } }, surface: 'mcp' }
+
+  okValue(
+    await testRecordService(database.db).create(agent, team.workspace.slug, {
+      ...testNote(team, { title: 'Agent note' }),
+      summary: 'Add the agent note',
+      sources: ['https://example.com/source', 'Ticket 12'],
+    }),
+  )
 }
 
 function feedPath(slug: string, query = ''): string {
@@ -117,6 +132,53 @@ describe('GET /v1/workspaces/:slug/activity', () => {
     expect(first.changes.map((change) => change.title)).toEqual(['Newer note'])
     expect(second.changes.map((change) => change.title)).toEqual(['Older note'])
     expect(second.nextCursor).toBeNull()
+  })
+
+  it("gives an agent's change with its summary, sources, surface, person and key", async () => {
+    const { app, team, viewer } = await world('activity-route-agent')
+    await agentNote(team)
+
+    const page = pageSchema.parse(await (await app.request(feedPath(team.workspace.slug, '?type=test_note'), as(viewer))).json())
+
+    expect(page.changes[0]).toMatchObject({
+      title: 'Agent note',
+      action: 'created',
+      surface: 'mcp',
+      summary: 'Add the agent note',
+      sources: ['https://example.com/source', 'Ticket 12'],
+      actor: {
+        kind: 'api_key',
+        accountId: team.editor.actor.account.id,
+        name: team.editor.actor.account.name,
+        credential: { kind: 'api_key', name: 'Laptop agent', deleted: false },
+      },
+    })
+  })
+
+  it('applies each filter in the query, and answers with the window it read', async () => {
+    const { app, team, viewer } = await world('activity-route-filters')
+    await agentNote(team)
+    const read = async (query: string) => pageSchema.parse(await (await app.request(feedPath(team.workspace.slug, query), as(viewer))).json())
+    const titles = async (query: string) => (await read(query)).changes.map((change) => change.title)
+    const person = team.person.title
+
+    expect(await titles('')).toEqual(['Agent note', 'Newer note', 'Older note', person])
+    expect(await titles('?surface=mcp')).toEqual(['Agent note'])
+    expect(await titles('?agents=true')).toEqual(['Agent note'])
+    expect(await titles('?agents=false')).toEqual(['Agent note', 'Newer note', 'Older note', person])
+    expect(await titles(`?actor=${encodeURIComponent(team.owner.actor.account.id)}`)).toEqual([person])
+    expect((await read('?surface=mcp')).hiddenCount).toBeNull()
+
+    const now = Date.now()
+    const hour = 60 * 60 * 1000
+    const span = (from: number, to: number) => ({ from: new Date(from).toISOString(), to: new Date(to).toISOString() })
+    const around = span(now - hour, now + hour)
+    const before = span(now - 2 * hour, now - hour)
+    const later = span(now + hour, now + 2 * hour)
+
+    expect(await read(`?${new URLSearchParams(around).toString()}`)).toMatchObject({ window: around, changes: [{}, {}, {}, {}] })
+    expect(await read(`?${new URLSearchParams(before).toString()}`)).toMatchObject({ window: before, changes: [] })
+    expect(await read(`?${new URLSearchParams(later).toString()}`)).toMatchObject({ window: later, changes: [] })
   })
 
   it('answers not found for a person who cannot reach the workspace', async () => {

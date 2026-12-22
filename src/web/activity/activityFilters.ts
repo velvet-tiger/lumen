@@ -32,6 +32,10 @@ export function memberWho(accountId: string): string {
 /** The surfaces a person can filter by. `migration` marks backfilled history, so it is not offered. */
 export const SURFACE_OPTIONS: readonly string[] = ['ui', 'api', 'mcp', 'cli']
 
+/** The days the date filters take. Outside them a year is still being typed, such as 0002 or 20266. */
+export const FILTER_DAY_MIN = '2000-01-01'
+export const FILTER_DAY_MAX = '2999-12-31'
+
 const DAY_PATTERN = /^(\d{4})-(\d{2})-(\d{2})$/u
 
 interface CalendarDay {
@@ -56,6 +60,18 @@ function dayParts(day: string): CalendarDay {
   }
 
   return parts
+}
+
+/** True for no day, or a day the feed can be asked for. The pattern makes the text comparison a date comparison. */
+function isUsableDay(day: string): boolean {
+  return day === '' || (DAY_PATTERN.test(day) && day >= FILTER_DAY_MIN && day <= FILTER_DAY_MAX)
+}
+
+/** What to fix when a date filter cannot be used, or null when both can. */
+export function dateProblem(filters: ActivityFilters): string | null {
+  const unusable = [...(isUsableDay(filters.from) ? [] : ['From']), ...(isUsableDay(filters.to) ? [] : ['To'])]
+
+  return unusable.length === 0 ? null : `Check ${unusable.join(' and ')}. Enter a date with a year from 2000 to 2999.`
 }
 
 /** The first instant of a local calendar day, as ISO 8601 UTC. '' is no day, so the result is null. */
@@ -123,9 +139,9 @@ export function actionLabel(action: ActivityChange['action']): string {
   return ACTION_LABELS[action]
 }
 
-/** What a viewer is told about changes hidden from them: those made while their record was a draft. */
+/** What a viewer is told about changes hidden from them: those made while their record was a draft. The server counts whole UTC days, so the words say so. */
 export function hiddenChangesLabel(count: number): string {
   return count === 1
-    ? '1 change is hidden because it was made while its record was a draft.'
-    : `${count} changes are hidden because they were made while their records were drafts.`
+    ? '1 change is hidden because it was made while its record was a draft. The count covers whole days in UTC.'
+    : `${count} changes are hidden because they were made while their records were drafts. The count covers whole days in UTC.`
 }

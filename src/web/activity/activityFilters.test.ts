@@ -110,8 +110,8 @@ describe('what a change reads as', () => {
   })
 
   it('says how many changes the drafts rule hides, in the singular and the plural', () => {
-    expect(hiddenChangesLabel(1)).toBe('1 change is hidden because it was made while its record was a draft.')
-    expect(hiddenChangesLabel(3)).toBe('3 changes are hidden because they were made while their records were drafts.')
+    expect(hiddenChangesLabel(1)).toBe('1 change is hidden because it was made while its record was a draft. The count covers whole days in UTC.')
+    expect(hiddenChangesLabel(3)).toBe('3 changes are hidden because they were made while their records were drafts. The count covers whole days in UTC.')
   })
 
   it('knows when a filter is set', () => {

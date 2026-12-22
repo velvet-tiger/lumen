@@ -27,6 +27,14 @@ export const ACTIVITY_WINDOW_DEFAULT_MS = 7 * 24 * 60 * 60 * 1000
 /** The longest window one feed covers. Counting the hidden changes reads every row in it. */
 export const ACTIVITY_WINDOW_MAX_MS = 366 * 24 * 60 * 60 * 1000
 
+const DAY_MS = 24 * 60 * 60 * 1000
+
+/** The earliest instant a window may start at. Postgres refuses the year 0, which a JavaScript date allows. */
+const EARLIEST_MS = Date.parse('0001-01-01T00:00:00.000Z')
+
+/** The latest instant sent to Postgres. A later one gets a six-digit year in ISO 8601, which Postgres refuses. */
+const LATEST_MS = Date.parse('9999-12-31T23:59:59.999Z')
+
 export const ACTIVITY_PAGE_LIMIT_DEFAULT = 50
 export const ACTIVITY_PAGE_LIMIT_MAX = 100
 
@@ -40,7 +48,7 @@ export type ActivityRefusal =
   | 'invalid_filter'
   /** The registry has no record type with that name. */
   | 'unknown_type'
-  /** The window's `from` is not before `to`, or the window is longer than `ACTIVITY_WINDOW_MAX_MS`. */
+  /** The window's `from` is not before `to`, the window is longer than `ACTIVITY_WINDOW_MAX_MS`, or it starts before the year 1. */
   | 'invalid_window'
   /** The cursor is not one this service made. */
   | 'invalid_cursor'
@@ -66,8 +74,13 @@ export interface ActivityPage {
   readonly changes: readonly ActivityEntryView[]
   /** Pass back as `cursor` for the next, older page. Null on the last page. */
   readonly nextCursor: string | null
-  /** Changes in the window a viewer may not see, made while a record they can see now was a draft. */
-  readonly hiddenCount: number
+  /**
+   * Changes a viewer may not see, made while a record they can see now was a
+   * draft. Counted over the whole UTC days the window touches, so varying the
+   * window tells nobody a change's time. Null when a surface, person or agents
+   * filter is set: a count would then tell who made a hidden change, and how.
+   */
+  readonly hiddenCount: number | null
   /** The window read. `from` is inclusive and `to` is exclusive. */
   readonly window: { readonly from: Date; readonly to: Date }
 }
@@ -154,13 +167,21 @@ export function decodeActivityCursor(cursor: string): ActivityPosition | null {
   return { createdAt: parsed.data.t, recordId: parsed.data.r, revision: parsed.data.v }
 }
 
-/** The window a feed reads: `to` (default now) and `from` (default seven days before `to`), or null when it is empty or too long. Pure. */
+/** The window a feed reads: `to` (default now) and `from` (default seven days before `to`), or null when it is empty, too long or before the year 1. Pure. */
 export function windowOf(from: string | null, to: string | null, now: Date): { readonly from: Date; readonly to: Date } | null {
   const end = to === null ? now : new Date(to)
   const start = from === null ? new Date(end.getTime() - ACTIVITY_WINDOW_DEFAULT_MS) : new Date(from)
   const span = end.getTime() - start.getTime()
 
-  return span > 0 && span <= ACTIVITY_WINDOW_MAX_MS ? { from: start, to: end } : null
+  return span > 0 && span <= ACTIVITY_WINDOW_MAX_MS && start.getTime() >= EARLIEST_MS ? { from: start, to: end } : null
+}
+
+/** The whole UTC days a window touches, for the hidden count. Pure. */
+export function wholeDaysOf(span: { readonly from: Date; readonly to: Date }): { readonly from: Date; readonly to: Date } {
+  return {
+    from: new Date(Math.floor(span.from.getTime() / DAY_MS) * DAY_MS),
+    to: new Date(Math.min(Math.ceil(span.to.getTime() / DAY_MS) * DAY_MS, LATEST_MS)),
+  }
 }
 
 /** Which item a reference points at. Its name is left out: a refresh may rename it, and that is not a change to the record. */
@@ -267,6 +288,7 @@ export function createActivityService(dependencies: ActivityServiceDependencies)
         actorAccountId: input.actorAccountId,
         agentsOnly: input.agents,
       }
+      const narrowed = input.surface !== null || input.actorAccountId !== null || input.agents
       const limit = input.limit ?? ACTIVITY_PAGE_LIMIT_DEFAULT
       // One more than the page says whether there is a next page.
       const rows = await listActivity(dependencies.db, scope, filter, { after, limit: limit + 1 })
@@ -278,7 +300,9 @@ export function createActivityService(dependencies: ActivityServiceDependencies)
         value: {
           changes: shown.map(toEntryView),
           nextCursor: rows.length > limit && last !== undefined ? encodeActivityCursor(positionOf(last)) : null,
-          hiddenCount: await countHiddenActivity(dependencies.db, scope, filter),
+          hiddenCount: narrowed
+            ? null
+            : await countHiddenActivity(dependencies.db, scope, { workspaceId: workspace.id, recordType: input.recordType, ...wholeDaysOf(span) }),
           window: span,
         },
       }

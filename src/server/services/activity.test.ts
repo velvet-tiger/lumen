@@ -6,7 +6,9 @@ import { afterAll, beforeAll, describe, expect, it } from 'vitest'
 
 import type { Caller } from '../actor.ts'
 import type { OAuthGrantPrincipal } from '../actor.ts'
+import { activityPageQuery } from '../db/activityReads.ts'
 import { apiKeyTable, externalRef, oauthClient, oauthConnection, oauthConnectionWorkspace, recordRevision } from '../db/schema/index.ts'
+import { loadWorkspaceScope } from '../db/workspaceScope.ts'
 import { createKelpieClient } from '../kelpie/kelpieClient.ts'
 import { createRecordTypeRegistry } from '../records/recordTypes.ts'
 import { testApiKeyService } from '../testing/auth.ts'
@@ -28,7 +30,7 @@ import {
 import type { RecordTeam } from '../testing/records.ts'
 import { createRecordService } from './records.ts'
 import { ACTIVITY_WINDOW_DEFAULT_MS, createActivityService, decodeActivityCursor, encodeActivityCursor, windowOf } from './activity.ts'
-import type { ActivityRequest } from './activity.ts'
+import type { ActivityPage, ActivityRequest } from './activity.ts'
 
 /**
  * The activity feed (VEL-551): what changed in one workspace, from revisions.
@@ -48,8 +50,18 @@ afterAll(async () => {
 
 const PROVENANCE = { summary: 'Add the note', sources: ['https://example.com/source'] }
 
-function feed(registry = testRecordTypes) {
-  return createActivityService({ db: database.db, registry, now: () => new Date() })
+function feed(registry = testRecordTypes, now: () => Date = () => new Date()) {
+  return createActivityService({ db: database.db, registry, now })
+}
+
+/** The test types, with a note's draft status kept for editors. */
+const draftingTypes = createRecordTypeRegistry([{ ...TEST_NOTE_TYPE, editorOnlyStatuses: ['draft'] }, TEST_PERSON_TYPE, TEST_EVENT_TYPE], testRecordTypes.providers)
+
+/** Makes a note whose revision has exactly this time. */
+async function noteAt(team: RecordTeam, title: string, at: string): Promise<void> {
+  const records = createRecordService({ db: database.db, registry: testRecordTypes, logger: silentLogger, now: () => new Date(at) })
+
+  okValue(await records.create(team.editor, team.workspace.slug, testNote(team, { title })))
 }
 
 function request(workspaceSlug: string, overrides: Partial<ActivityRequest> = {}): ActivityRequest {
@@ -126,7 +138,7 @@ describe('the feed of one workspace', () => {
 
   it('hides from a viewer the changes made while a record was a draft, and counts them once the record is published', async () => {
     const team = await createRecordTeam(database.db, 'feed-drafts')
-    const registry = createRecordTypeRegistry([{ ...TEST_NOTE_TYPE, editorOnlyStatuses: ['draft'] }, TEST_PERSON_TYPE, TEST_EVENT_TYPE], testRecordTypes.providers)
+    const registry = draftingTypes
     const records = createRecordService({ db: database.db, registry, logger: silentLogger, now: () => new Date() })
     okValue(await records.create(team.editor, team.workspace.slug, testNote(team, { title: 'Draft note', status: 'draft' })))
     const drafted = okValue(await records.create(team.editor, team.workspace.slug, testNote(team, { title: 'Drafted note', status: 'draft' })))
@@ -149,6 +161,101 @@ describe('the feed of one workspace', () => {
       ['Draft note', 1],
     ])
     expect(forEditor.hiddenCount).toBe(0)
+  })
+
+  it('gives a viewer no count that tells who made a hidden change, how, or at what time', async () => {
+    const team = await createRecordTeam(database.db, 'feed-count-probe')
+    const slug = team.workspace.slug
+    const at = (time: string) => createRecordService({ db: database.db, registry: draftingTypes, logger: silentLogger, now: () => new Date(time) })
+    const drafted = okValue(await at('2026-06-10T12:00:00.000Z').create(team.editor, slug, testNote(team, { title: 'Drafted note', status: 'draft' })))
+    okValue(await at('2026-06-20T12:00:00.000Z').update(team.editor, slug, drafted.id, { expectedRevision: 1, changes: { status: 'published' } }))
+    const hidden = async (overrides: Partial<ActivityRequest>) =>
+      okValue(await feed(draftingTypes).list(team.viewer, request(slug, { from: '2026-06-10T00:00:00.000Z', to: '2026-06-11T00:00:00.000Z', ...overrides }))).hiddenCount
+
+    expect(await hidden({})).toBe(1)
+    expect(await hidden({ recordType: TEST_NOTE_TYPE.name })).toBe(1)
+    expect(await hidden({ recordType: TEST_EVENT_TYPE.name })).toBe(0)
+
+    // Who and how: no count at all, whether or not the filter matches the hidden change.
+    expect(await hidden({ actorAccountId: team.editor.actor.account.id })).toBeNull()
+    expect(await hidden({ actorAccountId: team.owner.actor.account.id })).toBeNull()
+    expect(await hidden({ surface: 'api' })).toBeNull()
+    expect(await hidden({ surface: 'mcp' })).toBeNull()
+    expect(await hidden({ agents: true })).toBeNull()
+
+    // When: any window in the day gives the day's count, with the change in it or not.
+    expect(await hidden({ from: '2026-06-10T12:00:00.000Z', to: '2026-06-10T12:00:01.000Z' })).toBe(1)
+    expect(await hidden({ from: '2026-06-10T03:00:00.000Z', to: '2026-06-10T03:00:01.000Z' })).toBe(1)
+    expect(await hidden({ from: '2026-06-09T23:00:00.000Z', to: '2026-06-10T00:00:00.000Z' })).toBe(0)
+    expect(await hidden({ from: '2026-06-11T00:00:00.000Z', to: '2026-06-11T01:00:00.000Z' })).toBe(0)
+  })
+
+  it('lists the changes from the start of the window up to, but not at, its end', async () => {
+    const team = await createRecordTeam(database.db, 'feed-window')
+    await noteAt(team, 'Before', '2026-06-09T23:59:59.999Z')
+    await noteAt(team, 'At from', '2026-06-10T00:00:00.000Z')
+    await noteAt(team, 'Inside', '2026-06-12T00:00:00.000Z')
+    await noteAt(team, 'At to', '2026-06-17T00:00:00.000Z')
+    await noteAt(team, 'After', '2026-06-17T00:00:00.001Z')
+    const service = feed(testRecordTypes, () => new Date('2026-06-17T00:00:00.000Z'))
+    const titles = async (overrides: Partial<ActivityRequest>) =>
+      okValue(await service.list(team.viewer, request(team.workspace.slug, overrides))).changes.map((change) => change.title)
+
+    expect(await titles({ from: '2026-06-10T00:00:00.000Z', to: '2026-06-17T00:00:00.000Z' })).toEqual(['Inside', 'At from'])
+    // No dates: the seven days up to now.
+    expect(await titles({})).toEqual(['Inside', 'At from'])
+    expect(await titles({ from: '2026-06-01T00:00:00.000Z', to: '2026-06-30T00:00:00.000Z' })).toEqual(['After', 'At to', 'Inside', 'At from', 'Before'])
+  })
+
+  it('reads a page in the order of the feed index, with and without a cursor, and never sorts the window', async () => {
+    const team = await createRecordTeam(database.db, 'feed-plan')
+    const scope = await loadWorkspaceScope(database.db, team.viewer.actor, [])
+    const filter = {
+      workspaceId: team.workspace.id,
+      from: new Date('2026-01-01T00:00:00.000Z'),
+      to: new Date('2026-12-31T00:00:00.000Z'),
+      recordType: null,
+      surface: null,
+      actorAccountId: null,
+      agentsOnly: false,
+    }
+    const cursor = { createdAt: '2026-06-10T00:00:00.000000Z', recordId: 'record-1', revision: 1 }
+
+    for (const after of [null, cursor]) {
+      const plan = await database.db.transaction(async (tx) => {
+        // The test table is small, so without these the planner may pick a scan and a sort. A sort it cannot avoid would still show.
+        await tx.execute(sql`set local enable_sort = off`)
+        await tx.execute(sql`set local enable_seqscan = off`)
+        await tx.execute(sql`set local enable_bitmapscan = off`)
+
+        return tx.execute(sql`explain ${activityPageQuery(tx, scope, filter, { after, limit: 51 }).getSQL()}`)
+      })
+      const text = JSON.stringify(plan)
+
+      expect(text).toContain('record_revision_workspace_feed_idx')
+      expect(text).not.toContain('Sort')
+    }
+  })
+
+  it('pages through changes made at the same instant with none repeated or missed', async () => {
+    const team = await createRecordTeam(database.db, 'feed-ties')
+    const at = '2026-06-10T12:00:00.000Z'
+    for (const title of ['One', 'Two', 'Three', 'Four']) {
+      await noteAt(team, title, at)
+    }
+    const window = { from: '2026-06-10T00:00:00.000Z', to: '2026-06-11T00:00:00.000Z' }
+    const whole = okValue(await feed().list(team.viewer, request(team.workspace.slug, window))).changes.map((change) => change.title)
+    const paged: string[] = []
+    let cursor: string | null = null
+
+    do {
+      const page: ActivityPage = okValue(await feed().list(team.viewer, request(team.workspace.slug, { ...window, limit: 1, cursor })))
+      paged.push(...page.changes.map((change) => change.title))
+      cursor = page.nextCursor
+    } while (cursor !== null && paged.length < 10)
+
+    expect(paged).toEqual(whole)
+    expect([...paged].sort()).toEqual(['Four', 'One', 'Three', 'Two'])
   })
 
   it('filters by record type, by surface, by the person acted for, and to agents only', async () => {
@@ -207,6 +314,11 @@ describe('the feed of one workspace', () => {
 
     expect(await refusal({ from: '2030-01-02T00:00:00.000Z', to: '2030-01-01T00:00:00.000Z' })).toBe('invalid_window')
     expect(await refusal({ from: '2020-01-01T00:00:00.000Z', to: '2025-01-01T00:00:00.000Z' })).toBe('invalid_window')
+    // Postgres has no year 0, so a window that starts there is refused, not failed. The first has its start by default.
+    expect(await refusal({ to: '0001-01-03T00:00:00Z' })).toBe('invalid_window')
+    expect(await refusal({ from: '0000-01-01T00:00:00Z', to: '0000-02-01T00:00:00Z' })).toBe('invalid_window')
+    expect(await refusal({ from: '0001-01-01T00:00:00Z', to: '0001-01-02T00:00:00Z' })).toBe('ok')
+    expect(await refusal({ from: '9999-12-31T00:00:00Z', to: '9999-12-31T23:59:59.999Z' })).toBe('ok')
     expect(await refusal({ from: 'yesterday' })).toBe('invalid_filter')
     expect(await refusal({ cursor: Buffer.from('not a cursor').toString('base64url') })).toBe('invalid_cursor')
   })
@@ -231,7 +343,7 @@ describe('the feed of one workspace', () => {
     expect(deleted.changes[0]?.actor.credential).toEqual({ kind: 'api_key', name: null, deleted: true })
   })
 
-  it('names an MCP client by its name, or by its host when it has no name', async () => {
+  it('names an MCP client by its name, or by its host when it has no name, and says so when the connection is deleted', async () => {
     const team = await createRecordTeam(database.db, 'feed-oauth-name')
     const records = testRecordService(database.db)
     const named = await oauthCaller(team, { clientName: 'Claude Code', clientHost: 'claude.ai' })
@@ -247,6 +359,14 @@ describe('the feed of one workspace', () => {
       'Unnamed client note': { kind: 'oauth_grant', name: 'claude.ai', deleted: false },
     })
     expect(page.changes.every((change) => change.actor.kind === 'oauth_grant')).toBe(true)
+
+    if (named.actor.kind !== 'oauth_grant') {
+      throw new Error('The test caller must be an MCP client')
+    }
+    await database.db.delete(oauthConnection).where(eq(oauthConnection.id, named.actor.grant.connectionId))
+
+    const after = okValue(await feed().list(team.viewer, request(team.workspace.slug, { agents: true })))
+    expect(after.changes.find((change) => change.title === 'Named client note')?.actor.credential).toEqual({ kind: 'oauth_grant', name: null, deleted: true })
   })
 
   it('leaves out the backfilled history the system wrote', async () => {
