@@ -42,6 +42,8 @@ const KEY_ROUTE_PREFIXES = [
   '/v1/search',
   // The organisation's contracting entities, which a Vendor or policy Page names (ADR-0025).
   '/v1/contracting-entities',
+  // An instance's own routes, the fixture's here (ADR-0033).
+  '/v1/ext/bookings/workspaces/:slug',
 ] as const
 
 /**

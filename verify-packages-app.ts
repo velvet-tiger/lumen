@@ -26,13 +26,22 @@ export type AppFiles = Readonly<Record<string, string>>
 
 /** The heading that ends the steps for an app with no tables of its own. */
 const TABLE_HEADING = '## Add a table'
+/** The heading that ends the steps for an app with a table and no routes or tools of its own. */
+const EXTENSION_HEADING = '## Add a route and a tool'
 
-/** The server README's steps for every app, and its steps for an app that adds a table. */
-export function splitAtTable(readme: string): { readonly setUp: string; readonly table: string } {
-  const [setUp, table, ...others] = readme.split(`${TABLE_HEADING}\n`)
-  check(setUp !== undefined && table !== undefined && others.length === 0, `The server README has no single "${TABLE_HEADING}" section.`)
+function splitAt(text: string, heading: string): readonly [string, string] {
+  const [before, after, ...others] = text.split(`${heading}\n`)
+  check(before !== undefined && after !== undefined && others.length === 0, `The server README has no single "${heading}" section.`)
 
-  return { setUp, table }
+  return [before, after]
+}
+
+/** The server README's steps for every app, for an app that adds a table, and for one that adds a route and a tool over it. */
+export function splitReadme(readme: string): { readonly setUp: string; readonly table: string; readonly extension: string } {
+  const [setUp, rest] = splitAt(readme, TABLE_HEADING)
+  const [table, extension] = splitAt(rest, EXTENSION_HEADING)
+
+  return { setUp, table, extension }
 }
 
 /**
@@ -115,6 +124,25 @@ export function tableSubstitutions(section: string): readonly Substitution[] {
   ]
 }
 
+/** The line the README's extension section adds to the instance. */
+const EXTENSIONS_LINE = 'extensions: [rotaExtension],'
+
+/** The changes the README's extension section asks for, after the table section's. Fails when the section no longer gives them. */
+export function extensionSubstitutions(section: string): readonly Substitution[] {
+  check(section.includes(EXTENSIONS_LINE), `The README's "${EXTENSION_HEADING}" section does not hold: ${EXTENSIONS_LINE}`)
+  const instance = 'src/server/instance.ts'
+
+  return [
+    {
+      file: instance,
+      why: 'the import of the extension',
+      find: "import type { ServerInstance } from '@velvet-tiger/lumen-server'\n",
+      replace: "import type { ServerInstance } from '@velvet-tiger/lumen-server'\nimport { rotaExtension } from './rotaExtension.ts'\n",
+    },
+    { file: instance, why: 'the extension', find: `  ${MIGRATIONS_LINE}\n`, replace: `  ${MIGRATIONS_LINE}\n  ${EXTENSIONS_LINE}\n` },
+  ]
+}
+
 /** A record type of the app's own, which the READMEs leave to the customisation guide. */
 export const VEHICLE_SUBSTITUTIONS: readonly Substitution[] = [
   {
@@ -131,9 +159,6 @@ export const VEHICLE_SUBSTITUTIONS: readonly Substitution[] = [
     replace: "      { slug: 'vehicles', label: 'Vehicles', icon: 'folder-kanban', shows: { kind: 'records', recordType: 'vehicle' } },\n      { slug: 'settings',",
   },
 ]
-
-/** What the extra files below import, that no README step installs. */
-export const EXTRA_DEPENDENCIES = ['zod'] as const
 
 const VEHICLE = `import type { RecordTypeDefinition } from '@velvet-tiger/lumen-server'
 import { visibleText } from '@velvet-tiger/lumen-server'

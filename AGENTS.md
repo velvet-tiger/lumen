@@ -19,6 +19,7 @@ Lumen is an internal tool. It is not part of the Literad product, and Literad's 
 - **Records.** One generic `record` table with a type registry in `packages/server/src/records/` (ADR-0006). Every write makes one revision (ADR-0013) and uses optimistic concurrency (`If-Match`). An MCP write must carry a change summary and sources.
 - **Activity feed.** `GET /v1/workspaces/:slug/activity` and the `activity` section kind (`packages/web/src/activity/`) show a workspace's changes from its revisions, not the audit log (VEL-551). Only a person's session reaches it, and a viewer never sees a change made while its record was a draft.
 - **Core and instance.** Core never names a brand, workspace, entity or tag, and never imports an app. This instance's choices live in `apps/literad/src/` as plain values. Its entry files pass them to core (ADR-0032). They import core only through its public entries: `@velvet-tiger/lumen-server`, `@velvet-tiger/lumen-server/schema` (tables an instance table may reference), `@velvet-tiger/lumen-server/testing`, `@velvet-tiger/lumen-web` and `@velvet-tiger/lumen-web/styles.css`. The app never uses a path into `packages/`, and the two packages do not import each other. A test may read the other package's source by path, to check the two agree. `packages/server/src/instance/coreImports.test.ts` guards all of this. Every export there is public API, so add one only when an instance needs it. Core checks the whole instance at start-up (`checkServerInstance`, `mountLumen`).
+- **An instance's own routes and tools.** An instance declares operations in `extensions` (ADR-0033, proposed). Core builds the REST route and the MCP tool from each one. An operation gets its tables only through `packages/server/src/db/extensionData.ts`, which takes its workspace condition from `withinExtensionWorkspace` in `workspaceScope.ts`. Never give an extension a database handle. Guide: [`docs/customisation/server.md`](docs/customisation/server.md).
 - **Tests.** Core tests in the `server` Vitest project pass in a neutral fixture instance from `packages/server/src/testing/fixtureInstance/`. A test that spawns a command runs `command.ts` there. Web tests use the brand in `packages/web/src/testing/brand.ts`. The `instance` project tests the real instance files.
 
 ## Rules that never bend
@@ -153,6 +154,7 @@ lumen/
 │   │       ├── routes/        # Thin HTTP adapters over services/
 │   │       ├── mcp/           # The /mcp endpoint, auth and tools/ (thin adapters over services/)
 │   │       ├── db/            # Connection, schema, migrations, workspace scope, reads and writes, seed
+│   │       ├── extensions/    # An instance's own operations: the public types, the start-up check and what runs them (ADR-0033)
 │   │       ├── records/       # The record type registry, list sorts and layouts (ADR-0029)
 │   │       ├── auth/          # Better Auth setup, sign-in policy, invitations, OAuth provider, admin CLI tools
 │   │       ├── audit/         # Audit event registry and the one writer

@@ -87,6 +87,15 @@ describe('the audit log page', () => {
     expect(urls.at(-1)).toBe(`${AUDIT_API_URL}?cursor=next-page`)
   })
 
+  it('says which extension made a change, and what it calls the change (VEL-762)', async () => {
+    const changed = { ...entry('e-3', 'extension.changed'), target: { type: 'extension_item', id: 'shift-1' }, details: { extension: 'rota', action: 'shift_added' } }
+    stubAuditApi(() => Response.json({ entries: [changed], nextCursor: null }))
+    renderApp(fakeSessionSource({ session }), '/audit')
+
+    expect(await screen.findByText('extension.changed')).toBeInTheDocument()
+    expect(screen.getByText('extension: rota, action: shift_added')).toBeInTheDocument()
+  })
+
   it('asks for one workspace when one is picked', async () => {
     const { urls } = stubAuditApi(() => Response.json({ entries: [], nextCursor: null }))
     const { user } = renderApp(fakeSessionSource({ session }), '/audit')

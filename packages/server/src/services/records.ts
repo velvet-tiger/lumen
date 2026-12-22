@@ -296,8 +296,11 @@ export interface ExternalRefBadge {
   readonly gone: boolean
 }
 
-/** `fields` is checked against the type's schema, so its shape is whatever JSON the caller sent. */
-export interface CreateRecordInput {
+/**
+ * `fields` is checked against the type's schema, so its shape is whatever JSON
+ * the caller sent. The provenance goes in the revision, and MCP must send it.
+ */
+export interface CreateRecordInput extends Provenance {
   readonly type: string
   readonly title: string
   /** Derived from the title when left out. */
@@ -314,10 +317,6 @@ export interface CreateRecordInput {
   readonly tagIds?: readonly string[]
   /** Pages only: the current Page in the same workspace it sits under. Null or left out: the top of the handbook. */
   readonly parentId?: string | null
-  /** What the change does, for its revision. Needed from MCP. */
-  readonly summary?: string
-  /** What the change was based on: URLs, file paths or ticket ids. At least one needed from MCP. */
-  readonly sources?: readonly string[]
 }
 
 /** Only what is given changes. `fields` and `tagIds` each replace the whole. */

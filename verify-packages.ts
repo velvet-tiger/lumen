@@ -11,6 +11,7 @@ import { fileURLToPath } from 'node:url'
 import { parseEnv } from 'node:util'
 
 import { readUpstreamVersion, UPSTREAM_NAME } from './packages/better-auth-oauth-provider/upstream.ts'
+import { createApiKeyService } from './packages/server/src/services/apiKeys.ts'
 import { importedPackages } from './packages/server/src/testing/importedModules.ts'
 import { createScratchDatabase } from './packages/server/src/testing/scratchDatabase.ts'
 import type { ScratchDatabase } from './packages/server/src/testing/scratchDatabase.ts'
@@ -19,13 +20,13 @@ import {
   APP_THEME_CLASS,
   check,
   environmentFile,
-  EXTRA_DEPENDENCIES,
+  extensionSubstitutions,
   EXTRA_FILES,
   portSubstitution,
   readmeFiles,
   readmeInstalls,
   readmeNodeArguments,
-  splitAtTable,
+  splitReadme,
   substitute,
   tableSubstitutions,
   VEHICLE_SUBSTITUTIONS,
@@ -43,8 +44,8 @@ import type { AppFiles, Installs } from './verify-packages-app.ts'
  * It builds and packs both packages and the OAuth provider fork, checks what is
  * in them, and installs them into a new app in a temporary folder. The app's files and its dependencies
  * come from the packed READMEs. It follows them twice over: first an app with
- * no tables, up to the sign-in screen, then the same app with a table, a type
- * and a screen of its own.
+ * no tables, up to the sign-in screen, then the same app with a table, a
+ * route, a tool, a type and a screen of its own.
  *
  * The fork is not on npm yet, so that app installs it from its tarball, as the
  * README says. A second app has the server package alone, and finds the fork by
@@ -669,6 +670,44 @@ async function checkCommands(app: App): Promise<void> {
   report('the testing entry works with no test runner installed')
 }
 
+/** An editor's API key for the person the account commands made an owner. */
+async function makeApiKey({ database }: App): Promise<string> {
+  // Making a key asks neither of these. They are for checking one.
+  const unused = () => Promise.reject(new Error('Making a key does not check one.'))
+  const keys = createApiKeyService({ db: database.db, auth: { verifyApiKey: unused }, access: { allowedDomains: [], isInvited: unused }, now: () => new Date() })
+  const made = await keys.createMine({ actor: { kind: 'account', account: { id: 'person', name: 'Person', email: 'person@example.com' } }, surface: 'ui' }, { name: 'verify-packages', role: 'editor' })
+  check(made.kind === 'ok', 'Could not make an API key.')
+
+  return made.value.secret
+}
+
+/** Calls the route and the tool the README's app adds, as its own API key's holder would. */
+async function checkExtension(app: App): Promise<void> {
+  const key = await makeApiKey(app)
+  const headers = { authorization: `Bearer ${key}`, 'content-type': 'application/json', accept: 'application/json, text/event-stream' }
+  const call = async (path: string, body?: unknown, sent: Readonly<Record<string, string>> = headers) => {
+    const response = await fetch(`${app.origin}${path}`, { method: body === undefined ? 'GET' : 'POST', headers: sent, ...(body === undefined ? {} : { body: JSON.stringify(body) }) })
+
+    return { status: response.status, text: await response.text() }
+  }
+  const tool = (name: string, args: Readonly<Record<string, unknown>>) => call('/mcp', { jsonrpc: '2.0', id: 1, method: 'tools/call', params: { name, arguments: args } })
+  const rotas = '/v1/ext/rota/workspaces/head-office/rotas'
+
+  const added = await call(rotas, { title: 'Front desk' })
+  check(added.status === 200 && added.text.includes('Front desk'), `The extension's POST answered ${added.status}: ${added.text}`)
+  const [workspace] = await app.database.db.execute<{ id: string }>("select id from workspace where slug = 'head-office'")
+  const addedByTool = await tool('ext_rota_add', { workspace_id: workspace?.id, title: 'Night desk', change_summary: 'Add the night desk', sources: ['verify-packages'] })
+  check(addedByTool.status === 200 && addedByTool.text.includes('Night desk'), `ext_rota_add answered ${addedByTool.status}: ${addedByTool.text}`)
+
+  for (const [what, { status, text }] of [['GET', await call(rotas)], ['ext_rota_list', await tool('ext_rota_list', { workspace_id: workspace?.id })]] as const) {
+    check(status === 200 && text.includes('Front desk') && text.includes('Night desk'), `The extension's ${what} answered ${status}: ${text}`)
+  }
+
+  check((await call(rotas, undefined, {})).status === 401, 'The extension’s route answers a request with no credential.')
+  check((await countRows(app.database, "audit_entry where action = 'extension.changed'")) === 2, 'The extension’s two writes did not leave two audit entries.')
+  report('the app’s own route and tool each add and list a row with an API key, and the audit log has both writes')
+}
+
 async function checkRunningApp(app: App): Promise<void> {
   const { folder, env, origin, readme } = app
   const options = { cwd: folder, env }
@@ -676,6 +715,7 @@ async function checkRunningApp(app: App): Promise<void> {
   const server = await startServer(app)
   await checkServer(origin)
   report('the built server serves /healthz, the page and the CSS with core’s classes and the app’s')
+  await checkExtension(app)
 
   const devPort = await freePort()
   const devOrigin = `http://127.0.0.1:${devPort}`
@@ -763,7 +803,7 @@ async function verify(scratch: string, settings: Environment, database: ScratchD
   const port = await freePort()
   const environment = appSettings(settings, database, port)
   checkSettingsDocumented(server.readme, environment)
-  const { setUp, table } = splitAtTable(server.readme)
+  const { setUp, table, extension } = splitReadme(server.readme)
   const files = substitute({ ...readmeFiles(setUp), ...readmeFiles(web.readme) }, [portSubstitution(port)])
   await checkAlias(scratch, server, fork, readmeFiles(setUp))
   const versionOf = versionReader([...packed, fork])
@@ -776,17 +816,18 @@ async function verify(scratch: string, settings: Environment, database: ScratchD
   writeApp(app.folder, withManifest(files, installs))
   await checkReadmeApp(app)
 
-  const added = readmeInstalls(table)
+  const added = readmeInstalls(`${table}\n${extension}`)
   writeApp(app.folder, {
-    ...withManifest(substitute(files, [...tableSubstitutions(table), ...VEHICLE_SUBSTITUTIONS]), {
-      dependencies: [...installs.dependencies, ...added.dependencies, ...EXTRA_DEPENDENCIES],
+    ...withManifest(substitute(files, [...tableSubstitutions(table), ...extensionSubstitutions(extension), ...VEHICLE_SUBSTITUTIONS]), {
+      dependencies: [...installs.dependencies, ...added.dependencies],
       devDependencies: [...installs.devDependencies, ...added.devDependencies],
     }),
     ...readmeFiles(table),
+    ...readmeFiles(extension),
     ...EXTRA_FILES,
   })
   install(app)
-  report('the app typechecks with a table, a type and a screen of its own')
+  report('the app typechecks with a table, a route, a tool, a type and a screen of its own')
   await checkCommands(app)
   await checkRunningApp(app)
 }

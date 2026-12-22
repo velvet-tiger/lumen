@@ -233,6 +233,7 @@ Most apps add record types and need no table. Skip this section until you need o
    export const acmeRota = pgTable('acme_rota', {
      id: text().primaryKey(),
      workspaceId: text().notNull().references(() => workspace.id),
+     title: text().notNull(),
    })
    ```
 
@@ -244,6 +245,85 @@ Most apps add record types and need no table. Skip this section until you need o
    ```
 
 Once the instance names a migrations folder, the server, the worker and every other command refuse to start without its journal.
+
+## Add a route and a tool
+
+An **extension** gives your table a REST API and MCP tools. You declare operations. Each one has a route and may have a tool, and Lumen builds both. Lumen checks who is calling and their role, reads and writes only the workspace in the address, and writes the audit entry.
+
+1. Install `zod`, at the version `npm ls zod` shows:
+
+   ```bash
+   npm install zod
+   ```
+
+2. Write the extension. Create `src/server/rotaExtension.ts`:
+
+   ```ts
+   import { randomUUID } from 'node:crypto'
+   import { defineExtension, defineOperation, visibleText } from '@velvet-tiger/lumen-server'
+   import type { ExtensionContext, ExtensionRow, ExtensionWriteContext } from '@velvet-tiger/lumen-server'
+   import { z } from 'zod'
+   import { acmeRota } from './db/schema.ts'
+
+   type Rota = ExtensionRow<typeof acmeRota>
+
+   const services = {
+     list: async ({ data }: ExtensionContext) => ({ kind: 'ok' as const, value: { rotas: await data.select(acmeRota, { orderBy: acmeRota.title }) } }),
+
+     add: ({ data }: ExtensionWriteContext, { title }: { readonly title: string }) =>
+       data.write({ action: 'rota_added', targetId: (rota: Rota) => rota.id }, async (tx) => {
+         const [rota] = await tx.insert(acmeRota, { id: randomUUID(), title })
+
+         if (rota === undefined) {
+           throw new Error('The insert gave back no rota.')
+         }
+
+         return { kind: 'ok', value: rota }
+       }),
+   }
+
+   export const rotaExtension = defineExtension({
+     namespace: 'rota',
+     tables: [acmeRota],
+     createServices: () => services,
+     operations: ({ list, add }) => [
+       defineOperation({
+         name: 'list',
+         access: 'read',
+         route: { method: 'GET', path: '/rotas' },
+         input: {},
+         tool: { title: 'List rotas', description: 'Lists a workspace’s rotas by title.' },
+         run: list,
+       }),
+       defineOperation({
+         name: 'add',
+         access: 'write',
+         route: { method: 'POST', path: '/rotas' },
+         input: { title: visibleText(z.string().trim().min(1).max(100)) },
+         tool: { title: 'Add a rota', description: 'Adds a rota to a workspace.' },
+         run: add,
+       }),
+     ],
+   })
+   ```
+
+3. Import `rotaExtension` from `./rotaExtension.ts` in `src/server/instance.ts`, and add it to the `instance` object:
+
+   ```ts
+   extensions: [rotaExtension],
+   ```
+
+4. Start the server again. Make an API key at `/account/api-keys`, with the editor role, and call the routes:
+
+   ```bash
+   curl http://localhost:3000/v1/ext/rota/workspaces/head-office/rotas \
+     -H "Authorization: Bearer $LUMEN_API_KEY" -H 'Content-Type: application/json' -d '{ "title": "Front desk" }'
+   curl http://localhost:3000/v1/ext/rota/workspaces/head-office/rotas -H "Authorization: Bearer $LUMEN_API_KEY"
+   ```
+
+An MCP client of `/mcp` now has the tools `ext_rota_list` and `ext_rota_add`. Lumen adds `workspace_id` to both. It also adds `change_summary` and `sources` to `ext_rota_add`, and requires them.
+
+Lumen can only keep workspaces apart in the statements it runs. Use `data` for every read and write, and never open a database connection of your own.
 
 ## The `lumen` command
 
@@ -267,7 +347,7 @@ Run `lumen migrate` after every update of this package, before you start the ser
 
 | Import | For |
 |---|---|
-| `@velvet-tiger/lumen-server` | The start functions, the built-in record types, and what your own type is made of |
+| `@velvet-tiger/lumen-server` | The start functions, the built-in record types, and what your own type, routes and tools are made of |
 | `@velvet-tiger/lumen-server/schema` | The tables your own table may reference |
 | `@velvet-tiger/lumen-server/testing` | `migrateScratchDatabase(instance)`, for your tests. It needs `TEST_DATABASE_URL` |
 

@@ -6,7 +6,7 @@ import { describe, expect, it } from 'vitest'
 
 import { PERSON_TYPE } from '../records/personType.ts'
 import { VENDOR_TYPE } from '../records/vendorType.ts'
-import { fixtureInstance } from '../testing/fixtureInstance/instance.ts'
+import { fixtureInstance, fixtureInstanceWithoutTables } from '../testing/fixtureInstance/instance.ts'
 import { InvalidInstanceError } from './invalidInstance.ts'
 import { checkServerInstance } from './serverInstance.ts'
 import type { ServerInstance } from './serverInstance.ts'
@@ -114,9 +114,7 @@ describe('checkServerInstance', () => {
   })
 
   it('accepts an instance with no migrations folder, as one with no tables', () => {
-    const { migrationsFolder: _left, ...rest } = fixtureInstance
-
-    expect(checkServerInstance(rest).migrationsFolder).toBeNull()
+    expect(checkServerInstance(fixtureInstanceWithoutTables).migrationsFolder).toBeNull()
   })
 
   it('accepts a folder with no journal only when it may be new, and never one that has lost its journal', () => {

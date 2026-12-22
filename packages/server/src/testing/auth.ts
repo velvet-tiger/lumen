@@ -14,6 +14,9 @@ import type { AccessChangeActor } from '../auth/revocation.ts'
 import type { AuthConfig } from '../config.ts'
 import type { Database } from '../db/connection.ts'
 import { createDatabaseProbe } from '../db/probe.ts'
+import type { Extension } from '../extensions/extension.ts'
+import { checkExtensions } from '../extensions/extensionChecks.ts'
+import { startExtensions } from '../extensions/runExtension.ts'
 import type { Logger } from '../logger.ts'
 import { CREDENTIAL_RATE_LIMITS, createCredentialLimiter } from '../rateLimit/credentialLimiter.ts'
 import type { CredentialLimitTable } from '../rateLimit/credentialLimiter.ts'
@@ -267,9 +270,13 @@ export function createTestApp(
   kelpieJobs: JobSender = refusingJobSender,
   /** The clock the webhook route checks a delivery's time against. */
   kelpieWebhookClock: () => Date = () => new Date(),
+  /** The instance's own routes and tools. Left out: the fixture instance's. */
+  extensions: readonly Extension[] = fixtureInstance.extensions ?? [],
 ): Hono {
   const auth = createTestAuth(db, logger, config)
   const records = createRecordService({ db, registry: recordTypes, logger, now: () => new Date() })
+  const links = createLinkService({ db, registry: recordTypes, logger, now: linkClock })
+  const search = createSearchService({ db, registry: recordTypes, index: postgresSearchIndex(db), records })
   const attachmentMaxBytes = attachmentOptions.maxBytes ?? TEST_ATTACHMENT_MAX_BYTES
 
   return createApp({
@@ -290,8 +297,10 @@ export function createTestApp(
     contractingEntities: createContractingEntityService({ db, logger, now: () => new Date() }),
     records,
     recordTypes,
-    search: createSearchService({ db, registry: recordTypes, index: postgresSearchIndex(db), records }),
-    links: createLinkService({ db, registry: recordTypes, logger, now: linkClock }),
+    search,
+    links,
+    // Checked for each app, because one check starts once.
+    extensions: startExtensions(checkExtensions(extensions, { hasMigrations: true }), { db, records, links, search, logger, now: () => new Date() }),
     coverage: createCoverageService({ db, registry: recordTypes, now: () => new Date(), limits: COVERAGE_LIMITS }),
     externalRefs: testExternalRefService(db, recordTypes, records, kelpieClient),
     apiKeys: createApiKeyService({ db, auth, access: testSessionAccess(db, config), now: () => new Date() }),

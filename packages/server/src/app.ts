@@ -7,7 +7,9 @@ import { OAUTH_REGISTRATION_MAX_BYTES, OAUTH_TOKEN_REQUEST_MAX_BYTES } from './a
 import type { Logger } from './logger.ts'
 import { MCP_REQUEST_TIMEOUT_MS, mcpRoutes } from './mcp/mcpRoutes.ts'
 import { shippedMcpTools } from './mcp/tools/shippedTools.ts'
+import { extensionTools } from './mcp/tools/extensionTools.ts'
 import type { RateLimiting } from './rateLimit/rateLimitRefusal.ts'
+import type { RunningExtension } from './extensions/runExtension.ts'
 import type { InstanceSections } from './instance/sections.ts'
 import type { RecordTypeRegistry } from './records/recordTypes.ts'
 import { activityRoutes } from './routes/activity.ts'
@@ -17,6 +19,7 @@ import { attachmentRoutes } from './routes/attachments.ts'
 import { auditRoutes } from './routes/audit.ts'
 import { contractingEntityRoutes } from './routes/contractingEntities.ts'
 import { coverageRoutes } from './routes/coverage.ts'
+import { extensionRoutes } from './routes/extensions.ts'
 import { externalRefRoutes } from './routes/externalRefs.ts'
 import { handbookRoutes } from './routes/handbook.ts'
 import { healthRoutes } from './routes/health.ts'
@@ -108,6 +111,8 @@ export interface AppDependencies {
   readonly handbook: HandbookService
   /** The instance's rail sections, which `/v1/sections` serves to the UI (VEL-586). */
   readonly sections: InstanceSections
+  /** The instance's own routes and tools, connected to core's services (VEL-762, ADR-0033). */
+  readonly extensions: readonly RunningExtension[]
   /**
    * Per-credential request limits on `/v1` and `/mcp` (VEL-549). Not on
    * /healthz, and not on Better Auth's own paths, which have sign-in limits of
@@ -201,6 +206,7 @@ export function createApp(dependencies: AppDependencies): Hono {
   app.route('/', kelpieWebhookRoutes({ kelpieWebhooks: dependencies.kelpieWebhooks }))
   app.route('/', kelpieRoutes({ ...sessionChecks, kelpie: dependencies.kelpie, kelpieMembers: dependencies.kelpieMembers, publicOrigin: dependencies.publicOrigin }))
   app.route('/', handbookRoutes({ ...sessionChecks, handbook: dependencies.handbook, publicOrigin: dependencies.publicOrigin }))
+  app.route('/', extensionRoutes({ ...sessionChecks, extensions: dependencies.extensions, workspaces: dependencies.workspaces }))
   // MCP takes a bearer token only, never the session cookie (ADR-0016).
   app.route(
     '/',
@@ -209,17 +215,20 @@ export function createApp(dependencies: AppDependencies): Hono {
       apiKeys: dependencies.apiKeys,
       oauthConnections: dependencies.oauthConnections,
       workspaces: dependencies.workspaces,
-      tools: shippedMcpTools({
-        workspaces: dependencies.workspaces,
-        registry: dependencies.recordTypes,
-        records: dependencies.records,
-        links: dependencies.links,
-        coverage: dependencies.coverage,
-        search: dependencies.search,
-        attachments: dependencies.attachments,
-        contractingEntities: dependencies.contractingEntities,
-        externalRefs: dependencies.externalRefs,
-      }),
+      tools: [
+        ...shippedMcpTools({
+          workspaces: dependencies.workspaces,
+          registry: dependencies.recordTypes,
+          records: dependencies.records,
+          links: dependencies.links,
+          coverage: dependencies.coverage,
+          search: dependencies.search,
+          attachments: dependencies.attachments,
+          contractingEntities: dependencies.contractingEntities,
+          externalRefs: dependencies.externalRefs,
+        }),
+        ...extensionTools(dependencies.extensions),
+      ],
       publicOrigin: dependencies.publicOrigin,
       requestTimeoutMs: MCP_REQUEST_TIMEOUT_MS,
       rateLimits: dependencies.rateLimits,

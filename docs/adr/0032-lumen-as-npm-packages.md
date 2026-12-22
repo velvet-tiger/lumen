@@ -10,6 +10,7 @@ related:
   - 0019-oauth-for-mcp-on-the-better-auth-oauth-provider.md
   - 0020-lumen-as-a-starter-with-an-instance-folder.md
   - 0026-external-references-as-cached-snapshots-behind-providers.md
+  - 0033-instance-extensions-as-operations.md
   - ../customisation/index.md
   - ../plans/plan.md
 ---
@@ -89,7 +90,7 @@ The worker, migrations, seed and the account commands take the instance the same
 
 Every extension keeps Lumen's rules. REST, MCP and the UI share one service layer. Every workspace-owned row is read through `workspaceScope`. Every write is audited in its own transaction.
 
-- **MCP tools and REST routes.** An instance declares an extension with a namespace, its services, its REST routes and its MCP tools. Routes mount under `/v1/ext/<namespace>/`, behind the same session, API key, rate limit and Origin checks as core routes. Tools go through the same wrapper as core tools, so `workspace_id`, provenance and cancellation apply. Every MCP tool must have a REST route over the same service, so no behaviour is MCP-only. An extension's services get a `Caller` and the scoped data-access helpers. They get no unscoped database handle.
+- **MCP tools and REST routes.** An instance declares an extension with a namespace, its services, its REST routes and its MCP tools. Routes mount under `/v1/ext/<namespace>/`, behind the same session, API key, rate limit and Origin checks as core routes. Tools go through the same wrapper as core tools, so `workspace_id`, provenance and cancellation apply. Every MCP tool must have a REST route over the same service, so no behaviour is MCP-only. An extension's services get a `Caller` and the scoped data-access helpers. They get no unscoped database handle. [ADR-0033](0033-instance-extensions-as-operations.md) has the interface.
 - **External reference providers.** An instance passes provider declarations and factories beside Kelpie's. The registry checks types against the combined list. Kelpie stays in core as a built-in provider that an instance turns on. A provider that must store a secret needs its own ADR, as the rule on secrets requires.
 - **Web screens.** An instance's rail can name a section that `shows` a `screen` by key, and a type's layout can place a `panel:<key>` item. The web package takes a map from key to React component. Screens and panels call the API through the web package's client. There are no UI-only endpoints.
 
