@@ -472,7 +472,7 @@ function authOptions(dependencies: AuthDependencies) {
               // nothing, so a failure here is put right by the next sign-in.
               if (email !== null) {
                 await invitations.markAccepted(email, now())
-                // `make bootstrap` or BOOTSTRAP_ADMIN_EMAIL (VEL-652). Like the
+                // `lumen bootstrap` or BOOTSTRAP_ADMIN_EMAIL (VEL-652). Like the
                 // line above, a failure is put right by the next sign-in.
                 const grant = await applyPendingAdminGrant(db, { accountId: started.userId, email })
 

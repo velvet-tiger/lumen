@@ -4,13 +4,13 @@ import { connectDatabase } from '../db/connection.ts'
 import { bootstrapPlatformAdmin, describeBootstrapOutcome } from './bootstrapAdmin.ts'
 
 /**
- * The command behind `npm run bootstrap -- <email>` and `make bootstrap EMAIL=<email>`.
+ * The command behind `lumen bootstrap <email>`.
  * Invites the address and makes it a platform admin, at once or at its first
  * sign-in (VEL-652). Exits 0 when the address is or will be an admin, and 1
  * when it is refused.
  */
 
-const USAGE = 'Usage: npm run bootstrap -- person@example.com   (or: make bootstrap EMAIL=person@example.com)'
+const USAGE = 'Usage: lumen bootstrap person@example.com'
 
 const SUCCEEDED = new Set(['granted', 'already_admin', 'pending', 'already_pending'])
 

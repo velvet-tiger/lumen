@@ -83,7 +83,7 @@ describe('npm run invite', () => {
     const result = await runInvite(args, environment())
 
     expect(result.code).toBe(1)
-    expect(result.stderr).toContain('Usage: npm run invite -- person@example.com')
+    expect(result.stderr).toContain('Usage: lumen invite person@example.com')
   })
 
   it('exits 1 and names AUTH_ALLOWED_DOMAINS when it is not set', async () => {

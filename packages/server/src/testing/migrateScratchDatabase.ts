@@ -1,8 +1,8 @@
 import { INSTANCE_MIGRATIONS_SCHEMA, INSTANCE_MIGRATIONS_TABLE, readJournal, readRecordedMigrations, runMigrations } from '../db/migrations.ts'
 import { checkServerInstance } from '../instance/serverInstance.ts'
 import type { ServerInstance } from '../instance/serverInstance.ts'
-import { createScratchDatabase } from './database.ts'
 import { silentLogger } from './logger.ts'
+import { createScratchDatabase } from './scratchDatabase.ts'
 
 /** An instance's migrations, by tag, oldest first. */
 export type ScratchMigration = {

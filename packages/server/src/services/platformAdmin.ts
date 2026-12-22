@@ -331,7 +331,7 @@ export function createPlatformAdminService(dependencies: PlatformAdminDependenci
  * Creates a workspace and makes its first owner, in two steps.
  *
  * Step one writes the workspace and its `workspace.created` entry in one
- * transaction. Lumen writes it directly, like `make seed`: the plugin's
+ * transaction. Lumen writes it directly, like `lumen seed`: the plugin's
  * create call would make the admin its owner whether or not they should be
  * one (ADR-0005). Step two adds the owner through the plugin, which writes
  * `workspace.member_added` in its own transaction.
@@ -339,7 +339,7 @@ export function createPlatformAdminService(dependencies: PlatformAdminDependenci
  * A failure between the two leaves a workspace with no members. Retrying the
  * same slug and name finishes it: a workspace with that slug, that name and
  * no members gets the owner, and nothing new is recorded for the workspace
- * itself. The same applies to a workspace `make seed` wrote and nobody has
+ * itself. The same applies to a workspace `lumen seed` wrote and nobody has
  * joined yet. A slug in use any other way is `slug_taken`.
  */
 async function createWorkspace(
@@ -410,7 +410,7 @@ async function insertWorkspaceRecorded(db: Database, caller: PlatformAdminCaller
 
 /**
  * The id of a workspace with this slug and name and no members: a create
- * that stopped before its owner was added, or one `make seed` wrote. Null for
+ * that stopped before its owner was added, or one `lumen seed` wrote. Null for
  * a slug in use any other way. Reads only.
  */
 async function findUnfinishedWorkspace(db: Database, slug: string, name: string): Promise<string | null> {
@@ -510,7 +510,7 @@ async function renameWorkspace(
 
 /**
  * Gives an account a role in any workspace. A new member is added through
- * the plugin's system call, as `make member` does. An existing member's role
+ * the plugin's system call, as `lumen member` does. An existing member's role
  * is changed with Lumen's own locked write, because the plugin's role change
  * needs an owner's session in that workspace (ADR-0005). The owner trigger
  * holds either way.

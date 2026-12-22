@@ -95,7 +95,9 @@ Every extension keeps Lumen's rules. REST, MCP and the UI share one service laye
 
 #### Build, migrations and commands
 
-- Each package compiles to JavaScript and `.d.ts` files in `dist/`. Source stays erasable TypeScript, and the repo's own code still runs with type stripping in development.
+- Each package compiles to JavaScript and `.d.ts` files in `dist/`. Source stays erasable TypeScript, and the repo's own code still runs with type stripping in development, through the `lumen-source` export condition.
+- A consumer names its instance in its own `package.json`: `"lumen": { "instance": "./src/server/instance.ts", "schema": "./src/server/db/schema.ts" }`. `lumen` checks that key, loads `.env.local` and then `.env`, and never overrides a variable already set.
+- `drizzle-kit` is an optional peer dependency. Only `db-generate-instance` needs it.
 - Core's migrations ship in the server package. `lumen migrate` applies core's migrations, then the instance's, then pg-boss's, as `make migrate` does now.
 - `lumen` replaces the script-running `make` targets: `migrate`, `seed`, `invite`, `admin`, `bootstrap`, `member`, `revoke`, `reinstate` and `db-generate-instance`. Docker and `make up` move to the consumer's app.
 - The server package depends on Better Auth at exact versions, as today. Consumers do not choose its version.
@@ -105,7 +107,7 @@ Every extension keeps Lumen's rules. REST, MCP and the UI share one service laye
 - Semantic versions, starting at 0.x. 1.0 ships when the three extension points are built (decision 187).
 - The instance contract and the extension interfaces are the public API. Changing them in a breaking way is a major version once past 1.0.
 - Every release has a changelog entry. A release with a core migration, a contract change or a fork change has upgrade notes. VEL-591 now covers this.
-- The published files are `dist/`, the migrations, the licence and a README. Lumen's internal docs, plan and ADRs are not published.
+- The published files are `dist/`, the migrations inside it, the `lumen` bin, the licence and a README. Lumen's internal docs, plan and ADRs are not published.
 
 #### Docs
 
@@ -148,8 +150,25 @@ Each step is its own issue and has its own plan.
 - **The fork falls behind.** The Better Auth fork must be rebased for every Better Auth upgrade. Sending the fix upstream would let it be dropped.
 - **Extensions weaken isolation.** An extension's code runs inside Lumen with the database. The scoped helpers lower the risk, but nothing stops an extension that imports Drizzle directly. Code review is the guard.
 - **Instance migrations against core tables.** An instance table that references a core table can break on a core release. Upgrade notes must name every change to a core table.
-- **Web build.** Not yet checked: how a consumer's Vite and Tailwind setup compiles and styles a library UI from `node_modules`. Step 4 must confirm it before step 8.
-- **TypeScript 7 emit.** Not yet checked: whether the compiler rewrites `.ts` import paths to `.js` on emit. Step 4 must confirm it.
+- **Test-only tarballs until step 5.** The Better Auth patch is applied by this repository's `postinstall`, which a consumer does not run. So until VEL-761, a consumer gets the unpatched OAuth provider. Each package's README says so. Nothing is published before then.
+
+### Questions step 4 settled
+
+Both were checked on 2026-12-22 by experiment, with Node 26.12.1, TypeScript 7.0.2, Vite 8.4.5 and Tailwind 4.3.5. Each package was packed and installed in an empty app outside the repository. `make verify-packages` repeats the checks.
+
+**Does TypeScript 7 rewrite `.ts` import paths on emit?** In `.js`, yes. In `.d.ts`, no, and that does no harm.
+
+- With `rewriteRelativeImportExtensions`, every relative import in the emitted JavaScript names `.js`, dynamic `import()` included.
+- The emitted declarations still say `from './server.ts'`. The compiler resolves that to `server.d.ts` beside it. TypeScript 7.0.2 and 5.9 both gave the app the real types, not `any`, with `nodenext` and without `allowImportingTsExtensions`. `bundler` resolution worked too.
+- The app needs `skipLibCheck`. Without it, Drizzle's own types fail, because they name database drivers the app does not have. No error came from Lumen's files.
+
+**How do a consumer's Vite and Tailwind compile the UI from `node_modules`?** They do, in `vite build` and in the dev server, given one stylesheet in the app.
+
+- Tailwind skips `node_modules` when it looks for classes by itself. The `@source "./"` in the package's `styles.css` is explicit, so it is followed there, even when the app's `.gitignore` lists `node_modules/` and `dist/`. Removing it leaves out every class only Lumen uses, with no error.
+- Tailwind also scans Vite's `root`. It finds classes in the app's screens there, and in no other folder. A screen elsewhere needs an `@source` in the app's own stylesheet. Without it, its classes are left out with no error.
+- So the package exports `./styles.css`, and `mountLumen` no longer imports it. The app writes `@import "@velvet-tiger/lumen-web/styles.css"` and its own `@source` lines. Its classes can then use Lumen's design tokens, such as `bg-warning-line`, which Lumen's own screens never use.
+- In the dev server, Vite pre-bundles the package, serves the fonts from `node_modules`, and updates the CSS when a class is added to an app's screen.
+- **For VEL-764:** Tailwind resolves a CSS `@import` with its own fixed conditions, and ignores Vite's `resolve.conditions`. Inside this repository that import would look for `dist/`. So Literad's `main.tsx` imports the stylesheet from the script, where Vite applies `lumen-source`. Literad's screens must stay under `apps/literad/src/web/`, or its Vite config needs an alias for the stylesheet.
 
 ## Alternatives considered
 

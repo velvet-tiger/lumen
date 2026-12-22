@@ -9,7 +9,6 @@ import type { Brand } from './brand/brand.ts'
 import { LumenApp } from './LumenApp.tsx'
 import { createRoutes } from './routes.tsx'
 import { createApiSessionSource } from './session/apiSessionSource.ts'
-import './styles.css'
 
 export type MountLumenOptions = {
   readonly brand: Brand
@@ -18,7 +17,8 @@ export type MountLumenOptions = {
 /**
  * Starts the UI for an instance, in the page's `#root` element. Checks the
  * brand first, so a bad one renders nothing and names every bad field. Call it
- * once, from the browser entry file.
+ * once, from the browser entry file, which also imports this package's
+ * `styles.css`.
  */
 export function mountLumen(options: MountLumenOptions): void {
   const brand = parseBrand(options.brand)

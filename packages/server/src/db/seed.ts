@@ -7,9 +7,8 @@ import { describeTagSeedOutcomes, seedTags } from './seedTags.ts'
 import { describeSeedOutcomes, seedWorkspaces } from './seedWorkspaces.ts'
 
 /**
- * The command behind `npm run seed` and `make seed`. Creates the instance's
- * workspaces, their starter tags and the starter contracting entities, if
- * missing. Then converts records that still hold a contracting entity in the
+ * The command behind `lumen seed`. Creates the instance's workspaces, their
+ * starter tags and the starter contracting entities, if missing. Then converts records that still hold a contracting entity in the
  * form used before ADR-0025.
  */
 export const seedCommand: LumenCommand = async ({ instance }) => {

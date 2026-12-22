@@ -7,13 +7,13 @@ import type { Database } from './connection.ts'
 import { workspace } from './schema/index.ts'
 
 /**
- * The workspaces an instance starts with, for `make seed`. It declares
+ * The workspaces an instance starts with, for `lumen seed`. It declares
  * them in its settings (ADR-0020).
  *
  * They are written straight into the `workspace` table, matched by slug. The
  * organization plugin's create call needs an existing account to make its
  * owner, and a fresh database has none. Give someone a role afterwards with
- * `make member`.
+ * `lumen member`.
  */
 
 export interface SeedOutcome {

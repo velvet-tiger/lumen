@@ -66,7 +66,16 @@ The mark is decorative. The name beside it carries the meaning, so do not put wo
 
 ## Use Tailwind classes
 
-Tailwind scans `apps/literad/src/web/` and core's `packages/web/src/`. Keep a component that uses Tailwind classes in one of them, or its classes are missing from the built CSS.
+Tailwind scans `apps/literad/src/web/`, which is Vite's `root`, and core's screens. Keep a component that uses Tailwind classes in `apps/literad/src/web/`, or its classes are missing from the CSS, with no error.
+
+An app outside this repository can keep screens in other folders. It writes its own stylesheet, imports it from its entry file, and names each folder:
+
+```css
+@import "@velvet-tiger/lumen-web/styles.css";
+@source "../screens";
+```
+
+This does not work in `apps/literad/`. Tailwind resolves that `@import` without the `lumen-source` condition, so it looks for a build of the package. That is why `main.tsx` imports the stylesheet itself.
 
 ## Check the change
 

@@ -8,7 +8,7 @@ import type { Database } from './connection.ts'
 import { tag, workspace } from './schema/index.ts'
 
 /**
- * The starter tags every seeded workspace gets, for `make seed`, after the
+ * The starter tags every seeded workspace gets, for `lumen seed`, after the
  * workspaces exist. An instance declares them in its settings (ADR-0020).
  *
  * A starter tag is matched by name, ignoring case. One that exists, archived

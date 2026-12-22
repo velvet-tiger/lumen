@@ -58,11 +58,11 @@ function actorOf(caller: WorkspaceCaller): AuditActor {
   return { kind: 'account', accountId: caller.account.id, email: caller.account.email }
 }
 
-/** `make member` runs at the command line, with no account. */
+/** `lumen member` runs at the command line, with no account. */
 const OPERATOR: AuditActor = { kind: 'operator' }
 
 /**
- * `revoked`: the address had access revoked (`make revoke`). Inviting it to a
+ * `revoked`: the address had access revoked (`lumen revoke`). Inviting it to a
  * workspace would otherwise let it sign in again with its old memberships.
  */
 export type WorkspaceServiceRefusal = WorkspaceRefusal | 'invalid_email' | 'domain_not_allowed' | 'revoked'
@@ -155,7 +155,7 @@ export interface WorkspaceService {
   readonly acceptInvitation: (caller: WorkspaceCaller, invitationId: string) => Promise<WorkspaceOutcome<WorkspaceView>>
   readonly declineInvitation: (caller: WorkspaceCaller, invitationId: string) => Promise<WorkspaceOutcome<null>>
   /**
-   * For `make member`: gives an existing account a role, with no signed-in
+   * For `lumen member`: gives an existing account a role, with no signed-in
    * caller. An existing different role changes only with `changeRole`.
    */
   readonly grantRole: (input: GrantRoleInput) => Promise<GrantRoleOutcome>
@@ -749,7 +749,7 @@ export interface ChangeAuthor {
 
 /**
  * Changes a member's role with Lumen's own write, not the plugin's: for
- * `make member --change-role` and a platform admin (ADR-0005). The plugin's
+ * `lumen member --change-role` and a platform admin (ADR-0005). The plugin's
  * role change needs an owner's session in that workspace, and neither has
  * one.
  *
@@ -812,7 +812,7 @@ export function changeMemberRoleDirectly(
   )
 }
 
-/** `make member`. Trusted code: there is no caller, so the scope used is the target account's own. */
+/** `lumen member`. Trusted code: there is no caller, so the scope used is the target account's own. */
 async function grantRole(dependencies: WorkspaceServiceDependencies, input: GrantRoleInput): Promise<GrantRoleOutcome> {
   const { db, changes, logger } = dependencies
   const email = normaliseEmail(input.email)
@@ -886,7 +886,7 @@ async function grantRole(dependencies: WorkspaceServiceDependencies, input: Gran
   return { kind: 'added', email, workspace: target.slug, role: input.role }
 }
 
-/** One line for the person running `make member`. `seeded` are the workspaces `make seed` creates, named when the workspace is unknown. */
+/** One line for the person running `lumen member`. `seeded` are the workspaces `lumen seed` creates, named when the workspace is unknown. */
 export function describeGrantRoleOutcome(outcome: GrantRoleOutcome, seeded: readonly SeedWorkspace[]): string {
   switch (outcome.kind) {
     case 'added':
@@ -900,8 +900,8 @@ export function describeGrantRoleOutcome(outcome: GrantRoleOutcome, seeded: read
     case 'last_owner':
       return `${outcome.email} was not given that role in ${outcome.workspace}: a workspace with members must keep an owner. Give someone the owner role first.`
     case 'no_account':
-      return `No account for ${outcome.email}. Invite the address with \`make invite\`, and have them sign in once, first.`
+      return `No account for ${outcome.email}. Invite the address with \`lumen invite\`, and have them sign in once, first.`
     case 'no_workspace':
-      return `No workspace "${outcome.workspace}". Run \`make seed\` to create ${new Intl.ListFormat('en-AU', { type: 'conjunction' }).format(seeded.map((seed) => seed.name))}.`
+      return `No workspace "${outcome.workspace}". Run \`lumen seed\` to create ${new Intl.ListFormat('en-AU', { type: 'conjunction' }).format(seeded.map((seed) => seed.name))}.`
   }
 }

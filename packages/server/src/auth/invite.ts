@@ -4,12 +4,12 @@ import { connectDatabase } from '../db/connection.ts'
 import { describeInviteOutcome, inviteAddress } from './inviteAddress.ts'
 
 /**
- * The command behind `npm run invite -- <email>` and `make invite EMAIL=<email>`.
+ * The command behind `lumen invite <email>`.
  * Exits 0 when the address is invited, including when it already was, and 1
  * when it is refused.
  */
 
-const USAGE = 'Usage: npm run invite -- person@example.com   (or: make invite EMAIL=person@example.com)'
+const USAGE = 'Usage: lumen invite person@example.com'
 
 export const inviteCommand: LumenCommand = async ({ argv }) => {
   const [email, ...extra] = argv

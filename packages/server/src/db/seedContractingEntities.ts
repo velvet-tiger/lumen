@@ -8,7 +8,7 @@ import { classifyContractingEntityConstraint } from './contractingEntityConstrai
 import { insertContractingEntityUnlessKeyTaken } from './contractingEntityWrites.ts'
 
 /**
- * The starter contracting entities, for `make seed` (ADR-0025). An
+ * The starter contracting entities, for `lumen seed` (ADR-0025). An
  * instance declares them in its settings.
  *
  * A starter is matched by key. One that exists, archived or not, is left
@@ -83,7 +83,7 @@ export function describeContractingEntitySeedOutcome(outcome: ContractingEntityS
   ]
 
   if (outcome.nameTaken.length > 0) {
-    lines.push(`Not created, because another contracting entity has the same name: ${outcome.nameTaken.join(', ')}. Rename one in /admin, then run make seed again.`)
+    lines.push(`Not created, because another contracting entity has the same name: ${outcome.nameTaken.join(', ')}. Rename one in /admin, then run lumen seed again.`)
   }
 
   return lines.join('\n')

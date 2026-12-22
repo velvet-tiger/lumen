@@ -8,14 +8,22 @@
   "engines": {
     "node": ">=24"
   },
+  "files": [
+    "dist"
+  ],
   "exports": {
     ".": {
       "lumen-source": "./src/index.ts",
       "types": "./dist/index.d.ts",
       "default": "./dist/index.js"
+    },
+    "./styles.css": {
+      "lumen-source": "./src/styles.css",
+      "default": "./dist/styles.css"
     }
   },
   "scripts": {
+    "build": "node ../../build-package.ts styles.css 'fonts/IBMPlex*'",
     "typecheck": "tsc --project tsconfig.json"
   },
   "dependencies": {

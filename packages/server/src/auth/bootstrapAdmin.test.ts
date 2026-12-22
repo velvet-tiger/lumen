@@ -6,10 +6,12 @@ import type { Database } from '../db/connection.ts'
 import { runMigrations } from '../db/migrations.ts'
 import { auditEntry, invitation, platformAdmin, user } from '../db/schema/index.ts'
 import { createTestApp, signInWithGoogle, testAuthConfig, uniqueEmail, workspaceClaims } from '../testing/auth.ts'
-import { connectTestDatabase, createScratchDatabase } from '../testing/database.ts'
+import { connectTestDatabase } from '../testing/database.ts'
 import { fixtureInstance } from '../testing/fixtureInstance/instance.ts'
-import type { ScratchDatabase, TestDatabase } from '../testing/database.ts'
+import type { TestDatabase } from '../testing/database.ts'
 import { silentLogger } from '../testing/logger.ts'
+import { createScratchDatabase } from '../testing/scratchDatabase.ts'
+import type { ScratchDatabase } from '../testing/scratchDatabase.ts'
 import { bootstrapPlatformAdmin, describeBootstrapOutcome, hasEverHadPlatformAdmin, openBootstrapInvitation } from './bootstrapAdmin.ts'
 import { createInvitation, findInvitation, revokeInvitation } from './invitations.ts'
 import { makePlatformAdmin } from './makeAdmin.ts'
@@ -160,7 +162,7 @@ describe('make bootstrap', () => {
 
   it('describes every outcome in one line', () => {
     expect(describeBootstrapOutcome({ kind: 'pending', email: 'a@example.com' })).toMatch(/first sign in/u)
-    expect(describeBootstrapOutcome({ kind: 'revoked', email: 'a@example.com' })).toMatch(/make reinstate/u)
+    expect(describeBootstrapOutcome({ kind: 'revoked', email: 'a@example.com' })).toMatch(/lumen reinstate a@example\.com/u)
   })
 })
 

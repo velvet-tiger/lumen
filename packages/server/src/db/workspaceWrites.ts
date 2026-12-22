@@ -111,7 +111,7 @@ async function lockGrantForShare(
 
 /**
  * The one workspace write Lumen makes itself rather than through the
- * organization plugin: `make member --change-role`. The plugin's role change
+ * organization plugin: `lumen member --change-role`. The plugin's role change
  * needs an owner's session, and the command line has none. The role CHECK
  * constraint and the owner trigger (migration 0003) still hold, so this
  * cannot store a foreign role or leave a workspace without an owner. The

@@ -132,7 +132,7 @@ describe('grantRole, for `make member`', () => {
     const names = new Intl.ListFormat('en-AU', { type: 'conjunction' }).format(fixtureInstance.settings.seedWorkspaces.map((seed) => seed.name))
 
     expect(describeGrantRoleOutcome({ kind: 'no_workspace', workspace: 'no-such-workspace' }, fixtureInstance.settings.seedWorkspaces)).toBe(
-      `No workspace "no-such-workspace". Run \`make seed\` to create ${names}.`,
+      `No workspace "no-such-workspace". Run \`lumen seed\` to create ${names}.`,
     )
     expect(names).toBe('Head office, North and South')
   })

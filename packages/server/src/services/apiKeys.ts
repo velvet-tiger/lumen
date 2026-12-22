@@ -444,9 +444,9 @@ async function recordFirstUse(dependencies: ApiKeyServiceDependencies, principal
 /**
  * True while the key's person may still sign in: invited, not revoked, and in
  * an allowed domain. The same rule as a session's re-check (`assessSession`),
- * so `make revoke` or a domain dropped from AUTH_ALLOWED_DOMAINS stops the
+ * so `lumen revoke` or a domain dropped from AUTH_ALLOWED_DOMAINS stops the
  * person's keys at their next request. The key itself stays enabled, so
- * `make reinstate` brings it back.
+ * `lumen reinstate` brings it back.
  */
 async function personMayStillSignIn(dependencies: ApiKeyServiceDependencies, accountId: string): Promise<boolean> {
   const [person] = await dependencies.db.select({ id: user.id, name: user.name, email: user.email }).from(user).where(eq(user.id, accountId)).limit(1)

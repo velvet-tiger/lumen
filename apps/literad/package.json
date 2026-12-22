@@ -7,21 +7,25 @@
   "engines": {
     "node": ">=24"
   },
+  "lumen": {
+    "instance": "./src/server/instance.ts",
+    "schema": "./src/server/db/schema.ts"
+  },
   "scripts": {
     "dev": "concurrently --names api,web --prefix-colors blue,magenta \"npm run dev:api\" \"npm run dev:web\"",
     "dev:api": "node --conditions=lumen-source --watch --env-file-if-exists=.env --env-file-if-exists=.env.local src/server/server.ts",
     "dev:web": "vite",
     "start": "node --conditions=lumen-source src/server/server.ts",
     "worker": "node --conditions=lumen-source --env-file-if-exists=.env --env-file-if-exists=.env.local src/server/worker.ts",
-    "migrate": "node --conditions=lumen-source --env-file-if-exists=.env --env-file-if-exists=.env.local src/server/command.ts migrate",
-    "invite": "node --conditions=lumen-source --env-file-if-exists=.env --env-file-if-exists=.env.local src/server/command.ts invite",
-    "admin": "node --conditions=lumen-source --env-file-if-exists=.env --env-file-if-exists=.env.local src/server/command.ts admin",
-    "bootstrap": "node --conditions=lumen-source --env-file-if-exists=.env --env-file-if-exists=.env.local src/server/command.ts bootstrap",
-    "member": "node --conditions=lumen-source --env-file-if-exists=.env --env-file-if-exists=.env.local src/server/command.ts member",
-    "revoke": "node --conditions=lumen-source --env-file-if-exists=.env --env-file-if-exists=.env.local src/server/command.ts revoke",
-    "reinstate": "node --conditions=lumen-source --env-file-if-exists=.env --env-file-if-exists=.env.local src/server/command.ts reinstate",
-    "seed": "node --conditions=lumen-source --env-file-if-exists=.env --env-file-if-exists=.env.local src/server/command.ts seed",
-    "db:generate:instance": "NODE_OPTIONS=--conditions=lumen-source drizzle-kit generate",
+    "migrate": "NODE_OPTIONS=--conditions=lumen-source lumen migrate",
+    "invite": "NODE_OPTIONS=--conditions=lumen-source lumen invite",
+    "admin": "NODE_OPTIONS=--conditions=lumen-source lumen admin",
+    "bootstrap": "NODE_OPTIONS=--conditions=lumen-source lumen bootstrap",
+    "member": "NODE_OPTIONS=--conditions=lumen-source lumen member",
+    "revoke": "NODE_OPTIONS=--conditions=lumen-source lumen revoke",
+    "reinstate": "NODE_OPTIONS=--conditions=lumen-source lumen reinstate",
+    "seed": "NODE_OPTIONS=--conditions=lumen-source lumen seed",
+    "db:generate:instance": "NODE_OPTIONS=--conditions=lumen-source lumen db-generate-instance",
     "build": "vite build",
     "typecheck": "tsc --project tsconfig.server.json && tsc --project tsconfig.web.json"
   },

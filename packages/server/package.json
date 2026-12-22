@@ -8,6 +8,19 @@
   "engines": {
     "node": ">=24"
   },
+  "files": [
+    "bin",
+    "dist"
+  ],
+  "bin": {
+    "lumen": "bin/lumen.js"
+  },
+  "imports": {
+    "#cli": {
+      "lumen-source": "./src/cli.ts",
+      "default": "./dist/cli.js"
+    }
+  },
   "exports": {
     ".": {
       "lumen-source": "./src/index.ts",
@@ -26,6 +39,7 @@
     }
   },
   "scripts": {
+    "build": "node ../../build-package.ts 'db/migrations/*.sql' db/migrations/meta/_journal.json",
     "typecheck": "tsc --project tsconfig.json",
     "db:generate": "drizzle-kit generate"
   },
@@ -43,6 +57,14 @@
     "pg-boss": "^12.40.0",
     "postgres": "^3.4.9",
     "zod": "^4.6.7"
+  },
+  "peerDependencies": {
+    "drizzle-kit": "^0.31.11"
+  },
+  "peerDependenciesMeta": {
+    "drizzle-kit": {
+      "optional": true
+    }
   },
   "devDependencies": {
     "@types/node": "^26.6.11",

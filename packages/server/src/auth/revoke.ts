@@ -4,13 +4,13 @@ import { connectDatabase } from '../db/connection.ts'
 import { describeRevokeOutcome, revokeAccess } from './revocation.ts'
 
 /**
- * The command behind `npm run revoke -- <email>` and `make revoke EMAIL=<email>`.
+ * The command behind `lumen revoke <email>`.
  * Marks an address revoked and ends its sessions.
  * Exits 0 when it is revoked afterwards, including when it already was,
  * and 1 when it has no invitation or is the last platform admin who can sign in.
  */
 
-const USAGE = 'Usage: npm run revoke -- person@example.com   (or: make revoke EMAIL=person@example.com)'
+const USAGE = 'Usage: lumen revoke person@example.com'
 
 export const revokeCommand: LumenCommand = async ({ argv }) => {
   const [email, ...extra] = argv

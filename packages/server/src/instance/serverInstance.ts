@@ -19,7 +19,7 @@ import type { ServerInstanceSettings } from './settings.ts'
  * (ADR-0032): plain values, not yet checked.
  */
 export type ServerInstance = {
-  /** What `make seed` creates and converts. */
+  /** What `lumen seed` creates and converts. */
   readonly settings: ServerInstanceSettings
   /** The record types to register, in the order the types API lists them. Person must be one: owners are always Persons. */
   readonly recordTypes: readonly RecordTypeDefinition[]

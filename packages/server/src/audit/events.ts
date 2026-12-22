@@ -64,7 +64,7 @@ const externalRefDetails = z
 /** What an attachment entry holds: its record, and the file's size and type. Never its name. Flat, as every detail is. */
 const attachmentDetails = z.object({ recordId: z.string().min(1), sizeBytes: z.number().int().nonnegative(), contentType: z.string().min(1) }).strict()
 
-/** Which first-admin path an entry came from (VEL-652): `make bootstrap` or BOOTSTRAP_ADMIN_EMAIL. */
+/** Which first-admin path an entry came from (VEL-652): `lumen bootstrap` or BOOTSTRAP_ADMIN_EMAIL. */
 const bootstrapVia = z.enum(['bootstrap_command', 'bootstrap_setting'])
 
 const linkDetails = z.object({ kind: z.string().min(1), sourceId: z.string().min(1), targetId: z.string().min(1) }).strict()
@@ -98,7 +98,7 @@ export const AUDIT_EVENTS = {
   'invitation.removed': { target: 'sign_in_invitation', details: z.object({ email }).strict() },
 
   'platform_admin.granted': { target: 'account', details: z.object({ email }).strict() },
-  // `make bootstrap` or BOOTSTRAP_ADMIN_EMAIL marked an address to become a
+  // `lumen bootstrap` or BOOTSTRAP_ADMIN_EMAIL marked an address to become a
   // platform admin when it next signs in. The grant itself is `platform_admin.granted`.
   'platform_admin.grant_pending': { target: 'sign_in_invitation', details: z.object({ email, via: bootstrapVia }).strict() },
   // A mark from BOOTSTRAP_ADMIN_EMAIL, dropped at sign-in because an admin had been granted since.
@@ -204,7 +204,7 @@ export const AUDIT_EVENTS = {
   'tag.deleted': { target: 'tag', details: z.object({}).strict() },
 
   // The organisation's contracting entities (VEL-601, ADR-0025). A platform
-  // admin, or `make seed` as operator, changes them. Not in a workspace. The
+  // admin, or `lumen seed` as operator, changes them. Not in a workspace. The
   // target id names the entry; `key`, which never changes, says which it is.
   // Never the name.
   'contracting_entity.created': { target: 'contracting_entity', details: z.object({ key: z.string().min(1) }).strict() },

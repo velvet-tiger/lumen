@@ -3,7 +3,7 @@ import { boolean, check, index, pgTable, text, timestamp } from 'drizzle-orm/pg-
 
 /**
  * Why an invitation will make its address a platform admin at the next
- * sign-in: `make bootstrap` (`command`) or BOOTSTRAP_ADMIN_EMAIL (`setting`).
+ * sign-in: `lumen bootstrap` (`command`) or BOOTSTRAP_ADMIN_EMAIL (`setting`).
  */
 export const PENDING_ADMIN_GRANTS = ['command', 'setting'] as const
 
@@ -101,9 +101,9 @@ export const verification = pgTable(
 /**
  * Lumen's own table: who may sign in. Sign-up is by invitation only (plan §3).
  *
- * One row per address. `make invite`, a platform admin's screens and a
+ * One row per address. `lumen invite`, a platform admin's screens and a
  * workspace invitation add rows. A sign-in is refused unless its address has
- * a row here that is not revoked. Revoke with `make revoke` or the admin
+ * a row here that is not revoked. Revoke with `lumen revoke` or the admin
  * screens, not by deleting the row.
  */
 export const invitation = pgTable('invitation', {
@@ -116,13 +116,13 @@ export const invitation = pgTable('invitation', {
   createdAt: timestamp({ withTimezone: true }).defaultNow().notNull(),
   // Set when the invited address first signs in and its account is created.
   acceptedAt: timestamp({ withTimezone: true }),
-  // Set by revoking access (`make revoke` or the admin screens). A revoked
+  // Set by revoking access (`lumen revoke` or the admin screens). A revoked
   // address may not sign in, and nothing but reinstating clears it: inviting the address again, to sign-in or to
   // a workspace, is refused. Keeping the row, rather than deleting it, is what
   // stops a new invitation quietly restoring the person's old memberships.
   revokedAt: timestamp({ withTimezone: true }),
   // Set when this address is to become a platform admin at its next sign-in
-  // (VEL-652): `command` by `make bootstrap`, `setting` by BOOTSTRAP_ADMIN_EMAIL.
+  // (VEL-652): `command` by `lumen bootstrap`, `setting` by BOOTSTRAP_ADMIN_EMAIL.
   // The sign-in that grants it clears it, so it applies once.
   pendingAdminGrant: text({ enum: PENDING_ADMIN_GRANTS }),
 }, (table) => [check('invitation_pending_admin_grant_check', sql`${table.pendingAdminGrant} in ('command', 'setting')`)])

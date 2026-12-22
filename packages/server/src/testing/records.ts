@@ -36,7 +36,7 @@ export const TEST_CONTRACTING_ENTITY = 'test_entity'
 
 /**
  * Makes sure the current contracting entity TEST_CONTRACTING_ENTITY exists,
- * as `make seed` would make a starter one. The test database is shared by the
+ * as `lumen seed` would make a starter one. The test database is shared by the
  * files a worker runs, so an entry already there is left as it is. Call it
  * before a test writes a Vendor or a policy Page.
  */

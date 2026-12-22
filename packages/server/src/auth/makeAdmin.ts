@@ -8,7 +8,7 @@ import { grantPlatformAdmin } from './platformAdmins.ts'
 import { normaliseEmail } from './signInPolicy.ts'
 
 /**
- * Makes an existing account a platform admin, for `make admin`. The admin
+ * Makes an existing account a platform admin, for `lumen admin`. The admin
  * screens cannot grant it, so the command line is the only way to make the
  * first admin, or another. The account must exist, so the person signs
  * in once first. Safe to repeat: a repeat changes nothing and records nothing.
@@ -49,10 +49,10 @@ export async function makePlatformAdmin(db: Database, input: { readonly email: s
 export function describeMakeAdminOutcome(outcome: MakeAdminOutcome): string {
   switch (outcome.kind) {
     case 'granted':
-      return `${outcome.email} is now a platform admin. That alone gives no access to a workspace: use \`make member\` for that.`
+      return `${outcome.email} is now a platform admin. That alone gives no access to a workspace: use \`lumen member\` for that.`
     case 'already_admin':
       return `${outcome.email} is already a platform admin. Nothing changed.`
     case 'no_account':
-      return `No account for ${outcome.email}. Invite the address with \`make invite\`, and have them sign in once, first.`
+      return `No account for ${outcome.email}. Invite the address with \`lumen invite\`, and have them sign in once, first.`
   }
 }

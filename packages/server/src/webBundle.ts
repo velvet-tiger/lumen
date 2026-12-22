@@ -72,7 +72,7 @@ function readIndexHtml(directory: string): string {
   const indexPath = join(directory, 'index.html')
 
   if (!existsSync(indexPath)) {
-    throw new WebBundleError(`No UI build at ${indexPath}. Run \`make build\` first.`)
+    throw new WebBundleError(`No UI build at ${indexPath}. Build the UI first.`)
   }
 
   return readFileSync(indexPath, 'utf8')

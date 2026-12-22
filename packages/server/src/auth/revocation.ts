@@ -11,7 +11,7 @@ import { revokeAccountSessions } from './sessions.ts'
 import { normaliseEmail } from './signInPolicy.ts'
 
 /**
- * Taking a person's access away, and giving it back. `make revoke`, `make
+ * Taking a person's access away, and giving it back. `lumen revoke`, `lumen
  * reinstate` and a platform admin's screens (`services/platformAdmin.ts`)
  * call these, each naming itself as the actor and surface for the audit log.
  *
@@ -132,21 +132,21 @@ export async function reinstateAccess(db: Database, input: AccessChangeActor & {
   })
 }
 
-/** One line for the person running `make revoke`. */
+/** One line for the person running `lumen revoke`. */
 export function describeRevokeOutcome(outcome: RevokeOutcome): string {
   switch (outcome.kind) {
     case 'revoked':
-      return `Revoked ${outcome.email}. Ended ${outcome.sessionsEnded} session(s). They cannot sign in until \`make reinstate\`.`
+      return `Revoked ${outcome.email}. Ended ${outcome.sessionsEnded} session(s). They cannot sign in until \`lumen reinstate\`.`
     case 'already_revoked':
       return `${outcome.email} was already revoked. Ended ${outcome.sessionsEnded} session(s).`
     case 'not_invited':
       return `${outcome.email} has no invitation, so cannot sign in. Nothing changed.`
     case 'last_platform_admin':
-      return `${outcome.email} is the last platform admin who can sign in. Nothing changed. Make someone else a platform admin first (\`make admin\`).`
+      return `${outcome.email} is the last platform admin who can sign in. Nothing changed. Make someone else a platform admin first (\`lumen admin\`).`
   }
 }
 
-/** One line for the person running `make reinstate`. */
+/** One line for the person running `lumen reinstate`. */
 export function describeReinstateOutcome(outcome: ReinstateOutcome): string {
   switch (outcome.kind) {
     case 'reinstated':
@@ -154,6 +154,6 @@ export function describeReinstateOutcome(outcome: ReinstateOutcome): string {
     case 'not_revoked':
       return `${outcome.email} is not revoked. Nothing changed.`
     case 'not_invited':
-      return `${outcome.email} has no invitation. Use \`make invite\` instead.`
+      return `${outcome.email} has no invitation. Use \`lumen invite\` instead.`
   }
 }

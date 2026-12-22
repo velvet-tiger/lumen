@@ -25,7 +25,7 @@ export async function insertContractingEntity(tx: DatabaseExecutor, values: NewC
 
 /**
  * Inserts the entry unless one with its key exists, and gives back the row
- * stored, or null when the key was taken. For `make seed`, which never
+ * stored, or null when the key was taken. For `lumen seed`, which never
  * renames an existing entry. A name clash still throws.
  */
 export async function insertContractingEntityUnlessKeyTaken(tx: DatabaseExecutor, values: NewContractingEntityRow): Promise<ContractingEntityRow | null> {

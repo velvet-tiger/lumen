@@ -16,7 +16,7 @@ import { isAllowedDomain, normaliseEmail } from './signInPolicy.ts'
  * sign-in needs an invitation and only a platform admin can invite from the
  * screens. Two ways out, both resting on the invitation's pending admin grant:
  *
- * - `make bootstrap` invites an address and marks it. If the account already
+ * - `lumen bootstrap` invites an address and marks it. If the account already
  *   exists it grants platform admin at once.
  * - BOOTSTRAP_ADMIN_EMAIL lets that address sign in while no platform admin
  *   has ever been granted. The sign-in gate invites and marks it.
@@ -33,7 +33,7 @@ const VIA: Readonly<Record<PendingAdminGrant, 'bootstrap_command' | 'bootstrap_s
 const emailSchema = z.email()
 
 /**
- * Who marked the address. `make bootstrap` is an operator at the command line.
+ * Who marked the address. `lumen bootstrap` is an operator at the command line.
  * The setting acts at a sign-in that has no account yet, so the actor is the
  * address signing in.
  */
@@ -102,10 +102,10 @@ export type BootstrapOutcome =
   | { readonly kind: 'domain_not_allowed'; readonly email: string; readonly allowedDomains: readonly string[] }
 
 /**
- * `make bootstrap`: invites an address and makes it a platform admin, at once
+ * `lumen bootstrap`: invites an address and makes it a platform admin, at once
  * if its account exists, or else at its first sign-in. Safe to repeat. It
  * refuses an address outside AUTH_ALLOWED_DOMAINS and one whose access was
- * revoked, as `make invite` does.
+ * revoked, as `lumen invite` does.
  */
 export async function bootstrapPlatformAdmin(
   db: Database,
@@ -183,7 +183,7 @@ export function describeBootstrapOutcome(outcome: BootstrapOutcome): string {
     case 'already_pending':
       return `${outcome.email} already becomes a platform admin at their first sign-in. Nothing changed.`
     case 'revoked':
-      return `${outcome.email} had access revoked. Nothing changed. To let them back in, run \`make reinstate EMAIL=${outcome.email}\`.`
+      return `${outcome.email} had access revoked. Nothing changed. To let them back in, run \`lumen reinstate ${outcome.email}\`.`
     case 'invalid_email':
       return `"${outcome.input}" is not an email address.`
     case 'domain_not_allowed':
@@ -240,7 +240,7 @@ export type PendingGrantResult = 'none' | 'granted' | 'already_admin' | 'withdra
  *
  * A grant from BOOTSTRAP_ADMIN_EMAIL is withdrawn, not applied, if an admin
  * was granted since it was marked: the setting is only for a Lumen that has
- * never had one. A grant from `make bootstrap` always applies, as `make admin`
+ * never had one. A grant from `lumen bootstrap` always applies, as `lumen admin`
  * would.
  */
 export async function applyPendingAdminGrant(db: Database, input: { readonly accountId: string; readonly email: string }): Promise<PendingGrantResult> {

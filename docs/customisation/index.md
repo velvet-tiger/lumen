@@ -20,12 +20,19 @@ These entry files are thin. Each one passes the instance to a core function.
 |---|---|---|
 | `apps/literad/src/server/server.ts` | `startLumenServer({ instance, webDirectory })` | `npm start`, `make dev` |
 | `apps/literad/src/server/worker.ts` | `startLumenWorker({ instance })` | `make worker` |
-| `apps/literad/src/server/command.ts` | `runLumenCommand({ instance, argv })` | `make migrate`, `make seed` and the account commands |
-| `apps/literad/src/web/main.tsx` | `mountLumen({ brand })` | The browser |
+| `apps/literad/src/web/main.tsx` | `mountLumen({ brand })`, and imports core's `styles.css` | The browser |
+
+The commands have no entry file. `lumen` finds the instance through the `lumen` key in the app's `package.json`:
+
+```json
+"lumen": { "instance": "./src/server/instance.ts", "schema": "./src/server/db/schema.ts" }
+```
+
+`instance` names the module that exports `instance`. `schema` is only for `lumen db-generate-instance`. `make migrate`, `make seed`, `make db-generate-instance` and the account targets are Literad's names for the same commands. In an app without a Makefile, read `make seed` in these guides as `npx lumen seed`, and `make invite EMAIL=person@example.com` as `npx lumen invite person@example.com`. The [server package's README](../../packages/server/README.md) lists them all, and says how to set up a new app.
 
 `apps/literad/src/server/instance.ts` gathers the server's values. `webDirectory` is an absolute path to the UI build. Every file in it is public, so never point it at another folder.
 
-Core has four public entries, which are the `exports` in each package's `package.json`. An instance's files, its tests included, import these by name and nothing else from core. They never use a path into `packages/`. `packages/server/src/instance/coreImports.test.ts` checks that.
+Core has five public entries, which are the `exports` in each package's `package.json`. An instance's files, its tests included, import these by name and nothing else from core. They never use a path into `packages/`. `packages/server/src/instance/coreImports.test.ts` checks that.
 
 | Entry | For |
 |---|---|
@@ -33,6 +40,7 @@ Core has four public entries, which are the `exports` in each package's `package
 | `@velvet-tiger/lumen-server/schema` | The core tables [an instance's table](server.md#add-a-table-of-the-instances-own) may reference |
 | `@velvet-tiger/lumen-server/testing` | [An instance's tests](server.md#test-the-instance) |
 | `@velvet-tiger/lumen-web` | `mountLumen`, `parseBrand` and the `Brand` type |
+| `@velvet-tiger/lumen-web/styles.css` | Tailwind, the design tokens and the fonts. [How to use it](brand.md#use-tailwind-classes) |
 
 ## Guides
 

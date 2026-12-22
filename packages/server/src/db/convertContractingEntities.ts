@@ -16,7 +16,7 @@ import { record, recordTag, tag } from './schema/index.ts'
 
 /**
  * Converts records written before contracting entities became data
- * (ADR-0025), for `make seed`. A Vendor held one value in
+ * (ADR-0025), for `lumen seed`. A Vendor held one value in
  * `contractingEntity`; it now holds a list of keys in `contractingEntities`.
  * A policy Page held one value in `appliesTo`; it now holds a list there.
  * The instance's legacy map says which keys each old value becomes, such as
@@ -95,7 +95,7 @@ function keysFor(legacy: LegacyContractingEntities, found: LegacyRecord): readon
 
   if (keys === undefined) {
     throw new UnmappedContractingEntityError(
-      `Record ${found.id} (${found.type}) holds the contracting entity "${found.value}", which legacyContractingEntities in the instance's settings does not name. Add it to the map, then run make seed again. Nothing was converted.`,
+      `Record ${found.id} (${found.type}) holds the contracting entity "${found.value}", which legacyContractingEntities in the instance's settings does not name. Add it to the map, then run lumen seed again. Nothing was converted.`,
     )
   }
 
@@ -193,7 +193,7 @@ async function checkKeysExist(db: DatabaseExecutor, planned: readonly { readonly
 
     if (missing !== undefined) {
       throw new MissingContractingEntityError(
-        `Record ${candidate.id} (${candidate.type}) holds the contracting entity "${candidate.value}", which legacyContractingEntities maps to the key "${missing}", but no contracting entity has that key. Create it on /admin, or free its name so make seed can create the starter, then run make seed again. Nothing was converted.`,
+        `Record ${candidate.id} (${candidate.type}) holds the contracting entity "${candidate.value}", which legacyContractingEntities maps to the key "${missing}", but no contracting entity has that key. Create it on /admin, or free its name so lumen seed can create the starter, then run lumen seed again. Nothing was converted.`,
       )
     }
   }

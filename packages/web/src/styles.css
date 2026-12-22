@@ -1,14 +1,15 @@
 @import "tailwindcss";
 
 /*
- * Tailwind scans only the app that is being built, which is the instance's
- * folder. Without this line every class core uses is left out of the CSS,
- * with no error.
+ * Tailwind scans only the folder Vite builds from, which is in the app that
+ * uses Lumen, and never scans node_modules by itself. Without this line every
+ * class Lumen's screens use is left out of the CSS, with no error. It holds for
+ * the source and for a build, because this file sits beside the screens in both.
  */
 @source "./";
 
 /*
- * Lumen's typefaces, served from packages/web/src/fonts (SIL Open Font License 1.1,
+ * Lumen's typefaces, served from the fonts folder beside this file (SIL Open Font License 1.1,
  * licences beside the files). IBM Plex Sans sets every word and figure, at
  * 400, 500 and 600. IBM Plex Mono has one job: record ids, slugs, revision
  * numbers and email addresses. Both are variable files, weight 100 to 700.

@@ -4,13 +4,13 @@ import { connectDatabase } from '../db/connection.ts'
 import { describeReinstateOutcome, reinstateAccess } from './revocation.ts'
 
 /**
- * The command behind `npm run reinstate -- <email>` and `make reinstate EMAIL=<email>`.
+ * The command behind `lumen reinstate <email>`.
  * Clears a revocation. A platform admin's step, from the command line.
  * Exits 0 when the address is not revoked afterwards,
  * and 1 when it has no invitation.
  */
 
-const USAGE = 'Usage: npm run reinstate -- person@example.com   (or: make reinstate EMAIL=person@example.com)'
+const USAGE = 'Usage: lumen reinstate person@example.com'
 
 export const reinstateCommand: LumenCommand = async ({ argv }) => {
   const [email, ...extra] = argv

@@ -4,12 +4,12 @@ import { connectDatabase } from '../db/connection.ts'
 import { describeMakeAdminOutcome, makePlatformAdmin } from './makeAdmin.ts'
 
 /**
- * The command behind `npm run admin -- <email>` and `make admin EMAIL=<email>`.
+ * The command behind `lumen admin <email>`.
  * Exits 0 when the account is a platform admin, including when it already
  * was, and 1 when there is no such account.
  */
 
-const USAGE = 'Usage: npm run admin -- person@example.com   (or: make admin EMAIL=person@example.com)'
+const USAGE = 'Usage: lumen admin person@example.com'
 
 export const adminCommand: LumenCommand = async ({ argv }) => {
   const [email, ...extra] = argv

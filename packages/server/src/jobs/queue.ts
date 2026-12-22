@@ -36,12 +36,12 @@ export interface JobQueueOptions {
 export class JobQueueStartError extends Error {
   constructor(cause: unknown) {
     const reason = cause instanceof Error ? cause.message : String(cause)
-    super(`Could not start the job queue: ${reason}. If the schema is missing, run \`make migrate\`.`, { cause })
+    super(`Could not start the job queue: ${reason}. If the schema is missing, run \`lumen migrate\`.`, { cause })
     this.name = 'JobQueueStartError'
   }
 }
 
-/** Starts pg-boss against the database. Its schema must already exist (`npm run migrate`). */
+/** Starts pg-boss against the database. Its schema must already exist (`lumen migrate`). */
 export async function startJobQueue(options: JobQueueOptions): Promise<PgBoss> {
   const boss = new PgBoss({
     connectionString: options.databaseUrl,

@@ -18,7 +18,7 @@ Lumen is an internal tool. It is not part of the Literad product, and Literad's 
 - **Audit in the same transaction.** Every security event writes an audit entry in the same transaction as its change (ADR-0004). The registry is `packages/server/src/audit/events.ts`. Entries and logs carry ids, never email addresses.
 - **Records.** One generic `record` table with a type registry in `packages/server/src/records/` (ADR-0006). Every write makes one revision (ADR-0013) and uses optimistic concurrency (`If-Match`). An MCP write must carry a change summary and sources.
 - **Activity feed.** `GET /v1/workspaces/:slug/activity` and the `activity` section kind (`packages/web/src/activity/`) show a workspace's changes from its revisions, not the audit log (VEL-551). Only a person's session reaches it, and a viewer never sees a change made while its record was a draft.
-- **Core and instance.** Core never names a brand, workspace, entity or tag, and never imports an app. This instance's choices live in `apps/literad/src/` as plain values. Its entry files pass them to core (ADR-0032). They import core only through its four public entries: `@velvet-tiger/lumen-server`, `@velvet-tiger/lumen-server/schema` (tables an instance table may reference), `@velvet-tiger/lumen-server/testing` and `@velvet-tiger/lumen-web`. The app never uses a path into `packages/`, and the two packages do not import each other. A test may read the other package's source by path, to check the two agree. `packages/server/src/instance/coreImports.test.ts` guards all of this. Every export there is public API, so add one only when an instance needs it. Core checks the whole instance at start-up (`checkServerInstance`, `mountLumen`).
+- **Core and instance.** Core never names a brand, workspace, entity or tag, and never imports an app. This instance's choices live in `apps/literad/src/` as plain values. Its entry files pass them to core (ADR-0032). They import core only through its public entries: `@velvet-tiger/lumen-server`, `@velvet-tiger/lumen-server/schema` (tables an instance table may reference), `@velvet-tiger/lumen-server/testing`, `@velvet-tiger/lumen-web` and `@velvet-tiger/lumen-web/styles.css`. The app never uses a path into `packages/`, and the two packages do not import each other. A test may read the other package's source by path, to check the two agree. `packages/server/src/instance/coreImports.test.ts` guards all of this. Every export there is public API, so add one only when an instance needs it. Core checks the whole instance at start-up (`checkServerInstance`, `mountLumen`).
 - **Tests.** Core tests in the `server` Vitest project pass in a neutral fixture instance from `packages/server/src/testing/fixtureInstance/`. A test that spawns a command runs `command.ts` there. Web tests use the brand in `packages/web/src/testing/brand.ts`. The `instance` project tests the real instance files.
 
 ## Rules that never bend
@@ -103,8 +103,9 @@ Run `make help` for the full list. Docker must be running.
 | `make db-generate` | Generates a core migration from `packages/server/src/db/schema/` |
 | `make db-generate-instance` | Generates an instance migration. Most instances never need it (docs/customisation/server.md) |
 | `make build` | Builds the UI into `apps/literad/dist/web`, which the server serves |
+| `make verify-packages` | Builds and packs both packages, checks what is in them, then installs and runs them in a new app in a temporary folder. Needs the network. Run it after a change to a manifest, a public entry, a build file, a migration or the `lumen` command |
 
-The seed and account commands also run as `npm run <name> -- <args>`, for example `npm run invite -- <email>`.
+The migrate, seed, account and `db-generate-instance` targets wrap the server package's `lumen` command, which is what an adopter runs: `lumen migrate`, `lumen invite <email>`. Core's messages name `lumen`, never `make`. It reads the instance and schema paths from the `lumen` key in `apps/literad/package.json`, then `.env.local`, then `.env`. The environment wins. Run it through `make` or `npm run`, which ask for the source and not `dist/`.
 
 ### Configuration
 
@@ -112,7 +113,9 @@ The seed and account commands also run as `npm run <name> -- <args>`, for exampl
 - Postgres and the object store have no fixed host port. `make up` writes the assigned ports and local storage settings into `apps/literad/.env.local`, which overrides `apps/literad/.env`.
 - `SECRET_ENCRYPTION_KEY` is in `apps/literad/.env`. `make` moves a `.env` left at the repository root there before anything reads or creates one. If both exist, it changes neither and says which is used.
 - Run Compose through `make`. The Makefile names the project after the repository's folder, so each checkout and worktree keeps its own data. `docker compose` alone refuses to run.
-- Each package exports its TypeScript source under the `lumen-source` condition and `dist/` by default. Everything here asks for the source: `node --conditions=lumen-source`, Vite, Vitest, `tsc` and drizzle-kit. The packages do not build `dist/` yet (VEL-760).
+- Each package exports its TypeScript source under the `lumen-source` condition and `dist/` by default. Everything here asks for the source: `node --conditions=lumen-source`, Vite, Vitest, `tsc` and the `lumen` command. So nothing here needs a build, and a stale `dist/` changes nothing. `npm run build --workspace packages/server` writes one, through `build-package.ts`.
+- Tailwind's own `@import` ignores that condition, so `apps/literad/src/web/main.tsx` imports `@velvet-tiger/lumen-web/styles.css` from the script and not from a stylesheet (ADR-0032).
+- The published packages install the unpatched OAuth provider until VEL-761. They are for testing only.
 - The API refuses to start without a valid `SECRET_ENCRYPTION_KEY` (32 random bytes, base64), or with `BOOTSTRAP_ADMIN_EMAIL` outside `AUTH_ALLOWED_DOMAINS`.
 - The API also refuses to start when `BETTER_AUTH_SECRETS`, `BETTER_AUTH_TRUSTED_ORIGINS`, `BETTER_AUTH_TELEMETRY` or `BETTER_AUTH_TELEMETRY_ENDPOINT` is set. Better Auth reads these itself, and they would override Lumen's settings.
 
@@ -124,18 +127,23 @@ lumen/
 ├── CLAUDE.md          # Copy of this file's hand-written part, kept in step by Automatic
 ├── Makefile           # The commands above. Passes the app's own to apps/literad/Makefile
 ├── package.json       # The npm workspaces, and the scripts `make` runs
+├── build-package.ts   # Builds one package into its `dist/`. Each package's `build` script runs it
+├── verify-packages.ts # `make verify-packages`. The app it installs into is in verify-packages-app.ts
 ├── vitest.config.ts   # One config for every test, as three projects: `server`, `instance` and `web`
 ├── patches/           # patch-package patches, applied by `postinstall`. Redo or drop one when its package is upgraded
 ├── packages/
 │   ├── server/            # `@velvet-tiger/lumen-server`. `package.json` names its public entries
+│   │   ├── bin/lumen.js   # The `lumen` command. Loads src/cli.ts, or dist/cli.js once installed
 │   │   ├── drizzle.config.ts # For core's migrations
+│   │   ├── tsconfig.build.json # What goes in `dist/`: the public entries and what they import. Each package has one
 │   │   └── src/
 │   │       ├── config.ts      # Parses the environment. The only reader of process.env
 │   │       ├── app.ts         # createApp(deps): the Hono app
 │   │       ├── index.ts       # What an instance may import from the server
 │   │       ├── server.ts      # startLumenServer(): the web service
 │   │       ├── worker.ts      # startLumenWorker(): the job worker
-│   │       ├── runLumenCommand.ts # Runs migrate, seed and the account commands
+│   │       ├── cli.ts         # Reads the app's `lumen` config and `.env` files, then calls runLumenCommand()
+│   │       ├── runLumenCommand.ts # Runs migrate, seed, the account commands and db-generate-instance
 │   │       ├── services/      # Behaviour. Knows nothing about HTTP
 │   │       ├── routes/        # Thin HTTP adapters over services/
 │   │       ├── mcp/           # The /mcp endpoint, auth and tools/ (thin adapters over services/)
@@ -161,7 +169,6 @@ lumen/
 │       ├── docker-compose.yml # Local Postgres and SeaweedFS. Run it through `make`
 │       ├── .env.example   # `make setup` copies it to `.env`
 │       ├── vite.config.ts # Builds the UI into `dist/web`
-│       ├── drizzle.config.ts # For the instance's own migrations
 │       └── src/           # `server/` holds the entry files, settings, record types, layouts and sections. `web/` holds the brand and index.html
 └── docs/
     ├── context/       # What Lumen is, and its domain terms

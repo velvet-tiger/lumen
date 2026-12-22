@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 
-import { testDatabaseUrl } from './database.ts'
+import { testDatabaseUrl } from './scratchDatabase.ts'
 
 const base = 'postgres://lumen:lumen@localhost:5432/lumen_test'
 

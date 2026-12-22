@@ -10,16 +10,15 @@ import { createAuth } from './createAuth.ts'
 import { createInvitationLookup } from './invitations.ts'
 
 /**
- * The command behind `npm run member -- <email> <workspace> <role>` and
- * `make member EMAIL=... WORKSPACE=... ROLE=...`, the command-line form of
- * setting a role on the admin screens. Adds an existing account to a workspace through the
- * organization plugin, or changes an existing role with --change-role.
+ * The command behind `lumen member <email> <workspace> <role>`, the
+ * command-line form of setting a role on the admin screens. Adds an existing
+ * account to a workspace through the organization plugin, or changes an
+ * existing role with --change-role.
  * Exits 0 when the account has that role afterwards, including when it
  * already had, and 1 otherwise.
  */
 
-const USAGE =
-  'Usage: npm run member -- person@example.com my-workspace owner [--change-role]   (or: make member EMAIL=person@example.com WORKSPACE=my-workspace ROLE=owner [CHANGE=yes])'
+const USAGE = 'Usage: lumen member person@example.com my-workspace owner [--change-role]'
 
 /**
  * Without --change-role an existing different role is left alone, so a typo

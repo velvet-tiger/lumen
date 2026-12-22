@@ -10,8 +10,9 @@ import { afterAll, beforeAll, describe, expect, it } from 'vitest'
 
 import { invitation, platformAdmin, user } from './db/schema/index.ts'
 import { uniqueEmail } from './testing/auth.ts'
-import { connectTestDatabase, createScratchDatabase } from './testing/database.ts'
+import { connectTestDatabase } from './testing/database.ts'
 import type { TestDatabase } from './testing/database.ts'
+import { createScratchDatabase } from './testing/scratchDatabase.ts'
 
 /**
  * The commands with no test file of their own, each run in its own process as

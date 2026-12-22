@@ -7,22 +7,22 @@ import { firstRepeated, notSet, slugSchema, visibleName } from './schemaRules.ts
 
 /**
  * The server's slice of the instance contract (ADR-0020): the workspaces
- * `make seed` creates, the starter tags, the
- * starter contracting entities and how `make seed` converts the values
+ * `lumen seed` creates, the starter tags, the
+ * starter contracting entities and how `lumen seed` converts the values
  * records held before contracting entities became data (ADR-0025). Core owns
  * the shape and the parser. An instance passes the values in (ADR-0032), and
  * core never names them itself.
  */
 export type ServerInstanceSettings = {
-  /** Created by `make seed` when missing, matched by slug. */
+  /** Created by `lumen seed` when missing, matched by slug. */
   readonly seedWorkspaces: readonly SeedWorkspace[]
-  /** Created in every seeded workspace by `make seed`, matched by name ignoring case. */
+  /** Created in every seeded workspace by `lumen seed`, matched by name ignoring case. */
   readonly starterTags: readonly string[]
-  /** Created by `make seed` when missing, matched by key. An existing entry is never renamed (ADR-0025). */
+  /** Created by `lumen seed` when missing, matched by key. An existing entry is never renamed (ADR-0025). */
   readonly starterContractingEntities: readonly StarterContractingEntity[]
   /**
    * The keys each value a record held before ADR-0025 becomes, such as
-   * `both` to two keys. `make seed` converts records with it. Every key is a
+   * `both` to two keys. `lumen seed` converts records with it. Every key is a
    * starter key.
    */
   readonly legacyContractingEntities: Readonly<Record<string, readonly [string, ...string[]]>>
@@ -33,7 +33,7 @@ export type SeedWorkspace = {
   readonly name: string
 }
 
-/** A contracting entity `make seed` creates. The key is what record fields store. */
+/** A contracting entity `lumen seed` creates. The key is what record fields store. */
 export type StarterContractingEntity = {
   readonly key: string
   readonly name: string

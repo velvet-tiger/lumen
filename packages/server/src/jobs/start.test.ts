@@ -1,7 +1,7 @@
 import { afterAll, beforeAll, describe, expect, it } from 'vitest'
 import postgres from 'postgres'
 
-import { testDatabaseUrl } from '../testing/database.ts'
+import { testDatabaseUrl } from '../testing/scratchDatabase.ts'
 import { silentLogger } from '../testing/logger.ts'
 import { JobQueueStartError, startJobQueue } from './queue.ts'
 
@@ -36,6 +36,6 @@ describe('startJobQueue', () => {
     const start = startJobQueue({ databaseUrl: unmigratedUrl, logger: silentLogger, maintenance: false })
 
     await expect(start).rejects.toBeInstanceOf(JobQueueStartError)
-    await expect(start).rejects.toThrow(/make migrate/u)
+    await expect(start).rejects.toThrow(/lumen migrate/u)
   })
 })

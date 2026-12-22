@@ -1,0 +1,15 @@
+{
+  "extends": "./tsconfig.json",
+  "compilerOptions": {
+    "noEmit": false,
+    "declaration": true,
+
+    /* Source imports name `.ts`. The emitted JavaScript has to name `.js`. */
+    "rewriteRelativeImportExtensions": true,
+
+    "outDir": "dist",
+    "rootDir": "src"
+  },
+  /* The entries. The compiler follows their imports, so no test, fixture or design file is built. */
+  "include": ["src/index.ts", "src/schema.ts", "src/testing/index.ts", "src/cli.ts"]
+}

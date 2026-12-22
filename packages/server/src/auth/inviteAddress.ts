@@ -8,7 +8,7 @@ import { createInvitation, findInvitation } from './invitations.ts'
 import { isAllowedDomain, normaliseEmail } from './signInPolicy.ts'
 
 /**
- * Invites one address to sign in. `make invite` and a platform admin's
+ * Invites one address to sign in. `lumen invite` and a platform admin's
  * screens (`services/platformAdmin.ts`) both call it, each naming itself as
  * the actor and surface for the audit log.
  *
@@ -48,8 +48,8 @@ export async function inviteAddress(db: Database, input: InviteAddressInput): Pr
     return { kind: 'domain_not_allowed', email, allowedDomains: input.allowedDomains }
   }
 
-  // Inviting again must not undo `make revoke`: that would restore the
-  // person's old memberships. `make reinstate` is the only way back.
+  // Inviting again must not undo `lumen revoke`: that would restore the
+  // person's old memberships. `lumen reinstate` is the only way back.
   const existing = await findInvitation(db, email)
 
   if (existing !== null && existing.revokedAt !== null) {
@@ -83,7 +83,7 @@ export function describeInviteOutcome(outcome: InviteOutcome): string {
     case 'already_invited':
       return `${outcome.email} is already invited. Nothing changed.`
     case 'revoked':
-      return `${outcome.email} had access revoked. Nothing changed. To let them back in, run \`make reinstate EMAIL=${outcome.email}\`.`
+      return `${outcome.email} had access revoked. Nothing changed. To let them back in, run \`lumen reinstate ${outcome.email}\`.`
     case 'invalid_email':
       return `"${outcome.input}" is not an email address.`
     case 'domain_not_allowed':

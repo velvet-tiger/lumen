@@ -25,7 +25,7 @@ const SCOPE = '@velvet-tiger/'
 const SCANNED = new Set(['.ts', '.tsx', '.css', '.html'])
 const NOT_SOURCE = new Set(['node_modules', 'dist'])
 
-const manifestSchema = z.object({ name: z.string(), exports: z.record(z.string(), z.object({ 'lumen-source': z.string(), types: z.string(), default: z.string() })) })
+const manifestSchema = z.object({ name: z.string(), exports: z.record(z.string(), z.object({ 'lumen-source': z.string(), types: z.string().optional(), default: z.string() })) })
 
 interface PublicEntry {
   /** What an app writes, such as `@velvet-tiger/lumen-server/schema`. */
@@ -133,7 +133,7 @@ describe('core and the instance', () => {
   })
 
   it('names only entries that exist', () => {
-    expect([...PUBLIC_SPECIFIERS]).toEqual(['', '/schema', '/testing'].map((path) => `${SCOPE}lumen-server${path}`).concat(`${SCOPE}lumen-web`))
+    expect([...PUBLIC_SPECIFIERS]).toEqual(['', '/schema', '/testing'].map((path) => `${SCOPE}lumen-server${path}`).concat(`${SCOPE}lumen-web`, `${SCOPE}lumen-web/styles.css`))
     expect(PUBLIC_ENTRIES.filter((entry) => !existsSync(entry.source))).toEqual([])
   })
 

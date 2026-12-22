@@ -5,6 +5,7 @@ import { memberCommand } from './auth/member.ts'
 import { reinstateCommand } from './auth/reinstate.ts'
 import { revokeCommand } from './auth/revoke.ts'
 import type { LumenCommand } from './command.ts'
+import { generateInstanceMigrationCommand } from './db/generateInstanceMigration.ts'
 import { migrateCommand } from './db/migrate.ts'
 import { seedCommand } from './db/seed.ts'
 import { exitOnExpectedError } from './expectedErrors.ts'
@@ -20,19 +21,22 @@ const COMMANDS: ReadonlyMap<string, LumenCommand> = new Map([
   ['member', memberCommand],
   ['revoke', revokeCommand],
   ['reinstate', reinstateCommand],
+  ['db-generate-instance', generateInstanceMigrationCommand],
 ])
 
 export type LumenCommandOptions = {
   readonly instance: ServerInstance
   /** The command's name, then its arguments: `process.argv.slice(2)` in a consumer's entry file. */
   readonly argv: readonly string[]
+  /** The absolute path of the instance's Drizzle schema. Only `db-generate-instance` needs it. */
+  readonly schemaPath?: string | null
 }
 
 /**
  * Runs one Lumen command for an instance and sets the process's exit code.
  * Checks the instance first, whichever command it is.
  */
-export async function runLumenCommand({ instance, argv }: LumenCommandOptions): Promise<void> {
+export async function runLumenCommand({ instance, argv, schemaPath = null }: LumenCommandOptions): Promise<void> {
   await exitOnExpectedError(async () => {
     const checked = checkServerInstance(instance)
     const [name = '', ...rest] = argv
@@ -44,6 +48,6 @@ export async function runLumenCommand({ instance, argv }: LumenCommandOptions): 
       return
     }
 
-    process.exitCode = await command({ instance: checked, argv: rest })
+    process.exitCode = await command({ instance: checked, argv: rest, schemaPath })
   })
 }

@@ -151,8 +151,8 @@ const attachmentMaxBytes = z
 
 /**
  * The key that seals the Kelpie workspace keys Lumen must send again (VEL-556,
- * ADR-0024): 32 random bytes, base64 encoded. `make setup` generates it. Losing
- * it makes every saved Kelpie key unreadable, so each connection must be made again.
+ * ADR-0024): 32 random bytes, base64 encoded. Losing it makes every saved Kelpie
+ * key unreadable, so each connection must be made again.
  */
 const secretEncryptionKey = z
   .string({ error: (issue) => (issue.input === undefined ? 'is not set' : 'must be a string') })
@@ -203,7 +203,7 @@ export interface DatabaseConfig {
 
 export interface AuthConfig {
   readonly secret: string
-  /** The public origin, for example `http://localhost:5173` under `make dev`. */
+  /** The public origin, for example `http://localhost:5173` in development. */
   readonly url: string
   readonly googleClientId: string
   readonly googleClientSecret: string
@@ -248,13 +248,13 @@ export interface WorkerConfig extends DatabaseConfig {
   readonly secretEncryptionKey: Buffer
 }
 
-/** Config for `make invite`: the database, and the domains an invitation may name. */
+/** Config for `lumen invite`: the database, and the domains an invitation may name. */
 export interface InvitationConfig extends DatabaseConfig {
   readonly allowedDomains: readonly string[]
 }
 
 /**
- * Config for `make member`, which calls the organization plugin and so builds
+ * Config for `lumen member`, which calls the organization plugin and so builds
  * the same authenticator as the server. It needs no port.
  */
 export interface MemberToolConfig extends DatabaseConfig {
@@ -272,7 +272,7 @@ function parse<Schema extends z.ZodType>(schema: Schema, source: EnvironmentSour
   if (!result.success) {
     const problems = result.error.issues.map((issue) => `${issue.path.join('.')}: ${issue.message}`)
     throw new ConfigError(
-      `Invalid environment. Copy .env.example to .env, or run \`make setup\`. If .env already exists, copy any variable named below from .env.example into it.\n  ${problems.join('\n  ')}`,
+      `Invalid environment. Set each variable named below, in the environment or in the .env file of the app that runs Lumen.\n  ${problems.join('\n  ')}`,
     )
   }
 
@@ -341,8 +341,8 @@ export function parseWorkerConfig(source: EnvironmentSource): WorkerConfig {
 
 /**
  * Config for the tests that need the object storage emulator. The bucket is
- * S3_TEST_BUCKET, which `make up` writes, so tests never touch development
- * files. Tests fail, not skip, without it.
+ * S3_TEST_BUCKET, so tests never touch development files. Tests fail, not
+ * skip, without it.
  */
 export function parseTestStorageConfig(source: EnvironmentSource): ObjectStorageConfig {
   const parsed = parse(testStorageSchema, source)
@@ -382,7 +382,7 @@ function checkedBootstrapAdminEmail(email: string | null, allowedDomains: readon
   return email
 }
 
-/** Config for the `make member` script. Refuses the same variables as the server. */
+/** Config for the `lumen member` script. Refuses the same variables as the server. */
 export function parseMemberToolConfig(source: EnvironmentSource): MemberToolConfig {
   refuseForbiddenAuthVariables(source)
   const parsed = parse(memberToolSchema, source)
@@ -396,13 +396,13 @@ export function parseMemberToolConfig(source: EnvironmentSource): MemberToolConf
       googleClientId: parsed.GOOGLE_CLIENT_ID,
       googleClientSecret: parsed.GOOGLE_CLIENT_SECRET,
       allowedDomains: parsed.AUTH_ALLOWED_DOMAINS,
-      // `make member` signs nobody in, so the first-admin setting has no part here.
+      // `lumen member` signs nobody in, so the first-admin setting has no part here.
       bootstrapAdminEmail: null,
     },
   }
 }
 
-/** Config for the scripts that need AUTH_ALLOWED_DOMAINS: `make invite` and `make revoke`. */
+/** Config for the scripts that need AUTH_ALLOWED_DOMAINS: `lumen invite` and `lumen revoke`. */
 export function parseInvitationConfig(source: EnvironmentSource): InvitationConfig {
   const parsed = parse(invitationSchema, source)
 

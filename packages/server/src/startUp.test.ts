@@ -141,7 +141,7 @@ describe('runLumenCommand', () => {
   ])('exits 1 and lists the commands for %s', async (argv, message) => {
     const result = await run(`await lumen.runLumenCommand({ instance, argv: ${argv} })`)
 
-    expect(result).toEqual({ code: 1, stdout: '', stderr: `${message} Commands: migrate, seed, invite, admin, bootstrap, member, revoke, reinstate.\n` })
+    expect(result).toEqual({ code: 1, stdout: '', stderr: `${message} Commands: migrate, seed, invite, admin, bootstrap, member, revoke, reinstate, db-generate-instance.\n` })
     expect(connections).toBe(0)
   })
 
@@ -149,6 +149,6 @@ describe('runLumenCommand', () => {
     const result = await run("await lumen.runLumenCommand({ instance, argv: ['invite'] })")
 
     expect(result.code).toBe(1)
-    expect(result.stderr).toBe('Usage: npm run invite -- person@example.com   (or: make invite EMAIL=person@example.com)\n')
+    expect(result.stderr).toBe('Usage: lumen invite person@example.com\n')
   })
 })

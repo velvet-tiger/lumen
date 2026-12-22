@@ -73,7 +73,7 @@ async function serveInstance(instance: CheckedServerInstance, webDirectory: stri
   const hasBuild = existsSync(webDirectory)
 
   if (!hasBuild) {
-    logger.warn('no UI build found; serving the API only. Under `make dev`, Vite serves the UI. To serve it from here, run `make build`', {
+    logger.warn('no UI build found; serving the API only. In development, the Vite dev server serves the UI. To serve it from here, build the UI and restart', {
       directory: webDirectory,
     })
   }
