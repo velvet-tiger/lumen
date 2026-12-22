@@ -24,6 +24,7 @@ export const testRail: ServedSections = {
     { slug: 'settings', label: 'Settings', icon: 'settings', shows: { kind: 'settings' } },
   ],
   landingSection: 'handbook',
+  externalRefProviders: ['kelpie'],
 }
 
 /** A sections source for tests, with a spy on its one method. */

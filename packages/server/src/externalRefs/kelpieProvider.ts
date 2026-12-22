@@ -535,6 +535,6 @@ export function cleanName(text: string): string {
 }
 
 /** A summary that may span lines, with hidden characters other than line feeds and tabs removed. Pure. */
-function cleanMultiline(text: string): string {
+export function cleanMultiline(text: string): string {
   return stripHiddenMultilineCharacters(text.replace(/\r\n?/gu, '\n')).trim()
 }

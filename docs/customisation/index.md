@@ -36,7 +36,7 @@ Core has five public entries, which are the `exports` in each package's `package
 
 | Entry | For |
 |---|---|
-| `@velvet-tiger/lumen-server` | The entry functions, the core record types, and what [an instance's own record type](server.md#write-a-record-type) and [its routes and tools](server.md#add-routes-and-tools-of-the-instances-own) need |
+| `@velvet-tiger/lumen-server` | The entry functions, the core record types, and what [an instance's own record type](server.md#write-a-record-type), [its routes and tools](server.md#add-routes-and-tools-of-the-instances-own) and [its providers](server.md#point-at-items-in-another-system) need |
 | `@velvet-tiger/lumen-server/schema` | The core tables [an instance's table](server.md#add-a-table-of-the-instances-own) may reference |
 | `@velvet-tiger/lumen-server/testing` | [An instance's tests](server.md#test-the-instance) |
 | `@velvet-tiger/lumen-web` | `mountLumen`, `parseBrand` and the `Brand` type |
@@ -49,6 +49,7 @@ Core has five public entries, which are the `exports` in each package's `package
 | The product name, the mark and the main colours | [`brand.md`](brand.md) | Built (VEL-587) |
 | The seeded workspaces, the starter tags, the contracting entities, the record types, the rail and the instance's own tables | [`server.md`](server.md) | Built (VEL-584, VEL-585, VEL-586, VEL-589) |
 | The instance's own REST routes and MCP tools | [`server.md`](server.md#add-routes-and-tools-of-the-instances-own) | Built (VEL-762) |
+| The outside systems records point at, Kelpie included | [`server.md`](server.md#point-at-items-in-another-system) | Built (VEL-763) |
 
 ## Not yet in `apps/literad/src/`
 

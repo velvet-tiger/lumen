@@ -159,6 +159,9 @@ const secretEncryptionKey = z
   .regex(/^[A-Za-z0-9+/]{43}=$/u, 'must be 32 random bytes, base64 encoded, such as the output of `openssl rand -base64 32`')
   .transform((value) => Buffer.from(value, 'base64'))
 
+/** The same key for an instance with nothing to seal. Empty counts as unset, because `.env.example` lists it empty. */
+const unneededSecretEncryptionKey = z.preprocess((value) => (value === '' ? undefined : value), secretEncryptionKey.optional())
+
 /**
  * The address that becomes the first platform admin (VEL-652). Optional. An
  * empty value counts as unset, because `.env.example` lists it empty.
@@ -181,6 +184,9 @@ const serverSchema = databaseSchema
 
 // The worker opens the sealed Kelpie keys too, to refresh references when Kelpie's webhook says an item changed (VEL-562).
 const workerSchema = databaseSchema.extend(storageShape).extend({ SECRET_ENCRYPTION_KEY: secretEncryptionKey })
+
+const serverSchemaWithoutKey = serverSchema.extend({ SECRET_ENCRYPTION_KEY: unneededSecretEncryptionKey })
+const workerSchemaWithoutKey = workerSchema.extend({ SECRET_ENCRYPTION_KEY: unneededSecretEncryptionKey })
 
 const testStorageSchema = z.object({ ...storageShape, S3_BUCKET: z.string().optional(), S3_TEST_BUCKET: bucketName })
 
@@ -238,14 +244,29 @@ export interface ServerConfig extends DatabaseConfig {
   readonly auth: AuthConfig
   readonly storage: ObjectStorageConfig
   readonly attachments: AttachmentConfig
-  /** The 32-byte key that seals Kelpie workspace keys (ADR-0024). Never logged. */
-  readonly secretEncryptionKey: Buffer
+  /** The 32-byte key that seals Kelpie workspace keys (ADR-0024). Never logged. Null only when it is not required and not set. */
+  readonly secretEncryptionKey: Buffer | null
 }
 
 /** Config for the worker: the database, the bucket the attachment orphan sweep reads, and the key that opens saved Kelpie keys. */
 export interface WorkerConfig extends DatabaseConfig {
   readonly storage: ObjectStorageConfig
-  readonly secretEncryptionKey: Buffer
+  /** As in `ServerConfig`. */
+  readonly secretEncryptionKey: Buffer | null
+}
+
+export interface ServiceConfigOptions {
+  /** False for an instance without Kelpie, the one thing the key seals for (VEL-763). A key that is set is still checked. */
+  readonly encryptionKeyRequired?: boolean
+}
+
+/** The key, for code that runs only when `encryptionKeyRequired` was true. */
+export function requiredEncryptionKey({ secretEncryptionKey: key }: Pick<ServerConfig, 'secretEncryptionKey'>): Buffer {
+  if (key === null) {
+    throw new Error('The config was parsed without requiring SECRET_ENCRYPTION_KEY, and this needs it')
+  }
+
+  return key
 }
 
 /** Config for `lumen invite`: the database, and the domains an invitation may name. */
@@ -332,11 +353,11 @@ function storageOf(parsed: {
   }
 }
 
-/** Config for the background worker. It refuses to start without the bucket, which the orphan sweep needs, or the key that opens saved Kelpie keys. */
-export function parseWorkerConfig(source: EnvironmentSource): WorkerConfig {
-  const parsed = parse(workerSchema, source)
+/** Config for the background worker. It refuses to start without the bucket, which the orphan sweep needs, or the key that opens saved Kelpie keys when the instance has Kelpie. */
+export function parseWorkerConfig(source: EnvironmentSource, { encryptionKeyRequired = true }: ServiceConfigOptions = {}): WorkerConfig {
+  const parsed = parse(encryptionKeyRequired ? workerSchema : workerSchemaWithoutKey, source)
 
-  return { databaseUrl: parsed.DATABASE_URL, logLevel: parsed.LOG_LEVEL, storage: storageOf(parsed, parsed.S3_BUCKET), secretEncryptionKey: parsed.SECRET_ENCRYPTION_KEY }
+  return { databaseUrl: parsed.DATABASE_URL, logLevel: parsed.LOG_LEVEL, storage: storageOf(parsed, parsed.S3_BUCKET), secretEncryptionKey: parsed.SECRET_ENCRYPTION_KEY ?? null }
 }
 
 /**
@@ -351,9 +372,9 @@ export function parseTestStorageConfig(source: EnvironmentSource): ObjectStorage
 }
 
 /** Config for the web service. */
-export function parseServerConfig(source: EnvironmentSource): ServerConfig {
+export function parseServerConfig(source: EnvironmentSource, { encryptionKeyRequired = true }: ServiceConfigOptions = {}): ServerConfig {
   refuseForbiddenAuthVariables(source)
-  const parsed = parse(serverSchema, source)
+  const parsed = parse(encryptionKeyRequired ? serverSchema : serverSchemaWithoutKey, source)
 
   return {
     databaseUrl: parsed.DATABASE_URL,
@@ -361,7 +382,7 @@ export function parseServerConfig(source: EnvironmentSource): ServerConfig {
     port: parsed.PORT,
     storage: storageOf(parsed, parsed.S3_BUCKET),
     attachments: { maxBytes: parsed.ATTACHMENT_MAX_BYTES ?? ATTACHMENT_MAX_BYTES_DEFAULT },
-    secretEncryptionKey: parsed.SECRET_ENCRYPTION_KEY,
+    secretEncryptionKey: parsed.SECRET_ENCRYPTION_KEY ?? null,
     auth: {
       secret: parsed.BETTER_AUTH_SECRET,
       url: parsed.BETTER_AUTH_URL,

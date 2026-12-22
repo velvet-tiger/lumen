@@ -52,9 +52,9 @@ interface RunResult {
   readonly stderr: string
 }
 
-/** Runs `body` with core's public exports as `lumen` and the fixture instance as `instance`. Every setting is valid. */
-function run(body: string): Promise<RunResult> {
-  const program = `const lumen = await import(${JSON.stringify(INDEX)}); const { fixtureInstance: instance } = await import(${JSON.stringify(FIXTURE)}); ${body}`
+/** Runs `body` with core's public exports as `lumen` and the fixture instance as `instance`. Every setting is valid but those in `settings`. */
+function run(body: string, settings: Readonly<Record<string, string | undefined>> = {}): Promise<RunResult> {
+  const program = `const lumen = await import(${JSON.stringify(INDEX)}); const { fixtureInstance: instance, fixtureInstanceWithoutKelpie: withoutKelpie } = await import(${JSON.stringify(FIXTURE)}); ${body}`
   const env = {
     DATABASE_URL: `postgres://nobody:nothing@127.0.0.1:${listenerPort()}/none`,
     LOG_LEVEL: 'error',
@@ -71,6 +71,7 @@ function run(body: string): Promise<RunResult> {
     S3_ACCESS_KEY_ID: 'none',
     S3_SECRET_ACCESS_KEY: 'none',
     S3_FORCE_PATH_STYLE: 'true',
+    ...settings,
   }
 
   return new Promise((resolve, reject) => {
@@ -130,6 +131,35 @@ describe('the entry functions', () => {
 
   it('starts nothing when core is only imported', async () => {
     expect(await run('')).toEqual({ code: 0, stdout: '', stderr: '' })
+    expect(connections).toBe(0)
+  })
+})
+
+describe('SECRET_ENCRYPTION_KEY', () => {
+  const STARTS = [
+    ['startLumenServer', (instance: string) => `await lumen.startLumenServer({ instance: ${instance}, webDirectory: '/nowhere' })`],
+    ['startLumenWorker', (instance: string) => `await lumen.startLumenWorker({ instance: ${instance} })`],
+  ] as const
+
+  it.each(STARTS)('is not needed by %s when the instance has no Kelpie', async (_name, start) => {
+    const result = await run(start('withoutKelpie'), { SECRET_ENCRYPTION_KEY: undefined })
+
+    expect(result.stderr).not.toContain('SECRET_ENCRYPTION_KEY')
+    // It got past the settings: the next thing it does is open the database, and it refuses to start without one.
+    expect(result.code).toBe(1)
+    expect(connections).toBeGreaterThan(0)
+  })
+
+  it.each(STARTS)('is still needed by %s when the instance has Kelpie', async (_name, start) => {
+    const result = await run(start('instance'), { SECRET_ENCRYPTION_KEY: undefined })
+
+    expect(result.code).toBe(1)
+    expect(result.stderr).toContain('SECRET_ENCRYPTION_KEY: is not set')
+    expect(connections).toBe(0)
+  })
+
+  it.each(STARTS)('is still checked by %s when it is set without Kelpie', async (_name, start) => {
+    expect((await run(start('withoutKelpie'), { SECRET_ENCRYPTION_KEY: 'short' })).stderr).toContain('SECRET_ENCRYPTION_KEY: must be 32 random bytes')
     expect(connections).toBe(0)
   })
 })

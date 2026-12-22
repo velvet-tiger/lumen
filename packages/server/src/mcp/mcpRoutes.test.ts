@@ -20,6 +20,7 @@ import type { AccountRecordCaller } from '../testing/records.ts'
 import { addMembership, createTestWorkspace, signInPerson } from '../testing/workspaces.ts'
 import type { TestWorkspace } from '../testing/workspaces.ts'
 import type { WorkspaceRole } from '../workspaceRole.ts'
+import { lumenGuide } from './lumenGuideText.ts'
 import { MCP_PATH, MCP_REQUEST_MAX_BYTES, MCP_REQUEST_TIMEOUT_MS, mcpRoutes } from './mcpRoutes.ts'
 import { defineMcpTool } from './mcpServer.ts'
 import type { McpTool } from './mcpServer.ts'
@@ -129,7 +130,7 @@ function mcpOnlyApp(tools: readonly McpTool[], logger: Logger = silentLogger, re
     now: () => new Date(),
   })
   const app = new Hono()
-  app.route('/', mcpRoutes({ logger, apiKeys: testApiKeyService(database.db), oauthConnections: testOAuthConnectionService(database.db), workspaces, tools, publicOrigin: testAuthConfig.url, requestTimeoutMs, rateLimits: noRateLimits }))
+  app.route('/', mcpRoutes({ logger, apiKeys: testApiKeyService(database.db), oauthConnections: testOAuthConnectionService(database.db), workspaces, tools, guide: lumenGuide([]), publicOrigin: testAuthConfig.url, requestTimeoutMs, rateLimits: noRateLimits }))
 
   return app
 }

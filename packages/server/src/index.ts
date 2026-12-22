@@ -41,6 +41,11 @@ export { contractingEntityKeyField, contractingEntityKeysSchema } from './record
 export { fieldSort } from './records/recordSorts.ts'
 export { KELPIE_PROVIDER_NAME } from './externalRefs/kelpieProvider.ts'
 
+// The outside systems a record may point at (ADR-0026).
+export { defineExternalRefProvider, KELPIE_PROVIDER } from './externalRefs/instanceProvider.ts'
+export type { ExternalRefProviderCore, InstanceProvider, InstanceProviderMethods } from './externalRefs/instanceProvider.ts'
+export type { ExternalRefProviderDeclaration } from './externalRefs/provider.ts'
+
 // What an instance's own routes and tools are made of (ADR-0033).
 export { defineExtension, defineOperation } from './extensions/extension.ts'
 export type {

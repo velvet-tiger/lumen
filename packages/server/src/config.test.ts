@@ -79,6 +79,17 @@ describe('parseServerConfig', () => {
     expect(() => parseServerConfig({ ...valid, SECRET_ENCRYPTION_KEY: Buffer.alloc(16).toString('base64') })).toThrow(/SECRET_ENCRYPTION_KEY/u)
   })
 
+  it('takes no SECRET_ENCRYPTION_KEY when nothing needs one, but still checks one that is set (VEL-763)', () => {
+    for (const parse of [parseServerConfig, parseWorkerConfig]) {
+      const keyOf = (value: string | undefined) => parse({ ...valid, SECRET_ENCRYPTION_KEY: value }, { encryptionKeyRequired: false }).secretEncryptionKey
+
+      expect(keyOf(undefined)).toBeNull()
+      expect(keyOf('')).toBeNull()
+      expect(keyOf(valid.SECRET_ENCRYPTION_KEY)).toEqual(secretEncryptionKey)
+      expect(() => keyOf('short')).toThrow(/SECRET_ENCRYPTION_KEY: must be 32 random bytes/u)
+    }
+  })
+
   it('reads ATTACHMENT_MAX_BYTES, and uses 25 MiB when it is not set', () => {
     expect(ATTACHMENT_MAX_BYTES_DEFAULT).toBe(25 * 1024 * 1024)
     expect(parseServerConfig({ ...valid, ATTACHMENT_MAX_BYTES: '1048576' }).attachments.maxBytes).toBe(1_048_576)

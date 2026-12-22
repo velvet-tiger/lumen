@@ -7,7 +7,7 @@ import { checkBetterAuthInstall } from './auth/betterAuthInstall.ts'
 import { createAuth } from './auth/createAuth.ts'
 import { mcpResourceOf } from './auth/oauthProviderPlugin.ts'
 import { createInvitationLookup } from './auth/invitations.ts'
-import { parseServerConfig } from './config.ts'
+import { parseServerConfig, requiredEncryptionKey } from './config.ts'
 import { connectDatabase } from './db/connection.ts'
 import { createDatabaseProbe } from './db/probe.ts'
 import { exitOnExpectedError } from './expectedErrors.ts'
@@ -24,7 +24,6 @@ import { createAuditService } from './services/audit.ts'
 import { createContractingEntityService } from './services/contractingEntities.ts'
 import { createExternalRefService } from './services/externalRefs.ts'
 import { createExternalRefProviderRegistry } from './externalRefs/provider.ts'
-import { createKelpieContactsCache, createKelpieProvider } from './externalRefs/kelpieProvider.ts'
 import { createPlatformAdminService } from './services/platformAdmin.ts'
 import { createHandbookService } from './services/handbook.ts'
 import { COVERAGE_LIMITS, createCoverageService } from './services/coverage.ts'
@@ -34,14 +33,8 @@ import { createRecordService } from './services/records.ts'
 import { createSearchService } from './services/search.ts'
 import { postgresSearchIndex } from './search/postgresSearchIndex.ts'
 import { createTagService } from './services/tags.ts'
-import { createKelpieConnectionService } from './services/kelpieConnections.ts'
-import { createKelpieWebhookService } from './services/kelpieWebhooks.ts'
-import { pgBossJobSender } from './jobs/jobSender.ts'
-import { KELPIE_WEBHOOK_REFRESH_JOB, KELPIE_WEBHOOK_REFRESH_QUEUE } from './jobs/kelpieWebhookRefresh.ts'
-import { ensureQueue, startJobQueue } from './jobs/queue.ts'
-import { createKelpieMemberService, createKelpieMembersCache } from './services/kelpieMembers.ts'
-import { createKelpieClient, KELPIE_CHECK_TIMEOUT_MS } from './kelpie/kelpieClient.ts'
-import { createSearchBudget, KELPIE_SEARCHES_PER_CALLER_PER_MINUTE, KELPIE_SEARCHES_PER_MINUTE } from './kelpie/searchBudget.ts'
+import { startJobQueue } from './jobs/queue.ts'
+import { NO_KELPIE_SERVICES, startKelpie } from './kelpie/startKelpie.ts'
 import { createSecretCipher } from './crypto/secretCipher.ts'
 import { createWorkspaceService } from './services/workspaces.ts'
 import { onShutdown } from './shutdown.ts'
@@ -63,17 +56,18 @@ export async function startLumenServer({ instance, webDirectory }: LumenServerOp
   await exitOnExpectedError(() => {
     checkBetterAuthInstall()
 
-    return serveInstance(checkServerInstance(instance), checkWebDirectory(webDirectory))
+    return serveInstance(checkServerInstance(instance, { createProviders: true }), checkWebDirectory(webDirectory))
   })
 }
 
 async function serveInstance(instance: CheckedServerInstance, webDirectory: string): Promise<void> {
-  const config = parseServerConfig(process.env)
+  const config = parseServerConfig(process.env, { encryptionKeyRequired: instance.externalRefProviders.kelpie })
   const logger = createLogger(config.logLevel, stdoutSink)
   logger.info('instance loaded', {
     sections: instance.sections.sections.length,
     recordTypes: instance.recordTypes.types.length,
     extensions: instance.extensions.length,
+    externalRefProviders: instance.externalRefProviders.declarations.length,
   })
   const connection = connectDatabase(config.databaseUrl)
 
@@ -90,16 +84,21 @@ async function serveInstance(instance: CheckedServerInstance, webDirectory: stri
   const auth = createAuth({ config: config.auth, db: connection.db, logger, invitations, now })
   const sessionAccess = { allowedDomains: config.auth.allowedDomains, isInvited: invitations.isInvited }
   const records = createRecordService({ db: connection.db, registry: instance.recordTypes, logger, now })
-  const cipher = createSecretCipher(config.secretEncryptionKey)
-  const kelpieClient = createKelpieClient({ fetch, timeoutMs: KELPIE_CHECK_TIMEOUT_MS })
-  // A monotonic clock, as for the request limits below.
-  const searchBudget = createSearchBudget({ perWindow: KELPIE_SEARCHES_PER_MINUTE, perCallerPerWindow: KELPIE_SEARCHES_PER_CALLER_PER_MINUTE, now: () => performance.timeOrigin + performance.now() })
-  // Contacts are held in memory only, and the cache's clock is the same monotonic clock as the search budget.
-  const contactsCache = createKelpieContactsCache(() => performance.timeOrigin + performance.now())
-  // The web service only sends jobs: the worker runs maintenance and processes them.
+  // The web service only sends jobs: the worker runs maintenance and processes them. It starts for every
+  // instance, because this is what refuses a database that is down or not migrated.
   const boss = await startJobQueue({ databaseUrl: config.databaseUrl, logger, maintenance: false })
-  await ensureQueue(boss, KELPIE_WEBHOOK_REFRESH_JOB, KELPIE_WEBHOOK_REFRESH_QUEUE)
-  const providers = createExternalRefProviderRegistry([createKelpieProvider({ db: connection.db, cipher, client: kelpieClient, logger, searchBudget, contactsCache })])
+  const kelpie = instance.externalRefProviders.kelpie
+    ? await startKelpie({
+        db: connection.db,
+        jobs: boss,
+        cipher: createSecretCipher(requiredEncryptionKey(config)),
+        logger,
+        now,
+        publicOrigin: config.auth.url,
+        registry: instance.recordTypes,
+      })
+    : null
+  const providers = createExternalRefProviderRegistry([...(kelpie === null ? [] : [kelpie.provider]), ...instance.externalRefProviders.startOwn({ logger, now })])
   const links = createLinkService({ db: connection.db, registry: instance.recordTypes, logger, now })
   const search = createSearchService({ db: connection.db, registry: instance.recordTypes, index: postgresSearchIndex(connection.db), records })
   const app = createApp({
@@ -151,24 +150,7 @@ async function serveInstance(instance: CheckedServerInstance, webDirectory: stri
     }),
     attachmentMaxBytes: config.attachments.maxBytes,
     tags: createTagService({ db: connection.db, registry: instance.recordTypes, logger, now }),
-    kelpie: createKelpieConnectionService({
-      db: connection.db,
-      cipher,
-      client: kelpieClient,
-      logger,
-      now,
-      publicOrigin: config.auth.url,
-    }),
-    kelpieWebhooks: createKelpieWebhookService({ db: connection.db, cipher, jobs: pgBossJobSender(boss), logger, now }),
-    kelpieMembers: createKelpieMemberService({
-      db: connection.db,
-      registry: instance.recordTypes,
-      cipher,
-      client: kelpieClient,
-      logger,
-      // Members are held in memory only, on the same monotonic clock as the contacts cache.
-      membersCache: createKelpieMembersCache(() => performance.timeOrigin + performance.now()),
-    }),
+    ...(kelpie?.services ?? NO_KELPIE_SERVICES),
     handbook: createHandbookService({ db: connection.db, registry: instance.recordTypes, logger, now }),
     sections: instance.sections,
     rateLimits: {

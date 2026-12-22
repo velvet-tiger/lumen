@@ -1,16 +1,14 @@
 import { checkBetterAuthInstall } from './auth/betterAuthInstall.ts'
-import { parseWorkerConfig } from './config.ts'
+import { parseWorkerConfig, requiredEncryptionKey } from './config.ts'
 import { createSecretCipher } from './crypto/secretCipher.ts'
 import { connectDatabase } from './db/connection.ts'
 import { exitOnExpectedError } from './expectedErrors.ts'
-import { createKelpieContactsCache, createKelpieProvider } from './externalRefs/kelpieProvider.ts'
 import { createExternalRefProviderRegistry } from './externalRefs/provider.ts'
 import { checkServerInstance } from './instance/serverInstance.ts'
 import type { CheckedServerInstance, ServerInstance } from './instance/serverInstance.ts'
-import { jobDefinitions } from './jobs/definitions.ts'
-import { registerJob, startJobQueue } from './jobs/queue.ts'
-import { createKelpieClient, KELPIE_CHECK_TIMEOUT_MS } from './kelpie/kelpieClient.ts'
-import { createSearchBudget, KELPIE_SEARCHES_PER_CALLER_PER_MINUTE, KELPIE_SEARCHES_PER_MINUTE } from './kelpie/searchBudget.ts'
+import { registerJobs } from './jobs/definitions.ts'
+import { startJobQueue } from './jobs/queue.ts'
+import { kelpieClientForServer, kelpieProviderFor } from './kelpie/startKelpie.ts'
 import { createLogger, stdoutSink } from './logger.ts'
 import { createExternalRefService } from './services/externalRefs.ts'
 import { createRecordService } from './services/records.ts'
@@ -38,37 +36,28 @@ export async function startLumenWorker({ instance }: LumenWorkerOptions): Promis
 }
 
 async function runWorker(instance: CheckedServerInstance): Promise<void> {
-  const config = parseWorkerConfig(process.env)
+  const hasKelpie = instance.externalRefProviders.kelpie
+  const config = parseWorkerConfig(process.env, { encryptionKeyRequired: hasKelpie })
   const logger = createLogger(config.logLevel, stdoutSink)
   const database = connectDatabase(config.databaseUrl)
   const boss = await startJobQueue({ databaseUrl: config.databaseUrl, logger, maintenance: true })
   const now = () => new Date()
-  // The webhook refresh reads Kelpie through the same provider the web service uses. The worker never searches,
-  // so its search budget is never drawn on, and its contacts cache is never read; both are here because the provider needs them.
-  const monotonicNow = () => performance.timeOrigin + performance.now()
-  const provider = createKelpieProvider({
-    db: database.db,
-    cipher: createSecretCipher(config.secretEncryptionKey),
-    client: createKelpieClient({ fetch, timeoutMs: KELPIE_CHECK_TIMEOUT_MS }),
-    logger,
-    searchBudget: createSearchBudget({ perWindow: KELPIE_SEARCHES_PER_MINUTE, perCallerPerWindow: KELPIE_SEARCHES_PER_CALLER_PER_MINUTE, now: monotonicNow }),
-    contactsCache: createKelpieContactsCache(monotonicNow),
-  })
-  const externalRefs = createExternalRefService({
-    db: database.db,
-    registry: instance.recordTypes,
-    providers: createExternalRefProviderRegistry([provider]),
-    records: createRecordService({ db: database.db, registry: instance.recordTypes, logger, now }),
-    logger,
-    now,
-  })
-  const definitions = jobDefinitions({ db: database.db, logger, now, store: createS3ObjectStore(config.storage), externalRefs })
+  // Only the Kelpie webhook refresh fetches an item here, so the instance's own providers are never created.
+  const externalRefs = hasKelpie
+    ? createExternalRefService({
+        db: database.db,
+        registry: instance.recordTypes,
+        providers: createExternalRefProviderRegistry([
+          kelpieProviderFor({ db: database.db, cipher: createSecretCipher(requiredEncryptionKey(config)), client: kelpieClientForServer(), logger }),
+        ]),
+        records: createRecordService({ db: database.db, registry: instance.recordTypes, logger, now }),
+        logger,
+        now,
+      })
+    : null
+  const jobs = await registerJobs(boss, { db: database.db, logger, now, store: createS3ObjectStore(config.storage), externalRefs }, { pollingIntervalSeconds: POLLING_INTERVAL_SECONDS })
 
-  for (const definition of definitions) {
-    await registerJob(boss, definition, { pollingIntervalSeconds: POLLING_INTERVAL_SECONDS })
-  }
-
-  logger.info('worker started', { jobs: definitions.length })
+  logger.info('worker started', { jobs })
 
   onShutdown(logger, async () => {
     await boss.stop({ graceful: true, close: true })

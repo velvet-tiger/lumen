@@ -5,7 +5,8 @@ import { z } from 'zod'
 import type { Caller } from '../actor.ts'
 import { safeErrorMessage } from '../safeErrorMessage.ts'
 import type { WorkspaceService, WorkspaceView } from '../services/workspaces.ts'
-import { LUMEN_GUIDE_MARKDOWN, LUMEN_GUIDE_URI } from './lumenGuideText.ts'
+import { LUMEN_GUIDE_URI } from './lumenGuideText.ts'
+import type { LumenGuide } from './lumenGuideText.ts'
 import type { ToolCallLog } from './toolCallLog.ts'
 import { WORKSPACE_ID_ARGUMENT, resolveWorkspaceArgument, workspaceArgumentShape } from './workspaceArgument.ts'
 
@@ -257,7 +258,7 @@ export function checkMcpTools(tools: readonly McpTool[]): readonly McpTool[] {
  * `onError` gets failures the SDK reports, such as a request it refuses; the
  * route decides how loudly to log them.
  */
-export function createLumenMcpServer(tools: readonly McpTool[], context: McpRequestContext, onError: (error: Error) => void): McpServer {
+export function createLumenMcpServer(tools: readonly McpTool[], guide: LumenGuide, context: McpRequestContext, onError: (error: Error) => void): McpServer {
   // `listChanged` is off: the tool list is fixed at boot, and a stateless
   // server has no stream to announce a change on.
   const server = new McpServer(MCP_SERVER_INFO, { instructions: MCP_INSTRUCTIONS, capabilities: { tools: { listChanged: false } } })
@@ -268,8 +269,8 @@ export function createLumenMcpServer(tools: readonly McpTool[], context: McpRequ
   server.registerResource(
     'lumen_guide',
     LUMEN_GUIDE_URI,
-    { title: 'How to use Lumen', description: 'How to use Lumen, starting with its Kelpie references.', mimeType: 'text/markdown' },
-    (uri) => ({ contents: [{ uri: uri.href, mimeType: 'text/markdown', text: LUMEN_GUIDE_MARKDOWN }] }),
+    { title: 'How to use Lumen', description: guide.resourceDescription, mimeType: 'text/markdown' },
+    (uri) => ({ contents: [{ uri: uri.href, mimeType: 'text/markdown', text: guide.markdown }] }),
   )
 
   for (const tool of tools) {

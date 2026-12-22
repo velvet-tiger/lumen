@@ -4,6 +4,7 @@ import { createSecretCipher } from '../crypto/secretCipher.ts'
 import type { Database } from '../db/connection.ts'
 import { createKelpieContactsCache, createKelpieProvider } from '../externalRefs/kelpieProvider.ts'
 import { createExternalRefProviderRegistry } from '../externalRefs/provider.ts'
+import type { ExternalRefProvider } from '../externalRefs/provider.ts'
 import type { KelpieClient } from '../kelpie/kelpieClient.ts'
 import { createSearchBudget } from '../kelpie/searchBudget.ts'
 import type { SearchBudget } from '../kelpie/searchBudget.ts'
@@ -97,12 +98,14 @@ export function testExternalRefService(
   client: KelpieClient = refusingKelpieClient,
   now: () => Date = () => new Date(),
   searchBudget: SearchBudget = generousSearchBudget(),
+  /** Whether the instance has Kelpie, and its own providers. */
+  providers: { readonly kelpie: boolean; readonly own: readonly ExternalRefProvider[] } = { kelpie: true, own: [] },
 ): ExternalRefService {
   // The contacts cache runs on the service's clock, so a test that moves time on also moves the cache past its minute.
   const contactsCache = createKelpieContactsCache(() => now().getTime())
   const provider = createKelpieProvider({ db, cipher: createSecretCipher(TEST_SECRET_ENCRYPTION_KEY), client, logger: silentLogger, searchBudget, contactsCache })
 
-  return createExternalRefService({ db, registry, providers: createExternalRefProviderRegistry([provider]), records, logger: silentLogger, now })
+  return createExternalRefService({ db, registry, providers: createExternalRefProviderRegistry([...(providers.kelpie ? [provider] : []), ...providers.own]), records, logger: silentLogger, now })
 }
 
 /** What a fake Kelpie answers. Each part answers 200 unless a test changes it. */

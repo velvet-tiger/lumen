@@ -15,6 +15,7 @@ import { Select } from '../components/ui/select.tsx'
 import { PanelHeading, PanelSubheading } from './panelHeadings.tsx'
 import { addExternalRef, fetchExternalRefs, isOpenableUrl, refreshExternalRef, removeExternalRef } from './recordApi.ts'
 import type { ExternalRef, ExternalRefResult, LumenRecord, RecordType } from './recordApi.ts'
+import { useRail } from '../shell/sections.ts'
 import { ExternalRefContacts } from './ExternalRefContacts.tsx'
 import { ExternalRefPicker } from './ExternalRefPicker.tsx'
 import { formatTime } from './recordLabels.ts'
@@ -34,7 +35,8 @@ const ADDRESS_MAX_CHARACTERS = 2_000
  * Editors and owners add, remove and refresh references. Adding and removing
  * change the record, so the page reads the record again after each. A
  * refresh changes only the snapshot. Viewers, and anyone on an archived
- * record, see no add or remove controls.
+ * record, see no add or remove controls. A reference to a system the instance
+ * no longer has keeps its snapshot and can be removed, and cannot be refreshed.
  *
  * When the provider can search, an item is added by finding it by name
  * (VEL-558), with pasting an id or address one click away. Otherwise the
@@ -188,6 +190,7 @@ function RefGroups({
   readonly onRefresh: (ref: ExternalRef) => Promise<void>
 }) {
   const groups = groupRefs(refs)
+  const { externalRefProviders } = useRail()
 
   // A kind the type no longer declares has no contacts to show here (VEL-559).
   const takesContacts = (ref: ExternalRef): boolean =>
@@ -211,7 +214,7 @@ function RefGroups({
                 workspaceSlug={workspaceSlug}
                 recordId={recordId}
                 canRemove={canRemove}
-                canRefresh={canRefresh}
+                canRefresh={canRefresh && externalRefProviders.includes(ref.provider)}
                 onRemove={onRemove}
                 onRefresh={onRefresh}
               />

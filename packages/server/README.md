@@ -157,11 +157,12 @@ Put these in `.env`, one `NAME=value` on each line. Never commit it. A missing o
 | `BETTER_AUTH_SECRET` | A random secret of at least 32 characters: `openssl rand -base64 32` |
 | `GOOGLE_CLIENT_ID`, `GOOGLE_CLIENT_SECRET` | Your Google OAuth client |
 | `AUTH_ALLOWED_DOMAINS` | The Google Workspace domains that may sign in, separated by commas |
-| `SECRET_ENCRYPTION_KEY` | 32 random bytes in base64: `openssl rand -base64 32` |
 | `S3_ENDPOINT`, `S3_REGION` | The object store. The endpoint is `https`, unless it is on `localhost` |
 | `S3_BUCKET` | A bucket that exists. It must be private, with no public read. Lumen checks permissions itself, and cannot check the bucket |
 | `S3_ACCESS_KEY_ID`, `S3_SECRET_ACCESS_KEY` | A key with access to that bucket only |
 | `S3_FORCE_PATH_STYLE` | `true` or `false`. Most stores you run yourself need `true` |
+
+An app that turns on Kelpie needs one more setting. See [Kelpie](#kelpie).
 
 ### 8. Migrate, seed and start
 
@@ -403,6 +404,142 @@ An extension is your own code in the server. Lumen can only keep workspaces apar
 - Never put text from a request into `sql.raw`. `eq(table.column, value)` and a value in `` sql`…` `` are safe.
 - A subquery in a `where` or an `orderBy` can read every workspace. Review each one.
 
+## Point at items in another system
+
+A record can point at an item in another system, such as a ticket in your help desk. This is an **external reference**. Lumen keeps the item's id and a small snapshot: its name, summary, status and link. A **provider** is the code that reads one system. Without one, no record points anywhere.
+
+This provider reads a made-up help desk over HTTP.
+
+1. Install `zod`, as in step 1 of the last section, if you have not yet.
+
+2. Write the provider. Create `src/server/deskProvider.ts`:
+
+   ```ts
+   import { defineExternalRefProvider } from '@velvet-tiger/lumen-server'
+   import type { InstanceProvider } from '@velvet-tiger/lumen-server'
+   import { z } from 'zod'
+
+   const ticketSchema = z.object({ id: z.string(), title: z.string(), state: z.string() })
+
+   export interface DeskSettings {
+     /** The desk's address, with no slash at the end. */
+     readonly address: string
+     readonly token: string
+   }
+
+   export function deskProvider({ address, token }: DeskSettings): InstanceProvider {
+     const pageOf = (id: string) => `${address}/tickets/${id}`
+     const read = (path: string) => fetch(`${address}/api${path}`, { headers: { authorization: `Bearer ${token}` }, signal: AbortSignal.timeout(8_000) })
+
+     return defineExternalRefProvider({
+       declaration: {
+         name: 'acme_desk',
+         displayName: 'Acme Desk',
+         objectTypes: [{ name: 'ticket', displayName: 'Ticket' }],
+         searchable: true,
+       },
+       create: ({ logger }) => {
+         const unavailable = (status: number) => {
+           logger.warn('desk: refused', { status })
+
+           return { kind: 'unavailable', reason: 'refused', message: 'Acme Desk refused the request. Ask your Lumen administrator.' } as const
+         }
+
+         return {
+           // Takes a ticket's number, or the address of its page.
+           parseAddress: (input) => {
+             const id = input.startsWith(pageOf('')) ? input.slice(pageOf('').length) : input
+
+             return /^[0-9]{1,12}$/u.test(id) ? { objectType: 'ticket', externalId: id } : null
+           },
+
+           fetch: async ({ externalId }) => {
+             const response = await read(`/tickets/${externalId}`)
+
+             if (response.status === 404) {
+               return { kind: 'not_found' }
+             }
+
+             if (!response.ok) {
+               return unavailable(response.status)
+             }
+
+             const ticket = ticketSchema.parse(await response.json())
+
+             return { kind: 'found', snapshot: { displayName: ticket.title, summary: null, status: ticket.state, url: pageOf(ticket.id), source: null } }
+           },
+
+           search: async ({ query, limit }) => {
+             const response = await read(`/tickets?${new URLSearchParams({ q: query, limit: String(limit) })}`)
+
+             if (!response.ok) {
+               return unavailable(response.status)
+             }
+
+             const tickets = z.array(ticketSchema).parse(await response.json())
+
+             return {
+               kind: 'found',
+               items: tickets.map(({ id, title, state }) => ({ externalId: id, displayName: title, description: state, detail: null })),
+               createUrl: pageOf('new'),
+             }
+           },
+         }
+       },
+     })
+   }
+   ```
+
+3. Read its settings in one place. Create `src/server/deskSettings.ts`:
+
+   ```ts
+   import type { DeskSettings } from './deskProvider.ts'
+
+   function setting(name: string): string {
+     const value = process.env[name]
+
+     if (value === undefined || value === '') {
+       throw new Error(`${name} is not set.`)
+     }
+
+     return value
+   }
+
+   export const deskSettings: DeskSettings = { address: setting('DESK_ADDRESS'), token: setting('DESK_TOKEN') }
+   ```
+
+   Put `DESK_ADDRESS` and `DESK_TOKEN` in `.env`.
+
+4. Import `deskProvider` and `deskSettings` in `src/server/instance.ts`. Add the provider to the `instance` object:
+
+   ```ts
+   externalRefProviders: [deskProvider(deskSettings)],
+   ```
+
+5. Say which records may point at a ticket. In `recordTypes`, put this in place of `VENDOR_TYPE`:
+
+   ```ts
+   { ...VENDOR_TYPE, externalRefs: [{ provider: 'acme_desk', objectType: 'ticket', label: 'Desk ticket' }] }
+   ```
+
+Start the server again. A vendor's page now has an External references panel, where an editor finds a ticket by its name. The MCP tools and the guide for agents name Acme Desk.
+
+Lumen does not trust what a provider answers. It cleans and cuts the text, and takes only `http` and `https` links. A method that throws, takes more than 10 seconds or answers in the wrong shape becomes a message that the system is unavailable. The log says why.
+
+`create` gets a `logger` and `now()`, and nothing else. A token in your settings is for the whole app. Lumen has no place to store a different one for each workspace, because a stored secret must be sealed, and never shown or logged.
+
+When you take a provider out of the list, the references it made stay. They keep their last snapshot, and a person can remove them.
+
+### Kelpie
+
+Lumen comes with a provider for the Kelpie CRM, turned off. To turn it on, import `KELPIE_PROVIDER` from `@velvet-tiger/lumen-server`, add it to `externalRefProviders`, and set one more setting:
+
+| Setting | Holds |
+|---|---|
+| `SECRET_ENCRYPTION_KEY` | 32 random bytes in base64: `openssl rand -base64 32`. It seals each workspace's Kelpie key. Without it, saved keys cannot be read |
+
+The server and the worker need it only while Kelpie is on. A workspace owner connects Kelpie in Settings. Disconnect every workspace before you turn Kelpie off, or Kelpie goes on sending to an address that no longer answers.
+
 ## The `lumen` command
 
 Run it in your app's folder, as `npx --no-install lumen <command>` or from a script in your `package.json`. It reads `lumen` in `package.json`, then `.env.local`, then `.env`. A variable already in the environment wins, then `.env.local`.
@@ -425,7 +562,7 @@ Run `lumen migrate` after every update of this package, before you start the ser
 
 | Import | For |
 |---|---|
-| `@velvet-tiger/lumen-server` | The start functions, the built-in record types, and what your own type, routes and tools are made of |
+| `@velvet-tiger/lumen-server` | The start functions, the built-in record types, and what your own type, routes, tools and providers are made of |
 | `@velvet-tiger/lumen-server/schema` | The tables your own table may reference |
 | `@velvet-tiger/lumen-server/testing` | `migrateScratchDatabase(instance)`, for your tests. It needs `TEST_DATABASE_URL` |
 

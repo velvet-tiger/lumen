@@ -79,3 +79,10 @@ describe('railItemPath', () => {
     expect(() => railItemPath('alpha', empty)).toThrow(RailError)
   })
 })
+
+describe('the outside systems a rail names (VEL-763)', () => {
+  it('are those the server gives, and none when it gives none', () => {
+    expect(railFrom({ ...served, externalRefProviders: ['kelpie', 'example_desk'] }).externalRefProviders).toEqual(['kelpie', 'example_desk'])
+    expect(rail.externalRefProviders).toEqual([])
+  })
+})

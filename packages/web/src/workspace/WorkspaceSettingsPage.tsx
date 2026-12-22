@@ -22,6 +22,7 @@ import { Select } from '../components/ui/select.tsx'
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '../components/ui/table.tsx'
 import type { Workspace } from '../session/session.ts'
 import { useSignedInSession } from '../session/sessionContext.ts'
+import { useRail } from '../shell/sections.ts'
 import { InvitationExpiry } from './InvitationExpiry.tsx'
 import { formatDate, roleLabel } from './labels.ts'
 import { RoleSelect } from './RoleSelect.tsx'
@@ -29,15 +30,19 @@ import { MemberKeysPanel } from '../keys/MemberKeysPanel.tsx'
 import { TagsPanel } from './TagsPanel.tsx'
 import { KelpiePanel } from './KelpiePanel.tsx'
 
+/** The server's name for Kelpie in the providers `/v1/sections` lists. */
+const KELPIE_PROVIDER_NAME = 'kelpie'
+
 /**
  * A workspace's Settings section. Every member sees who is in it and its
  * tags. An owner also invites people, changes roles, removes members,
  * resends or cancels pending invitations, and connects the workspace to
- * Kelpie Cloud. Editors and owners manage the tags. The server decides each
+ * Kelpie Cloud when the instance has Kelpie. Editors and owners manage the tags. The server decides each
  * change: someone who reached a change their role does not allow would get 403.
  */
 export function WorkspaceSettingsPage({ workspace }: { readonly workspace: Workspace }) {
   const isOwner = workspace.role === 'owner'
+  const hasKelpie = useRail().externalRefProviders.includes(KELPIE_PROVIDER_NAME)
   const members = useApiRead((signal) => fetchMembers(workspace.slug, signal), workspace.slug)
   // Only an owner may list invitations. Nobody else asks.
   const invitations = useApiRead(
@@ -113,7 +118,9 @@ export function WorkspaceSettingsPage({ workspace }: { readonly workspace: Works
       <TagsPanel workspace={workspace} onChanged={(text) => setNotice({ tone: 'success', text })} onFailed={(text) => setNotice({ tone: 'error', text })} />
       {isOwner ? (
         <>
-          <KelpiePanel workspace={workspace} onChanged={(text) => setNotice({ tone: 'success', text })} onFailed={(text) => setNotice({ tone: 'error', text })} />
+          {hasKelpie ? (
+            <KelpiePanel workspace={workspace} onChanged={(text) => setNotice({ tone: 'success', text })} onFailed={(text) => setNotice({ tone: 'error', text })} />
+          ) : null}
           <MemberKeysPanel workspace={workspace} onChanged={(text) => setNotice({ tone: 'success', text })} onFailed={(text) => setNotice({ tone: 'error', text })} />
         </>
       ) : null}

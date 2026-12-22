@@ -5,6 +5,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest'
 import type { Session } from '../session/session.ts'
 import { refusal, stubApi } from '../testing/fakeApi.ts'
 import { fakeSessionSource, renderApp } from '../testing/renderApp.tsx'
+import { fakeSectionsSource, testRail } from '../testing/sections.ts'
 
 const ADDRESS = 'https://au.kelpiecrm.com'
 const KEY = 'kp_live_example_key_1234'
@@ -279,5 +280,25 @@ describe('unmatched people, for an owner (VEL-561)', () => {
     await kelpiePanel()
     expect(screen.queryByRole('region', { name: 'Unmatched people' })).toBeNull()
     expect(api.sent('GET', '/v1/workspaces/alpha/kelpie/member-matches')).toHaveLength(0)
+  })
+})
+
+describe('an owner’s Settings when the instance has no Kelpie (VEL-763)', () => {
+  it.each([
+    ['another provider', ['example_desk']],
+    ['no provider', []],
+    ['a server that names none', undefined],
+  ])('has no Kelpie panel and asks nothing about it, with %s', async (_case, externalRefProviders) => {
+    const { api } = ownerApi(DISCONNECTED)
+    const { externalRefProviders: _providers, ...rail } = testRail
+    const sections = fakeSectionsSource({ rail: externalRefProviders === undefined ? rail : { ...rail, externalRefProviders } })
+    const { user } = renderApp(fakeSessionSource({ session: ownerSession }), '/w/alpha/handbook', undefined, sections)
+    await openSettings(user)
+
+    // The panels after Kelpie's are there, so the page has drawn past its place.
+    expect(await screen.findByRole('region', { name: "Members' API keys" })).toBeInTheDocument()
+    expect(screen.queryByRole('region', { name: 'Kelpie Cloud' })).toBeNull()
+    expect(api.sent('GET', '/v1/workspaces/alpha/kelpie')).toHaveLength(0)
+    expect(document.body.textContent).not.toMatch(/kelpie/iu)
   })
 })

@@ -5,12 +5,14 @@ import { AUTH_BASE_PATH } from './auth/createAuth.ts'
 import type { Authenticator } from './auth/createAuth.ts'
 import { OAUTH_REGISTRATION_MAX_BYTES, OAUTH_TOKEN_REQUEST_MAX_BYTES } from './auth/oauthProviderPlugin.ts'
 import type { Logger } from './logger.ts'
+import { lumenGuide } from './mcp/lumenGuideText.ts'
 import { MCP_REQUEST_TIMEOUT_MS, mcpRoutes } from './mcp/mcpRoutes.ts'
 import { shippedMcpTools } from './mcp/tools/shippedTools.ts'
 import { extensionTools } from './mcp/tools/extensionTools.ts'
 import type { RateLimiting } from './rateLimit/rateLimitRefusal.ts'
 import type { RunningExtension } from './extensions/runExtension.ts'
 import type { InstanceSections } from './instance/sections.ts'
+import type { KelpieServices, NO_KELPIE_SERVICES } from './kelpie/startKelpie.ts'
 import type { RecordTypeRegistry } from './records/recordTypes.ts'
 import { activityRoutes } from './routes/activity.ts'
 import { adminRoutes } from './routes/admin.ts'
@@ -44,9 +46,6 @@ import type { CoverageService } from './services/coverage.ts'
 import type { ExternalRefService } from './services/externalRefs.ts'
 import type { HandbookService } from './services/handbook.ts'
 import type { DatabaseProbe } from './services/health.ts'
-import type { KelpieConnectionService } from './services/kelpieConnections.ts'
-import type { KelpieMemberService } from './services/kelpieMembers.ts'
-import type { KelpieWebhookService } from './services/kelpieWebhooks.ts'
 import type { LinkService } from './services/links.ts'
 import type { OAuthConnectionService } from './services/oauthConnections.ts'
 import type { PlatformAdminService } from './services/platformAdmin.ts'
@@ -60,7 +59,7 @@ import { serveWebBundle } from './webBundle.ts'
 /** How long /healthz gives the database before reporting it unavailable. */
 export const HEALTH_TIMEOUT_MS = 2_000
 
-export interface AppDependencies {
+interface CoreDependencies {
   readonly logger: Logger
   readonly probe: DatabaseProbe
   /** Sign-in. Owns every path under AUTH_BASE_PATH. */
@@ -101,12 +100,6 @@ export interface AppDependencies {
   readonly attachmentUploadReadTimeoutMs?: number
   /** Each workspace's tags. A record's tags change through `records`. */
   readonly tags: TagService
-  /** A workspace's Kelpie Cloud connection, for owners (VEL-556, ADR-0024). Session cookie only. */
-  readonly kelpie: KelpieConnectionService
-  /** Persons matched to the members of each connected Kelpie workspace, read live (VEL-561). */
-  readonly kelpieMembers: KelpieMemberService
-  /** Signed deliveries from Lumen's webhook in Kelpie, which queue reference refreshes (VEL-562, ADR-0028). No session: the signature is the credential. */
-  readonly kelpieWebhooks: KelpieWebhookService
   /** Each workspace's handbook tree. A Page's content changes through `records`. */
   readonly handbook: HandbookService
   /** The instance's rail sections, which `/v1/sections` serves to the UI (VEL-586). */
@@ -124,6 +117,9 @@ export interface AppDependencies {
   /** Directory of the built UI to serve, or null to serve the API only (development, tests). */
   readonly webDirectory: string | null
 }
+
+/** An instance without Kelpie has none of its services, and so none of its routes (VEL-763). */
+export type AppDependencies = CoreDependencies & (KelpieServices | typeof NO_KELPIE_SERVICES)
 
 /**
  * Builds the HTTP app. Routes are thin adapters over `services/`; anything that
@@ -194,6 +190,7 @@ export function createApp(dependencies: AppDependencies): Hono {
     sectionRoutes({
       ...sessionChecks,
       sections: dependencies.sections,
+      externalRefProviders: dependencies.recordTypes.providers,
       publicOrigin: dependencies.publicOrigin,
     }),
   )
@@ -202,9 +199,11 @@ export function createApp(dependencies: AppDependencies): Hono {
   app.route('/', coverageRoutes({ ...sessionChecks, coverage: dependencies.coverage, publicOrigin: dependencies.publicOrigin }))
   app.route('/', externalRefRoutes({ ...sessionChecks, externalRefs: dependencies.externalRefs, publicOrigin: dependencies.publicOrigin }))
   app.route('/', tagRoutes({ ...sessionChecks, tags: dependencies.tags, publicOrigin: dependencies.publicOrigin }))
-  // Kelpie's deliveries carry a signature, not a session or key, so this group takes none of the checks the others do.
-  app.route('/', kelpieWebhookRoutes({ kelpieWebhooks: dependencies.kelpieWebhooks }))
-  app.route('/', kelpieRoutes({ ...sessionChecks, kelpie: dependencies.kelpie, kelpieMembers: dependencies.kelpieMembers, publicOrigin: dependencies.publicOrigin }))
+  if (dependencies.kelpie !== null) {
+    // Kelpie's deliveries carry a signature, not a session or key, so this group takes none of the checks the others do.
+    app.route('/', kelpieWebhookRoutes({ kelpieWebhooks: dependencies.kelpieWebhooks }))
+    app.route('/', kelpieRoutes({ ...sessionChecks, kelpie: dependencies.kelpie, kelpieMembers: dependencies.kelpieMembers, publicOrigin: dependencies.publicOrigin }))
+  }
   app.route('/', handbookRoutes({ ...sessionChecks, handbook: dependencies.handbook, publicOrigin: dependencies.publicOrigin }))
   app.route('/', extensionRoutes({ ...sessionChecks, extensions: dependencies.extensions, workspaces: dependencies.workspaces }))
   // MCP takes a bearer token only, never the session cookie (ADR-0016).
@@ -229,6 +228,7 @@ export function createApp(dependencies: AppDependencies): Hono {
         }),
         ...extensionTools(dependencies.extensions),
       ],
+      guide: lumenGuide(dependencies.recordTypes.providers),
       publicOrigin: dependencies.publicOrigin,
       requestTimeoutMs: MCP_REQUEST_TIMEOUT_MS,
       rateLimits: dependencies.rateLimits,

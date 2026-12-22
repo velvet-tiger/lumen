@@ -1559,6 +1559,17 @@ describe('the people directory', () => {
     expect(kelpie.getByText('Kelpie (Delta Kelpie, for Delta): More than one Kelpie user has this email, so Lumen matches none of them.')).toBeInTheDocument()
   })
 
+  it('shows a Person with no word of Kelpie when the instance has none (VEL-763)', async () => {
+    const api = peopleApi()
+    api.on('GET', '/v1/people/person-1', () => Response.json({ person: alex(), owned: [], ownedTruncated: false, hasAccount: true }))
+    renderApp(fakeSessionSource({ session: hubSession }), '/w/hub/people/person-1')
+
+    const owns = within(await screen.findByRole('region', { name: 'Owns' }))
+    expect(await owns.findByText('A member of this workspace signs in with this work email.')).toBeInTheDocument()
+    expect(owns.queryByRole('list', { name: 'Kelpie users' })).toBeNull()
+    expect(document.body.textContent).not.toMatch(/kelpie/iu)
+  })
+
   it('names an owned record whose type no served section lists, with no link to it', async () => {
     const api = peopleApi()
     api.on('GET', '/v1/people/person-1', () =>
@@ -2333,6 +2344,35 @@ describe('external references (VEL-557)', () => {
 
     expect(await screen.findByRole('region', { name: 'Links' })).toBeInTheDocument()
     expect(screen.queryByRole('region', { name: 'External references' })).toBeNull()
+  })
+
+  it('keeps a reference to a system the instance no longer has: it shows and can be removed, and cannot be refreshed (VEL-763)', async () => {
+    const api = widgetApi()
+    const left = externalRef('ref-1', { provider: 'old_desk', providerDisplayName: 'old_desk', label: 'old_desk ticket', displayName: 'Printer offline' })
+    api.on('GET', '/v1/workspaces/alpha/records/w-1', () => Response.json({ record: { ...widget(), externalRefs: [left] } }))
+    // The type takes no references now, so its layout has no place for them.
+    api.on('GET', refsPath, () => Response.json({ refs: [left], declared: [] }))
+    api.on('DELETE', `${refsPath}/ref-1`, () => Response.json({ ref: left, revision: 4 }))
+    const { user } = renderApp(fakeSessionSource({ session }), '/w/alpha/projects/w-1')
+
+    const panel = within(await screen.findByRole('region', { name: 'External references' }))
+    expect(await panel.findByText('Printer offline')).toBeInTheDocument()
+    expect(panel.queryByRole('button', { name: /refresh/iu })).toBeNull()
+    expect(panel.queryByRole('form')).toBeNull()
+
+    await user.click(panel.getByRole('button', { name: 'Remove' }))
+    await user.click(within(await screen.findByRole('dialog', { name: 'Remove Printer offline?' })).getByRole('button', { name: 'Remove' }))
+    await waitFor(() => expect(api.sent('DELETE', `${refsPath}/ref-1`)).toHaveLength(1))
+  })
+
+  it('refreshes only the references to systems the instance has (VEL-763)', async () => {
+    refsApi([externalRef('ref-1'), externalRef('ref-2', { provider: 'example_desk', providerDisplayName: 'Example Desk', displayName: 'Printer offline' })])
+    renderAppWithRail(fakeSessionSource({ session }), '/w/alpha/projects/w-1', undefined, fakeSectionsSource({ rail: { ...widgetRail, externalRefProviders: ['example_desk'] } }))
+
+    const panel = within(await screen.findByRole('region', { name: 'External references' }))
+    const itemOf = async (name: string) => within((await panel.findByText(name)).closest('li') as HTMLElement)
+    expect((await itemOf('Printer offline')).getByRole('button', { name: /refresh/iu })).toBeInTheDocument()
+    expect((await itemOf('Acme Hosting')).queryByRole('button', { name: /refresh/iu })).toBeNull()
   })
 
   it('adds a reference with the record’s revision, then reads the record again', async () => {

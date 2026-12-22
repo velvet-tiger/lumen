@@ -32,7 +32,8 @@ import { WORKSPACES_PATH } from './workspaces.ts'
  *   GET   /v1/workspaces/:slug/owner-candidates            current Persons in the workspace the caller may choose as an owner
  *   GET   /v1/people/:id                                   a Person in any workspace the caller reaches, what they own,
  *                                                          whether an account matches, and their match in their own
- *                                                          workspace's Kelpie connection (VEL-561, ADR-0031)
+ *                                                          workspace's Kelpie connection (VEL-561, ADR-0031),
+ *                                                          when the instance has Kelpie
  *   GET   /v1/workspaces/:slug/records                     a page of records; `tag=<id>` keeps those with that tag;
  *                                                          `tagName=<name>` keeps those with the tag of that name,
  *                                                          and a name with no tag answers 422 `tag_invalid`;
@@ -76,8 +77,8 @@ const OWNER_CANDIDATES_PATH = `${WORKSPACES_PATH}/:slug/owner-candidates`
 export interface RecordRouteDependencies extends SessionCheckDependencies {
   readonly records: RecordService
   readonly registry: RecordTypeRegistry
-  /** A Person's Kelpie matches, for the Person page (VEL-561). */
-  readonly kelpieMembers: Pick<KelpieMemberService, 'matchesForPerson'>
+  /** A Person's Kelpie matches, for the Person page (VEL-561). Null for an instance without Kelpie, whose page has no `kelpie`. */
+  readonly kelpieMembers: Pick<KelpieMemberService, 'matchesForPerson'> | null
   /** A record's external references, read with the record (VEL-564). */
   readonly externalRefs: Pick<ExternalRefService, 'list'>
   /** The public origin. Changes made with a session cookie must come from it. */
@@ -288,7 +289,7 @@ async function readOptionalBody<Schema extends z.ZodType>(c: Context, schema: Sc
 }
 
 /** A Person's page as JSON: the record, what they own in the workspaces the caller reaches, and whether an account matches. */
-function personJson(page: PersonPage, kelpie: readonly PersonKelpieMatch[]) {
+function personJson(page: PersonPage) {
   return {
     person: recordJson(page.person),
     owned: page.owned.map((owned) => ({
@@ -301,9 +302,12 @@ function personJson(page: PersonPage, kelpie: readonly PersonKelpieMatch[]) {
     })),
     ownedTruncated: page.ownedTruncated,
     hasAccount: page.hasAccount,
-    // A connection Kelpie cannot answer for shows as unavailable in its own entry, so the page still loads.
-    kelpie: kelpie.map((entry) => ({ workspace: entry.workspace, kelpieWorkspaceName: entry.kelpieWorkspaceName, match: entry.match })),
   }
+}
+
+/** A connection Kelpie cannot answer for shows as unavailable in its own entry, so the page still loads. */
+function personKelpieJson(matches: readonly PersonKelpieMatch[]) {
+  return matches.map((entry) => ({ workspace: entry.workspace, kelpieWorkspaceName: entry.kelpieWorkspaceName, match: entry.match }))
 }
 
 function recordResponse(c: Context, view: RecordView, status: 200 | 201): Response {
@@ -456,10 +460,14 @@ export function recordRoutes(dependencies: RecordRouteDependencies): Hono<Env> {
       return refusal(c, outcome.refusal, outcome.issues)
     }
 
+    if (dependencies.kelpieMembers === null) {
+      return c.json(personJson(outcome.value), 200)
+    }
+
     // The same access as the page. A refusal here means access changed between the two reads, so the page is refused too.
     const kelpie = await dependencies.kelpieMembers.matchesForPerson(caller(c), id.data)
 
-    return kelpie.kind === 'refused' ? refusal(c, kelpie.refusal) : c.json(personJson(outcome.value, kelpie.value), 200)
+    return kelpie.kind === 'refused' ? refusal(c, kelpie.refusal) : c.json({ ...personJson(outcome.value), kelpie: personKelpieJson(kelpie.value) }, 200)
   })
 
   routes.get(RECORDS_PATH, async (c) => {
