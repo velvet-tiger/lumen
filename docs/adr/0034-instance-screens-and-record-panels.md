@@ -63,13 +63,13 @@ An error boundary and a Suspense boundary go round each one. A panel that throws
 
 | Export | Why it is public |
 |---|---|
-| `callLumen` | The one way to the API. It refuses a path that is not under `/v1/` on this origin, judged as the browser would send it |
-| `extensionPath` | Builds an extension's path, and refuses one that leads out of the extension |
+| `callLumen` | The one way to the API. It refuses a path that is not under `/v1/` on this origin, or that the browser would rewrite, as it does an id of `..` |
+| `extensionPath` | Builds an extension's path, by the same rule |
 | `useLumenRead` | A read that goes back to loading when its path changes, so one thing's data never shows as another's |
 | `ReadStatus`, `refusalMessage` | The same words as core's screens. An extension adds its own by code |
 | `ScreenHeading` | The shell moves focus to it. It also takes over the focus of the loading page's heading |
 | `Panel` | A card whose heading is at the level its place in the layout gives it |
-| `Link`, `useNavigate` | An app that installed `react-router` could get a second copy, which core's router does not know |
+| `Link`, `useNavigate` | An app that installed `react-router` could get a second copy, which core's router does not know. Both take an address in this app that starts with `/`, and throw on a relative or outside one |
 
 `callLumen` takes `read`, a function from `unknown` to the value. So no Zod type is in the interface, and an app may use another version or another library. `Link` and `useNavigate` have types of their own for the same reason.
 

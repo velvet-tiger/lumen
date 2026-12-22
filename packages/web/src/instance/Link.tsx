@@ -1,8 +1,10 @@
 import type { ComponentProps } from 'react'
 import { Link as RouterLink } from 'react-router'
 
+import { appAddress } from './addresses.ts'
+
 export type LinkProps = Omit<ComponentProps<'a'>, 'href'> & {
-  /** An address in this app, from its start, such as `${basePath}/new`. */
+  /** An address in this app, from its start, such as `${basePath}/new`. Any other throws. */
   readonly to: string
 }
 
@@ -12,6 +14,6 @@ export type LinkProps = Omit<ComponentProps<'a'>, 'href'> & {
  * second copy, which would not see core's router. This has none of the
  * router's types, so core can change router without breaking an app.
  */
-export function Link(props: LinkProps) {
-  return <RouterLink {...props} />
+export function Link({ to, ...props }: LinkProps) {
+  return <RouterLink {...props} to={appAddress(to)} />
 }

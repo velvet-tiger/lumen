@@ -340,11 +340,11 @@ A panel gets `workspace`, as a screen does, and:
 | `ReadStatus` | What to show while a read loads, fails or is refused |
 | `refusalMessage(code, own)` | Words for a refusal code: yours from `own`, or Lumen's |
 | `ScreenHeading`, `Panel` | The title of a screen, and the card of a panel |
-| `Link`, `useNavigate` | Moving to another page of the app. Do not install `react-router` |
+| `Link`, `useNavigate` | Moving to another page of the app. Each takes an address that starts with `/`, such as `${basePath}/new`, and throws on any other. For another site, use `<a>`. Do not install `react-router` |
 
 - `read` gets the answer as `unknown`, and returns your value or throws. A Zod schema's `parse` is one.
 - A refusal is an answer: `{ kind: 'refused', status, error, body }`. A server error, no connection, or an answer `read` refuses throws. Catch those from `callLumen`. `useLumenRead` puts them in `state`.
-- Encode each value you put in a path with `encodeURIComponent`.
+- Encode each value you put in a path with `encodeURIComponent`. A path the browser would rewrite is refused, such as one with a space or with an id of `..`.
 - A component may come from React's `lazy`. Lumen shows a loading state.
 - A screen or panel that throws shows a message with its key, and the rest of the page works. The error is in the browser's console. An error in an event handler is yours to catch.
 - Every other part of Lumen's UI is private, its buttons and form fields included.

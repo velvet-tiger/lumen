@@ -1,14 +1,20 @@
-import { act, renderHook, waitFor } from '@testing-library/react'
+import { act, render, renderHook, screen, waitFor } from '@testing-library/react'
+import { createMemoryRouter, RouterProvider, useRouteError } from 'react-router'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { z } from 'zod'
 
+import { messageOf } from '../api/request.ts'
 import { refusal, stubApi } from '../testing/fakeApi.ts'
 import { callLumen, extensionPath, useLumenRead } from './callLumen.ts'
+import { Link } from './Link.tsx'
 import { refusalMessage } from './refusals.ts'
 import { screenPath } from './screenPath.ts'
+import { useNavigate } from './useNavigate.ts'
+import type { Navigate } from './useNavigate.ts'
 
 afterEach(() => {
   vi.unstubAllGlobals()
+  vi.restoreAllMocks()
 })
 
 const readTitle = z.object({ title: z.string() }).parse
@@ -36,6 +42,13 @@ describe('callLumen', () => {
     '/v1/%2e%2e/mcp',
     '/v1/x/..\\..\\mcp',
     '/v1/\t../../mcp',
+    // These stay under /v1/, and name another route.
+    '/v1/workspaces/hq/records/../archive',
+    '/v1/workspaces/hq/records/%2E%2e/archive',
+    '/v1/workspaces/hq/records/./archive',
+    '/v1/workspaces/hq/records/..',
+    '/v1/workspaces/hq/records\\archive',
+    '/v1/workspaces/hq/records/a b',
   ])('refuses %j, and sends nothing', async (path) => {
     const api = stubApi({})
 
@@ -75,8 +88,61 @@ describe('extensionPath', () => {
     expect(extensionPath('rota', 'head-office', `/rotas/${encodeURIComponent('a/../b')}`)).toBe('/v1/ext/rota/workspaces/head-office/rotas/a%2F..%2Fb')
   })
 
-  it.each(['rotas', '', '/../../../../workspaces', '/rotas/../../other/rotas', '/%2e%2e/other'])('refuses %j, which is not one of the extension’s', (path) => {
+  it.each(['rotas', '', '/../../../../workspaces', '/rotas/../../other/rotas', '/%2e%2e/other', '/rotas/../archive', '/rotas/.', '/rotas/a b'])('refuses %j, which is not one of the extension’s', (path) => {
     expect(() => extensionPath('rota', 'head-office', path)).toThrow('is not a path of the extension "rota"')
+  })
+})
+
+describe('an id of `..` or `.`', () => {
+  it.each(['..', '.'])('is refused in a path or as a workspace, because encoding leaves %j as it is', (id) => {
+    expect(() => extensionPath('rota', 'head-office', `/rotas/${encodeURIComponent(id)}/archive`)).toThrow('is not a path of the extension "rota"')
+    expect(() => extensionPath('rota', id, '/rotas')).toThrow('is not a path of the extension "rota"')
+  })
+
+  it('is fine in a query', () => {
+    expect(extensionPath('rota', 'head-office', '/rotas?after=../x')).toBe('/v1/ext/rota/workspaces/head-office/rotas?after=../x')
+  })
+})
+
+describe('Link and useNavigate', () => {
+  const outside = ['new', './new', '../new', '', '?view=1', '#top', 'https://elsewhere.example/', '//elsewhere.example/', '/\\elsewhere.example/', '/\t/elsewhere.example/', 'javascript:alert(1)', '/w/alpha/../beta']
+
+  /** Draws a link to `to`, and gives a function that goes there. */
+  function open(to: string) {
+    let go: Navigate = () => undefined
+
+    function Page() {
+      go = useNavigate()
+
+      return <Link to={to}>Go</Link>
+    }
+
+    const router = createMemoryRouter([{ path: '*', element: <Page />, errorElement: <Failure /> }], { initialEntries: ['/w/alpha/rota'] })
+    render(<RouterProvider router={router} />)
+
+    return { router, go: () => go(to) }
+  }
+
+  function Failure() {
+    return <p role="alert">{messageOf(useRouteError())}</p>
+  }
+
+  it('go to an address from the start of the app', async () => {
+    const { router, go } = open('/w/alpha/rota/week%2012?view=1#top')
+
+    expect(screen.getByRole('link', { name: 'Go' })).toHaveAttribute('href', '/w/alpha/rota/week%2012?view=1#top')
+    await act(async () => go())
+    expect(router.state.location).toMatchObject({ pathname: '/w/alpha/rota/week%2012', search: '?view=1', hash: '#top' })
+  })
+
+  it.each(outside)('both refuse %j, and name it', (to) => {
+    vi.spyOn(console, 'error').mockImplementation(() => undefined)
+    const { router, go } = open(to)
+
+    expect(screen.queryByRole('link')).toBeNull()
+    expect(screen.getByRole('alert')).toHaveTextContent('is not an address in this app')
+    expect(go).toThrow(`"${to}" is not an address in this app`)
+    expect(router.state.location.pathname).toBe('/w/alpha/rota')
   })
 })
 
