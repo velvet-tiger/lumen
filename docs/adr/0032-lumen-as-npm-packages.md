@@ -97,7 +97,9 @@ Every extension keeps Lumen's rules. REST, MCP and the UI share one service laye
 
 - Each package compiles to JavaScript and `.d.ts` files in `dist/`. Source stays erasable TypeScript, and the repo's own code still runs with type stripping in development, through the `lumen-source` export condition.
 - A consumer names its instance in its own `package.json`: `"lumen": { "instance": "./src/server/instance.ts", "schema": "./src/server/db/schema.ts" }`. `lumen` checks that key, loads `.env.local` and then `.env`, and never overrides a variable already set.
-- `drizzle-kit` is an optional peer dependency. Only `db-generate-instance` needs it.
+- `drizzle-kit` is an optional peer dependency. Only `db-generate-instance` needs it. The command passes on `--custom` and `--name`, and refuses any other argument.
+- `migrationsFolder` is optional. An instance with no tables leaves it out, and `lumen migrate` skips the instance's step. When it is given, its journal must be readable, or nothing starts. Only `lumen db-generate-instance` accepts a folder that does not exist yet, and creates it with its journal. A `schema` in the config with no `migrationsFolder` is refused by every command.
+- The docs show `npx --no-install lumen`. Plain `npx lumen` in a folder without the package can fetch an unrelated npm package of that name.
 - Core's migrations ship in the server package. `lumen migrate` applies core's migrations, then the instance's, then pg-boss's, as `make migrate` does now.
 - `lumen` replaces the script-running `make` targets: `migrate`, `seed`, `invite`, `admin`, `bootstrap`, `member`, `revoke`, `reinstate` and `db-generate-instance`. Docker and `make up` move to the consumer's app.
 - The server package depends on Better Auth at exact versions, as today. Consumers do not choose its version.
@@ -150,11 +152,28 @@ Each step is its own issue and has its own plan.
 - **The fork falls behind.** The Better Auth fork must be rebased for every Better Auth upgrade. Sending the fix upstream would let it be dropped.
 - **Extensions weaken isolation.** An extension's code runs inside Lumen with the database. The scoped helpers lower the risk, but nothing stops an extension that imports Drizzle directly. Code review is the guard.
 - **Instance migrations against core tables.** An instance table that references a core table can break on a core release. Upgrade notes must name every change to a core table.
-- **Test-only tarballs until step 5.** The Better Auth patch is applied by this repository's `postinstall`, which a consumer does not run. So until VEL-761, a consumer gets the unpatched OAuth provider. Each package's README says so. Nothing is published before then.
+- **Test-only tarballs until step 5.** The Better Auth patch is applied by this repository's `postinstall`, which a consumer does not run. So until VEL-761, a consumer gets the unpatched OAuth provider. Each package's README says so. The READMEs also name the sign-in rate limit problem behind a proxy (VEL-511), which outlasts the patch. Nothing is published before then.
 
 ### Questions step 4 settled
 
-Both were checked on 2026-12-22 by experiment, with Node 26.12.1, TypeScript 7.0.2, Vite 8.4.5 and Tailwind 4.3.5. Each package was packed and installed in an empty app outside the repository. `make verify-packages` repeats the checks.
+Both were checked on 2026-12-22 by experiment, with Node 26.12.1, TypeScript 7.0.2, Vite 8.4.5 and Tailwind 4.3.5. Each package was packed and installed in an empty app outside the repository.
+
+`make verify-packages` repeats some of the checks on each run:
+
+- The emitted JavaScript loads, and the app gets the real types with TypeScript 7, in `nodenext` and in `bundler`.
+- Every package the packed files import is declared in that package's `package.json`.
+- `vite build` and the dev server give Lumen's classes, the app's own and the theme's, in an app whose `.gitignore` lists `node_modules/` and `dist/`.
+- The dev server serves the package and its fonts from `node_modules`.
+- The built page runs in jsdom and shows the sign-in screen.
+
+These were checked once by hand, and nothing repeats them:
+
+- TypeScript 5.9, and an app without `allowImportingTsExtensions`.
+- The failure without `skipLibCheck`.
+- What is left out when the package's `@source` or the app's is removed.
+- The dev server's CSS update when a class is added.
+
+The app's files and its `npm install` lines are read from the two packages' READMEs. What the script changes or adds is a named entry in `verify-packages-app.ts`.
 
 **Does TypeScript 7 rewrite `.ts` import paths on emit?** In `.js`, yes. In `.d.ts`, no, and that does no harm.
 

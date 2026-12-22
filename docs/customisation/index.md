@@ -28,7 +28,7 @@ The commands have no entry file. `lumen` finds the instance through the `lumen` 
 "lumen": { "instance": "./src/server/instance.ts", "schema": "./src/server/db/schema.ts" }
 ```
 
-`instance` names the module that exports `instance`. `schema` is only for `lumen db-generate-instance`. `make migrate`, `make seed`, `make db-generate-instance` and the account targets are Literad's names for the same commands. In an app without a Makefile, read `make seed` in these guides as `npx lumen seed`, and `make invite EMAIL=person@example.com` as `npx lumen invite person@example.com`. The [server package's README](../../packages/server/README.md) lists them all, and says how to set up a new app.
+`instance` names the module that exports `instance`. `schema` is only for `lumen db-generate-instance`. Leave it out if the instance has no tables of its own. An instance with a `schema` needs a `migrationsFolder`, and every command refuses a `schema` without one. `make migrate`, `make seed`, `make db-generate-instance` and the account targets are Literad's names for the same commands. In an app without a Makefile, read `make seed` in these guides as `npx --no-install lumen seed`, and `make invite EMAIL=person@example.com` as `npx --no-install lumen invite person@example.com`. Keep `--no-install`: without it, `npx` can fetch an unrelated npm package called `lumen` when this one is not installed. The [server package's README](../../packages/server/README.md) lists them all, and says how to set up a new app.
 
 `apps/literad/src/server/instance.ts` gathers the server's values. `webDirectory` is an absolute path to the UI build. Every file in it is public, so never point it at another folder.
 

@@ -11,7 +11,7 @@ import { fixtureSettings } from './settings.ts'
  * adopter's facts. Its migrations folder is empty, so core tests run against
  * core's tables only.
  */
-export const fixtureInstance: ServerInstance = {
+export const fixtureInstance: ServerInstance & { readonly migrationsFolder: string } = {
   settings: fixtureSettings,
   recordTypes: fixtureRecordTypes,
   sections: fixtureSections,

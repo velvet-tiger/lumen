@@ -1,5 +1,5 @@
 import { spawn } from 'node:child_process'
-import { mkdtemp, realpath, rm, writeFile } from 'node:fs/promises'
+import { mkdtemp, readdir, readFile, realpath, rm, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { fileURLToPath } from 'node:url'
@@ -110,7 +110,58 @@ describe('the lumen bin', () => {
   })
 })
 
+/** The migrations folder the app's instance names. Nothing creates it but the command. */
+const MIGRATIONS = 'db/migrations'
+
+/** An app with a schema of one table, whose instance names a folder that does not exist yet. */
+async function writeAppWithTable(): Promise<void> {
+  const instance = `import { fixtureInstance } from ${JSON.stringify(FIXTURE)}; export const instance = { ...fixtureInstance, migrationsFolder: ${JSON.stringify(join(app, MIGRATIONS))} }`
+  await writeApp({ instance: './instance.ts', schema: './schema.ts' }, instance)
+  await writeFile(join(app, 'schema.ts'), `import { pgTable, text } from ${JSON.stringify(import.meta.resolve('drizzle-orm/pg-core'))}; export const rota = pgTable('acme_rota', { id: text().primaryKey() })`)
+}
+
+async function migrationFiles(): Promise<readonly string[]> {
+  return (await readdir(join(app, MIGRATIONS))).filter((file) => file.endsWith('.sql')).sort()
+}
+
 describe('lumen db-generate-instance', () => {
+  it('creates the folder and its journal for the first table', async () => {
+    await writeAppWithTable()
+
+    expect(await lumen(['db-generate-instance', '--name', 'add_rota'])).toMatchObject({ code: 0, stderr: '' })
+    expect(await migrationFiles()).toEqual(['0000_add_rota.sql'])
+    expect(await readFile(join(app, MIGRATIONS, '0000_add_rota.sql'), 'utf8')).toContain('CREATE TABLE "acme_rota"')
+    expect(JSON.parse(await readFile(join(app, MIGRATIONS, 'meta/_journal.json'), 'utf8'))).toMatchObject({ entries: [{ tag: '0000_add_rota' }] })
+  })
+
+  it('writes an empty migration for --custom, and names it with --name', async () => {
+    await writeAppWithTable()
+
+    expect(await lumen(['db-generate-instance', '--name=add_rota'])).toMatchObject({ code: 0 })
+    expect(await lumen(['db-generate-instance', '--custom', '--name', 'guard'])).toMatchObject({ code: 0, stderr: '' })
+    expect(await migrationFiles()).toEqual(['0000_add_rota.sql', '0001_guard.sql'])
+    expect(await readFile(join(app, MIGRATIONS, '0001_guard.sql'), 'utf8')).not.toContain('CREATE TABLE')
+  })
+
+  it.each([[['--out=elsewhere']], [['extra']], [['--name']], [['--name=']], [['--name', '--custom']], [['--name=../outside']], [['--custom', '--dialect=mysql']]])(
+    'refuses %j with a usage line and writes nothing',
+    async (argv) => {
+      await writeAppWithTable()
+
+      expect(await lumen(['db-generate-instance', ...argv])).toEqual({ code: 1, stdout: '', stderr: 'Usage: lumen db-generate-instance [--custom] [--name add_rota]\n' })
+      await expect(migrationFiles()).rejects.toThrow(/ENOENT/u)
+    },
+  )
+
+  it.each(['db-generate-instance', 'migrate'])('refuses a schema with no migrations folder in %s, naming both', async (command) => {
+    await writeApp({ instance: './instance.ts', schema: './schema.ts' }, `import { fixtureInstance } from ${JSON.stringify(FIXTURE)}; const { migrationsFolder, ...rest } = fixtureInstance; export const instance = rest`)
+    await writeFile(join(app, 'schema.ts'), '')
+    const result = await lumen([command])
+
+    expect(result).toMatchObject({ code: 1, stdout: '' })
+    expect(result.stderr).toContain(`lumen.schema names a Drizzle schema, ${join(app, 'schema.ts')}, but the instance has no migrationsFolder.`)
+  })
+
   it('exits 1 and names the key when the config has no schema', async () => {
     await writeApp({ instance: './instance.ts' })
     const result = await lumen(['db-generate-instance'])

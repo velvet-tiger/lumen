@@ -20,7 +20,7 @@ These choices are in `apps/literad/src/server/`, and each change is made there. 
 | The keys each old contracting entity value becomes when `make seed` converts records | `apps/literad/src/server/settings.ts` | `legacyContractingEntities` |
 | The record types the server registers, in order | `apps/literad/src/server/recordTypes.ts` | `instanceRecordTypes` |
 | The rail: its sections and groups in order, and the landing section | `apps/literad/src/server/sections.ts` | `instanceSections` (`sections` and `landingSection`) |
-| Where the instance's own migrations are | `apps/literad/src/server/instance.ts` | `migrationsFolder` (an absolute path) |
+| Where the instance's own migrations are | `apps/literad/src/server/instance.ts` | `migrationsFolder` (an absolute path, or left out) |
 
 The files hold plain values. Core checks them all with `checkServerInstance` when the server, the worker or any command starts.
 
@@ -35,7 +35,7 @@ The files hold plain values. Core checks them all with `checkServerInstance` whe
 - A seeded workspace name is a visible name: at most 100 characters, with at least one visible character, and no control, zero-width or text-direction characters. Runs of spaces become one, and the ends are trimmed.
 - No setting is missing, and no unknown setting is present, at any level.
 - The Person type is registered.
-- `migrationsFolder` is an absolute path to a folder with a readable `meta/_journal.json`.
+- `migrationsFolder` is left out, for an instance with no tables of its own, or is an absolute path to a folder with a readable `meta/_journal.json`. `lumen db-generate-instance` is the one command that accepts a folder that does not exist yet, and it creates the folder and the journal. A folder that holds `.sql` files and no journal is always refused.
 
 The check applies these rules to `instanceSections`:
 
@@ -136,12 +136,12 @@ Instances add record types, not tables. A new type needs no migration, because o
 1. Write the table in `apps/literad/src/server/db/schema.ts` with Drizzle's `pgTable`. Add `drizzle-orm` to `dependencies` in `apps/literad/package.json`, at the version `packages/server/package.json` names. Start its name with your instance's name, such as `acme_contract`. A later core release could add a table with an unprefixed name, and the two would clash.
 2. To reference a core table, import it from `@velvet-tiger/lumen-server/schema`. It exports `workspace`, `record` and `user`. `record` is unique on its id and workspace id together, so a foreign key on both keeps a row in its record's workspace. Never re-export a core table from this file. drizzle-kit generates every table the file exports, so a re-exported core table would be created twice.
 3. If the table holds rows that belong to a workspace, give it a `workspace_id` column that references `workspace`. Core has no public way to read or write such a table yet. The scoped data-access helpers are core's own until the extension point for MCP tools and REST routes gives them to an instance's services (VEL-762). Until then, do not query it from instance code: nothing would keep one workspace's rows from another.
-4. Run `make db-generate-instance`. It runs `lumen db-generate-instance`, which reads the schema's path from `lumen.schema` in `apps/literad/package.json` and needs `drizzle-kit` in `devDependencies`. Node must be able to load the schema file, so write it in erasable TypeScript, with `.ts` in its import paths. The command writes a numbered SQL file and a snapshot into `apps/literad/src/server/db/migrations/`. It never touches core's folder, `packages/server/src/db/migrations/`.
+4. Run `make db-generate-instance`. It runs `lumen db-generate-instance`, which reads the schema's path from `lumen.schema` in `apps/literad/package.json` and needs `drizzle-kit` in `devDependencies`. Node must be able to load the schema file, so write it in erasable TypeScript, with `.ts` in its import paths. The command writes a numbered SQL file and a snapshot into `apps/literad/src/server/db/migrations/`. It never touches core's folder, `packages/server/src/db/migrations/`. The first time, it also creates the folder and its journal, if `migrationsFolder` names one that does not exist. For SQL a schema cannot hold, such as a trigger, run `npm run db:generate:instance -- --custom --name add_guard`. It writes an empty migration to fill in. The command takes no other argument.
 5. Read the SQL file. Check it creates or changes only your tables. Instance migrations run as the application role, and nothing stops them changing core. They must never alter or drop a core table, column, constraint or trigger. Core's guards depend on them: the append-only audit log, the revisions that cannot change, and the trigger that keeps a workspace owner.
 6. Run `make migrate`.
 7. Run `make reset`, then `make test`. `make reset` deletes the local database and migrates a new one. On a new database every instance migration runs after every core migration, so each one must still apply against the newest core schema. A migration written against an older core can pass on your upgraded database and fail on a new one. `apps/literad/src/server/db/migrations.test.ts` also applies your folder to a new database.
 
-`make migrate` applies core's migrations first, then the instance's, then the job queue's schema. Core runs first so an instance table can reference a core table.
+`make migrate` applies core's migrations first, then the instance's, then the job queue's schema. It skips the instance's step when the instance has no `migrationsFolder`. Core runs first so an instance table can reference a core table.
 
 The instance's migrations are recorded in their own table, `drizzle.__drizzle_instance_migrations`. Core's stay in `drizzle.__drizzle_migrations`. Drizzle reads only the newest migration in its table and applies every migration newer than it. If both folders shared one table, an instance migration made after a core one would make that core migration look applied. It would then be skipped without an error.
 

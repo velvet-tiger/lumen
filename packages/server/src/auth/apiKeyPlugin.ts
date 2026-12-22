@@ -18,7 +18,8 @@ import { apiKey } from '@better-auth/api-key'
 /** The start of every key, so a key is easy to spot in a log or a secret scanner. */
 export const API_KEY_PREFIX = 'lum_'
 
-export function apiKeyPlugin() {
+/** The type is named, because the one the compiler infers writes out a package this one does not depend on. */
+export function apiKeyPlugin(): ReturnType<typeof apiKey> {
   return apiKey({
     defaultPrefix: API_KEY_PREFIX,
     // The plugin allows each key 10 requests a day unless told otherwise. Limits

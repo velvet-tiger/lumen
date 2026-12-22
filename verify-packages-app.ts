@@ -1,7 +1,8 @@
 /**
- * The app `verify-packages.ts` installs the packed packages into: the smallest
- * one that uses every public entry. Its names are made up. It follows the two
- * package READMEs, so a step missing there fails here.
+ * The app `verify-packages.ts` installs the packed packages into. Its files are
+ * the code blocks in the two package READMEs, so a step missing there fails
+ * here. Whatever the READMEs do not say is a named substitution or an extra
+ * file, below.
  */
 
 /** A Tailwind class only this app's screen uses, in a folder Tailwind finds through the app's own `@source`. */
@@ -9,40 +10,130 @@ export const APP_ONLY_CLASS = 'skew-x-[13deg]'
 /** A class on one of core's design tokens that core itself never uses, so it proves core's theme reaches the app. */
 export const APP_THEME_CLASS = 'bg-warning-line'
 
-export type AppSettings = {
-  /** The path or version of each package under test, by name. */
-  readonly packages: Readonly<Record<string, string>>
-  /** This repository's versions of what the app shares with the packages, by name. */
-  readonly versions: Readonly<Record<string, string>>
-  /** The lines of `.env.local`, which must beat `.env`. */
-  readonly environment: Readonly<Record<string, string>>
+/** A check that failed. Reported as a message rather than a stack. */
+export class VerifyError extends Error {
+  override readonly name = 'VerifyError'
 }
 
-const INSTANCE = `import { fileURLToPath } from 'node:url'
-import { PERSON_TYPE, VENDOR_TYPE } from '@velvet-tiger/lumen-server'
-import type { ServerInstance } from '@velvet-tiger/lumen-server'
-import { VEHICLE_TYPE } from './vehicleType.ts'
-
-export const instance: ServerInstance = {
-  settings: {
-    seedWorkspaces: [{ slug: 'head-office', name: 'Head office' }],
-    starterTags: ['Facilities'],
-    starterContractingEntities: [{ key: 'acme', name: 'Acme' }],
-    legacyContractingEntities: {},
-  },
-  recordTypes: [PERSON_TYPE, VENDOR_TYPE, VEHICLE_TYPE],
-  sections: {
-    sections: [
-      { slug: 'people', label: 'People', icon: 'users', shows: { kind: 'records', recordType: 'person' } },
-      { slug: 'vendors', label: 'Vendors', icon: 'boxes', shows: { kind: 'records', recordType: 'vendor' } },
-      { slug: 'vehicles', label: 'Vehicles', icon: 'folder-kanban', shows: { kind: 'records', recordType: 'vehicle' } },
-      { slug: 'settings', label: 'Settings', icon: 'settings', shows: { kind: 'settings' } },
-    ],
-    landingSection: 'vendors',
-  },
-  migrationsFolder: fileURLToPath(new URL('./db/migrations', import.meta.url)),
+export function check(passed: boolean, problem: string): asserts passed {
+  if (!passed) {
+    throw new VerifyError(problem)
+  }
 }
-`
+
+/** Files by their path in the app's folder. */
+export type AppFiles = Readonly<Record<string, string>>
+
+/** The heading that ends the steps for an app with no tables of its own. */
+const TABLE_HEADING = '## Add a table'
+
+/** The server README's steps for every app, and its steps for an app that adds a table. */
+export function splitAtTable(readme: string): { readonly setUp: string; readonly table: string } {
+  const [setUp, table, ...others] = readme.split(`${TABLE_HEADING}\n`)
+  check(setUp !== undefined && table !== undefined && others.length === 0, `The server README has no single "${TABLE_HEADING}" section.`)
+
+  return { setUp, table }
+}
+
+/**
+ * The files a README tells its reader to write: each code block under a line
+ * that ends with the file's path, as in "Create `src/server/server.ts`:".
+ */
+export function readmeFiles(readme: string): AppFiles {
+  const files: Record<string, string> = {}
+
+  for (const [, path = '', indent = '', body = ''] of readme.matchAll(/`([^`\s]+)`:\n\n( *)```\w+\n(.*?\n)\2```\n/gsu)) {
+    check(!(path in files), `A README gives ${path} twice.`)
+    files[path] = body.replaceAll(new RegExp(`^${indent}`, 'gmu'), '')
+  }
+
+  check(Object.keys(files).length > 0, 'A README gives no files.')
+
+  return files
+}
+
+/** The lines of a README's shell blocks that start with `start`, split into arguments. */
+function shellLines(readme: string, start: string): readonly (readonly string[])[] {
+  return readme
+    .split('\n')
+    .map((line) => line.trim())
+    .filter((line) => line.startsWith(start))
+    .map((line) => line.slice(start.length).split(' '))
+}
+
+export type Installs = { readonly dependencies: readonly string[]; readonly devDependencies: readonly string[] }
+
+/** What the READMEs' `npm install` lines name. */
+export function readmeInstalls(readme: string): Installs {
+  const lines = shellLines(readme, 'npm install ')
+  const isDevelopment = (line: readonly string[]) => line[0] === '--save-dev'
+
+  return { dependencies: lines.filter((line) => !isDevelopment(line)).flat(), devDependencies: lines.filter(isDevelopment).flatMap((line) => line.slice(1)) }
+}
+
+/** The arguments a README gives `node` to run `file`. */
+export function readmeNodeArguments(readme: string, file: string): readonly string[] {
+  const [found, ...others] = shellLines(readme, 'node ').filter((line) => line.at(-1) === file)
+  check(found !== undefined && others.length === 0, `The README does not say once how to run ${file}.`)
+
+  return found
+}
+
+/** One change this script makes to a README's file. `find` must be in the file once. */
+export type Substitution = { readonly file: string; readonly why: string; readonly find: string; readonly replace: string }
+
+export function substitute(files: AppFiles, substitutions: readonly Substitution[]): AppFiles {
+  return substitutions.reduce<AppFiles>((changed, { file, why, find, replace }) => {
+    const [before, after, ...others] = (changed[file] ?? '').split(find)
+    check(before !== undefined && after !== undefined && others.length === 0, `Could not change ${file} (${why}): the README's block does not hold this once:\n${find}`)
+
+    return { ...changed, [file]: `${before}${replace}${after}` }
+  }, files)
+}
+
+/** A port this machine has free, in place of the README's. */
+export function portSubstitution(port: number): Substitution {
+  return { file: 'vite.config.ts', why: 'the API is on a free port', find: "'http://localhost:3000'", replace: `'http://localhost:${port}'` }
+}
+
+/** The two lines the README's table section adds. They are changes to files, so they are not blocks of their own. */
+const SCHEMA_LINE = '"schema": "./src/server/db/schema.ts"'
+const MIGRATIONS_LINE = "migrationsFolder: fileURLToPath(new URL('./db/migrations', import.meta.url)),"
+
+/** The changes the README's table section asks for. Fails when the section no longer gives them. */
+export function tableSubstitutions(section: string): readonly Substitution[] {
+  for (const line of [SCHEMA_LINE, MIGRATIONS_LINE]) {
+    check(section.includes(line), `The README's "${TABLE_HEADING}" section does not hold: ${line}`)
+  }
+
+  const instance = 'src/server/instance.ts'
+
+  return [
+    { file: 'package.json', why: 'the schema', find: '"instance": "./src/server/instance.ts"', replace: `"instance": "./src/server/instance.ts",\n    ${SCHEMA_LINE}` },
+    { file: instance, why: 'the import for the migrations folder', find: 'import { PERSON_TYPE', replace: "import { fileURLToPath } from 'node:url'\nimport { PERSON_TYPE" },
+    { file: instance, why: 'the migrations folder', find: "    landingSection: 'vendors',\n  },\n", replace: `    landingSection: 'vendors',\n  },\n  ${MIGRATIONS_LINE}\n` },
+  ]
+}
+
+/** A record type of the app's own, which the READMEs leave to the customisation guide. */
+export const VEHICLE_SUBSTITUTIONS: readonly Substitution[] = [
+  {
+    file: 'src/server/instance.ts',
+    why: 'the import of the app’s own type',
+    find: "import type { ServerInstance } from '@velvet-tiger/lumen-server'\n",
+    replace: "import type { ServerInstance } from '@velvet-tiger/lumen-server'\nimport { VEHICLE_TYPE } from './vehicleType.ts'\n",
+  },
+  { file: 'src/server/instance.ts', why: 'the app’s own type', find: '[PERSON_TYPE, VENDOR_TYPE]', replace: '[PERSON_TYPE, VENDOR_TYPE, VEHICLE_TYPE]' },
+  {
+    file: 'src/server/instance.ts',
+    why: 'the section of the app’s own type',
+    find: "      { slug: 'settings',",
+    replace: "      { slug: 'vehicles', label: 'Vehicles', icon: 'folder-kanban', shows: { kind: 'records', recordType: 'vehicle' } },\n      { slug: 'settings',",
+  },
+]
+
+/** What the extra files below import, that no README step installs. */
+export const EXTRA_DEPENDENCIES = ['zod'] as const
 
 const VEHICLE = `import type { RecordTypeDefinition } from '@velvet-tiger/lumen-server'
 import { visibleText } from '@velvet-tiger/lumen-server'
@@ -64,28 +155,6 @@ export const VEHICLE_TYPE: RecordTypeDefinition = {
 export const nameIsText: number = VEHICLE_TYPE.name
 `
 
-const SCHEMA = `import { workspace } from '@velvet-tiger/lumen-server/schema'
-import { pgTable, text } from 'drizzle-orm/pg-core'
-
-export const acmeRota = pgTable('acme_rota', {
-  id: text().primaryKey(),
-  workspaceId: text().notNull().references(() => workspace.id),
-})
-`
-
-const SERVER = `import { fileURLToPath } from 'node:url'
-import { startLumenServer } from '@velvet-tiger/lumen-server'
-import { instance } from './instance.ts'
-
-await startLumenServer({ instance, webDirectory: fileURLToPath(new URL('../../dist/web', import.meta.url)) })
-`
-
-const WORKER = `import { startLumenWorker } from '@velvet-tiger/lumen-server'
-import { instance } from './instance.ts'
-
-await startLumenWorker({ instance })
-`
-
 /** What an adopter's test would do, with no test runner installed. */
 const MIGRATIONS_CHECK = `import { migrateScratchDatabase } from '@velvet-tiger/lumen-server/testing'
 import { instance } from './instance.ts'
@@ -97,32 +166,11 @@ if (declared.length !== 1 || applied.length !== 1) {
 }
 `
 
-const MAIN = `import { mountLumen } from '@velvet-tiger/lumen-web'
-import { createRoot } from 'react-dom/client'
-import { RotaScreen } from '../screens/RotaScreen.tsx'
-import { brand } from './brand.tsx'
-import './styles.css'
-
-const root = document.getElementById('root')
-
-if (window.location.pathname === '/rota' && root !== null) {
-  createRoot(root).render(<RotaScreen />)
-} else {
-  mountLumen({ brand })
-}
-`
-
-const BRAND = `import type { Brand } from '@velvet-tiger/lumen-web'
-
-export const brand: Brand = {
-  name: 'Acme Notes',
-  colours: { accent: '#1d4ed8', accentHover: '#1e40af', accentFg: '#ffffff' },
-  Mark: () => <svg viewBox="0 0 20 20" className="size-5 text-accent" aria-hidden="true" />,
-}
+const BRAND_TYPES = `import type { Brand } from '@velvet-tiger/lumen-web'
 
 // Fails the typecheck if the package's types arrive as \`any\`.
 // @ts-expect-error a brand's name is text
-export const nameIsText: number = brand.name
+export const nameIsText: Brand['name'] = 1
 `
 
 const SCREEN = `export function RotaScreen() {
@@ -130,95 +178,24 @@ const SCREEN = `export function RotaScreen() {
 }
 `
 
-const STYLES = `@import "@velvet-tiger/lumen-web/styles.css";
-@source "../screens";
-`
-
-const HTML = `<!doctype html>
-<html lang="en">
-  <head><meta charset="UTF-8" /><title>Acme Notes</title></head>
-  <body><div id="root"></div><script type="module" src="./main.tsx"></script></body>
-</html>
-`
-
-const VITE = `import tailwindcss from '@tailwindcss/vite'
-import react from '@vitejs/plugin-react'
-import { defineConfig } from 'vite'
-
-const api = \`http://localhost:\${process.env.API_PORT}\`
-
-export default defineConfig({
-  root: 'src/web',
-  plugins: [react(), tailwindcss()],
-  build: { outDir: '../../dist/web', emptyOutDir: true },
-  server: { proxy: { '/v1': api, '/mcp': api, '/healthz': api, '/.well-known/': api, '/oauth/': api } },
-})
-`
-
-const STRICT = { target: 'es2023', noEmit: true, strict: true, skipLibCheck: true, allowImportingTsExtensions: true, verbatimModuleSyntax: true }
-
-function json(value: unknown): string {
-  return `${JSON.stringify(value, null, 2)}\n`
+/** Files no README gives: they test the packages, or stand in for the app's own code. */
+export const EXTRA_FILES: AppFiles = {
+  'src/server/vehicleType.ts': VEHICLE,
+  'src/server/checkMigrations.ts': MIGRATIONS_CHECK,
+  'src/web/brandTypes.ts': BRAND_TYPES,
+  'src/screens/RotaScreen.tsx': SCREEN,
 }
 
-function manifest({ packages, versions }: AppSettings): string {
-  const pick = (...names: readonly string[]) =>
-    Object.fromEntries(
-      names.map((name) => {
-        const version = versions[name]
+/** The README's package.json with what its `npm install` lines would add, at the given versions. */
+export function withInstalls(manifest: string, { dependencies, devDependencies }: Installs, versionOf: (name: string) => readonly [string, string]): string {
+  const parsed: Readonly<Record<string, unknown>> = JSON.parse(manifest)
+  const versions = (names: readonly string[]) => Object.fromEntries(names.map(versionOf))
 
-        if (version === undefined) {
-          throw new Error(`No package.json here names a version of ${name}.`)
-        }
-
-        return [name, version]
-      }),
-    )
-
-  return json({
-    name: 'acme-notes',
-    version: '1.0.0',
-    private: true,
-    type: 'module',
-    lumen: { instance: './src/server/instance.ts', schema: './src/server/db/schema.ts' },
-    dependencies: { ...packages, ...pick('drizzle-orm', 'react', 'react-dom', 'zod') },
-    devDependencies: pick('@tailwindcss/vite', '@types/node', '@types/react', '@types/react-dom', '@vitejs/plugin-react', 'drizzle-kit', 'typescript', 'vite'),
-  })
+  return `${JSON.stringify({ ...parsed, dependencies: versions(dependencies), devDependencies: versions(devDependencies) }, null, 2)}\n`
 }
 
-function environmentFile(environment: Readonly<Record<string, string>>): string {
+export function environmentFile(environment: Readonly<Record<string, string>>): string {
   return Object.entries(environment)
     .map(([name, value]) => `${name}="${value}"\n`)
     .join('')
-}
-
-/** Every file of the app, by its path in the app's folder. */
-export function appFiles(settings: AppSettings): Readonly<Record<string, string>> {
-  return {
-    'package.json': manifest(settings),
-    'tsconfig.json': json({
-      compilerOptions: { ...STRICT, module: 'nodenext', moduleResolution: 'nodenext', types: ['node'] },
-      include: ['src/server', 'vite.config.ts'],
-    }),
-    'tsconfig.web.json': json({
-      compilerOptions: { ...STRICT, module: 'esnext', moduleResolution: 'bundler', lib: ['ES2023', 'DOM', 'DOM.Iterable'], jsx: 'react-jsx', types: ['vite/client'] },
-      include: ['src/web', 'src/screens'],
-    }),
-    'vite.config.ts': VITE,
-    // Nothing listens on port 1, so a command that reads this one first fails.
-    '.env': environmentFile({ DATABASE_URL: 'postgres://localhost:1/wrong' }),
-    '.env.local': environmentFile(settings.environment),
-    'src/server/instance.ts': INSTANCE,
-    'src/server/vehicleType.ts': VEHICLE,
-    'src/server/db/schema.ts': SCHEMA,
-    'src/server/db/migrations/meta/_journal.json': json({ version: '7', dialect: 'postgresql', entries: [] }),
-    'src/server/server.ts': SERVER,
-    'src/server/worker.ts': WORKER,
-    'src/server/checkMigrations.ts': MIGRATIONS_CHECK,
-    'src/web/index.html': HTML,
-    'src/web/main.tsx': MAIN,
-    'src/web/brand.tsx': BRAND,
-    'src/web/styles.css': STYLES,
-    'src/screens/RotaScreen.tsx': SCREEN,
-  }
 }

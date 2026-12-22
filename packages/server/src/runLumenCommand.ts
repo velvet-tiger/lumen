@@ -9,8 +9,12 @@ import { generateInstanceMigrationCommand } from './db/generateInstanceMigration
 import { migrateCommand } from './db/migrate.ts'
 import { seedCommand } from './db/seed.ts'
 import { exitOnExpectedError } from './expectedErrors.ts'
+import { InvalidInstanceError } from './instance/invalidInstance.ts'
 import { checkServerInstance } from './instance/serverInstance.ts'
-import type { ServerInstance } from './instance/serverInstance.ts'
+import type { CheckedServerInstance, ServerInstance } from './instance/serverInstance.ts'
+
+/** The one command that may find no migrations folder, because it writes it. */
+const GENERATE_COMMAND = 'db-generate-instance'
 
 const COMMANDS: ReadonlyMap<string, LumenCommand> = new Map([
   ['migrate', migrateCommand],
@@ -21,7 +25,7 @@ const COMMANDS: ReadonlyMap<string, LumenCommand> = new Map([
   ['member', memberCommand],
   ['revoke', revokeCommand],
   ['reinstate', reinstateCommand],
-  ['db-generate-instance', generateInstanceMigrationCommand],
+  [GENERATE_COMMAND, generateInstanceMigrationCommand],
 ])
 
 export type LumenCommandOptions = {
@@ -32,14 +36,24 @@ export type LumenCommandOptions = {
   readonly schemaPath?: string | null
 }
 
+/** A schema whose migrations have nowhere to go would never reach a database, so every command refuses it. */
+function refuseSchemaWithoutFolder({ migrationsFolder }: CheckedServerInstance, schemaPath: string | null): void {
+  if (schemaPath !== null && migrationsFolder === null) {
+    throw new InvalidInstanceError(
+      `lumen.schema names a Drizzle schema, ${schemaPath}, but the instance has no migrationsFolder. Set migrationsFolder in the instance, or remove lumen.schema from package.json.`,
+    )
+  }
+}
+
 /**
  * Runs one Lumen command for an instance and sets the process's exit code.
  * Checks the instance first, whichever command it is.
  */
 export async function runLumenCommand({ instance, argv, schemaPath = null }: LumenCommandOptions): Promise<void> {
   await exitOnExpectedError(async () => {
-    const checked = checkServerInstance(instance)
     const [name = '', ...rest] = argv
+    const checked = checkServerInstance(instance, { allowNewMigrationsFolder: name === GENERATE_COMMAND })
+    refuseSchemaWithoutFolder(checked, schemaPath)
     const command = COMMANDS.get(name)
 
     if (command === undefined) {

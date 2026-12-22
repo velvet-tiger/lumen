@@ -51,5 +51,8 @@ describe('migrateScratchDatabase', () => {
 
   it('gives empty lists for an instance with no migrations', async () => {
     expect(await migrateScratchDatabase(fixtureInstance)).toEqual({ declared: [], applied: [] })
+
+    const { migrationsFolder: _left, ...withoutFolder } = fixtureInstance
+    expect(await migrateScratchDatabase(withoutFolder)).toEqual({ declared: [], applied: [] })
   })
 })

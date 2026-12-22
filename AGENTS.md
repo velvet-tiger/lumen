@@ -101,9 +101,9 @@ Run `make help` for the full list. Docker must be running.
 | `make revoke EMAIL=...` | Revokes an address and ends its sessions. Never delete the invitation row instead |
 | `make reinstate EMAIL=...` | Clears a revocation |
 | `make db-generate` | Generates a core migration from `packages/server/src/db/schema/` |
-| `make db-generate-instance` | Generates an instance migration. Most instances never need it (docs/customisation/server.md) |
+| `make db-generate-instance` | Generates an instance migration. For an empty one, run `npm run db:generate:instance -- --custom --name <name>`. Most instances never need it (docs/customisation/server.md) |
 | `make build` | Builds the UI into `apps/literad/dist/web`, which the server serves |
-| `make verify-packages` | Builds and packs both packages, checks what is in them, then installs and runs them in a new app in a temporary folder. Needs the network. Run it after a change to a manifest, a public entry, a build file, a migration or the `lumen` command |
+| `make verify-packages` | Builds and packs both packages, checks what is in them, then installs and runs them in a new app in a temporary folder. The app's files are the code blocks in the packages' READMEs. Needs the network. Run it after a change to a manifest, a public entry, a build file, a migration, a package README or the `lumen` command |
 
 The migrate, seed, account and `db-generate-instance` targets wrap the server package's `lumen` command, which is what an adopter runs: `lumen migrate`, `lumen invite <email>`. Core's messages name `lumen`, never `make`. It reads the instance and schema paths from the `lumen` key in `apps/literad/package.json`, then `.env.local`, then `.env`. The environment wins. Run it through `make` or `npm run`, which ask for the source and not `dist/`.
 
@@ -128,7 +128,7 @@ lumen/
 ├── Makefile           # The commands above. Passes the app's own to apps/literad/Makefile
 ├── package.json       # The npm workspaces, and the scripts `make` runs
 ├── build-package.ts   # Builds one package into its `dist/`. Each package's `build` script runs it
-├── verify-packages.ts # `make verify-packages`. The app it installs into is in verify-packages-app.ts
+├── verify-packages.ts # `make verify-packages`. verify-packages-app.ts reads the app it installs into from the packages' READMEs, and verify-packages-page.ts runs the built page in jsdom
 ├── vitest.config.ts   # One config for every test, as three projects: `server`, `instance` and `web`
 ├── patches/           # patch-package patches, applied by `postinstall`. Redo or drop one when its package is upgraded
 ├── packages/

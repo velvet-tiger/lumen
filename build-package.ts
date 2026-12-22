@@ -1,5 +1,5 @@
 import { spawnSync } from 'node:child_process'
-import { cpSync, globSync, rmSync } from 'node:fs'
+import { cpSync, existsSync, globSync, rmSync } from 'node:fs'
 import { join } from 'node:path'
 
 /**
@@ -7,7 +7,8 @@ import { join } from 'node:path'
  * entries, then the files in `src/` the compiler does not copy. A package's
  * `build` script names those files as patterns relative to `src/`.
  *
- * It empties `dist/` first, so a file deleted from `src/` is never published.
+ * It runs only where there is a `tsconfig.build.json`: an app's `dist/` is not
+ * this script's to delete. There it empties `dist/` first, so a file deleted from `src/` is never published.
  */
 
 /** A build that cannot be finished. Reported as a message rather than a stack. */
@@ -15,8 +16,16 @@ class BuildError extends Error {
   override readonly name = 'BuildError'
 }
 
+const BUILD_CONFIG = 'tsconfig.build.json'
+
+function requirePackage(): void {
+  if (!existsSync(BUILD_CONFIG)) {
+    throw new BuildError(`No ${BUILD_CONFIG} in ${process.cwd()}, so it is not a package this script builds. Nothing was changed.`)
+  }
+}
+
 function compile(): void {
-  const { status, error } = spawnSync('tsc', ['--project', 'tsconfig.build.json'], { stdio: 'inherit' })
+  const { status, error } = spawnSync('tsc', ['--project', BUILD_CONFIG], { stdio: 'inherit' })
 
   if (error !== undefined) {
     throw new BuildError(`Could not run tsc. Run this through \`npm run build\`. ${error.message}`)
@@ -42,6 +51,7 @@ function copyAssets(patterns: readonly string[]): void {
 }
 
 try {
+  requirePackage()
   rmSync('dist', { recursive: true, force: true })
   compile()
   copyAssets(process.argv.slice(2))

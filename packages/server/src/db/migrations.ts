@@ -138,23 +138,27 @@ async function refuseSkippedMigrations(db: Database, folder: string, schema: str
 }
 
 /**
- * Brings a database up to date: core's migrations, then the instance's, then
- * pg-boss's schema. Core runs first because an instance table may reference a
- * core table.
+ * Brings a database up to date: core's migrations, then the instance's if it
+ * has any, then pg-boss's schema. Core runs first because an instance table may
+ * reference a core table.
  *
  * Safe to re-run. Drizzle records applied migrations in one table per folder
  * and skips them, and pg-boss creates or upgrades its schema only when it is
  * missing or older than the installed version.
  */
-export async function runMigrations(databaseUrl: string, instanceMigrationsFolder: string, logger: Logger): Promise<void> {
+export async function runMigrations(databaseUrl: string, instanceMigrationsFolder: string | null, logger: Logger): Promise<void> {
   const connection = connectDatabase(databaseUrl)
 
   try {
     await applyCoreMigrations(connection.db)
     logger.info('applied core database migrations', { folder: MIGRATIONS_FOLDER })
 
-    await applyInstanceMigrations(connection.db, instanceMigrationsFolder)
-    logger.info('applied instance database migrations', { folder: instanceMigrationsFolder })
+    if (instanceMigrationsFolder === null) {
+      logger.info('the instance has no database migrations')
+    } else {
+      await applyInstanceMigrations(connection.db, instanceMigrationsFolder)
+      logger.info('applied instance database migrations', { folder: instanceMigrationsFolder })
+    }
   } finally {
     await connection.close()
   }

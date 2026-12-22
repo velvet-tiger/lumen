@@ -24,7 +24,7 @@ export async function migrateScratchDatabase(instance: ServerInstance): Promise<
   try {
     await runMigrations(scratch.url, migrationsFolder, silentLogger)
 
-    const journal = await readJournal(migrationsFolder)
+    const journal = migrationsFolder === null ? [] : await readJournal(migrationsFolder)
     const recorded = new Set(await readRecordedMigrations(scratch.db, INSTANCE_MIGRATIONS_SCHEMA, INSTANCE_MIGRATIONS_TABLE))
 
     return {

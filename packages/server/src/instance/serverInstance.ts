@@ -1,4 +1,4 @@
-import { readFileSync } from 'node:fs'
+import { existsSync, readdirSync, readFileSync } from 'node:fs'
 import { isAbsolute } from 'node:path'
 
 import { z } from 'zod'
@@ -25,8 +25,12 @@ export type ServerInstance = {
   readonly recordTypes: readonly RecordTypeDefinition[]
   /** The rail. */
   readonly sections: InstanceSections
-  /** The absolute path of the instance's own migrations, applied after core's. It needs a `meta/_journal.json`, even with no migrations. */
-  readonly migrationsFolder: string
+  /**
+   * The absolute path of the instance's own migrations, applied after core's.
+   * It holds the `meta/_journal.json` that `lumen db-generate-instance` writes.
+   * Leave it out when the instance has no tables of its own.
+   */
+  readonly migrationsFolder?: string | undefined
 }
 
 /** An instance core has checked. Only `checkServerInstance` makes one. */
@@ -34,7 +38,13 @@ export type CheckedServerInstance = {
   readonly settings: ServerInstanceSettings
   readonly recordTypes: RecordTypeRegistry
   readonly sections: InstanceSections
-  readonly migrationsFolder: string
+  /** Null when the instance has no migrations. */
+  readonly migrationsFolder: string | null
+}
+
+export type CheckOptions = {
+  /** True for the one command that writes a new migrations folder. Everything else refuses a folder with no journal. */
+  readonly allowNewMigrationsFolder?: boolean
 }
 
 const textValue = z.string({ error: notSet })
@@ -105,11 +115,20 @@ function isFileSystemError(error: unknown): error is Error {
   return error instanceof Error && 'code' in error
 }
 
+/** True for a folder that is not there yet, or holds no journal and no migration. A migration with no journal is a lost journal. */
+function isNewMigrationsFolder(folder: string): boolean {
+  return !existsSync(journalPath(folder)) && (!existsSync(folder) || !readdirSync(folder).some((file) => file.endsWith('.sql')))
+}
+
 /**
  * Reads the journal at start-up, so a wrong path stops the server too and not
- * only the next `migrate`.
+ * only the next `migrate`. Null when the instance declares no folder.
  */
-function checkMigrationsFolder(declared: unknown): string {
+function checkMigrationsFolder(declared: unknown, { allowNewMigrationsFolder = false }: CheckOptions): string | null {
+  if (declared === undefined) {
+    return null
+  }
+
   if (typeof declared !== 'string' || !isAbsolute(declared)) {
     throw new InvalidInstanceError("The instance's migrationsFolder is invalid: it must be an absolute path.")
   }
@@ -117,6 +136,10 @@ function checkMigrationsFolder(declared: unknown): string {
   const path = journalPath(declared)
 
   try {
+    if (allowNewMigrationsFolder && isNewMigrationsFolder(declared)) {
+      return declared
+    }
+
     parseJournal(path, readFileSync(path, 'utf8'))
   } catch (error: unknown) {
     if (error instanceof InvalidJournalError || isFileSystemError(error)) {
@@ -142,7 +165,7 @@ function declaredTypeNames(declared: unknown): readonly string[] {
  * person fixes them in one go. Every entry function in core runs this before
  * anything else, so a consumer cannot skip it.
  */
-export function checkServerInstance(declared: ServerInstance): CheckedServerInstance {
+export function checkServerInstance(declared: ServerInstance, options: CheckOptions = {}): CheckedServerInstance {
   const shape = z.looseObject({}, { error: notSet }).safeParse(declared)
 
   if (!shape.success) {
@@ -166,7 +189,7 @@ export function checkServerInstance(declared: ServerInstance): CheckedServerInst
   const settings = collect(() => parseServerInstanceSettings(declared.settings))
   const recordTypes = collect(() => checkRecordTypes(declared.recordTypes))
   const sections = collect(() => parseInstanceSections(declared.sections, { recordTypeNames: declaredTypeNames(declared.recordTypes) }))
-  const migrationsFolder = collect(() => checkMigrationsFolder(declared.migrationsFolder))
+  const migrationsFolder = collect(() => checkMigrationsFolder(declared.migrationsFolder, options))
 
   if (settings === undefined || recordTypes === undefined || sections === undefined || migrationsFolder === undefined) {
     throw new InvalidInstanceError(problems.join(' '))

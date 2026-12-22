@@ -1,11 +1,11 @@
 import { existsSync, readdirSync, readFileSync } from 'node:fs'
-import { isBuiltin } from 'node:module'
 import { dirname, extname, join, relative, resolve, sep } from 'node:path'
 import { fileURLToPath } from 'node:url'
 
-import { parseSync } from 'vite'
 import { describe, expect, it } from 'vitest'
 import { z } from 'zod'
+
+import { importedModules, importedPackages } from '../testing/importedModules.ts'
 
 /**
  * The packages never reach into an app: the instance is passed in (ADR-0032).
@@ -154,34 +154,6 @@ function readWorkspace(folder: string): Workspace {
 
 const ROOT_WORKSPACE = readWorkspace(REPOSITORY)
 
-/** What a file imports, as the parser reads it, so text inside a comment or a string is not mistaken for an import. */
-function importedModules(file: string, source: string): readonly string[] {
-  if (file.endsWith('.css')) {
-    return [...source.matchAll(/@import\s+(?:url\(\s*)?['"]?([^'")\s;]+)/gu)].map((match) => match[1] ?? '')
-  }
-
-  if (!/\.[jt]sx?$/u.test(file)) {
-    return []
-  }
-
-  const { module, errors } = parseSync(file, source)
-
-  if (errors.length > 0) {
-    throw new Error(`Could not parse ${file}: ${errors.map((error) => error.message).join(', ')}`)
-  }
-
-  return [
-    ...module.staticImports.map((entry) => entry.moduleRequest.value),
-    ...module.staticExports.flatMap((statement) => statement.entries.flatMap((entry) => (entry.moduleRequest === null ? [] : [entry.moduleRequest.value]))),
-    ...module.dynamicImports.flatMap((entry) => /^(['"`])([^'"`$]+)\1$/u.exec(source.slice(entry.moduleRequest.start, entry.moduleRequest.end))?.[2] ?? []),
-  ]
-}
-
-/** `better-auth/api` is in the package `better-auth`, and `@scope/name/path` in `@scope/name`. */
-function packageOf(specifier: string): string {
-  return specifier.split('/', specifier.startsWith('@') ? 2 : 1).join('/')
-}
-
 /**
  * The packages a file imports that its workspace does not declare. Code in
  * `src/` ships, so a development dependency is not enough for it. A test or a
@@ -192,15 +164,12 @@ function undeclaredImports(workspace: Workspace, file: string, source: string): 
   const forTests = isTest(file) || (path[0] === 'src' && path[1] === 'testing')
   const ships = path[0] === 'src' && !forTests
 
-  return importedModules(file, source).filter((specifier) => {
-    if (/^[./#]/u.test(specifier) || isBuiltin(specifier)) {
-      return false
-    }
-
-    const name = packageOf(specifier)
-
-    return !(name === workspace.name || workspace.installed.has(name) || (!ships && workspace.development.has(name)) || (forTests && ROOT_WORKSPACE.development.has(name)))
-  })
+  return importedPackages(file, source)
+    .filter(
+      ({ name }) =>
+        !(name === workspace.name || workspace.installed.has(name) || (!ships && workspace.development.has(name)) || (forTests && ROOT_WORKSPACE.development.has(name))),
+    )
+    .map(({ specifier }) => specifier)
 }
 
 function filesIn(folder: string): readonly string[] {

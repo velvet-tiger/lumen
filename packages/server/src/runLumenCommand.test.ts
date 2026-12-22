@@ -53,6 +53,15 @@ function run(nodeArguments: readonly string[], databaseUrl: string): Promise<Run
   })
 }
 
+/** A program that runs `migrate` for the fixture with `migrationsFolder` in place of its own, which is empty. Undefined leaves the folder out. */
+function migrateWith(migrationsFolder: string | undefined): readonly string[] {
+  const program = `const { runLumenCommand } = await import(${JSON.stringify(INDEX)});
+    const { fixtureInstance: { migrationsFolder: _own, ...rest } } = await import(${JSON.stringify(FIXTURE)});
+    await runLumenCommand({ instance: { ...rest, ...${JSON.stringify({ migrationsFolder })} }, argv: ['migrate'] });`
+
+  return ['--input-type=module', '--eval', program]
+}
+
 /** An instance's migrations folder with one migration, whose table references core's `workspace`. */
 async function folderWithOneMigration(): Promise<string> {
   const folder = await mkdtemp(join(tmpdir(), 'lumen-command-migrations-'))
@@ -73,12 +82,7 @@ describe('migrate', () => {
       const scratch = await createScratchDatabase('migratecmd')
 
       try {
-        // The fixture's own folder is empty, so this passes the fixture with another folder.
-        const program = `const { runLumenCommand } = await import(${JSON.stringify(INDEX)});
-          const { fixtureInstance } = await import(${JSON.stringify(FIXTURE)});
-          await runLumenCommand({ instance: { ...fixtureInstance, migrationsFolder: ${JSON.stringify(folder)} }, argv: ['migrate'] });`
-
-        expect(await run(['--input-type=module', '--eval', program], scratch.url)).toEqual({ code: 0, stdout: '', stderr: '' })
+        expect(await run(migrateWith(folder), scratch.url)).toEqual({ code: 0, stdout: '', stderr: '' })
 
         const [found] = await scratch.db.execute<{ core: string | null; instance: string | null; jobs: string | null }>(
           sql`select to_regclass('record')::text as core, to_regclass('fixture_note')::text as instance, to_regclass('pgboss.job')::text as jobs`,
@@ -90,6 +94,29 @@ describe('migrate', () => {
     } finally {
       await rm(folder, { recursive: true, force: true })
     }
+  })
+
+  it('skips the instance’s step when the instance has no migrations folder', async () => {
+    const scratch = await createScratchDatabase('migratenone')
+
+    try {
+      expect(await run(migrateWith(undefined), scratch.url)).toEqual({ code: 0, stdout: '', stderr: '' })
+
+      const [found] = await scratch.db.execute<{ core: string | null; tracking: string | null; jobs: string | null }>(
+        sql`select to_regclass('record')::text as core, to_regclass('drizzle.__drizzle_instance_migrations')::text as tracking, to_regclass('pgboss.job')::text as jobs`,
+      )
+      expect(found).toEqual({ core: 'record', tracking: null, jobs: 'pgboss.job' })
+    } finally {
+      await scratch.drop()
+    }
+  })
+
+  it('refuses a migrations folder with no journal', async () => {
+    const folder = join(tmpdir(), `lumen-no-such-folder-${randomUUID()}`)
+    const result = await run(migrateWith(folder), database.url)
+
+    expect(result).toMatchObject({ code: 1, stdout: '' })
+    expect(result.stderr).toContain(`it has no readable journal at ${join(folder, 'meta', '_journal.json')}.`)
   })
 })
 

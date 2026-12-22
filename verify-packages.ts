@@ -9,9 +9,28 @@ import { setTimeout as delay } from 'node:timers/promises'
 import { fileURLToPath } from 'node:url'
 import { parseEnv } from 'node:util'
 
+import { importedPackages } from './packages/server/src/testing/importedModules.ts'
 import { createScratchDatabase } from './packages/server/src/testing/scratchDatabase.ts'
 import type { ScratchDatabase } from './packages/server/src/testing/scratchDatabase.ts'
-import { APP_ONLY_CLASS, APP_THEME_CLASS, appFiles } from './verify-packages-app.ts'
+import {
+  APP_ONLY_CLASS,
+  APP_THEME_CLASS,
+  check,
+  environmentFile,
+  EXTRA_DEPENDENCIES,
+  EXTRA_FILES,
+  portSubstitution,
+  readmeFiles,
+  readmeInstalls,
+  readmeNodeArguments,
+  splitAtTable,
+  substitute,
+  tableSubstitutions,
+  VEHICLE_SUBSTITUTIONS,
+  VerifyError,
+  withInstalls,
+} from './verify-packages-app.ts'
+import type { AppFiles, Installs } from './verify-packages-app.ts'
 
 /**
  * Proves the packages work installed from a tarball, outside this repository.
@@ -19,9 +38,11 @@ import { APP_ONLY_CLASS, APP_THEME_CLASS, appFiles } from './verify-packages-app
  * Inside it they always work, and that proves nothing: npm links each package
  * to its folder, and everything here asks for the source and not `dist/`.
  *
- * It builds and packs both packages, checks what is in them, installs them
- * into a new app in a temporary folder, and runs that app: its typecheck, the
- * `lumen` command, its build, its server, its worker and the Vite dev server.
+ * It builds and packs both packages, checks what is in them, and installs them
+ * into a new app in a temporary folder. The app's files and its dependencies
+ * come from the packed READMEs. It follows them twice over: first an app with
+ * no tables, up to the sign-in screen, then the same app with a table, a type
+ * and a screen of its own.
  *
  * Needs the Postgres and object store `make up` starts. It makes a database of
  * its own and drops it, and stops only what it started. Set
@@ -33,8 +54,8 @@ const PACKAGES = ['packages/server', 'packages/web'] as const
 const START_TIMEOUT_MS = 120_000
 const STOP_TIMEOUT_MS = 15_000
 
-/** Classes only core's screens use here, so they are in the CSS only if Tailwind scanned the installed package. */
-const CORE_CLASSES = ['bg-surface-sunken', 'text-ink-faint', 'motion-pop'] as const
+/** Classes only core's screens use here, and Tailwind generates, so they are in the CSS only if Tailwind scanned the installed package. */
+const CORE_CLASSES = ['bg-surface-sunken', 'text-ink-faint', 'bg-success-soft'] as const
 
 /** What a package may hold at its top level. */
 const PACKED_ROOTS = new Set(['bin', 'dist', 'LICENSE', 'README.md', 'package.json'])
@@ -50,19 +71,8 @@ const FORBIDDEN_TEXT: readonly (readonly [string, RegExp])[] = [
   ['a database address with a password', /\b(?:postgres(?:ql)?|mysql|mongodb(?:\+srv)?|rediss?|amqps?):\/\/[^\s/:@'"`$]+:[^\s/@'"`$]+@/iu],
 ]
 
-/** A check that failed. Reported as a message rather than a stack. */
-class VerifyError extends Error {
-  override readonly name = 'VerifyError'
-}
-
 function report(message: string): void {
   process.stdout.write(`${message}\n`)
-}
-
-function check(passed: boolean, problem: string): asserts passed {
-  if (!passed) {
-    throw new VerifyError(problem)
-  }
 }
 
 type Environment = Readonly<Record<string, string | undefined>>
@@ -85,11 +95,21 @@ function setting(settings: Environment, name: string): string {
   return value
 }
 
-/** This process's environment without anything the app reads from its own `.env.local`, so that file is what is tested. */
-function appEnvironment(owned: readonly string[]): Environment {
-  check(!(process.env.NODE_OPTIONS ?? '').includes('lumen-source'), 'NODE_OPTIONS asks for lumen-source, so the app would not load dist/. Unset it.')
+/**
+ * The variables npm, the compiler and Node need: where things are, and how to
+ * reach the registry. The app installs whatever is newest in each range, so it
+ * gets no other variable, which could hold a token. It also reads its settings
+ * from its own files alone, and never asks for `lumen-source`.
+ */
+const TOOL_VARIABLES = new Set(
+  ['PATH', 'HOME', 'TMPDIR', 'LANG', 'HTTP_PROXY', 'HTTPS_PROXY', 'ALL_PROXY', 'NO_PROXY', 'NODE_EXTRA_CA_CERTS', 'SSL_CERT_FILE', 'SSL_CERT_DIR'].concat(
+    ['REGISTRY', 'USERCONFIG', 'CACHE', 'CAFILE', 'PROXY', 'HTTPS_PROXY', 'NOPROXY'].map((name) => `NPM_CONFIG_${name}`),
+  ),
+)
 
-  return Object.fromEntries(Object.entries(process.env).filter(([name]) => !owned.includes(name)))
+/** Matched in capitals, because proxy and npm variables are written both ways. */
+function toolEnvironment(): Environment {
+  return Object.fromEntries(Object.entries(process.env).filter(([name]) => TOOL_VARIABLES.has(name.toUpperCase())))
 }
 
 type RunOptions = { readonly cwd: string; readonly env: Environment }
@@ -124,18 +144,19 @@ type Manifest = {
   readonly version: string
   readonly dependencies?: Readonly<Record<string, string>>
   readonly devDependencies?: Readonly<Record<string, string>>
+  readonly peerDependencies?: Readonly<Record<string, string>>
 }
 
-/** A package.json of this repository, which npm has already read. */
+/** The package.json in `folder`, which npm has already read. */
 function readManifest(folder: string): Manifest {
-  return JSON.parse(readFileSync(join(REPOSITORY, folder, 'package.json'), 'utf8'))
+  return JSON.parse(readFileSync(join(folder, 'package.json'), 'utf8'))
 }
 
-type Packed = { readonly name: string; readonly tarball: string; readonly folder: string }
+type Packed = { readonly name: string; readonly tarball: string; readonly folder: string; readonly readme: string }
 
 function buildAndPack(source: string, scratch: string): Packed {
-  const { name, version } = readManifest(source)
-  const env = process.env
+  const { name, version } = readManifest(join(REPOSITORY, source))
+  const env = toolEnvironment()
   mustRun('npm', ['run', 'build', '--workspace', source], { cwd: REPOSITORY, env })
   mustRun('npm', ['pack', '--workspace', source, '--pack-destination', scratch], { cwd: REPOSITORY, env })
 
@@ -144,7 +165,9 @@ function buildAndPack(source: string, scratch: string): Packed {
   mkdirSync(unpacked)
   execFileSync('tar', ['-xzf', tarball, '-C', unpacked])
 
-  return { name, tarball, folder: join(unpacked, 'package') }
+  const folder = join(unpacked, 'package')
+
+  return { name, tarball, folder, readme: readFileSync(join(folder, 'README.md'), 'utf8') }
 }
 
 function checkPacked({ name, tarball, folder }: Packed): void {
@@ -161,9 +184,22 @@ function checkPacked({ name, tarball, folder }: Packed): void {
   })
 
   check(problems.length === 0, `${name} packs files it must not:\n  ${problems.join('\n  ')}`)
-  check(files.includes('README.md'), `${name} has no README.md.`)
   check(readFileSync(join(folder, 'LICENSE'), 'utf8') === readFileSync(join(REPOSITORY, 'LICENSE'), 'utf8'), `${name}'s LICENSE is not the repository's.`)
   report(`packed ${name}: ${files.length} files, ${readFileSync(tarball).length} bytes packed, ${bytes} bytes unpacked`)
+}
+
+/**
+ * Every package the packed files import is one an install of this package
+ * brings. The app could have it for its own reasons, which would hide a gap.
+ */
+function checkImportsDeclared({ name, folder }: Packed): void {
+  const { dependencies = {}, peerDependencies = {} } = readManifest(folder)
+  const declared = new Set([name, ...Object.keys(dependencies), ...Object.keys(peerDependencies)])
+  const imported = filesUnder(folder).flatMap((file) => importedPackages(file, readFileSync(join(folder, file), 'utf8')).map((found) => ({ file, ...found })))
+  const undeclared = imported.filter((found) => !declared.has(found.name))
+
+  check(imported.length > 0, `Found no import in ${name}.`)
+  check(undeclared.length === 0, `${name} imports packages its package.json does not declare:\n  ${undeclared.map(({ file, specifier }) => `${file}: ${specifier}`).join('\n  ')}`)
 }
 
 /** Every font has its licence beside it, and the stylesheet uses it. */
@@ -193,12 +229,13 @@ function checkMigrationsPacked(server: Packed): void {
   }
 }
 
-/** The app's own classes prove nothing if core uses them too. */
+/** The app's own classes prove nothing if core uses them too, and core's prove nothing if its stylesheet writes them out. */
 function checkAppClassesAreNew(web: Packed): void {
   const text = filesUnder(join(web.folder, 'dist'))
     .filter((file) => file.endsWith('.js'))
     .map((file) => readFileSync(join(web.folder, 'dist', file), 'utf8'))
     .join('\n')
+  const styles = readFileSync(join(web.folder, 'dist/styles.css'), 'utf8')
 
   for (const name of [APP_ONLY_CLASS, APP_THEME_CLASS]) {
     check(!text.includes(name), `Core uses ${name} now. Pick another class in verify-packages-app.ts.`)
@@ -206,10 +243,11 @@ function checkAppClassesAreNew(web: Packed): void {
 
   for (const name of CORE_CLASSES) {
     check(text.includes(name), `Core no longer uses ${name}. Pick another class in verify-packages.ts.`)
+    check(!styles.includes(`.${name}`), `styles.css writes ${name} by hand, so finding it proves nothing. Pick another class in verify-packages.ts.`)
   }
 }
 
-function writeApp(app: string, files: Readonly<Record<string, string>>): void {
+function writeApp(app: string, files: AppFiles): void {
   for (const [file, text] of Object.entries(files)) {
     mkdirSync(dirname(join(app, file)), { recursive: true })
     writeFileSync(join(app, file), text)
@@ -332,19 +370,63 @@ async function checkDevServer(origin: string): Promise<void> {
   await get(origin + pathIn(css, /(\/[^"'\\()]+\.ttf)/u, 'font'))
 }
 
-type App = { readonly folder: string; readonly env: Environment; readonly database: ScratchDatabase }
+type App = {
+  readonly folder: string
+  readonly env: Environment
+  readonly database: ScratchDatabase
+  /** Where the app's settings put the server. */
+  readonly origin: string
+  /** The server package's README, which says how to start the app. */
+  readonly readme: string
+}
 
-function checkInstall({ folder, env }: App): void {
+/** Installs what the app's package.json names, and checks its types. */
+function install({ folder, env }: App): void {
   const options = { cwd: folder, env }
   mustRun('npm', ['install', '--no-audit', '--no-fund'], options)
   check(!existsSync(join(folder, 'node_modules/vitest')), 'Installing the packages also installed Vitest.')
-  report('installed the tarballs into a new app')
 
   for (const config of ['tsconfig.json', 'tsconfig.web.json']) {
     mustRun(join(folder, 'node_modules/.bin/tsc'), ['--project', config], options)
   }
+}
 
-  report('the app typechecks')
+async function startServer({ folder, env, readme, origin }: App): Promise<Started> {
+  const server = start(readmeNodeArguments(readme, 'src/server/server.ts'), { cwd: folder, env })
+  await waitFor('The server', server, () => answers(`${origin}/healthz`))
+
+  return server
+}
+
+function buildUi({ folder, env }: App): void {
+  mustRun(join(folder, 'node_modules/.bin/vite'), ['build'], { cwd: folder, env })
+}
+
+/** Runs the app's built script against its server, with nobody signed in. */
+async function checkSignInScreen({ folder, env, origin }: App): Promise<void> {
+  const script = pathIn(await get(`${origin}/`), /src="([^"]+\.js)"/u, 'script')
+  const shown = mustRun(process.execPath, [join(REPOSITORY, 'verify-packages-page.ts'), join(folder, 'dist/web', script), `${origin}/`], { cwd: REPOSITORY, env })
+
+  check(shown.includes('Sign in to Acme Notes\nSign in with Google\n'), `The built page does not show the sign-in screen with the app’s name. It shows:\n${shown}`)
+}
+
+/** Follows the READMEs as they are, to an app with no table and so no migrations folder. */
+async function checkReadmeApp(app: App): Promise<void> {
+  const options = { cwd: app.folder, env: app.env }
+  const lumen = (...args: readonly string[]) => mustRun('npx', ['--no-install', 'lumen', ...args], options)
+  install(app)
+  report('the app the READMEs describe installs the tarballs and typechecks')
+
+  buildUi(app)
+  lumen('migrate')
+  const [tracking] = await app.database.db.execute<{ found: string | null }>("select to_regclass('drizzle.__drizzle_instance_migrations')::text as found")
+  check(tracking?.found === null, 'migrate ran an instance step for an app with no migrations folder.')
+  lumen('seed')
+
+  const server = await startServer(app)
+  await checkSignInScreen(app)
+  check((await stop(server)) === 0, `The server did not stop cleanly.\n${server.output()}`)
+  report('with no migrations folder, it migrates, seeds, builds, starts and shows the sign-in screen')
 }
 
 /** Runs `check` with drizzle-kit out of the way, as in an app that never installed it. */
@@ -366,7 +448,29 @@ async function countRows(database: ScratchDatabase, table: string): Promise<numb
   return row?.count ?? 0
 }
 
-async function checkCommands({ folder, env, database }: App): Promise<void> {
+/** Each command that changes who may sign in, and the row it must leave. */
+async function checkAccountCommands({ folder, env, database }: App): Promise<void> {
+  const account = "(select id from \"user\" where email = 'person@example.com')"
+  const steps: readonly (readonly [readonly string[], string])[] = [
+    [['invite', 'person@example.com'], "invitation where email = 'person@example.com' and revoked_at is null"],
+    [['bootstrap', 'first@example.com'], "invitation where email = 'first@example.com' and pending_admin_grant = 'command'"],
+    [['revoke', 'person@example.com'], "invitation where email = 'person@example.com' and revoked_at is not null"],
+    [['reinstate', 'person@example.com'], "invitation where email = 'person@example.com' and revoked_at is null"],
+    [['admin', 'person@example.com'], `platform_admin where account_id = ${account}`],
+    [['member', 'person@example.com', 'head-office', 'owner'], `workspace_member where role = 'owner' and user_id = ${account}`],
+  ]
+  // `admin` and `member` need an account, which only a sign-in with Google makes.
+  await database.db.execute("insert into \"user\" (id, name, email, email_verified) values ('person', 'Person', 'person@example.com', true)")
+
+  for (const [args, rows] of steps) {
+    const before = await countRows(database, rows)
+    mustRun(join(folder, 'node_modules/.bin/lumen'), args, { cwd: folder, env })
+    check(before === 0 && (await countRows(database, rows)) === 1, `lumen ${args.join(' ')} did not write its row: ${rows}`)
+  }
+}
+
+async function checkCommands(app: App): Promise<void> {
+  const { folder, env, database } = app
   const options = { cwd: folder, env }
   const lumen = join(folder, 'node_modules/.bin/lumen')
 
@@ -375,6 +479,7 @@ async function checkCommands({ folder, env, database }: App): Promise<void> {
     check(code === 1 && output.includes('npm install --save-dev drizzle-kit'), `Without drizzle-kit, db-generate-instance exited ${code}.\n${output}`)
   })
 
+  check(!existsSync(join(folder, 'src/server/db/migrations')), 'The app has a migrations folder before db-generate-instance, so nothing shows that the command creates it.')
   mustRun(lumen, ['db-generate-instance'], options)
   // The second run reads the snapshot the first one wrote.
   const unchanged = mustRun(lumen, ['db-generate-instance'], options)
@@ -396,36 +501,32 @@ async function checkCommands({ folder, env, database }: App): Promise<void> {
   const seeded = await countRows(database, 'workspace')
   const again = mustRun(lumen, ['seed'], options)
   check(seeded === 1 && (await countRows(database, 'workspace')) === 1 && again.includes('Nothing changed'), `Running seed again changed something.\n${again}`)
+  report('lumen db-generate-instance creates the migrations folder, and it, migrate and seed work, each run twice')
 
-  mustRun(lumen, ['invite', 'person@example.com'], options)
-  check((await countRows(database, "invitation where email = 'person@example.com'")) === 1, 'invite wrote no invitation.')
-  report('lumen db-generate-instance, migrate and seed work, each run twice, and so does invite')
+  await checkAccountCommands(app)
+  report('lumen invite, bootstrap, revoke, reinstate, admin and member each change their row')
 
   mustRun(process.execPath, ['--env-file=.env.local', 'src/server/checkMigrations.ts'], options)
   report('the testing entry works with no test runner installed')
 }
 
-async function checkRunningApp({ folder, env }: App): Promise<void> {
+async function checkRunningApp(app: App): Promise<void> {
+  const { folder, env, origin, readme } = app
   const options = { cwd: folder, env }
-  const vite = join(folder, 'node_modules/vite/bin/vite.js')
-  mustRun(process.execPath, [vite, 'build'], options)
-
-  const port = await freePort()
-  const origin = `http://127.0.0.1:${port}`
-  const server = start(['--env-file=.env.local', 'src/server/server.ts'], { cwd: folder, env: { ...env, PORT: String(port) } })
-  await waitFor('The server', server, () => answers(`${origin}/healthz`))
+  buildUi(app)
+  const server = await startServer(app)
   await checkServer(origin)
   report('the built server serves /healthz, the page and the CSS with core’s classes and the app’s')
 
   const devPort = await freePort()
   const devOrigin = `http://127.0.0.1:${devPort}`
-  const dev = start([vite, '--host', '127.0.0.1', '--port', String(devPort), '--strictPort'], { cwd: folder, env: { ...env, API_PORT: String(port) } })
+  const dev = start([join(folder, 'node_modules/vite/bin/vite.js'), '--host', '127.0.0.1', '--port', String(devPort), '--strictPort'], options)
   await waitFor('The Vite dev server', dev, () => answers(devOrigin))
   await checkDevServer(devOrigin)
   await stop(dev)
   report('the Vite dev server serves the same, and the package from node_modules')
 
-  const worker = start(['--env-file=.env.local', 'src/server/worker.ts'], options)
+  const worker = start(readmeNodeArguments(readme, 'src/server/worker.ts'), options)
   await waitFor('The worker', worker, () => Promise.resolve(worker.output().includes('worker started')))
   check((await stop(worker)) === 0, `The worker did not stop cleanly.\n${worker.output()}`)
   check((await stop(server)) === 0, `The server did not stop cleanly.\n${server.output()}`)
@@ -433,12 +534,12 @@ async function checkRunningApp({ folder, env }: App): Promise<void> {
 }
 
 /** The app's settings: this checkout's containers, a database of its own, and made-up sign-in values. */
-function appSettings(settings: Environment, database: ScratchDatabase): Readonly<Record<string, string>> {
+function appSettings(settings: Environment, database: ScratchDatabase, port: number): Readonly<Record<string, string>> {
   return {
     DATABASE_URL: database.url,
     TEST_DATABASE_URL: setting(settings, 'TEST_DATABASE_URL'),
     LOG_LEVEL: 'info',
-    PORT: '3000',
+    PORT: String(port),
     BETTER_AUTH_URL: 'http://localhost:5173',
     BETTER_AUTH_SECRET: randomBytes(32).toString('hex'),
     GOOGLE_CLIENT_ID: 'verify-packages',
@@ -456,7 +557,27 @@ function appSettings(settings: Environment, database: ScratchDatabase): Readonly
 
 /** Every version this repository names, so the app shares one copy of `zod`, `drizzle-orm` and React with the packages. */
 function repositoryVersions(): Readonly<Record<string, string>> {
-  return Object.assign({}, ...['.', 'apps/literad', ...PACKAGES].map(readManifest).flatMap((manifest) => [manifest.devDependencies, manifest.dependencies]))
+  return Object.assign({}, ...['.', 'apps/literad', ...PACKAGES].map((folder) => readManifest(join(REPOSITORY, folder))).flatMap((manifest) => [manifest.devDependencies, manifest.dependencies]))
+}
+
+/** Reads an `npm install` name: a tarball beside the app, as a README packs it, or a package at this repository's version. */
+function versionReader(packed: readonly Packed[]): (name: string) => readonly [string, string] {
+  const versions = repositoryVersions()
+
+  return (name) => {
+    const own = packed.find(({ tarball }) => name === `./${basename(tarball)}`)
+    const version = own === undefined ? versions[name] : `file:${own.tarball}`
+    check(version !== undefined, `A README installs ${name}, which is neither a packed package nor in a package.json here.`)
+
+    return [own?.name ?? name, version]
+  }
+}
+
+/** Every setting this script writes is one the README's table explains. */
+function checkSettingsDocumented(readme: string, environment: Readonly<Record<string, string>>): void {
+  const missing = Object.keys(environment).filter((name) => !readme.includes(`\`${name}\``))
+
+  check(missing.length === 0, `The server README does not explain ${missing.join(', ')}.`)
 }
 
 async function verify(scratch: string, settings: Environment, database: ScratchDatabase): Promise<void> {
@@ -464,16 +585,37 @@ async function verify(scratch: string, settings: Environment, database: ScratchD
   const [server, web] = packed
   check(server !== undefined && web !== undefined, 'Both packages must be packed.')
   packed.forEach(checkPacked)
+  packed.forEach(checkImportsDeclared)
   checkFonts(web)
   checkMigrationsPacked(server)
   checkAppClassesAreNew(web)
 
-  const folder = join(scratch, 'app')
-  const environment = appSettings(settings, database)
-  writeApp(folder, appFiles({ packages: Object.fromEntries(packed.map(({ name, tarball }) => [name, `file:${tarball}`])), versions: repositoryVersions(), environment }))
+  const port = await freePort()
+  const environment = appSettings(settings, database, port)
+  checkSettingsDocumented(server.readme, environment)
+  const { setUp, table } = splitAtTable(server.readme)
+  const files = substitute({ ...readmeFiles(setUp), ...readmeFiles(web.readme) }, [portSubstitution(port)])
+  const versionOf = versionReader(packed)
+  const withManifest = (app: AppFiles, installs: Installs): AppFiles => ({ ...app, 'package.json': withInstalls(app['package.json'] ?? '', installs, versionOf) })
 
-  const app: App = { folder, env: appEnvironment([...Object.keys(environment), 'BOOTSTRAP_ADMIN_EMAIL', 'API_PORT', 'WEB_PORT']), database }
-  checkInstall(app)
+  const app: App = { folder: join(scratch, 'app'), env: toolEnvironment(), database, origin: `http://127.0.0.1:${port}`, readme: server.readme }
+  // Nothing listens on port 1, so whatever reads `.env` last fails.
+  writeApp(app.folder, { '.env': environmentFile({ DATABASE_URL: 'postgres://localhost:1/wrong' }), '.env.local': environmentFile(environment) })
+  const installs = readmeInstalls(`${setUp}\n${web.readme}`)
+  writeApp(app.folder, withManifest(files, installs))
+  await checkReadmeApp(app)
+
+  const added = readmeInstalls(table)
+  writeApp(app.folder, {
+    ...withManifest(substitute(files, [...tableSubstitutions(table), ...VEHICLE_SUBSTITUTIONS]), {
+      dependencies: [...installs.dependencies, ...added.dependencies, ...EXTRA_DEPENDENCIES],
+      devDependencies: [...installs.devDependencies, ...added.devDependencies],
+    }),
+    ...readmeFiles(table),
+    ...EXTRA_FILES,
+  })
+  install(app)
+  report('the app typechecks with a table, a type and a screen of its own')
   await checkCommands(app)
   await checkRunningApp(app)
 }

@@ -109,8 +109,34 @@ describe('checkServerInstance', () => {
     )
   })
 
-  it.each([['a relative path', 'db/migrations'], ['no path', undefined]])('refuses %s as the migrations folder', (_case, migrationsFolder) => {
+  it.each([['a relative path', 'db/migrations'], ['null', null]])('refuses %s as the migrations folder', (_case, migrationsFolder) => {
     expect(refusalOf({ migrationsFolder })).toBe("The instance's migrationsFolder is invalid: it must be an absolute path.")
+  })
+
+  it('accepts an instance with no migrations folder, as one with no tables', () => {
+    const { migrationsFolder: _left, ...rest } = fixtureInstance
+
+    expect(checkServerInstance(rest).migrationsFolder).toBeNull()
+  })
+
+  it('accepts a folder with no journal only when it may be new, and never one that has lost its journal', () => {
+    const folder = mkdtempSync(join(tmpdir(), 'lumen-journal-'))
+    const missing = join(folder, 'migrations')
+    const allow = { allowNewMigrationsFolder: true }
+
+    try {
+      expect(checkServerInstance(withParts({ migrationsFolder: missing }), allow).migrationsFolder).toBe(missing)
+      expect(checkServerInstance(withParts({ migrationsFolder: folder }), allow).migrationsFolder).toBe(folder)
+
+      writeFileSync(join(folder, '0000_one.sql'), 'select 1;')
+      expect(() => checkServerInstance(withParts({ migrationsFolder: folder }), allow)).toThrow(/no readable journal/u)
+
+      mkdirSync(join(missing, 'meta'), { recursive: true })
+      writeFileSync(join(missing, 'meta', '_journal.json'), 'not json')
+      expect(() => checkServerInstance(withParts({ migrationsFolder: missing }), allow)).toThrow(/no readable journal/u)
+    } finally {
+      rmSync(folder, { recursive: true, force: true })
+    }
   })
 
   it.each([
