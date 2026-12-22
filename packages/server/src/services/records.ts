@@ -281,9 +281,10 @@ export interface RecordPage {
   /** Pass back to get the next page. Null on the last page. */
   readonly nextCursor: string | null
   /**
-   * The external references on each record whose type declares any, by
-   * record id, from the stored snapshot (ADR-0026). A record of such a type
-   * with none has an empty list. A record of another type is not here.
+   * The external references on each record, by record id, from the stored
+   * snapshot (ADR-0026). A record with none has an empty list when its type
+   * declares any, and is not here otherwise. A record can hold some its type
+   * no longer declares (VEL-763).
    */
   readonly externalRefs: ReadonlyMap<string, readonly ExternalRefBadge[]>
 }
@@ -1717,18 +1718,21 @@ async function listRecordPage(
   })
 }
 
-/** The external references on the records whose type declares any, from the stored snapshot. Never calls a provider. */
+/** The external references on the records, from the stored snapshot. Never calls a provider. */
 async function externalRefBadges(
   db: DatabaseExecutor,
   registry: RecordTypeRegistry,
   reached: Reached,
   records: readonly RecordView[],
 ): Promise<ReadonlyMap<string, readonly ExternalRefBadge[]>> {
-  const ids = records.filter((view) => (registry.find(view.type)?.externalRefs ?? []).length > 0).map((view) => view.id)
-  const badges = new Map<string, ExternalRefBadge[]>(ids.map((id) => [id, []]))
+  const declaring = records.filter((view) => (registry.find(view.type)?.externalRefs ?? []).length > 0)
+  const badges = new Map<string, ExternalRefBadge[]>(declaring.map((view) => [view.id, []]))
+  const held = await listExternalRefsOnRecords(db, reached.scope, reached.workspace.id, records.map((view) => view.id))
 
-  for (const row of await listExternalRefsOnRecords(db, reached.scope, reached.workspace.id, ids)) {
-    badges.get(row.recordId)?.push({ provider: row.provider, objectType: row.objectType, displayName: row.displayName, gone: row.goneAt !== null })
+  for (const row of held) {
+    const onRecord = badges.get(row.recordId) ?? []
+    onRecord.push({ provider: row.provider, objectType: row.objectType, displayName: row.displayName, gone: row.goneAt !== null })
+    badges.set(row.recordId, onRecord)
   }
 
   return badges

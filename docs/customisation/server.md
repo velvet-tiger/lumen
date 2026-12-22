@@ -324,19 +324,29 @@ Core does not trust it. Every answer goes through `packages/server/src/externalR
 - Text loses its control and hidden characters, and is cut to what the table holds.
 - A web address must be `http` or `https`. A snapshot with any other is refused whole.
 - A search result is left out when its id is not one `parseAddress` reads back. Core keeps at most `limit`.
-- At most 200 contacts are shown.
+- At most 100 results of one search are looked at, and the rest are dropped unread.
+- At most 200 contacts are shown, each with at most 20 titles.
+- A refresh whose snapshot has another `source` than the stored one is refused, with the reason `source_changed`. The stored snapshot stays.
+- Each person may make 40 searches of one provider a minute in a workspace, and the workspace 120. Past either, a search is refused with the reason `rate_limited`, and your `search` is not called. Kelpie has the same limits.
 - A throw, an answer in the wrong shape, or no answer in 10 seconds becomes `unavailable`, with core's own message. The record page still opens.
-- The log names the provider, the method and the ids. It never holds a query or an answer's text. Keep to that in your own log lines.
+- The log names the provider, the method, the ids and the kind of error, such as `TypeError`. It leaves out an error's name and message, because your code or a library chose them and they can hold a query or an answer.
+
+So core's log line will not tell you what the other system said. Log that yourself with `core.logger`, and log ids and codes only.
 
 Core stops waiting after 10 seconds, but it cannot stop your request. Give each `fetch` call an `AbortSignal.timeout` of less than that.
 
 ### Settings and secrets
 
-Pass your provider its settings yourself, as the README's example does. `core` holds a `logger` and `now()`, and no database, settings, cipher or job queue.
+Pass your provider its settings yourself, as the README's example does. Read them inside `create`. The worker, the commands and the tests import the instance too, and a setting read on import would stop them. `core` holds a `logger` and `now()`, and no database, settings, cipher or job queue.
 
 So a provider's token is one for the whole app. **A different token for each workspace cannot be stored.** A secret that Lumen must send again needs to be sealed, kept out of every answer and log, and removed when its workspace asks. Kelpie's key has that, in ADR-0024 and ADR-0028. Another needs its own ADR first. Never put a secret in a record.
 
-One token for the app also means that everyone who may edit a record can search everything that token can read. Give it the least access that works.
+One token for the app also means that every workspace shares what it can read:
+
+- An editor or an owner in any workspace can search all of it by name, and add any item by its id.
+- When the provider lists contacts, anyone who can read a record can read the contacts of the items it points at. That includes viewers.
+
+Give the token the least access that works.
 
 ### Turn Kelpie on or off
 
@@ -349,6 +359,8 @@ To turn Kelpie off:
 3. Restart the server and the worker. The worker removes Kelpie's schedule from the job queue.
 
 Kelpie's tables stay, and its audit entries can still be read.
+
+A workspace that was not disconnected in step 1 also leaves its sealed key and webhook secret in the database. No screen shows them while Kelpie is off. The server logs a warning with their count when it starts. To delete them, turn Kelpie on again, disconnect each workspace, and turn it off.
 
 ### When a provider is no longer listed
 

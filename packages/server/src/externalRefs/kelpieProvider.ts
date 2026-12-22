@@ -6,7 +6,7 @@ import type { DatabaseExecutor } from '../db/connection.ts'
 import { kelpieConnection } from '../db/schema/index.ts'
 import { KELPIE_FAILURE_MESSAGES } from '../kelpie/kelpieClient.ts'
 import type { KelpieClient, KelpieCollection, KelpieContact, KelpieRecord, KelpieSearchItem } from '../kelpie/kelpieClient.ts'
-import type { SearchBudget } from '../kelpie/searchBudget.ts'
+import type { SearchBudget } from './searchBudget.ts'
 import { createTimedCache } from '../kelpie/timedCache.ts'
 import type { TimedCache } from '../kelpie/timedCache.ts'
 import type { Logger } from '../logger.ts'
@@ -65,7 +65,7 @@ import type {
  * A search (VEL-558) asks Kelpie's `GET /v1/search` for one collection with
  * the same connection and key. Its results are cleaned the same way and
  * never stored. Each Lumen workspace has a budget of searches a minute, and
- * each caller a share of it (`kelpie/searchBudget.ts`), checked before the
+ * each caller a share of it (`searchBudget.ts`), checked before the
  * key is opened; over either, the search answers `rate_limited` without
  * calling Kelpie. Kelpie has no web
  * address that creates an item, so the create link opens the collection's

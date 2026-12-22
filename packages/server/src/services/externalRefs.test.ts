@@ -9,7 +9,7 @@ import { createKelpieContactsCache, createKelpieProvider, KELPIE_PROVIDER_DECLAR
 import { createExternalRefProviderRegistry } from '../externalRefs/provider.ts'
 import type { ExternalRefProvider } from '../externalRefs/provider.ts'
 import { createKelpieClient } from '../kelpie/kelpieClient.ts'
-import { createSearchBudget } from '../kelpie/searchBudget.ts'
+import { createSearchBudget } from '../externalRefs/searchBudget.ts'
 import { createRecordTypeRegistry, EXTERNAL_REFS_PER_RECORD_MAX } from '../records/recordTypes.ts'
 import { auditEntriesIn } from '../testing/audit.ts'
 import { testApiKeyService } from '../testing/auth.ts'

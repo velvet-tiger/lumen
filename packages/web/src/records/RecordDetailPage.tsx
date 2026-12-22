@@ -108,7 +108,7 @@ export function RecordDetailPage({ workspace, section, typeName, recordId }: Det
       ) : candidates.kind !== 'loaded' ? (
         <ReadStatus state={candidates} what="the people who can own records" />
       ) : (
-        <RecordDetail workspace={workspace} type={type.value} candidates={candidates.value} record={loaded} onChanged={onChanged} />
+        <RecordDetail key={loaded.id} workspace={workspace} type={type.value} candidates={candidates.value} record={loaded} onChanged={onChanged} />
       )}
     </div>
   )
@@ -236,6 +236,13 @@ function RecordDetail({
   }
 
   const described = type.described.type
+  // Stays true once a reference is seen, so removing the last one leaves the panel and its notice on screen (VEL-763).
+  const [heldExternalRefs, setHeldExternalRefs] = useState(record.holdsExternalRefs)
+
+  if (record.holdsExternalRefs && !heldExternalRefs) {
+    setHeldExternalRefs(true)
+  }
+
   const externalRefs = <ExternalRefsPanel workspaceSlug={workspace.slug} record={record} declared={described.externalRefs} writable={writable} onChanged={onChanged} />
   const fieldItem = (id: string): ReactNode | null => {
     switch (id) {
@@ -335,7 +342,7 @@ function RecordDetail({
         )}
       />
       {/* A type that takes no references has no place for them in its layout, but a record may hold some from before (VEL-763). */}
-      {described.externalRefs.length === 0 && record.holdsExternalRefs ? externalRefs : null}
+      {described.externalRefs.length === 0 && heldExternalRefs ? externalRefs : null}
     </div>
   )
 }

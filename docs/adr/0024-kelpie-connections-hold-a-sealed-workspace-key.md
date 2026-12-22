@@ -18,6 +18,8 @@ related:
 
 Accepted, 2026-12-05. The owner accepted the choices below when approving the plan for VEL-556. Plan §12 records them as decisions 120 and 121.
 
+Note, 2026-12-22 (VEL-763): decision 2 says the API refuses to start without `SECRET_ENCRYPTION_KEY`. That now holds only for an instance that lists Kelpie. See ADR-0026, ["Providers from an instance"](0026-external-references-as-cached-snapshots-behind-providers.md#providers-from-an-instance).
+
 ## Context
 
 Plan §8 gives each Lumen workspace one Kelpie Cloud connection. The connection holds a base URL and a Kelpie workspace key (VEL-556).

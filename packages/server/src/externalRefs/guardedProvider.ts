@@ -3,7 +3,6 @@ import { z } from 'zod'
 import type { LogFields, Logger } from '../logger.ts'
 import { hasInvisibleCharacter, isStorableId } from '../records/textRules.ts'
 import { webAddressSchema } from '../records/webAddress.ts'
-import { safeErrorMessage } from '../safeErrorMessage.ts'
 import type { InstanceProviderMethods } from './instanceProvider.ts'
 import { cleanMultiline, cleanName } from './kelpieProvider.ts'
 import {
@@ -14,7 +13,9 @@ import {
   EXTERNAL_REF_URL_MAX_CHARACTERS,
   truncateText,
 } from './provider.ts'
-import type { ExternalAddress, ExternalRefProvider, ExternalRefProviderDeclaration, ExternalSearchRequest } from './provider.ts'
+import type { ExternalAddress, ExternalFetchRequest, ExternalRefProvider, ExternalRefProviderDeclaration, ExternalSearchRequest } from './provider.ts'
+import { createProviderSearchBudget } from './searchBudget.ts'
+import type { SearchBudget } from './searchBudget.ts'
 
 /**
  * The wrapper around every provider an instance writes (VEL-763). Its answers
@@ -23,8 +24,11 @@ import type { ExternalAddress, ExternalRefProvider, ExternalRefProviderDeclarati
  * Every answer is parsed and built again field by field. Text is cleaned and
  * cut as Kelpie's is. An address must be http or https. An answer in the wrong
  * shape, a throw and an answer that takes too long all become `unavailable`
- * with a message of core's own, so none of them can fail a page. The log says
- * which provider and item, and never holds a query or an answer's text.
+ * with a message of core's own, so none of them can fail a page.
+ *
+ * The log holds only what core controls: the provider, the method, a reason,
+ * ids, and an error's class from a fixed list. An error's message and name
+ * are the provider's, and could hold a query, a contact or an answer.
  */
 
 /** How long a method may take. */
@@ -32,6 +36,12 @@ export const PROVIDER_TIMEOUT_MS = 10_000
 
 /** The most contacts one read shows. */
 export const PROVIDER_CONTACTS_MAX = 200
+
+/** The most titles one contact keeps. */
+export const PROVIDER_CONTACT_TITLES_MAX = 20
+
+/** The most items of one search answer that are looked at. It leaves room for some that cannot be picked: a search asks for 10. */
+export const PROVIDER_SEARCH_ITEMS_MAX = 100
 
 const UNAVAILABLE_MESSAGE_MAX_CHARACTERS = 500
 /** Enough to find the fault, and never a line per item of a long answer. */
@@ -87,16 +97,26 @@ const fetchSchema = z.discriminatedUnion('kind', [
   unavailableSchema,
 ])
 
+/** Drops what is over the limit before any of it is parsed, so a very long answer costs little. */
+const firstOf = <Item extends z.ZodType>(max: number, item: Item) => z.preprocess((list) => (Array.isArray(list) ? list.slice(0, max) : list), z.array(item))
+
 const searchSchema = z.discriminatedUnion('kind', [
   z.object({
     kind: z.literal('found'),
-    items: z.array(z.object({ externalId: z.string(), displayName: nameLine, description: nameLineOrNull, detail: paragraphOrNull })),
+    items: firstOf(PROVIDER_SEARCH_ITEMS_MAX, z.object({ externalId: z.string(), displayName: nameLine, description: nameLineOrNull, detail: paragraphOrNull })),
     createUrl: webAddress.nullable(),
   }),
   unavailableSchema,
 ])
 
-const contactsSchema = z.discriminatedUnion('kind', [
+/** Cuts a long list of contacts before any is parsed, and says it was cut. */
+function cutContacts(answer: unknown): unknown {
+  return typeof answer === 'object' && answer !== null && 'contacts' in answer && Array.isArray(answer.contacts) && answer.contacts.length > PROVIDER_CONTACTS_MAX
+    ? { ...answer, contacts: answer.contacts.slice(0, PROVIDER_CONTACTS_MAX), truncated: true }
+    : answer
+}
+
+const contactsAnswerSchema = z.discriminatedUnion('kind', [
   z.object({
     kind: z.literal('found'),
     contacts: z.array(
@@ -104,7 +124,7 @@ const contactsSchema = z.discriminatedUnion('kind', [
         externalId,
         name: requiredName,
         email: nameLineOrNull,
-        titles: z.array(nameLine).transform((titles) => [...new Set(titles.filter((title) => title !== ''))]),
+        titles: firstOf(PROVIDER_CONTACT_TITLES_MAX, nameLine).transform((titles) => [...new Set(titles.filter((title) => title !== ''))]),
         url: webAddress,
       }),
     ),
@@ -114,12 +134,16 @@ const contactsSchema = z.discriminatedUnion('kind', [
   unavailableSchema,
 ])
 
+const contactsSchema = z.preprocess(cutContacts, contactsAnswerSchema)
+
 export interface GuardedProviderParts {
   readonly declaration: ExternalRefProviderDeclaration
   readonly methods: InstanceProviderMethods
   readonly logger: Logger
   /** `PROVIDER_TIMEOUT_MS` in the server. Tests pass a short one. */
   readonly timeoutMs?: number
+  /** Counts this provider's searches. Left out: one with the server's limits. Tests pass a small one. */
+  readonly searchBudget?: SearchBudget
 }
 
 class ProviderTimeoutError extends Error {
@@ -140,6 +164,26 @@ async function within<Value>(timeoutMs: number, work: Promise<Value>): Promise<V
   }
 }
 
+/** Classes an error is logged as. Any other is "Error": the provider chooses its name, so the name could hold anything. */
+const KNOWN_ERRORS = [
+  ['TypeError', TypeError],
+  ['RangeError', RangeError],
+  ['SyntaxError', SyntaxError],
+  ['ReferenceError', ReferenceError],
+  ['AggregateError', AggregateError],
+  ['DOMException', DOMException],
+  ['ZodError', z.ZodError],
+] as const
+
+/** What the log says of an error the provider threw. Only the timeout is core's own, so only its message is kept. */
+function errorForLog(error: unknown): string {
+  if (error instanceof ProviderTimeoutError) {
+    return error.message
+  }
+
+  return KNOWN_ERRORS.find(([, known]) => error instanceof known)?.[0] ?? 'Error'
+}
+
 /** Where an answer is wrong, never what it holds. */
 function issuePaths(error: z.ZodError): string {
   return error.issues
@@ -149,7 +193,7 @@ function issuePaths(error: z.ZodError): string {
 }
 
 /** Wraps a provider an instance wrote. The answer is safe to store and show. */
-export function createGuardedProvider({ declaration, methods, logger, timeoutMs = PROVIDER_TIMEOUT_MS }: GuardedProviderParts): ExternalRefProvider {
+export function createGuardedProvider({ declaration, methods, logger, timeoutMs = PROVIDER_TIMEOUT_MS, searchBudget = createProviderSearchBudget() }: GuardedProviderParts): ExternalRefProvider {
   const { displayName, name, objectTypes } = declaration
   const failed = (method: Method | 'parseAddress', reason: string, detail: string, ids: LogFields = {}): void =>
     logger.warn('external refs: provider failed', { provider: name, method, reason, error: detail, ...ids })
@@ -168,7 +212,7 @@ export function createGuardedProvider({ declaration, methods, logger, timeoutMs 
     } catch (error: unknown) {
       // The provider is the instance's code, so it can throw anything. None of it may reach the page as a 500.
       const reason = error instanceof ProviderTimeoutError ? 'timed_out' : 'provider_error'
-      failed(method, reason, safeErrorMessage(error), ids)
+      failed(method, reason, errorForLog(error), ids)
 
       return { kind: 'unavailable', reason, message: reason === 'timed_out' ? `${displayName} did not answer in time.` : `Lumen could not read from ${displayName}.` }
     }
@@ -179,7 +223,7 @@ export function createGuardedProvider({ declaration, methods, logger, timeoutMs 
     externalId,
   })
 
-  const parseAddress = (input: string): ExternalAddress | null => {
+  const readAddress = (input: string, onFailure: (reason: string, detail: string) => void): ExternalAddress | null => {
     try {
       const answered: unknown = methods.parseAddress(input)
 
@@ -198,42 +242,59 @@ export function createGuardedProvider({ declaration, methods, logger, timeoutMs 
         return parsed.data
       }
 
-      failed('parseAddress', 'unexpected_answer', issuePaths(parsed.error))
+      onFailure('unexpected_answer', issuePaths(parsed.error))
     } catch (error: unknown) {
       // As in `ask`: text the provider cannot read must be a refusal, not a 500.
-      failed('parseAddress', 'provider_error', safeErrorMessage(error))
+      onFailure('provider_error', errorForLog(error))
     }
 
     return null
   }
 
+  const addressFailed = (reason: string, detail: string): void => failed('parseAddress', reason, detail)
+
   /** True when picking the item would add it: a picked item is added by its id. */
-  const canBePicked = (item: { readonly externalId: string; readonly displayName: string }, objectType: string): boolean => {
+  const canBePicked = (item: { readonly externalId: string; readonly displayName: string }, objectType: string, onFailure: typeof addressFailed): boolean => {
     if (item.displayName === '' || !isUsableId(item.externalId)) {
       return false
     }
 
-    const address = parseAddress(item.externalId)
+    const address = readAddress(item.externalId, onFailure)
 
     return address !== null && address.externalId === item.externalId && (address.objectType === null || address.objectType === objectType)
   }
 
   const { search, contacts } = methods
   const searchItems = async (request: ExternalSearchRequest, call: NonNullable<typeof search>) => {
-    const found = await ask('search', searchSchema, { workspaceId: request.workspaceId, objectType: request.objectType }, async () => call(request))
+    const ids = { workspaceId: request.workspaceId, objectType: request.objectType }
+
+    if (!searchBudget.take(request.workspaceId, request.callerKey)) {
+      logger.info('external refs: search refused by the search budget', { provider: name, ...ids })
+      return { kind: 'unavailable', reason: 'rate_limited', message: `${displayName} searches from this workspace are limited for now. Try again in a minute.` } as const
+    }
+
+    const found = await ask('search', searchSchema, ids, async () => call(request))
 
     if (found.kind !== 'found') {
       return found
     }
 
     const items = []
+    let addressFailureLogged = false
+    // One line a search: the same fault is likely in every item.
+    const failedOnce: typeof addressFailed = (reason, detail) => {
+      if (!addressFailureLogged) {
+        addressFailureLogged = true
+        addressFailed(reason, detail)
+      }
+    }
 
     for (const item of found.items) {
       if (items.length >= request.limit) {
         break
       }
 
-      if (canBePicked(item, request.objectType)) {
+      if (canBePicked(item, request.objectType, failedOnce)) {
         items.push(item)
       }
     }
@@ -241,23 +302,30 @@ export function createGuardedProvider({ declaration, methods, logger, timeoutMs 
     return { ...found, items }
   }
 
+  const itemIds = ({ workspaceId, objectType, externalId: id }: ExternalFetchRequest): LogFields => ({ workspaceId, objectType, externalId: id })
+
+  const fetchItem = async (request: ExternalFetchRequest) => {
+    const ids = itemIds(request)
+    const found = await ask('fetch', fetchSchema, ids, async () => methods.fetch(request))
+
+    // The same id in another account is another item, so its snapshot must not replace the one held.
+    if (found.kind === 'found' && request.expectedSource !== null && found.snapshot.source !== request.expectedSource) {
+      failed('fetch', 'source_changed', 'The snapshot has another source', ids)
+      return { kind: 'unavailable', reason: 'source_changed', message: `${displayName} now reaches another account, so Lumen cannot check this reference.` } as const
+    }
+
+    return found
+  }
+
   return {
     ...declaration,
-    parseAddress,
-    fetch: (request) =>
-      ask('fetch', fetchSchema, { workspaceId: request.workspaceId, objectType: request.objectType, externalId: request.externalId }, async () => methods.fetch(request)),
+    parseAddress: (input) => readAddress(input, addressFailed),
+    fetch: fetchItem,
     ...(search === undefined ? {} : { search: (request) => searchItems(request, (given) => search.call(methods, given)) }),
     ...(contacts === undefined
       ? {}
       : {
-          contacts: async (request) => {
-            const ids = { workspaceId: request.workspaceId, objectType: request.objectType, externalId: request.externalId }
-            const found = await ask('contacts', contactsSchema, ids, async () => contacts.call(methods, request))
-
-            return found.kind === 'found' && found.contacts.length > PROVIDER_CONTACTS_MAX
-              ? { ...found, contacts: found.contacts.slice(0, PROVIDER_CONTACTS_MAX), truncated: true }
-              : found
-          },
+          contacts: (request) => ask('contacts', contactsSchema, itemIds(request), async () => contacts.call(methods, request)),
         }),
   }
 }

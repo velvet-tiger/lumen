@@ -427,10 +427,8 @@ This provider reads a made-up help desk over HTTP.
      readonly token: string
    }
 
-   export function deskProvider({ address, token }: DeskSettings): InstanceProvider {
-     const pageOf = (id: string) => `${address}/tickets/${id}`
-     const read = (path: string) => fetch(`${address}/api${path}`, { headers: { authorization: `Bearer ${token}` }, signal: AbortSignal.timeout(8_000) })
-
+   /** `settings` is a function, so they are read when the web service starts and not when this file is imported. */
+   export function deskProvider(settings: () => DeskSettings): InstanceProvider {
      return defineExternalRefProvider({
        declaration: {
          name: 'acme_desk',
@@ -439,6 +437,9 @@ This provider reads a made-up help desk over HTTP.
          searchable: true,
        },
        create: ({ logger }) => {
+         const { address, token } = settings()
+         const pageOf = (id: string) => `${address}/tickets/${id}`
+         const read = (path: string) => fetch(`${address}/api${path}`, { headers: { authorization: `Bearer ${token}` }, signal: AbortSignal.timeout(8_000) })
          const unavailable = (status: number) => {
            logger.warn('desk: refused', { status })
 
@@ -505,10 +506,12 @@ This provider reads a made-up help desk over HTTP.
      return value
    }
 
-   export const deskSettings: DeskSettings = { address: setting('DESK_ADDRESS'), token: setting('DESK_TOKEN') }
+   export function deskSettings(): DeskSettings {
+     return { address: setting('DESK_ADDRESS'), token: setting('DESK_TOKEN') }
+   }
    ```
 
-   Put `DESK_ADDRESS` and `DESK_TOKEN` in `.env`.
+   Put `DESK_ADDRESS` and `DESK_TOKEN` in `.env`. Only the server needs them. The worker, the commands and your tests load the instance too, and run without them.
 
 4. Import `deskProvider` and `deskSettings` in `src/server/instance.ts`. Add the provider to the `instance` object:
 
@@ -524,21 +527,38 @@ This provider reads a made-up help desk over HTTP.
 
 Start the server again. A vendor's page now has an External references panel, where an editor finds a ticket by its name. The MCP tools and the guide for agents name Acme Desk.
 
-Lumen does not trust what a provider answers. It cleans and cuts the text, and takes only `http` and `https` links. A method that throws, takes more than 10 seconds or answers in the wrong shape becomes a message that the system is unavailable. The log says why.
+Lumen does not trust what a provider answers. It cleans and cuts the text, and takes only `http` and `https` links. A method that throws, takes more than 10 seconds or answers in the wrong shape becomes a message that the system is unavailable. One person may search a provider 40 times a minute in a workspace, and everyone in it together 120 times.
 
-`create` gets a `logger` and `now()`, and nothing else. A token in your settings is for the whole app. Lumen has no place to store a different one for each workspace, because a stored secret must be sealed, and never shown or logged.
+The log names the method that failed and the kind of error. It leaves out the error's message, which could hold a search or a contact. Log the detail you need with `logger`, as `unavailable` does above. Log ids and codes only.
+
+`create` gets a `logger` and `now()`, and nothing else. A token in your settings is for the whole app, so every workspace shares what it can read:
+
+- An editor or an owner in any workspace can search all of it by name, and add any item by its id.
+- If the provider lists contacts, anyone who can read a record can read the contacts of the items it points at.
+
+Give the token the least access that works. Lumen has no place to store a different one for each workspace, because a stored secret must be sealed, and never shown or logged.
 
 When you take a provider out of the list, the references it made stay. They keep their last snapshot, and a person can remove them.
 
 ### Kelpie
 
-Lumen comes with a provider for the Kelpie CRM, turned off. To turn it on, import `KELPIE_PROVIDER` from `@velvet-tiger/lumen-server`, add it to `externalRefProviders`, and set one more setting:
+Lumen comes with a provider for the Kelpie CRM, turned off. To turn it on:
 
-| Setting | Holds |
-|---|---|
-| `SECRET_ENCRYPTION_KEY` | 32 random bytes in base64: `openssl rand -base64 32`. It seals each workspace's Kelpie key. Without it, saved keys cannot be read |
+1. Import `KELPIE_PROVIDER` from `@velvet-tiger/lumen-server`, and add it to `externalRefProviders`.
+2. Say which records may point at a Kelpie item, in the `externalRefs` of each type. The object types are `company`, `deal`, `opportunity` and `partnership`:
 
-The server and the worker need it only while Kelpie is on. A workspace owner connects Kelpie in Settings. Disconnect every workspace before you turn Kelpie off, or Kelpie goes on sending to an address that no longer answers.
+   ```ts
+   { ...VENDOR_TYPE, externalRefs: [{ provider: 'kelpie', objectType: 'company', label: 'Kelpie company' }] }
+   ```
+
+   Without this, a workspace can connect to Kelpie and no record can point at anything there.
+3. Set one more setting:
+
+   | Setting | Holds |
+   |---|---|
+   | `SECRET_ENCRYPTION_KEY` | 32 random bytes in base64: `openssl rand -base64 32`. It seals each workspace's Kelpie key. Without it, saved keys cannot be read |
+
+The server and the worker need it only while Kelpie is on. A workspace owner connects Kelpie in Settings. Disconnect every workspace before you turn Kelpie off, or Kelpie goes on sending to an address that no longer answers. The sealed keys of a workspace you did not disconnect also stay in the database. The server logs how many when it starts. To delete them, turn Kelpie on again and disconnect each workspace.
 
 ## The `lumen` command
 

@@ -4,6 +4,7 @@ import type { SecretCipher } from '../crypto/secretCipher.ts'
 import type { Database } from '../db/connection.ts'
 import { createKelpieContactsCache, createKelpieProvider } from '../externalRefs/kelpieProvider.ts'
 import type { ExternalRefProvider } from '../externalRefs/provider.ts'
+import { createProviderSearchBudget, monotonicNow } from '../externalRefs/searchBudget.ts'
 import { pgBossJobSender } from '../jobs/jobSender.ts'
 import { KELPIE_WEBHOOK_REFRESH_JOB, KELPIE_WEBHOOK_REFRESH_QUEUE } from '../jobs/kelpieWebhookRefresh.ts'
 import { ensureQueue } from '../jobs/queue.ts'
@@ -17,7 +18,6 @@ import { createKelpieWebhookService } from '../services/kelpieWebhooks.ts'
 import type { KelpieWebhookService } from '../services/kelpieWebhooks.ts'
 import { createKelpieClient, KELPIE_CHECK_TIMEOUT_MS } from './kelpieClient.ts'
 import type { KelpieClient } from './kelpieClient.ts'
-import { createSearchBudget, KELPIE_SEARCHES_PER_CALLER_PER_MINUTE, KELPIE_SEARCHES_PER_MINUTE } from './searchBudget.ts'
 
 /**
  * Everything the web service runs for Kelpie. None of it starts for an
@@ -42,14 +42,11 @@ export interface RunningKelpie {
   readonly services: KelpieServices
 }
 
-/** A monotonic clock, as for the request limits: a wall-clock jump cannot hold a search budget or a cache entry in the future. */
-const monotonicNow = (): number => performance.timeOrigin + performance.now()
-
 /** The Kelpie provider with its search budget and contacts cache, both held in memory only. The worker builds one too, for the webhook refresh. */
 export function kelpieProviderFor(dependencies: { readonly db: Database; readonly cipher: SecretCipher; readonly client: KelpieClient; readonly logger: Logger }): ExternalRefProvider {
   return createKelpieProvider({
     ...dependencies,
-    searchBudget: createSearchBudget({ perWindow: KELPIE_SEARCHES_PER_MINUTE, perCallerPerWindow: KELPIE_SEARCHES_PER_CALLER_PER_MINUTE, now: monotonicNow }),
+    searchBudget: createProviderSearchBudget(),
     contactsCache: createKelpieContactsCache(monotonicNow),
   })
 }

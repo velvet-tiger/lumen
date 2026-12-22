@@ -804,7 +804,9 @@ async function checkRunningApp(app: App): Promise<void> {
   await stop(dev)
   report('the Vite dev server serves the same, and the package from node_modules')
 
-  const worker = start(readmeNodeArguments(readme, 'src/server/worker.ts'), options)
+  // The README says only the server needs the desk's settings.
+  const { DESK_ADDRESS: _address, DESK_TOKEN: _token, ...workerEnv } = env
+  const worker = start(readmeNodeArguments(readme, 'src/server/worker.ts'), { cwd: folder, env: workerEnv })
   await waitFor('The worker', worker, () => Promise.resolve(worker.output().includes('worker started')))
   check((await stop(worker)) === 0, `The worker did not stop cleanly.\n${worker.output()}`)
   check((await stop(server)) === 0, `The server did not stop cleanly.\n${server.output()}`)

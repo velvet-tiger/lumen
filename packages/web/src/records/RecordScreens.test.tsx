@@ -2365,6 +2365,29 @@ describe('external references (VEL-557)', () => {
     await waitFor(() => expect(api.sent('DELETE', `${refsPath}/ref-1`)).toHaveLength(1))
   })
 
+  it('keeps the panel and its notice after the last reference to such a system is removed (VEL-763)', async () => {
+    const api = widgetApi()
+    const left = externalRef('ref-1', { provider: 'old_desk', providerDisplayName: 'old_desk', label: 'old_desk ticket', displayName: 'Printer offline' })
+    let held = [left]
+    api.on('GET', '/v1/workspaces/alpha/records/w-1', () => Response.json({ record: { ...widget({ revision: held.length === 0 ? 4 : 3 }), externalRefs: held } }))
+    api.on('GET', refsPath, () => Response.json({ refs: held, declared: [] }))
+    api.on('DELETE', `${refsPath}/ref-1`, () => {
+      held = []
+      return Response.json({ ref: left, revision: 4 })
+    })
+    const { user } = renderApp(fakeSessionSource({ session }), '/w/alpha/projects/w-1')
+
+    const panel = within(await screen.findByRole('region', { name: 'External references' }))
+    await user.click(await panel.findByRole('button', { name: 'Remove' }))
+    await user.click(within(await screen.findByRole('dialog', { name: 'Remove Printer offline?' })).getByRole('button', { name: 'Remove' }))
+
+    // Read again once the record was, so what follows is the page after the change.
+    await waitFor(() => expect(api.sent('GET', refsPath)).toHaveLength(2))
+    const after = within(screen.getByRole('region', { name: 'External references' }))
+    expect(await after.findByText('Removed Printer offline.')).toBeInTheDocument()
+    expect(after.queryByRole('button', { name: 'Remove' })).toBeNull()
+  })
+
   it('refreshes only the references to systems the instance has (VEL-763)', async () => {
     refsApi([externalRef('ref-1'), externalRef('ref-2', { provider: 'example_desk', providerDisplayName: 'Example Desk', displayName: 'Printer offline' })])
     renderAppWithRail(fakeSessionSource({ session }), '/w/alpha/projects/w-1', undefined, fakeSectionsSource({ rail: { ...widgetRail, externalRefProviders: ['example_desk'] } }))
@@ -2788,6 +2811,22 @@ describe('external references (VEL-557)', () => {
     const row = (await screen.findByText('Acme Hosting')).closest('tr') as HTMLElement
     expect(within(row).getByText('Old deal')).toBeInTheDocument()
     expect(within(row).getByText('Gone')).toBeInTheDocument()
+  })
+
+  it('lists a reference its type no longer takes, and has no column when no row holds one (VEL-763)', async () => {
+    const api = widgetApi()
+    const list = (rows: readonly unknown[]) => api.on('GET', '/v1/workspaces/alpha/records', () => page([...rows]))
+    list([widget(), { ...widget({ id: 'w-2', title: 'Second' }), externalRefs: [{ provider: 'old_desk', objectType: 'ticket', displayName: 'Printer offline', gone: false }] }])
+    const first = renderApp(fakeSessionSource({ session }), '/w/alpha/projects')
+
+    expect(await screen.findByRole('columnheader', { name: 'External references' })).toBeInTheDocument()
+    expect(within((await screen.findByText('Second')).closest('tr') as HTMLElement).getByText('Printer offline')).toBeInTheDocument()
+    first.unmount()
+
+    list([widget()])
+    renderApp(fakeSessionSource({ session }), '/w/alpha/projects')
+    expect(await screen.findByRole('columnheader', { name: 'Status' })).toBeInTheDocument()
+    expect(screen.queryByRole('columnheader', { name: 'External references' })).toBeNull()
   })
 })
 

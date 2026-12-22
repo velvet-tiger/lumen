@@ -162,8 +162,8 @@ lumen/
 │   │       ├── jobs/          # pg-boss jobs. `jobSender.ts` queues a job inside a caller's transaction
 │   │       ├── search/        # `SearchIndex` and its Postgres implementation (ADR-0022)
 │   │       ├── storage/       # `ObjectStore` for attachments: S3 and in-memory
-│   │       ├── externalRefs/  # External reference providers: Kelpie's, and the check and wrapper for an instance's own (ADR-0026)
-│   │       ├── kelpie/        # Kelpie Cloud client, search budget, webhook signatures, member matching
+│   │       ├── externalRefs/  # External reference providers: Kelpie's, the check and wrapper for an instance's own, and the search budget each has (ADR-0026)
+│   │       ├── kelpie/        # Kelpie Cloud client, webhook signatures, member matching
 │   │       ├── compliance/    # Pure coverage rules for a Framework
 │   │       ├── crypto/        # Sealing secrets with AES-256-GCM
 │   │       ├── rateLimit/     # Per-credential request and write limits (ADR-0017)

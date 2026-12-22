@@ -111,6 +111,12 @@ async function rpc(app: Hono, secret: string, method: string, params: Readonly<R
 
 const tool = (app: Hono, secret: string, name: string, args: Readonly<Record<string, unknown>>) => rpc(app, secret, 'tools/call', { name, arguments: args })
 
+it('a test app refuses a provider the real server would refuse', () => {
+  const broken = defineExternalRefProvider({ declaration: EXAMPLE_DESK_DECLARATION, create: () => { throw new Error('no desk') } })
+
+  expect(() => appOf({ ...fixtureInstance, externalRefProviders: [broken] })).toThrow('The external reference providers are invalid: provider "example_desk": create failed: Error: no desk')
+})
+
 describe('a provider of the instance’s own', () => {
   it('is searched, added, listed, refreshed, read for contacts and removed over REST', async () => {
     const app = appOf(fixtureInstanceWithoutKelpie)
@@ -272,7 +278,9 @@ describe('references left by a provider the instance no longer lists', () => {
       expect(body).toContain('Acme Hosting')
       expect(body).toContain('Printer offline')
     }
-    expect(await text(`/v1/workspaces/${w.workspace.slug}/records?type=system`)).toContain('Print server')
+    const rows = await text(`/v1/workspaces/${w.workspace.slug}/records?type=system`)
+    expect(rows).toContain('Acme Hosting')
+    expect(rows).toContain('Printer offline')
     expect(await text(`${w.recordPath}/revisions`)).toContain('"revision":3')
     expect(await text(`${w.recordPath}/revisions/3`)).toContain(ref.provider)
     const got = await tool(app, w.secret, 'record_get', { workspace_id: w.workspace.id, record_id: w.systemId })
@@ -297,6 +305,12 @@ describe('references left by a provider the instance no longer lists', () => {
     const removed = await app.request(`${w.refsPath}/${ref.id}`, as(w.owner, { method: 'DELETE', headers: { 'if-match': '"5"' } }))
     expect(removed.status, await removed.text()).toBe(200)
     expect(await text(w.refsPath)).not.toContain(ref.displayName)
+
+    // The other one goes over MCP.
+    const other = ref === company ? ticket : company
+    const gone = await tool(app, w.secret, 'external_ref_remove', { workspace_id: w.workspace.id, record_id: w.systemId, ref_id: other.id, expected_revision: 6, ...EXTENSION_PROVENANCE })
+    expect(gone).not.toContain('"isError":true')
+    expect(await (await app.request(w.refsPath, as(w.owner))).json()).toMatchObject({ refs: [] })
   })
 
   it('do not stop the seed', async () => {

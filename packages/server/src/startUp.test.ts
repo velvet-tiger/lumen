@@ -1,11 +1,20 @@
 import { spawn } from 'node:child_process'
+import type { ChildProcessWithoutNullStreams } from 'node:child_process'
+import { once } from 'node:events'
 import { createServer } from 'node:net'
 import type { AddressInfo, Server } from 'node:net'
 
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest'
 
+import { createSecretCipher } from './crypto/secretCipher.ts'
+import { runMigrations } from './db/migrations.ts'
+import { kelpieConnection } from './db/schema/index.ts'
 import { testAuthConfig } from './testing/auth.ts'
 import { TEST_SECRET_ENCRYPTION_KEY } from './testing/kelpie.ts'
+import { silentLogger } from './testing/logger.ts'
+import { createRecordTeam } from './testing/records.ts'
+import { createScratchDatabase } from './testing/scratchDatabase.ts'
+import type { ScratchDatabase } from './testing/scratchDatabase.ts'
 
 /**
  * How the public entry functions start, each in its own process as a
@@ -52,8 +61,8 @@ interface RunResult {
   readonly stderr: string
 }
 
-/** Runs `body` with core's public exports as `lumen` and the fixture instance as `instance`. Every setting is valid but those in `settings`. */
-function run(body: string, settings: Readonly<Record<string, string | undefined>> = {}): Promise<RunResult> {
+/** Starts `body` in its own process, with core's public exports as `lumen` and the fixture instance as `instance`. Every setting is valid but those in `settings`. */
+function start(body: string, settings: Readonly<Record<string, string | undefined>>): ChildProcessWithoutNullStreams {
   const program = `const lumen = await import(${JSON.stringify(INDEX)}); const { fixtureInstance: instance, fixtureInstanceWithoutKelpie: withoutKelpie } = await import(${JSON.stringify(FIXTURE)}); ${body}`
   const env = {
     DATABASE_URL: `postgres://nobody:nothing@127.0.0.1:${listenerPort()}/none`,
@@ -74,8 +83,13 @@ function run(body: string, settings: Readonly<Record<string, string | undefined>
     ...settings,
   }
 
+  return spawn(process.execPath, ['--input-type=module', '--eval', program], { env })
+}
+
+/** Runs `body` as `start` does, until its process ends. */
+function run(body: string, settings: Readonly<Record<string, string | undefined>> = {}): Promise<RunResult> {
   return new Promise((resolve, reject) => {
-    const child = spawn(process.execPath, ['--input-type=module', '--eval', program], { env })
+    const child = start(body, settings)
     let stdout = ''
     let stderr = ''
     child.stdout.on('data', (chunk: Buffer) => (stdout += chunk.toString()))
@@ -161,6 +175,113 @@ describe('SECRET_ENCRYPTION_KEY', () => {
   it.each(STARTS)('is still checked by %s when it is set without Kelpie', async (_name, start) => {
     expect((await run(start('withoutKelpie'), { SECRET_ENCRYPTION_KEY: 'short' })).stderr).toContain('SECRET_ENCRYPTION_KEY: must be 32 random bytes')
     expect(connections).toBe(0)
+  })
+})
+
+describe('on a migrated database', () => {
+  let scratch: ScratchDatabase
+
+  beforeAll(async () => {
+    scratch = await createScratchDatabase('start_up')
+    await runMigrations(scratch.url, null, silentLogger)
+  })
+
+  afterAll(async () => {
+    await scratch.drop()
+  })
+
+  /** Runs `body` until its log says `ready`, gives `check` that log so far, then stops the process as a host does. Gives back the exit code. */
+  async function whileRunning(body: string, ready: string, check: (log: readonly string[]) => Promise<void>, settings: Readonly<Record<string, string | undefined>> = {}): Promise<unknown> {
+    const child = start(body, { DATABASE_URL: scratch.url, LOG_LEVEL: 'info', ...settings })
+    const ended = once(child, 'close')
+    let output = ''
+
+    try {
+      await new Promise<void>((resolve, reject) => {
+        const read = (chunk: Buffer): void => {
+          output += chunk.toString()
+
+          if (output.includes(ready)) {
+            resolve()
+          }
+        }
+        child.stdout.on('data', read)
+        child.stderr.on('data', read)
+        child.on('error', reject)
+        child.on('close', (code) => reject(new Error(`It ended with ${code} before it was ready: ${output}`)))
+      })
+      await check(output.split('\n'))
+    } finally {
+      child.kill('SIGTERM')
+      // Past this it is stuck, and must not outlive the test.
+      const stuck = setTimeout(() => child.kill('SIGKILL'), 10_000)
+      await ended
+      clearTimeout(stuck)
+    }
+
+    return child.exitCode
+  }
+
+  async function freePort(): Promise<string> {
+    const held = createServer()
+    await new Promise<void>((resolve) => held.listen(0, '127.0.0.1', resolve))
+    const address = held.address()
+    await new Promise((resolve) => held.close(resolve))
+
+    if (address === null || typeof address === 'string') {
+      throw new Error('No free port.')
+    }
+
+    return String(address.port)
+  }
+
+  it.each([
+    ['with Kelpie', 'instance', 6],
+    ['without Kelpie', 'withoutKelpie', 4],
+  ])('the worker starts %s and registers its jobs', async (_case, instance, jobs) => {
+    const code = await whileRunning(`await lumen.startLumenWorker({ instance: ${instance} })`, 'worker started', async (log) => {
+      expect(JSON.parse(log.find((line) => line.includes('worker started')) ?? '')).toMatchObject({ jobs })
+    })
+
+    expect(code).toBe(0)
+  })
+
+  it.each([
+    ['with Kelpie', 'instance', 401],
+    ['without Kelpie', 'withoutKelpie', 404],
+  ])('the web service starts %s and answers', async (_case, instance, kelpieStatus) => {
+    const port = await freePort()
+    const code = await whileRunning(`await lumen.startLumenServer({ instance: ${instance}, webDirectory: '/nowhere' })`, '"listening"', async (log) => {
+      expect((await fetch(`http://127.0.0.1:${port}/healthz`)).status).toBe(200)
+      expect((await fetch(`http://127.0.0.1:${port}/v1/workspaces/none/kelpie`)).status).toBe(kelpieStatus)
+      expect(log.join('\n')).not.toContain('sealed workspace keys')
+    }, { PORT: port })
+
+    expect(code).toBe(0)
+  })
+
+  it('the web service without Kelpie says how many sealed Kelpie keys are still held, and names no workspace', async () => {
+    const team = await createRecordTeam(scratch.db, 'keys-left')
+    const sealedKey = createSecretCipher(TEST_SECRET_ENCRYPTION_KEY).seal('kp_live_left_behind_key_1', team.workspace.id)
+    await scratch.db.insert(kelpieConnection).values({ workspaceId: team.workspace.id, baseUrl: 'https://au.kelpiecrm.com', sealedKey, keyLastFour: 'ey_1', status: 'working' })
+    // A disconnected workspace keeps its row and no key, so it does not count.
+    const cleared = await createRecordTeam(scratch.db, 'keys-cleared')
+    await scratch.db.insert(kelpieConnection).values({ workspaceId: cleared.workspace.id, baseUrl: 'https://au.kelpiecrm.com', status: 'disconnected' })
+    const said = async (instance: string) => {
+      let warnings: readonly string[] = []
+      await whileRunning(`await lumen.startLumenServer({ instance: ${instance}, webDirectory: '/nowhere' })`, '"listening"', async (log) => {
+        warnings = log.filter((line) => line.includes('sealed workspace keys'))
+      }, { PORT: await freePort() })
+
+      return warnings
+    }
+
+    const warnings = await said('withoutKelpie')
+    expect(warnings).toHaveLength(1)
+    expect(JSON.parse(warnings[0] ?? '')).toMatchObject({ level: 'warn', connections: 1 })
+    expect(warnings[0]).not.toContain(team.workspace.id)
+    expect(warnings[0]).not.toContain(team.workspace.slug)
+    expect(await said('instance')).toEqual([])
   })
 })
 

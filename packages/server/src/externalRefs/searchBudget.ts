@@ -1,8 +1,10 @@
 /**
- * How many Kelpie searches one Lumen workspace may make in a minute (VEL-558,
- * ADR-0026 "Search"). The picker searches as a person types, and every
- * workspace shares one Kelpie key, so a budget keeps Lumen well under
- * Kelpie's documented 600 requests a minute per key.
+ * How many searches one Lumen workspace may make of one provider in a minute
+ * (VEL-558, ADR-0026 "Search"). The picker searches as a person types, and
+ * everyone in a workspace shares one key to the outside system, so a budget
+ * keeps Lumen well under Kelpie's documented 600 requests a minute per key.
+ * Each provider has a budget of its own. An instance's provider has the same
+ * limits as Kelpie (VEL-763).
  *
  * A fixed one-minute window, counted in process memory, like the request
  * limits in `rateLimit/credentialLimiter.ts`: right for one server instance,
@@ -19,11 +21,11 @@
  * from the workspace's budget.
  */
 
-/** Kelpie searches per Lumen workspace per window. */
-export const KELPIE_SEARCHES_PER_MINUTE = 120
+/** Searches of one provider per Lumen workspace per window. */
+export const SEARCHES_PER_MINUTE = 120
 
-/** Kelpie searches per caller per workspace per window: a third of the workspace's budget. */
-export const KELPIE_SEARCHES_PER_CALLER_PER_MINUTE = 40
+/** Searches of one provider per caller per workspace per window: a third of the workspace's budget. */
+export const SEARCHES_PER_CALLER_PER_MINUTE = 40
 
 export const SEARCH_BUDGET_WINDOW_MS = 60_000
 
@@ -41,7 +43,7 @@ export interface SearchBudgetOptions {
   readonly perWindow: number
   /** Searches allowed per caller, within its workspace's, in one window. */
   readonly perCallerPerWindow: number
-  /** Milliseconds since the epoch. A monotonic clock in production (server.ts); tests pass a fake one. */
+  /** Milliseconds since the epoch. A monotonic clock in production; tests pass a fake one. */
   readonly now: () => number
   /** SEARCH_BUDGET_WINDOW_MS unless a test passes another. */
   readonly windowMs?: number
@@ -92,4 +94,12 @@ export function createSearchBudget(options: SearchBudgetOptions): SearchBudget {
       return true
     },
   }
+}
+
+/** A monotonic clock, as for the request limits: a wall-clock jump cannot hold a search budget or a cache entry in the future. */
+export const monotonicNow = (): number => performance.timeOrigin + performance.now()
+
+/** The budget one provider gets in the server. */
+export function createProviderSearchBudget(): SearchBudget {
+  return createSearchBudget({ perWindow: SEARCHES_PER_MINUTE, perCallerPerWindow: SEARCHES_PER_CALLER_PER_MINUTE, now: monotonicNow })
 }

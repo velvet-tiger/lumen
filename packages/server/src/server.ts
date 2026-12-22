@@ -35,6 +35,7 @@ import { postgresSearchIndex } from './search/postgresSearchIndex.ts'
 import { createTagService } from './services/tags.ts'
 import { startJobQueue } from './jobs/queue.ts'
 import { NO_KELPIE_SERVICES, startKelpie } from './kelpie/startKelpie.ts'
+import { warnOfUnusedKelpieKeys } from './kelpie/unusedKelpieKeys.ts'
 import { createSecretCipher } from './crypto/secretCipher.ts'
 import { createWorkspaceService } from './services/workspaces.ts'
 import { onShutdown } from './shutdown.ts'
@@ -98,6 +99,11 @@ async function serveInstance(instance: CheckedServerInstance, webDirectory: stri
         registry: instance.recordTypes,
       })
     : null
+
+  if (kelpie === null) {
+    await warnOfUnusedKelpieKeys({ db: connection.db, logger })
+  }
+
   const providers = createExternalRefProviderRegistry([...(kelpie === null ? [] : [kelpie.provider]), ...instance.externalRefProviders.startOwn({ logger, now })])
   const links = createLinkService({ db: connection.db, registry: instance.recordTypes, logger, now })
   const search = createSearchService({ db: connection.db, registry: instance.recordTypes, index: postgresSearchIndex(connection.db), records })

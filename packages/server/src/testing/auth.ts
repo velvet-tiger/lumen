@@ -279,7 +279,12 @@ export function createTestApp(
   externalRefProviders: readonly InstanceProvider[] = fixtureInstance.externalRefProviders ?? [],
 ): Hono {
   // Checked for each app, because one check starts once.
-  const { checked: providers } = checkProviders(externalRefProviders, { createProviders: true })
+  const { checked: providers, problems } = checkProviders(externalRefProviders, { createProviders: true })
+
+  if (problems.length > 0) {
+    throw new Error(`The external reference providers are invalid: ${problems.join('; ')}`)
+  }
+
   const auth = createTestAuth(db, logger, config)
   const records = createRecordService({ db, registry: recordTypes, logger, now: () => new Date() })
   const links = createLinkService({ db, registry: recordTypes, logger, now: linkClock })

@@ -210,7 +210,8 @@ function RecordList({ workspace, section, type, candidates, tags }: ListProps) {
           records={records}
           candidates={candidates}
           columns={columnControls(type)}
-          showsExternalRefs={type.described.type.externalRefs.length > 0}
+          // A record may hold some its type no longer declares (VEL-763).
+          showsExternalRefs={type.described.type.externalRefs.length > 0 || records.some((record) => (record.externalRefs ?? []).length > 0)}
         />
       )}
       {nextCursor === null ? null : (

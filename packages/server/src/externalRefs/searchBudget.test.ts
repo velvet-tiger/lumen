@@ -1,11 +1,11 @@
 import { describe, expect, it } from 'vitest'
 
-import { createSearchBudget, KELPIE_SEARCHES_PER_CALLER_PER_MINUTE, KELPIE_SEARCHES_PER_MINUTE } from './searchBudget.ts'
+import { createSearchBudget, SEARCHES_PER_CALLER_PER_MINUTE, SEARCHES_PER_MINUTE } from './searchBudget.ts'
 
-describe('the Kelpie search budget (VEL-558)', () => {
+describe('the search budget of a provider (VEL-558)', () => {
   it('allows 120 searches a minute per workspace, and 40 per caller, in production', () => {
-    expect(KELPIE_SEARCHES_PER_MINUTE).toBe(120)
-    expect(KELPIE_SEARCHES_PER_CALLER_PER_MINUTE).toBe(40)
+    expect(SEARCHES_PER_MINUTE).toBe(120)
+    expect(SEARCHES_PER_CALLER_PER_MINUTE).toBe(40)
   })
 
   it('counts each workspace on its own, and refuses past the budget until the window rolls over', () => {
