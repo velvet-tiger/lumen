@@ -23,7 +23,7 @@ export type ScreenProps = {
   readonly basePath: string
 }
 
-/** The record a panel is shown on, as it was last read. */
+/** The record a panel is shown on, as it was last read. The same object until its revision changes, so an effect may depend on it. */
 export type PanelRecord = {
   readonly id: string
   readonly type: string

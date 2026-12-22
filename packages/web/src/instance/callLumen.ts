@@ -1,8 +1,7 @@
 import { ApiRequestError, readApi } from '../api/request.ts'
-import type { ApiRequest, ApiResult } from '../api/request.ts'
 import { useApiRead } from '../api/useApiRead.ts'
-import type { ReadState } from '../api/useApiRead.ts'
 import { isPathAsWritten } from './addresses.ts'
+import type { LumenResult, ReadState } from './readTypes.ts'
 
 /**
  * The API, for an instance's own screens and panels (ADR-0034): the same
@@ -12,7 +11,7 @@ import { isPathAsWritten } from './addresses.ts'
 const API_ROOT = '/v1/'
 
 export type LumenRequest = {
-  readonly method: ApiRequest['method']
+  readonly method: 'GET' | 'POST' | 'PUT' | 'PATCH' | 'DELETE'
   /** A path on this server that starts with `/v1/`, with any query string. See `extensionPath`. */
   readonly path: string
   readonly body?: object
@@ -25,7 +24,7 @@ export type LumenRequest = {
  * its code. A server error, no connection, or an answer `read` throws on
  * rejects.
  */
-export async function callLumen<Value>({ method, path, body, signal }: LumenRequest, read: (answer: unknown) => Value): Promise<ApiResult<Value>> {
+export async function callLumen<Value>({ method, path, body, signal }: LumenRequest, read: (answer: unknown) => Value): Promise<LumenResult<Value>> {
   if (!path.startsWith(API_ROOT) || !isPathAsWritten(path)) {
     throw new ApiRequestError(`callLumen calls paths that start with ${API_ROOT} on this server, with each value encoded and not "." or "..". It cannot call "${path}".`)
   }

@@ -1,5 +1,5 @@
-import type { ReadState } from '../api/useApiRead.ts'
 import { ReadStatus as CoreReadStatus } from '../components/ReadStatus.tsx'
+import type { ReadState } from './readTypes.ts'
 import { refusalMessage } from './refusals.ts'
 import type { RefusalMessages } from './refusals.ts'
 

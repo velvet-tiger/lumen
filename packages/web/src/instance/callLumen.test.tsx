@@ -7,6 +7,7 @@ import { messageOf } from '../api/request.ts'
 import { refusal, stubApi } from '../testing/fakeApi.ts'
 import { callLumen, extensionPath, useLumenRead } from './callLumen.ts'
 import { Link } from './Link.tsx'
+import { ReadStatus } from './ReadStatus.tsx'
 import { refusalMessage } from './refusals.ts'
 import { screenPath } from './screenPath.ts'
 import { useNavigate } from './useNavigate.ts'
@@ -165,6 +166,25 @@ describe('useLumenRead', () => {
     const { result } = renderHook(() => useLumenRead('/healthz', readTitle))
 
     await waitFor(() => expect(result.current.state).toMatchObject({ kind: 'failed', message: expect.stringContaining('/healthz') }))
+  })
+})
+
+describe('ReadStatus', () => {
+  it('shows an extension’s own message for its code, and Lumen’s without one', () => {
+    const state = { kind: 'refused', status: 409, error: 'title_taken' } as const
+    const { rerender } = render(<ReadStatus state={state} what="the rotas" messages={{ title_taken: 'Choose another title.' }} />)
+    expect(screen.getByText('Could not load the rotas: Choose another title.')).toBeInTheDocument()
+
+    rerender(<ReadStatus state={state} what="the rotas" />)
+    expect(screen.getByText(/^Could not load the rotas: .*title_taken/u)).toBeInTheDocument()
+  })
+
+  it('shows why a read failed, and nothing once it has loaded', () => {
+    const { container, rerender } = render(<ReadStatus state={{ kind: 'failed', message: 'No connection' }} what="the rotas" />)
+    expect(screen.getByText('Could not load the rotas: No connection')).toBeInTheDocument()
+
+    rerender(<ReadStatus state={{ kind: 'loaded', value: [] }} what="the rotas" />)
+    expect(container).toBeEmptyDOMElement()
   })
 })
 

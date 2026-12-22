@@ -1,6 +1,6 @@
 ---
 title: "ADR-0034: An instance's own screens and record panels, passed in as components"
-status: proposed
+status: accepted
 date: 2026-12-22
 type: ADR
 supersedes: ~
@@ -16,7 +16,7 @@ related:
 
 ## Status
 
-**PROPOSED.** The code is built and tested (VEL-764). The owner still has to confirm the interface. It becomes public API when the packages are published, and is hard to change after that.
+Accepted. The owner confirmed the interface on 2026-12-23 (plan §12, decision 197). The code is built and tested (VEL-764, VEL-768). It becomes public API when the packages are published, and is hard to change after that.
 
 ## Context
 
@@ -49,6 +49,7 @@ A component whose key the server never names is not an error. One UI build can t
 ### A panel gets a narrow copy of the record
 
 - It gets `workspace`, `record` and `reloadRecord`. `record` has `id`, `type`, `title`, `status`, `archived`, `revision` and `fields`. Core's own record type stays private.
+- `record` is the same object until the revision changes. A reload that finds nothing new gives no new object, so an effect may depend on it and call `reloadRecord` (VEL-768).
 - It shows on the record page only. The form has no save step for it. A form section left with nothing to draw shows no heading.
 
 ### Nothing carries over
@@ -70,6 +71,8 @@ An error boundary and a Suspense boundary go round each one. A panel that throws
 | `ScreenHeading` | The shell moves focus to it. It also takes over the focus of the loading page's heading |
 | `Panel` | A card whose heading is at the level its place in the layout gives it |
 | `Link`, `useNavigate` | An app that installed `react-router` could get a second copy, which core's router does not know. Both take an address in this app that starts with `/`, and throw on a relative or outside one |
+
+The package also exports the types `ScreenProps`, `PanelProps`, `PanelRecord`, `ComponentWorkspace`, `LumenRequest`, `LumenResult`, `ReadState`, `RefusalMessages`, `LinkProps`, `Navigate` and `MountLumenOptions`. All are declared for an instance, and none is core's own exported again. So a change inside core cannot change them unseen (VEL-768).
 
 `callLumen` takes `read`, a function from `unknown` to the value. So no Zod type is in the interface, and an app may use another version or another library. `Link` and `useNavigate` have types of their own for the same reason.
 
@@ -101,6 +104,7 @@ Each can be added without changing a screen or panel written now.
 
 ### Risks
 
+- **An address with a segment that starts with a dot does not load directly.** The server answers such a path with a JSON 404, so that it never serves a hidden file (`packages/server/src/webBundle.ts`). A link to it inside the app works. The README says not to use one.
 - **A screen is trusted code.** It runs in the page with the person's session, and can do whatever they can. `callLumen` prevents a mistake, not an attack: a component can call `fetch` itself. Only code review catches that.
 - **A tab left open across a release** can meet a panel key it has no component for. That panel then shows the failure message, and the rest of the page works.
 

@@ -76,8 +76,8 @@ Use these names in code, the API, MCP tools and docs. If a concept is missing, a
 | **Operation** | One thing an extension does. Core builds its REST route, and its MCP tool if it asks for one |
 | **Rail** | The app's menu: its sections and groups, in order |
 | **Section** | One entry in the rail. It shows a type's records, search, settings, the activity feed or a screen |
-| **Screen** | A page of the instance's own, shown by a section (ADR-0034, proposed) |
-| **Panel** | A part of the instance's own on a record's page, placed by the type's layout (ADR-0034, proposed) |
+| **Screen** | A page of the instance's own, shown by a section (ADR-0034) |
+| **Panel** | A part of the instance's own on a record's page, placed by the type's layout (ADR-0034) |
 
 ## Kelpie
 

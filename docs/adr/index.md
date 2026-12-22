@@ -47,7 +47,7 @@ A decision about one app goes in that app's docs. ADR-0001 and ADR-0007 are Lite
 | [0031](0031-person-is-an-ordinary-workspace-scoped-type.md) | Person is an ordinary workspace-scoped type | Accepted | 2026-12-15 |
 | [0032](0032-lumen-as-npm-packages.md) | Lumen as npm packages, with the instance passed in | Accepted | 2026-12-22 |
 | [0033](0033-instance-extensions-as-operations.md) | An instance's REST routes and MCP tools, declared as operations | Accepted | 2026-12-22 |
-| [0034](0034-instance-screens-and-record-panels.md) | An instance's own screens and record panels, passed in as components | Proposed | 2026-12-22 |
+| [0034](0034-instance-screens-and-record-panels.md) | An instance's own screens and record panels, passed in as components | Accepted | 2026-12-22 |
 
 ## Expected next
 

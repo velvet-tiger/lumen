@@ -327,7 +327,7 @@ A panel gets `workspace`, as a screen does, and:
 
 | Prop | Holds |
 |---|---|
-| `record` | Its `id`, `type`, `title`, `status`, `archived`, `revision` and `fields` |
+| `record` | Its `id`, `type`, `title`, `status`, `archived`, `revision` and `fields`. The same object until the revision changes, so an effect may depend on it |
 | `reloadRecord` | Call it after a change that may have altered the record |
 
 ## What screens and panels may use
@@ -337,15 +337,17 @@ A panel gets `workspace`, as a screen does, and:
 | `callLumen(request, read)` | Sends one request with the person's session. `request` is `{ method, path, body, signal }`. `path` starts with `/v1/` |
 | `extensionPath(namespace, workspaceSlug, path)` | The path of your extension's route in a workspace |
 | `useLumenRead(path, read)` | Reads a path, and again when the path changes. Gives `state` and `reload` |
-| `ReadStatus` | What to show while a read loads, fails or is refused |
+| `ReadStatus` | What to show while a read loads, fails or is refused. Takes `state`, `what` to name the thing read, such as `the rotas`, and your own `messages` by refusal code, which you may leave out |
 | `refusalMessage(code, own)` | Words for a refusal code: yours from `own`, or Lumen's |
-| `ScreenHeading`, `Panel` | The title of a screen, and the card of a panel |
-| `Link`, `useNavigate` | Moving to another page of the app. Each takes an address that starts with `/`, such as `${basePath}/new`, and throws on any other. For another site, use `<a>`. Do not install `react-router` |
+| `ScreenHeading` | The title of a screen, as its children |
+| `Panel` | The card of a panel. Takes `title`, a string, and its children |
+| `Link`, `useNavigate` | Moving to another page of the app. Each takes an address that starts with `/`, such as `${basePath}/new`, and throws on any other. `navigate(address, { replace: true })` leaves no step to go back to, and moves no focus. For another site, use `<a>`. Do not install `react-router` |
 
 - `read` gets the answer as `unknown`, and returns your value or throws. A Zod schema's `parse` is one.
 - A refusal is an answer: `{ kind: 'refused', status, error, body }`. A server error, no connection, or an answer `read` refuses throws. Catch those from `callLumen`. `useLumenRead` puts them in `state`.
 - Encode each value you put in a path with `encodeURIComponent`. A path the browser would rewrite is refused, such as one with a space or with an id of `..`.
-- A component may come from React's `lazy`. Lumen shows a loading state.
+- A component may come from React's `lazy`. Lumen shows a loading state. If the import fails, only loading the page again tries it again.
+- Do not put a value that starts with a dot at the start of a segment of an address, such as an id of `.draft`. A link to it works, and loading the page there gives a 404.
 - A screen or panel that throws shows a message with its key, and the rest of the page works. The error is in the browser's console. An error in an event handler is yours to catch.
 - Every other part of Lumen's UI is private, its buttons and form fields included.
 - A screen is your own code, running as the person who is signed in. It can do whatever they can. Do not put text from a record into `dangerouslySetInnerHTML`, or an address from one into a link you have not checked.
