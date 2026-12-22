@@ -69,6 +69,31 @@ export function fieldItemId(key: string): string {
   return `field:${key}`
 }
 
+const PANEL_ITEM_PREFIX = 'panel:'
+
+/** The longest key a panel may have. */
+export const PANEL_KEY_MAX_CHARACTERS = 100
+
+/** Kebab case, as a section's slug and a screen's key are. */
+const PANEL_KEY = /^[a-z0-9]+(?:-[a-z0-9]+)*$/u
+
+/** The key of an instance's own panel that an item places, or null for an item of core's (ADR-0034). The key may be badly formed. */
+function panelKeyOf(item: string): string | null {
+  return item.startsWith(PANEL_ITEM_PREFIX) ? item.slice(PANEL_ITEM_PREFIX.length) : null
+}
+
+/** Every item a layout places, in order. */
+function placedItems(layout: RecordLayout): readonly string[] {
+  return layout.sections.flatMap((section) => section.columns.flat())
+}
+
+/** The keys of the instance's own panels that the layouts place, each once, sorted. Pure. */
+export function placedPanelKeys(layouts: readonly RecordLayout[]): readonly string[] {
+  const keys = layouts.flatMap(placedItems).flatMap((item) => panelKeyOf(item) ?? [])
+
+  return [...new Set(keys)].sort()
+}
+
 /**
  * Every item a type's layout must place, in the default order: the record
  * page's order before layouts. Pure.
@@ -128,8 +153,9 @@ function sectionProblem(section: RecordLayoutSection, index: number): string | n
 
 /**
  * What is wrong with a declared layout for a type of this shape, or null when
- * nothing is. Every item the type has is placed exactly once, and nothing
- * else is. Pure.
+ * nothing is. Every item the type has is placed exactly once. A layout may
+ * also place panels of the instance's own, as `panel:<key>`, each at most
+ * once, and nothing else. Placing one is its whole declaration. Pure.
  */
 export function layoutProblem(layout: RecordLayout, shape: RecordLayoutShape): string | null {
   if (layout.sections.length === 0) {
@@ -149,11 +175,17 @@ export function layoutProblem(layout: RecordLayout, shape: RecordLayoutShape): s
   }
 
   const required = layoutItems(shape)
-  const placed = layout.sections.flatMap((section) => section.columns.flat())
+  const placed = placedItems(layout)
   const seen = new Set<string>()
 
   for (const item of placed) {
-    if (!required.includes(item)) {
+    const panelKey = panelKeyOf(item)
+
+    if (panelKey !== null && (!PANEL_KEY.test(panelKey) || panelKey.length > PANEL_KEY_MAX_CHARACTERS)) {
+      return `names "${item}", and a panel's key must be 1 to ${PANEL_KEY_MAX_CHARACTERS} lower-case letters, digits and single hyphens`
+    }
+
+    if (panelKey === null && !required.includes(item)) {
       return `names "${item}", which the type does not have`
     }
 

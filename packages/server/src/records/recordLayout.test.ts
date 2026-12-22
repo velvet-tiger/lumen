@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest'
 
 import { defaultItems } from '../../../web/src/testing/recordTypes.ts'
-import { defaultRecordLayout, fieldItemId, LAYOUT_HEADING_MAX_CHARACTERS, LAYOUT_WIDTH_SHARE_MAX, layoutItems, layoutProblem } from './recordLayout.ts'
+import { defaultRecordLayout, fieldItemId, LAYOUT_HEADING_MAX_CHARACTERS, LAYOUT_WIDTH_SHARE_MAX, layoutItems, layoutProblem, PANEL_KEY_MAX_CHARACTERS, placedPanelKeys } from './recordLayout.ts'
 import type { FormActionsPlacement, RecordLayout, RecordLayoutShape } from './recordLayout.ts'
 
 const plain: RecordLayoutShape = { hasClassification: false, hasExternalRefs: false, isPerson: false, fieldKeys: ['colour', 'due'] }
@@ -118,5 +118,34 @@ describe('checking a declared layout (VEL-649)', () => {
     expect(layoutProblem({ sections: [{ columns: [[...items, 'field:missing']] }] }, plain)).toBe('names "field:missing", which the type does not have')
     expect(layoutProblem({ sections: [{ columns: [items, ['status']] }] }, plain)).toBe('places "status" twice')
     expect(layoutProblem({ sections: [{ columns: [items.filter((item) => item !== 'history' && item !== 'body')] }] }, plain)).toBe('leaves out "body", "history"')
+  })
+})
+
+describe('panels of the instance’s own (ADR-0034)', () => {
+  const withPanels = (...panels: readonly string[]): RecordLayout => ({ sections: [{ columns: [layoutItems(plain)] }, { heading: 'More', columns: [panels] }] })
+
+  it('may be placed anywhere, and never have to be', () => {
+    expect(layoutProblem(withPanels('panel:bookings', 'panel:room-2'), plain)).toBeNull()
+    expect(layoutProblem(withPanels(`panel:${'k'.repeat(PANEL_KEY_MAX_CHARACTERS)}`), plain)).toBeNull()
+    expect(layoutItems(everything).some((item) => item.startsWith('panel:'))).toBe(false)
+  })
+
+  it('refuses one placed twice', () => {
+    expect(layoutProblem(withPanels('panel:bookings', 'panel:bookings'), plain)).toBe('places "panel:bookings" twice')
+  })
+
+  it.each(['panel:', 'panel:Bookings', 'panel:my_bookings', 'panel:-bookings', 'panel:a--b', 'panel: bookings', `panel:${'k'.repeat(PANEL_KEY_MAX_CHARACTERS + 1)}`])('refuses the badly formed %s', (item) => {
+    expect(layoutProblem(withPanels(item), plain)).toContain(`names "${item}", and a panel's key must be`)
+  })
+
+  it('does not stand in for an item the type must place', () => {
+    const items = layoutItems(plain).filter((item) => item !== 'history')
+
+    expect(layoutProblem({ sections: [{ columns: [[...items, 'panel:history']] }] }, plain)).toBe('leaves out "history"')
+  })
+
+  it('are listed once each, sorted, across every layout', () => {
+    expect(placedPanelKeys([withPanels('panel:zebra', 'panel:bookings'), defaultRecordLayout(plain), withPanels('panel:bookings', 'panel:alpha')])).toEqual(['alpha', 'bookings', 'zebra'])
+    expect(placedPanelKeys([])).toEqual([])
   })
 })

@@ -20,6 +20,7 @@ import {
   APP_ONLY_CLASS,
   APP_THEME_CLASS,
   check,
+  componentSubstitutions,
   environmentFile,
   extensionSubstitutions,
   providerSubstitutions,
@@ -29,6 +30,7 @@ import {
   readmeInstalls,
   readmeNodeArguments,
   splitReadme,
+  splitWebReadme,
   substitute,
   tableSubstitutions,
   VEHICLE_SUBSTITUTIONS,
@@ -512,6 +514,34 @@ async function checkSignInScreen({ folder, env, origin }: App): Promise<void> {
   check(shown.includes('Sign in to Acme Notes\nSign in with Google\n'), `The built page does not show the sign-in screen with the app’s name. It shows:\n${shown}`)
 }
 
+/**
+ * Runs the app's built page as an owner would see it, on the web README's
+ * screen and on a person's page, which has its panel. The rotas come from the
+ * app's own routes.
+ */
+async function checkComponents({ folder, env, origin, database }: App, key: string): Promise<void> {
+  const [workspace] = await database.db.execute<{ id: string }>("select id from workspace where slug = 'head-office'")
+  const [person] = await database.db.execute<{ id: string }>("select id from record where type = 'person' and title = 'Robin'")
+  check(workspace !== undefined && person !== undefined, 'The app has no workspace or no person to show.')
+  const session = JSON.stringify({
+    account: { name: 'Person', email: 'person@example.com' },
+    canViewAuditLog: false,
+    platformAdmin: false,
+    workspaces: [{ id: workspace.id, slug: 'head-office', name: 'Head office', role: 'owner' }],
+  })
+  const script = join(folder, 'dist/web', pathIn(await get(`${origin}/`), /src="([^"]+\.js)"/u, 'script'))
+
+  for (const [what, path, heading, text] of [
+    ['screen', '/w/head-office/rota', 'Rotas in Head office', 'Reception'],
+    ['panel', `/w/head-office/people/${person.id}`, 'Robin', 'No rota names Robin.'],
+  ] as const) {
+    const shown = mustRun(process.execPath, [join(REPOSITORY, 'verify-packages-page.ts'), script, `${origin}${path}`, session, text], { cwd: REPOSITORY, env: { ...env, VERIFY_API_KEY: key } })
+    check(shown.startsWith(`${heading}\n`) && shown.includes(text), `The built page does not show the README’s ${what}. It shows:\n${shown}`)
+  }
+
+  report('the built page shows the app’s own screen, and its panel on a person, with rows from the app’s own routes')
+}
+
 /** Follows the READMEs as they are, to an app with no table and so no migrations folder. */
 async function checkReadmeApp(app: App): Promise<void> {
   const options = { cwd: app.folder, env: app.env }
@@ -795,6 +825,7 @@ async function checkRunningApp(app: App): Promise<void> {
   const key = await makeApiKey(app)
   await checkExtension(app, key)
   await checkProvider(app, key)
+  await checkComponents(app, key)
 
   const devPort = await freePort()
   const devOrigin = `http://127.0.0.1:${devPort}`
@@ -886,7 +917,8 @@ async function verify(scratch: string, settings: Environment, database: ScratchD
   const environment = appSettings(settings, database, port, await startDesk())
   checkSettingsDocumented(server.readme, environment)
   const { setUp, table, extension, provider } = splitReadme(server.readme)
-  const files = substitute({ ...readmeFiles(setUp), ...readmeFiles(web.readme) }, [portSubstitution(port)])
+  const webSteps = splitWebReadme(web.readme)
+  const files = substitute({ ...readmeFiles(setUp), ...readmeFiles(webSteps.setUp) }, [portSubstitution(port)])
   await checkAlias(scratch, server, fork, readmeFiles(setUp))
   const versionOf = versionReader([...packed, fork])
   const withManifest = (app: AppFiles, installs: Installs): AppFiles => ({ ...app, 'package.json': withInstalls(app['package.json'] ?? '', installs, versionOf) })
@@ -894,23 +926,25 @@ async function verify(scratch: string, settings: Environment, database: ScratchD
   const app: App = { folder: join(scratch, 'app'), server, fork, env: toolEnvironment(), database, origin: `http://127.0.0.1:${port}`, readme: server.readme }
   // Nothing listens on port 1, so whatever reads `.env` last fails.
   writeApp(app.folder, { '.env': environmentFile({ DATABASE_URL: 'postgres://localhost:1/wrong' }), '.env.local': environmentFile(environment) })
-  const installs = readmeInstalls(`${setUp}\n${web.readme}`)
+  const installs = readmeInstalls(`${setUp}\n${webSteps.setUp}`)
   writeApp(app.folder, withManifest(files, installs))
   await checkReadmeApp(app)
 
   const added = readmeInstalls(`${table}\n${extension}\n${provider}`)
   writeApp(app.folder, {
-    ...withManifest(substitute(files, [...tableSubstitutions(table), ...extensionSubstitutions(extension), ...providerSubstitutions(provider), ...VEHICLE_SUBSTITUTIONS]), {
+    ...withManifest(substitute(files, [...tableSubstitutions(table), ...extensionSubstitutions(extension), ...providerSubstitutions(provider), ...VEHICLE_SUBSTITUTIONS, ...componentSubstitutions(webSteps)]), {
       dependencies: [...installs.dependencies, ...added.dependencies],
       devDependencies: [...installs.devDependencies, ...added.devDependencies],
     }),
     ...readmeFiles(table),
     ...readmeFiles(extension),
     ...readmeFiles(provider),
+    ...readmeFiles(webSteps.screen),
+    ...readmeFiles(webSteps.panel),
     ...EXTRA_FILES,
   })
   install(app)
-  report('the app typechecks with a table, a route, a tool, a provider, a type and a screen of its own')
+  report('the app typechecks with a table, a route, a tool, a provider, a type, a screen and a panel of its own')
   await checkCommands(app)
   await checkRunningApp(app)
 }

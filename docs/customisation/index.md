@@ -20,7 +20,7 @@ These entry files are thin. Each one passes the instance to a core function.
 |---|---|---|
 | `apps/literad/src/server/server.ts` | `startLumenServer({ instance, webDirectory })` | `npm start`, `make dev` |
 | `apps/literad/src/server/worker.ts` | `startLumenWorker({ instance })` | `make worker` |
-| `apps/literad/src/web/main.tsx` | `mountLumen({ brand })`, and imports core's `styles.css` | The browser |
+| `apps/literad/src/web/main.tsx` | `mountLumen({ brand })`, with `screens` and `panels` when it has any, and imports core's `styles.css` | The browser |
 
 The commands have no entry file. `lumen` finds the instance through the `lumen` key in the app's `package.json`:
 
@@ -39,7 +39,7 @@ Core has five public entries, which are the `exports` in each package's `package
 | `@velvet-tiger/lumen-server` | The entry functions, the core record types, and what [an instance's own record type](server.md#write-a-record-type), [its routes and tools](server.md#add-routes-and-tools-of-the-instances-own) and [its providers](server.md#point-at-items-in-another-system) need |
 | `@velvet-tiger/lumen-server/schema` | The core tables [an instance's table](server.md#add-a-table-of-the-instances-own) may reference |
 | `@velvet-tiger/lumen-server/testing` | [An instance's tests](server.md#test-the-instance) |
-| `@velvet-tiger/lumen-web` | `mountLumen`, `parseBrand` and the `Brand` type |
+| `@velvet-tiger/lumen-web` | `mountLumen`, `parseBrand`, the `Brand` type, and what [an instance's own screens and panels](web.md) use |
 | `@velvet-tiger/lumen-web/styles.css` | Tailwind, the design tokens and the fonts. [How to use it](brand.md#use-tailwind-classes) |
 
 ## Guides
@@ -50,6 +50,7 @@ Core has five public entries, which are the `exports` in each package's `package
 | The seeded workspaces, the starter tags, the contracting entities, the record types, the rail and the instance's own tables | [`server.md`](server.md) | Built (VEL-584, VEL-585, VEL-586, VEL-589) |
 | The instance's own REST routes and MCP tools | [`server.md`](server.md#add-routes-and-tools-of-the-instances-own) | Built (VEL-762) |
 | The outside systems records point at, Kelpie included | [`server.md`](server.md#point-at-items-in-another-system) | Built (VEL-763) |
+| The instance's own screens and record panels | [`web.md`](web.md) | Built (VEL-764) |
 
 ## Not yet in `apps/literad/src/`
 

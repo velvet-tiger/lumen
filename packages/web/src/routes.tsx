@@ -16,7 +16,7 @@ import { InvitationsPage } from './invitations/InvitationsPage.tsx'
 import { INVITATIONS_PAGE_PATH } from './invitations/invitationsPaths.ts'
 import { NotFoundPage } from './pages/NotFoundPage.tsx'
 import { StatusPage } from './pages/StatusPage.tsx'
-import { FirstWorkspaceRedirect, WorkspaceRecordScreen, WorkspaceRedirect, WorkspaceSectionScreen } from './pages/WorkspaceScreens.tsx'
+import { FirstWorkspaceRedirect, WorkspaceRecordScreen, WorkspaceRedirect, WorkspaceSectionRoot, WorkspaceSectionScreen } from './pages/WorkspaceScreens.tsx'
 import { NEW_RECORD_SEGMENT } from './records/recordSections.ts'
 import { SessionRoot } from './session/SessionRoot.tsx'
 import { SectionsRoot } from './shell/SectionsRoot.tsx'
@@ -49,11 +49,19 @@ export function createRoutes(): RouteObject[] {
             { path: API_KEYS_PAGE_PATH.slice(1), element: <ApiKeysPage /> },
             { path: CONNECTED_APPS_PAGE_PATH.slice(1), element: <ConnectedAppsPage /> },
             { path: 'w/:workspaceSlug', element: <WorkspaceRedirect /> },
-            { path: 'w/:workspaceSlug/:sectionSlug', element: <WorkspaceSectionScreen /> },
-            { path: `w/:workspaceSlug/:sectionSlug/${NEW_RECORD_SEGMENT}`, element: <WorkspaceRecordScreen mode="create" /> },
-            { path: 'w/:workspaceSlug/:sectionSlug/:recordId', element: <WorkspaceRecordScreen mode="view" /> },
-            { path: 'w/:workspaceSlug/:sectionSlug/:recordId/edit', element: <WorkspaceRecordScreen mode="edit" /> },
-            { path: `w/:workspaceSlug/:sectionSlug/:recordId/${COVERAGE_SEGMENT}`, element: <WorkspaceRecordScreen mode="coverage" /> },
+            {
+              // A section that shows a screen of the instance's own takes every address under it. Any other section has these.
+              path: 'w/:workspaceSlug/:sectionSlug',
+              element: <WorkspaceSectionRoot />,
+              children: [
+                { index: true, element: <WorkspaceSectionScreen /> },
+                { path: NEW_RECORD_SEGMENT, element: <WorkspaceRecordScreen mode="create" /> },
+                { path: ':recordId', element: <WorkspaceRecordScreen mode="view" /> },
+                { path: ':recordId/edit', element: <WorkspaceRecordScreen mode="edit" /> },
+                { path: `:recordId/${COVERAGE_SEGMENT}`, element: <WorkspaceRecordScreen mode="coverage" /> },
+                { path: '*', element: <NotFoundPage /> },
+              ],
+            },
           ],
         },
       ],

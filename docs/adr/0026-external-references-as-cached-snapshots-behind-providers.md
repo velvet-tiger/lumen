@@ -20,7 +20,7 @@ related:
 
 Accepted, 2026-12-06. The owner approved the brief for VEL-557 on 2026-12-06. Plan §12 records its decisions as 134 to 138. The owner approved the search for VEL-558 on 2026-12-06; plan §12 records it as decisions 139 to 145. The owner approved the stage for VEL-560 on 2026-12-06; plan §12 records it as decisions 153 to 157.
 
-Providers from an instance were added on 2026-12-22 for VEL-763. That section is partly proposed, and says which parts.
+Providers from an instance were added on 2026-12-22 for VEL-763. The owner confirmed that section the same day; plan §12 records it as decision 196.
 
 Amended for contacts by [ADR-0027](0027-contacts-read-live-from-kelpie-and-never-stored.md) (VEL-559). The rule that lists and record pages never call a provider holds for snapshots. Contacts are read on request, held for one minute in memory and never stored.
 
@@ -71,7 +71,7 @@ Added for VEL-560. It amends point 3: the snapshot also keeps a status. It amend
 
 ### Providers from an instance
 
-Added on 2026-12-22 for VEL-763. It amends point 2: Kelpie is no longer the only provider. The owner decided the first three points, in ADR-0032 and in plan §12 decision 187. The rest is **PROPOSED**: it is built and tested, and the owner still has to confirm it. The names in it become public API when the packages are published.
+Added on 2026-12-22 for VEL-763. It amends point 2: Kelpie is no longer the only provider. The owner decided the first three points, in ADR-0032 and in plan §12 decision 187. The owner confirmed the rest on 2026-12-22 (decision 196). It is built and tested. The names in it become public API when the packages are published.
 
 1. **An instance passes its own providers beside Kelpie's.** The record type registry checks each type's references against the combined list.
 2. **Kelpie stays in core, and an instance turns it on.** Lumen runs without it.

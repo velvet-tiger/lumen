@@ -31,9 +31,14 @@ const EXTENSION_HEADING = '## Add a route and a tool'
 /** The heading that ends the steps for an app that points at no other system. */
 const PROVIDER_HEADING = '## Point at items in another system'
 
+/** The headings that end the web README's steps for every app, and for one with a screen of its own. The last ends those for a panel. */
+const SCREEN_HEADING = '## Add a screen'
+const PANEL_HEADING = '## Add a panel'
+const COMPONENT_USES_HEADING = '## What screens and panels may use'
+
 function splitAt(text: string, heading: string): readonly [string, string] {
   const [before, after, ...others] = text.split(`${heading}\n`)
-  check(before !== undefined && after !== undefined && others.length === 0, `The server README has no single "${heading}" section.`)
+  check(before !== undefined && after !== undefined && others.length === 0, `A README has no single "${heading}" section.`)
 
   return [before, after]
 }
@@ -45,6 +50,15 @@ export function splitReadme(readme: string): { readonly setUp: string; readonly 
   const [extension, provider] = splitAt(afterTable, PROVIDER_HEADING)
 
   return { setUp, table, extension, provider }
+}
+
+/** The web README's steps for every app, and for one that adds a screen, then a panel. */
+export function splitWebReadme(readme: string): { readonly setUp: string; readonly screen: string; readonly panel: string } {
+  const [setUp, afterSetUp] = splitAt(readme, SCREEN_HEADING)
+  const [screen, afterScreen] = splitAt(afterSetUp, PANEL_HEADING)
+  const [panel] = splitAt(afterScreen, COMPONENT_USES_HEADING)
+
+  return { setUp, screen, panel }
 }
 
 /**
@@ -170,6 +184,29 @@ export function providerSubstitutions(section: string): readonly Substitution[] 
   ]
 }
 
+const SCREEN_SECTION = "{ slug: 'rota', label: 'Rota', icon: 'list-checks', shows: { kind: 'screen', screen: 'rota' } },"
+const SCREENS_LINE = 'screens: { rota: RotaScreen },'
+const PANELS_LINE = 'panels: { rota: RotaPanel },'
+const LAID_OUT_PERSON = '{ ...PERSON_TYPE, layout: PERSON_LAYOUT }'
+
+/** The changes the web README's screen and panel sections ask for, after all of the server README's. Fails when a section no longer gives them. */
+export function componentSubstitutions({ screen, panel }: { readonly screen: string; readonly panel: string }): readonly Substitution[] {
+  for (const [section, line] of [[screen, SCREEN_SECTION], [screen, SCREENS_LINE], [panel, PANELS_LINE], [panel, LAID_OUT_PERSON]] as const) {
+    check(section.includes(line), `The web README does not hold: ${line}`)
+  }
+
+  const instance = 'src/server/instance.ts'
+  const main = 'src/web/main.tsx'
+
+  return [
+    { file: instance, why: 'the section of the screen', find: "      { slug: 'settings',", replace: `      ${SCREEN_SECTION}\n      { slug: 'settings',` },
+    { file: instance, why: 'the import of the layout', find: "import { rotaExtension } from './rotaExtension.ts'\n", replace: "import { PERSON_LAYOUT } from './personLayout.ts'\nimport { rotaExtension } from './rotaExtension.ts'\n" },
+    { file: instance, why: 'the layout', find: 'PERSON_TYPE, {', replace: `${LAID_OUT_PERSON}, {` },
+    { file: main, why: 'the imports of the screen and the panel', find: "import './styles.css'\n", replace: "import { RotaPanel } from '../screens/RotaPanel.tsx'\nimport { RotaScreen } from '../screens/RotaScreen.tsx'\nimport './styles.css'\n" },
+    { file: main, why: 'the screen and the panel', find: 'mountLumen({\n', replace: `mountLumen({\n  ${SCREENS_LINE}\n  ${PANELS_LINE}\n` },
+  ]
+}
+
 /** A record type of the app's own, which the READMEs leave to the customisation guide. */
 export const VEHICLE_SUBSTITUTIONS: readonly Substitution[] = [
   {
@@ -225,8 +262,8 @@ const BRAND_TYPES = `import type { Brand } from '@velvet-tiger/lumen-web'
 export const nameIsText: Brand['name'] = 1
 `
 
-const SCREEN = `export function RotaScreen() {
-  return <p className="${APP_ONLY_CLASS} ${APP_THEME_CLASS}">Rota</p>
+const APP_CLASSES = `export function AppClasses() {
+  return <p className="${APP_ONLY_CLASS} ${APP_THEME_CLASS}">Classes</p>
 }
 `
 
@@ -235,7 +272,7 @@ export const EXTRA_FILES: AppFiles = {
   'src/server/vehicleType.ts': VEHICLE,
   'src/server/checkMigrations.ts': MIGRATIONS_CHECK,
   'src/web/brandTypes.ts': BRAND_TYPES,
-  'src/screens/RotaScreen.tsx': SCREEN,
+  'src/screens/AppClasses.tsx': APP_CLASSES,
 }
 
 /** The README's package.json with what its `npm install` lines would add, at the given versions. */

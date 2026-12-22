@@ -35,7 +35,11 @@ export const SECTION_ICON_NAMES = [
 
 export type SectionIconName = (typeof SECTION_ICON_NAMES)[number]
 
-/** A section: a list of one record type, the search page, the settings page, or the activity feed. */
+/**
+ * A section: a list of one record type, the search page, the settings page, the
+ * activity feed, or a screen of the instance's own, by the key the app gives
+ * `mountLumen` its component under (ADR-0034).
+ */
 export type InstanceSection = {
   readonly slug: string
   readonly label: string
@@ -45,6 +49,7 @@ export type InstanceSection = {
     | { readonly kind: 'search' }
     | { readonly kind: 'settings' }
     | { readonly kind: 'activity' }
+    | { readonly kind: 'screen'; readonly screen: string }
 }
 
 /** A section that lists one record type. A group holds only these. */
@@ -94,6 +99,9 @@ const RESERVED_SLUG = 'new'
 
 const slug = slugSchema(SLUG_MAX_CHARACTERS)
 
+/** A screen's key has the form of a slug, because an app may use one word for both. */
+const screenKey = slugSchema(SLUG_MAX_CHARACTERS)
+
 const sectionSlug = slug.refine((value) => value !== RESERVED_SLUG, `must not be "${RESERVED_SLUG}", which is reserved`)
 
 const iconName = z.enum(SECTION_ICON_NAMES, {
@@ -114,8 +122,9 @@ const shows = z.discriminatedUnion(
     z.object({ kind: z.literal('search') }).strict(),
     z.object({ kind: z.literal('settings') }).strict(),
     z.object({ kind: z.literal('activity') }).strict(),
+    z.object({ kind: z.literal('screen'), screen: screenKey }).strict(),
   ],
-  { error: (issue) => (issue.input === undefined ? 'is not set' : 'must be one of the kinds records, search, settings or activity') },
+  { error: (issue) => (issue.input === undefined ? 'is not set' : 'must be one of the kinds records, search, settings, activity or screen') },
 )
 
 const sectionFields = {
@@ -216,6 +225,13 @@ function sectionsSchemaFor(recordTypeNames: readonly string[]) {
 
     if (repeatedType !== undefined) {
       context.addIssue({ code: 'custom', path: ['sections'], message: `lists the record type "${repeatedType}" in two sections`, input: listedTypes })
+    }
+
+    const screens = sections.flatMap((section) => (section.shows.kind === 'screen' ? [section.shows.screen] : []))
+    const repeatedScreen = firstRepeated(screens)
+
+    if (repeatedScreen !== undefined) {
+      context.addIssue({ code: 'custom', path: ['sections'], message: `shows the screen "${repeatedScreen}" in two sections`, input: screens })
     }
 
     // Members and invitations are managed in the settings section, so there must be exactly one.

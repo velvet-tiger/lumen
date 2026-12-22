@@ -44,11 +44,11 @@ The check applies these rules to `instanceSections`:
 - A section's slug is a workspace slug of at most 100 characters. It is not `new`, which is reserved. No slug appears twice, whether it names a section or a group.
 - A section's label is a visible name of at most 40 characters.
 - A section's icon is one of `book-open`, `boxes`, `folder-kanban`, `server`, `users`, `activity`, `search`, `settings`, `scale`, `list-checks`, `shield-check`, `file-check` or `file-text`.
-- A section's `shows` is `records` with a `recordType`, `search`, `settings` or `activity`. An `activity` section shows the workspace's activity feed: its record changes, newest first. It is optional, and has no other rule.
+- A section's `shows` is `records` with a `recordType`, `search`, `settings`, `activity`, or `screen` with the key of [a screen of the instance's own](web.md). An `activity` section shows the workspace's activity feed: its record changes, newest first. It is optional, and has no other rule.
 - A `records` section names a record type the instance registers. No type appears in two sections.
-- Exactly one section shows `settings`, where members and invitations are managed. At most one shows `search`.
+- Exactly one section shows `settings`, where members and invitations are managed. At most one shows `search`. No screen appears in two sections.
 - A group has a slug of at most 100 characters and a label that is a visible name of at most 40 characters. It has no icon.
-- A group holds one or more `records` sections. It holds no `search`, `settings` or `activity` section, and no other group.
+- A group holds one or more `records` sections. It holds no `search`, `settings`, `activity` or `screen` section, and no other group.
 - `landingSection` is the slug of one of the sections, not of a group.
 
 A bad value stops the server, the worker and every command before they open the database. The message names each part of the instance that is wrong and its bad fields. For the record types it names the first problem of each bad type.
@@ -96,7 +96,7 @@ A type may declare where each item of its record page and its create and edit fo
 
 1. Open `apps/literad/src/server/layouts.ts`. Add a `RecordLayout` for the type, or change one.
 2. Give it one or more sections. Each section has an optional `heading`, one to three `columns` of item ids, and optional `widths`, one share from 1 to 4 per column.
-3. Place every item the type has exactly once: `status`, `owner`, `tags`, `reviewBy`, `updated`, `body`, `links`, `attachments`, `history`, `classification` when the type has one, `externalRefs` when it declares an external reference, `ownedRecords` for the Person type, and `field:<key>` for each top-level field.
+3. Place every item the type has exactly once: `status`, `owner`, `tags`, `reviewBy`, `updated`, `body`, `links`, `attachments`, `history`, `classification` when the type has one, `externalRefs` when it declares an external reference, `ownedRecords` for the Person type, and `field:<key>` for each top-level field. You may also place [a panel of the instance's own](web.md#add-a-panel) once, as `panel:<key>`.
 4. Optionally set `formActions: 'column'` to put the form's "About this change" and its Save and Cancel buttons at the foot of the last column, beside the body. Left out, they sit under the whole layout.
 5. Attach the layout to its type in `apps/literad/src/server/recordTypes.ts`, as `layout`.
 
@@ -281,7 +281,7 @@ An extension is your own code in the server's process. Core cannot stop these, s
 
 ### What an extension cannot do yet
 
-There are no operations across workspaces, background jobs, webhooks, file downloads or streamed answers. An extension has no screen of its own either (VEL-764).
+There are no operations across workspaces, background jobs, webhooks, file downloads or streamed answers. A screen or a panel over an extension is [a part of the web app](web.md).
 
 ## Point at items in another system
 

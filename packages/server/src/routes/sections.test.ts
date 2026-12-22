@@ -4,6 +4,7 @@ import { SECTION_ICON_NAMES as SERVER_ICON_NAMES, parseInstanceSections } from '
 import { SECTION_ICON_NAMES as WEB_ICON_NAMES, parseServedSections } from '../../../web/src/api/sectionsApi.ts'
 import type { ServedRailEntry, ServedSection } from '../../../web/src/api/sectionsApi.ts'
 import { NEW_RECORD_SEGMENT } from '../../../web/src/records/recordSections.ts'
+import { FIXTURE_PANEL_KEY, FIXTURE_SCREEN_KEY } from '../../../web/src/testing/fixtureKeys.ts'
 import { PERSON_RECORD_TYPE } from '../records/recordTypes.ts'
 import { createTestApp, testApiKeyService, testAuthConfig } from '../testing/auth.ts'
 import { connectTestDatabase } from '../testing/database.ts'
@@ -83,6 +84,16 @@ describe('GET /v1/sections', () => {
     expect(response.status).toBe(200)
     expect(response.headers.get('cache-control')).toBe('no-store')
     expect(parseServedSections(await response.json()).landingSection).toBe(fixtureInstance.sections.landingSection)
+  })
+
+  it('names the screens and panels of the instance, by the keys the web’s fixture gives components for (ADR-0034)', async () => {
+    const app = createTestApp(database.db, silentLogger)
+    const person = await signInPerson(database.db, app, 'sections-panels-member')
+
+    const served = parseServedSections(await (await app.request('/v1/sections', { headers: { cookie: person.cookie, origin: testAuthConfig.url } })).json())
+
+    expect(allSections(served.sections).flatMap((section) => (section.shows.kind === 'screen' ? [section.shows.screen] : []))).toEqual([FIXTURE_SCREEN_KEY])
+    expect(served.panels).toEqual([FIXTURE_PANEL_KEY])
   })
 
   it('answers 401 without a credential', async () => {

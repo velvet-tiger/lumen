@@ -1,5 +1,5 @@
 import type { ReactNode } from 'react'
-import { Navigate, useParams, useSearchParams } from 'react-router'
+import { Navigate, Outlet, useParams, useSearchParams } from 'react-router'
 
 import { ActivityPage } from '../activity/ActivityPage.tsx'
 import { ADMIN_PAGE_PATH } from '../admin/adminPaths.ts'
@@ -9,6 +9,7 @@ import { HandbookLanding } from '../handbook/HandbookLanding.tsx'
 import { HandbookPage } from '../handbook/HandbookPage.tsx'
 import { HANDBOOK_ARRANGE_VIEW, HANDBOOK_LIST_VIEW } from '../handbook/handbookPaths.ts'
 import { HandbookShell } from '../handbook/HandbookShell.tsx'
+import { InstanceScreen } from '../instance/InstanceScreen.tsx'
 import { ReceivedInvitations } from '../invitations/ReceivedInvitations.tsx'
 
 import type { Workspace } from '../session/session.ts'
@@ -83,6 +84,31 @@ export function WorkspaceRedirect() {
   }
 
   return <Navigate replace to={sectionPath(workspace.slug, rail.landing.slug)} />
+}
+
+/**
+ * `/w/:workspaceSlug/:sectionSlug` and everything under it. A section that
+ * shows a screen of the instance's own (ADR-0034) gives the screen all of
+ * those addresses. One element for all of them, so the screen keeps its state
+ * as its address changes. Any other section goes on to its own routes.
+ */
+export function WorkspaceSectionRoot() {
+  const { workspaceSlug, sectionSlug } = useParams()
+  const workspace = useVisibleWorkspace(workspaceSlug)
+  const section = findSection(useRail(), sectionSlug)
+
+  if (workspace === undefined || section === undefined || section.shows.kind !== 'screen') {
+    return <Outlet />
+  }
+
+  const { screen } = section.shows
+
+  return (
+    <AppShell workspace={workspace} section={section}>
+      {/* Keyed by workspace and screen, so nothing carries over between them. */}
+      <InstanceScreen key={`${workspace.slug}:${screen}`} workspace={workspace} section={section} screen={screen} />
+    </AppShell>
+  )
 }
 
 /** `/w/:workspaceSlug/:sectionSlug`: one section of one workspace, in the shell. */

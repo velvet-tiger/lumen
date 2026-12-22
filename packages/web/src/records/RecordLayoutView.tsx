@@ -102,9 +102,11 @@ function LayoutSection({ heading, children }: { readonly heading: string | undef
 /**
  * Draws a record layout (VEL-649): each section, with its heading when it has
  * one, as a grid of its columns. Below the `md` breakpoint the columns stack
- * into one, in column order, so the reading order follows the layout.
+ * into one, in column order, so the reading order follows the layout. A
+ * section with nothing to draw is left out, its heading too.
  */
 export function RecordLayoutView({ layout, renderItem, groupOf = () => null, renderGroup, columnEnd }: LayoutViewProps) {
+  const hasColumnEnd = columnEnd !== undefined && columnEnd !== null
   // Counted in drawing order, top to bottom and left to right.
   const runsSoFar = new Map<string, number>()
   const nthOf = (group: string): number => {
@@ -119,18 +121,26 @@ export function RecordLayoutView({ layout, renderItem, groupOf = () => null, ren
       {layout.sections.map((section, sectionIndex) => {
         const context: LayoutItemContext = { underHeading: section.heading !== undefined }
         const grid = gridOf(section.columns.length, section.widths)
+        const columns = section.columns.map((ids) => runsOf(ids, (id) => renderItem(id, context), groupOf))
+        const isLast = sectionIndex === layout.sections.length - 1
+        // A form draws nothing for a panel, so a section of panels alone has nothing for its heading to name.
+        const isEmpty = columns.every((runs) => runs.length === 0)
+
+        if (isEmpty && !(isLast && hasColumnEnd)) {
+          return null
+        }
 
         return (
-          <LayoutSection key={sectionIndex} heading={section.heading}>
+          <LayoutSection key={sectionIndex} heading={isEmpty ? undefined : section.heading}>
             <div className={grid.className} style={grid.style}>
-              {section.columns.map((ids, columnIndex) => (
+              {columns.map((runs, columnIndex) => (
                 <div key={columnIndex} className="flex min-w-0 flex-col gap-4">
-                  {runsOf(ids, (id) => renderItem(id, context), groupOf).map((run) => (
+                  {runs.map((run) => (
                     <Fragment key={run.ids[0]}>
                       {run.group === null || renderGroup === undefined ? run.drawn : renderGroup(run.group, run.drawn, section.columns.length, nthOf(run.group))}
                     </Fragment>
                   ))}
-                  {sectionIndex === layout.sections.length - 1 && columnIndex === section.columns.length - 1 ? columnEnd : null}
+                  {isLast && columnIndex === columns.length - 1 ? columnEnd : null}
                 </div>
               ))}
             </div>

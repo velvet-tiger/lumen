@@ -194,6 +194,7 @@ export interface RecordTypeDefinition {
    * the type has exactly once: the envelope items, the body, the record
    * page's panels and each top-level field as `field:<key>`. Left out: the
    * default layout, one column in the order the screens have always used.
+   * It may also place panels of the instance's own, as `panel:<key>` (ADR-0034).
    */
   readonly layout?: RecordLayout
 }

@@ -3,6 +3,8 @@ import { Outlet } from 'react-router'
 
 import { messageOf } from '../api/request.ts'
 import { SectionsRefusedError } from '../api/sectionsApi.ts'
+import { MissingComponentsError, requireComponents, useInstanceComponents } from '../instance/instanceComponents.ts'
+import { reportFailure } from '../instance/reportFailure.ts'
 import { SectionsFailedPage, SessionLoadingPage } from '../pages/SessionStatePages.tsx'
 import { useSignedInSession } from '../session/sessionContext.ts'
 import { RailContext, railFrom } from './sections.ts'
@@ -28,9 +30,13 @@ function sessionEnded(error: unknown): boolean {
  * reads the session again, so `SessionRoot` shows sign-in. Only if the session
  * is still live, or cannot be read, does it show the failure page.
  * It never reloads the rail by itself, so a 401 cannot start a loop.
+ *
+ * It also checks that the app has a component for every screen and panel the
+ * server names (ADR-0034), and shows the failure page when it does not.
  */
 export function SectionsRoot() {
   const source = useSectionsSource()
+  const components = useInstanceComponents()
   const { refresh, signOut } = useSignedInSession()
   const [state, setState] = useState<RailState>({ kind: 'loading' })
   // Bumped to load the rail again after a failure.
@@ -41,7 +47,12 @@ export function SectionsRoot() {
 
     source
       .getSections(controller.signal)
-      .then((served) => railFrom(served))
+      .then((served) => {
+        const rail = railFrom(served)
+        requireComponents(rail, components)
+
+        return rail
+      })
       .then(
         (rail) => {
           if (!controller.signal.aborted) {
@@ -51,6 +62,11 @@ export function SectionsRoot() {
         (error: unknown) => {
           if (controller.signal.aborted) {
             return
+          }
+
+          if (error instanceof MissingComponentsError) {
+            // For whoever built the app. The page shows the same words.
+            reportFailure(error.message)
           }
 
           if (!sessionEnded(error)) {
@@ -75,7 +91,7 @@ export function SectionsRoot() {
       )
 
     return () => controller.abort()
-  }, [source, attempt, refresh])
+  }, [source, components, attempt, refresh])
 
   const reload = useCallback(() => {
     setState({ kind: 'loading' })

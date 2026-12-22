@@ -513,7 +513,7 @@ function RecordForm({ workspace, section, type, candidates, tags, base: initialB
         )
     }
 
-    // `updated` and the record page's panels have nothing to change here.
+    // `updated` and the record page's panels, the instance's own included, have nothing to change here.
     const key = fieldKeyOf(id)
     const control = key === null ? undefined : type.controls.find((candidate) => candidate.key === key)
 

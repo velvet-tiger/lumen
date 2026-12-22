@@ -14,6 +14,8 @@ export type SectionShowsView =
   | { readonly kind: 'settings' }
   /** The workspace's activity feed (VEL-551). */
   | { readonly kind: 'activity' }
+  /** A screen of the instance's own, whose component the web holds under this key (ADR-0034). */
+  | { readonly kind: 'screen'; readonly screen: string }
 
 export type SectionView = {
   readonly slug: string

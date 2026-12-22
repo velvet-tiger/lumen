@@ -191,6 +191,7 @@ export function createApp(dependencies: AppDependencies): Hono {
       ...sessionChecks,
       sections: dependencies.sections,
       externalRefProviders: dependencies.recordTypes.providers,
+      recordTypes: dependencies.recordTypes,
       publicOrigin: dependencies.publicOrigin,
     }),
   )
