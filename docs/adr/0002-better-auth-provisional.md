@@ -6,8 +6,8 @@ type: ADR
 supersedes: ~
 superseded-by: ~
 related:
-  - ../plans/plan.md
-  - ../plans/state-tracker.md
+  - ../../apps/literad/docs/plans/plan.md
+  - ../../apps/literad/docs/plans/state-tracker.md
 ---
 
 # ADR-0002: Better Auth as the auth library (provisional)
@@ -95,7 +95,7 @@ None evaluated yet. If the combined test fails, a follow-up ADR records the alte
 
 ## References
 
-- Plan §3, §7.4 and §12 (decision D2): [plan.md](../plans/plan.md)
+- Plan §3, §7.4 and §12 (decision D2): [plan.md](../../apps/literad/docs/plans/plan.md)
 - VEL-513: https://linear.app/velvet-tiger/issue/VEL-513/spike-confirm-better-auth-covers-lumens-auth-needs-d2
 - npm dist-tags for `better-auth`, read 2026-11-28.
 - Better Auth docs, linked in the docs review table above.

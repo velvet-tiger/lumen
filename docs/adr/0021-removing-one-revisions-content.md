@@ -9,7 +9,7 @@ related:
   - 0004-append-only-audit-log-in-the-same-transaction.md
   - 0005-platform-admin-writes-outside-the-plugin-permission-model.md
   - 0013-revisions-as-full-copies.md
-  - ../plans/plan.md
+  - ../../apps/literad/docs/plans/plan.md
 ---
 
 # ADR-0021: Removing one revision's content, in place

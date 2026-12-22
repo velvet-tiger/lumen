@@ -7,9 +7,9 @@ supersedes: ~
 superseded-by: 0032-lumen-as-npm-packages.md
 related:
   - 0006-one-generic-records-table.md
-  - 0007-people-directory-in-company.md
+  - ../../apps/literad/docs/adr/0007-people-directory-in-company.md
   - 0010-type-declared-list-sorts-and-columns.md
-  - ../plans/plan.md
+  - ../../apps/literad/docs/plans/plan.md
 ---
 
 # ADR-0020: Lumen as a starter, with each adopter's choices in an instance folder
@@ -75,7 +75,7 @@ Each step has its own issue, in the Lumen project.
 3. Serve sections from the server and remove `sections.ts` and the section map from the web code. (VEL-586)
 4. Move the name and mark behind the contract. (VEL-587)
 5. Make core tests run against a fixture instance, so they stop asserting Literad facts. (VEL-588)
-6. Add the separate instance migrations folder, and its order relative to core. (VEL-589) Built: `src/instance/server/db/` holds the instance schema and migrations, which run after core's and are recorded in their own table. See [docs/customisation/server.md](../customisation/server.md#add-a-table-of-the-instances-own).
+6. Add the separate instance migrations folder, and its order relative to core. (VEL-589) Built: `src/instance/server/db/` holds the instance schema and migrations, which run after core's and are recorded in their own table. See [docs/customisation/server.md](../customisation/server.md#add-a-table-of-your-own).
 7. Split the docs into starter and instance docs. (VEL-590)
 8. Write the release and upgrade process. (VEL-591)
 

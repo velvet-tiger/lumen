@@ -7,10 +7,10 @@ supersedes: ~
 superseded-by: ~
 related:
   - 0006-one-generic-records-table.md
-  - 0007-people-directory-in-company.md
+  - ../../apps/literad/docs/adr/0007-people-directory-in-company.md
   - 0031-person-is-an-ordinary-workspace-scoped-type.md
-  - ../plans/plan.md
-  - ../plans/state-tracker.md
+  - ../../apps/literad/docs/plans/plan.md
+  - ../../apps/literad/docs/plans/state-tracker.md
 ---
 
 # ADR-0008: A links table with foreign keys, and restricted references across workspaces
@@ -77,5 +77,5 @@ The plan asks for the link to show as "restricted record in workspace X", so a r
 ## References
 
 - Plan §3, §5.4, §12
-- [ADR-0006](0006-one-generic-records-table.md), [ADR-0007](0007-people-directory-in-company.md)
+- [ADR-0006](0006-one-generic-records-table.md), [ADR-0007](../../apps/literad/docs/adr/0007-people-directory-in-company.md)
 - `src/server/db/schema/links.ts`, `src/server/services/links.ts`, `src/server/db/workspaceScope.ts`

@@ -13,14 +13,14 @@ related:
   - 0033-instance-extensions-as-operations.md
   - 0034-instance-screens-and-record-panels.md
   - ../customisation/index.md
-  - ../plans/plan.md
+  - ../../apps/literad/docs/plans/plan.md
 ---
 
 # ADR-0032: Lumen as npm packages, with the instance passed in
 
 ## Status
 
-Accepted. The owner chose the direction and seven of its terms on 2026-12-22 (decisions 181 to 187 in the plan's §12, listed under "Decided" below). The owner accepted the design and the order of work the same day (decision 188). The work is VEL-766, with one sub-issue for each step below. What is built is in the [state tracker](../plans/state-tracker.md).
+Accepted. The owner chose the direction and seven of its terms on 2026-12-22 (decisions 181 to 187 in the plan's §12, listed under "Decided" below). The owner accepted the design and the order of work the same day (decision 188). The work is VEL-766, with one sub-issue for each step below. What is built is in the [state tracker](../../apps/literad/docs/plans/state-tracker.md).
 
 This ADR supersedes ADR-0020's update path. ADR-0020's instance contract carries over as the package's extension surface, as ADR-0020 foresaw under "Core as npm packages".
 
@@ -116,6 +116,8 @@ Every extension keeps Lumen's rules. REST, MCP and the UI share one service laye
 #### Docs
 
 Starter docs move with the packages: architecture, the customisation guides rewritten for the package, and the extension guides. Literad's plan, state tracker and instance choices move to `apps/literad/`. VEL-590 now covers this.
+
+Built on 2026-12-23. Lumen's docs stay in `docs/`, and are written for any app. Literad's are in `apps/literad/docs/`: the plan, the state tracker, its product and compliance choices, ADR-0001 and ADR-0007. Every other ADR stays with Lumen. The numbers did not change (decision 195).
 
 ### Order of work
 

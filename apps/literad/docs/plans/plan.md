@@ -244,7 +244,7 @@ Examples: `ravana-server`, the Literad back office, the Adva connector, Lumen.
 
 No pay, leave, performance, health, home address or emergency contacts. Those belong in Xero (decided). A Person lives in any workspace and follows that workspace's scope, like any record. A record's owner, and every Person field such as a manager or a Vendor's reviewer, must be a current Person in the same workspace. Work email is unique within a workspace (decisions 176 to 179, ADR-0031, VEL-711).
 
-**Compliance**. Designed (VEL-566, decisions 122 to 132), built in L4 (VEL-567). The full design is [`../architecture/compliance-design.md`](../architecture/compliance-design.md). In short:
+**Compliance**. Designed (VEL-566, decisions 122 to 132), built in L4 (VEL-567). The full design is [`../architecture/compliance-design.md`](../../../../docs/architecture/compliance-design.md). In short:
 
 - Four core types. **Framework**: a law, standard or set of rules. **Obligation**: one thing a framework requires, linked to it with "Part of". **Control**: what we do, linked to obligations with "Addresses". **Evidence**: proof, linked to controls with "Supports", with a collection date and its own expiry date.
 - Each Framework, Obligation and Control lists the contracting entities it applies to.
@@ -380,7 +380,7 @@ Kelpie built its own OAuth for MCP (`kelpie/docs/plans/features/mcp-oauth.md`). 
 - The UI has a picker that searches Kelpie when you link a record.
 - MCP returns external references with their ids (VEL-564). An agent connected to both servers follows them with Kelpie's own tools. Lumen does not proxy Kelpie's MCP in v1.
 
-We use **Kelpie Cloud** (decided), which runs on Fly.io in Sydney (`kelpie/docs/operations/fly.md`). Kelpie's REST API, API keys, webhooks and MCP are documented as built in `kelpie/docs/context/product.md` and `kelpie/kelpie-crm/docs/api-reference.md`. The VEL-555 spike confirmed them against Kelpie Cloud at `https://au.kelpiecrm.com`: see [`../architecture/kelpie-api.md`](../architecture/kelpie-api.md). Three findings change the design above. The connection's key needs the scopes `read:objects`, `members:read`, `pipeline_stages:read` (added for VEL-560, decision 156) and `webhooks:write`; the default key lacks the last three. Kelpie members cannot be looked up by email, so Lumen lists them and matches emails itself. A webhook body carries only the record's type and id, so each event costs one call to refresh the snapshot. Which Kelpie workspace each Lumen workspace connects to is Q11.
+We use **Kelpie Cloud** (decided), which runs on Fly.io in Sydney (`kelpie/docs/operations/fly.md`). Kelpie's REST API, API keys, webhooks and MCP are documented as built in `kelpie/docs/context/product.md` and `kelpie/kelpie-crm/docs/api-reference.md`. The VEL-555 spike confirmed them against Kelpie Cloud at `https://au.kelpiecrm.com`: see [`../architecture/kelpie-api.md`](../../../../docs/architecture/kelpie-api.md). Three findings change the design above. The connection's key needs the scopes `read:objects`, `members:read`, `pipeline_stages:read` (added for VEL-560, decision 156) and `webhooks:write`; the default key lacks the last three. Kelpie members cannot be looked up by email, so Lumen lists them and matches emails itself. A webhook body carries only the record's type and id, so each event costs one call to refresh the snapshot. Which Kelpie workspace each Lumen workspace connects to is Q11.
 
 ## 9. Built for agents
 

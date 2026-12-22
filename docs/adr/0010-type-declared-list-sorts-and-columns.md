@@ -7,8 +7,8 @@ supersedes: ~
 superseded-by: ~
 related:
   - 0006-one-generic-records-table.md
-  - ../plans/plan.md
-  - ../plans/state-tracker.md
+  - ../../apps/literad/docs/plans/plan.md
+  - ../../apps/literad/docs/plans/state-tracker.md
 ---
 
 # ADR-0010: Record types declare their list sorts and columns

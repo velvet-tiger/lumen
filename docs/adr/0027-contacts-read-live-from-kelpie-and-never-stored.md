@@ -6,11 +6,11 @@ type: ADR
 supersedes: ~
 superseded-by: ~
 related:
-  - 0007-people-directory-in-company.md
+  - ../../apps/literad/docs/adr/0007-people-directory-in-company.md
   - 0024-kelpie-connections-hold-a-sealed-workspace-key.md
   - 0026-external-references-as-cached-snapshots-behind-providers.md
   - ../architecture/kelpie-api.md
-  - ../plans/plan.md
+  - ../../apps/literad/docs/plans/plan.md
 ---
 
 # ADR-0027: Contacts read live from Kelpie and never stored
@@ -86,6 +86,6 @@ Rejected. Each open would call Kelpie twice. A busy list would spend Kelpie's qu
 ## References
 
 - [ADR-0026](0026-external-references-as-cached-snapshots-behind-providers.md): the reference model and the rule this ADR amends for contacts.
-- [ADR-0007](0007-people-directory-in-company.md): Persons are internal people, not Kelpie contacts.
+- [ADR-0007](../../apps/literad/docs/adr/0007-people-directory-in-company.md): Persons are internal people, not Kelpie contacts.
 - [Kelpie API notes](../architecture/kelpie-api.md), section 6: the people and positions lists.
 - Plan §12, decisions 146 to 152.

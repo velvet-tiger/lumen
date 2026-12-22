@@ -8,8 +8,8 @@ superseded-by: ~
 related:
   - 0003-workspaces-on-better-auth-organization-plugin.md
   - 0004-append-only-audit-log-in-the-same-transaction.md
-  - ../plans/plan.md
-  - ../plans/state-tracker.md
+  - ../../apps/literad/docs/plans/plan.md
+  - ../../apps/literad/docs/plans/state-tracker.md
 ---
 
 # ADR-0005: Platform admin administration, with direct writes outside the plugin's permission model
@@ -102,7 +102,7 @@ Rejected. The plugin's permission checks read the caller's member row in that wo
 
 ## References
 
-- Plan §3 and §7: [plan.md](../plans/plan.md)
+- Plan §3 and §7: [plan.md](../../apps/literad/docs/plans/plan.md)
 - ADR-0003: [Workspaces on Better Auth's organization plugin](0003-workspaces-on-better-auth-organization-plugin.md)
 - ADR-0004: [An append-only audit log](0004-append-only-audit-log-in-the-same-transaction.md)
 - VEL-522: https://linear.app/velvet-tiger/issue/VEL-522

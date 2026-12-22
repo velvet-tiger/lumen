@@ -3,14 +3,14 @@ title: "ADR-0031: Person is an ordinary workspace-scoped type"
 status: accepted
 date: 2026-12-15
 type: ADR
-supersedes: 0007-people-directory-in-company.md
+supersedes: ../../apps/literad/docs/adr/0007-people-directory-in-company.md
 superseded-by: ~
 related:
-  - 0007-people-directory-in-company.md
+  - ../../apps/literad/docs/adr/0007-people-directory-in-company.md
   - 0008-links-table-and-restricted-references.md
   - 0020-lumen-as-a-starter-with-an-instance-folder.md
-  - ../plans/plan.md
-  - ../plans/state-tracker.md
+  - ../../apps/literad/docs/plans/plan.md
+  - ../../apps/literad/docs/plans/state-tracker.md
 ---
 
 # ADR-0031: Person is an ordinary workspace-scoped type
@@ -52,11 +52,11 @@ The owner found this wrong. A workspace is the data boundary (plan §3). A rule 
 - Editors and viewers no longer see a Person's Kelpie match, and the account line speaks only of members of the Person's workspace.
 - One human may be a Person in several workspaces, with the same email in each. Nothing links those records. A change to one does not reach the others.
 - A record can only be owned by someone with a Person record in its own workspace. Shared owners need a Person in each workspace.
-- Existing data is not moved. In this instance, every Person is in Company, so a record in Nextrad or Literad owned by a Company Person keeps that owner, but any change to its owner must name a Person in its own workspace. Editing other fields does not check the owner again.
+- Existing data is not moved. In Literad's app, every Person is in Company, so a record in Nextrad or Literad owned by a Company Person keeps that owner, but any change to its owner must name a Person in its own workspace. Editing other fields does not check the owner again.
 
 ### Risks
 
-- Records in Nextrad and Literad owned by Company Persons show the owner as restricted to members who are not in Company. Moving those owners is a data task for the owner, not part of VEL-711.
+- In Literad's app, records in Nextrad and Literad owned by Company Persons show the owner as restricted to members who are not in Company. Moving those owners is a data task for the owner, not part of VEL-711.
 - An API client that called `GET /v1/owner-candidates` gets 404 until it moves to the workspace path. Lumen's own web client has moved.
 
 ## Alternatives considered

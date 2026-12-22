@@ -11,7 +11,7 @@ related:
   - 0011-statuses-only-editors-see.md
   - 0012-handbook-tree-in-its-own-table.md
   - 0021-removing-one-revisions-content.md
-  - ../plans/plan.md
+  - ../../apps/literad/docs/plans/plan.md
 ---
 
 # ADR-0013: Revisions as full copies, in their own table

@@ -2,10 +2,11 @@
 title: Compliance record types: design
 description: The proposed shape of the core compliance record types (Framework, Obligation, Control, Evidence), their links, and the coverage view that shows audit readiness.
 status: accepted
-updated: 2026-12-05
+updated: 2026-12-23
 type: Design
 related:
-  - ../plans/plan.md
+  - ../../apps/literad/docs/compliance.md
+  - ../../apps/literad/docs/plans/plan.md
   - ../adr/0006-one-generic-records-table.md
   - ../adr/0008-links-table-and-restricted-references.md
 ---
@@ -24,9 +25,9 @@ Lumen should answer three questions for an organisation:
 2. What do we do about each item, and who owns that?
 3. Can we prove it, today or on a given date?
 
-**Lumen is a general product** (ADR-0020). The compliance types are core types that any instance can register. Core code names no workspace, law or standard. §3 to §9 describe core. §10 describes this instance, for Literad and Nextrad.
+**Lumen is a general product** (ADR-0020). The compliance types are core types that any instance can register. Core code names no workspace, law or standard. This page describes core. What Literad and Nextrad chose is in [Literad's docs](../../apps/literad/docs/compliance.md).
 
-Examples in §3 to §9 use Australian privacy law and ISO/IEC 27001 because they are this instance's frameworks. They are examples only. A framework is a record a person creates, so core holds no list of them.
+Examples in §3 to §9 use Australian privacy law and ISO/IEC 27001 as examples only. A framework is a record a person creates, so core holds no list of them.
 
 ## 2. Summary
 
@@ -77,7 +78,7 @@ Fields marked * are required. The title is the record's name, so it is not a fie
 | Body | Why it applies to us and its scope, in our own words |
 | Review interval | 12 months |
 
-Core ships no Framework records. Each instance creates or seeds its own (§10 for this one).
+Core ships no Framework records. Each instance creates its own.
 
 ### 4.2 Obligation
 
@@ -141,7 +142,7 @@ Rules:
 - **The expiry is its own required field, not the review date.** The review date can be cleared, and it starts from the day the record was created. Marking a record reviewed (`record_verify`, plan §9.1) moves it forward. None of that may change whether old evidence still counts. The coverage view reads `expires on` only.
 - **"Expired" is worked out from the date.** It is never a status, so no job has to keep a status in step with the calendar.
 - The list opens soonest expiry first (`expires on`, a sortable date field) and shows the collection and expiry dates.
-- **Evidence never holds secrets, credentials or any data the instance's rules keep out of Lumen** (for this instance: patient data and HR data), in the body or in a file. A screenshot or an export is the likely way one slips in. The content guardrails (VEL-548) and the virus scan (VEL-574) apply. Until they exist, the type's description says so, for people and agents.
+- **Evidence never holds secrets, credentials or any data the instance's rules keep out of Lumen** (for example, patient data and HR data), in the body or in a file. A screenshot or an export is the likely way one slips in. The content guardrails (VEL-548) and the virus scan (VEL-574) apply. Until they exist, the type's description says so, for people and agents.
 
 ## 5. Links
 
@@ -170,7 +171,7 @@ Nothing in the links table stops an Obligation from having two "Part of" links. 
 
 Compliance records may sit in any workspace, like every type. Core does not fix one. Links cross workspaces, so a control in one workspace can link to a System in another.
 
-The coverage view starts from one Framework and finds its obligations by their "Part of" links, in every workspace the reader can reach. It follows their controls and evidence the same way. A linked record in a workspace the reader cannot reach shows as a restricted reference (decision 30): the workspace only, with no id, type or status. Such a record never counts towards "Met" (§7.3). So an instance gets the fullest view by keeping its compliance records where its compliance people can all read them. §10 names the workspace for this instance.
+The coverage view starts from one Framework and finds its obligations by their "Part of" links, in every workspace the reader can reach. It follows their controls and evidence the same way. A linked record in a workspace the reader cannot reach shows as a restricted reference (decision 30): the workspace only, with no id, type or status. Such a record never counts towards "Met" (§7.3). So an instance gets the fullest view by keeping its compliance records where its compliance people can all read them.
 
 ## 7. "Ready for an audit": the coverage view
 
@@ -245,7 +246,7 @@ VEL-567 says the build should need no new routes or tools, and to record why if 
 
 ## 8. Other screens
 
-- An instance registers the four types in `apps/literad/src/server/recordTypes.ts` and gives them rail sections in one Compliance group in `apps/literad/src/server/sections.ts`. An instance that wants no compliance records leaves them out, and the coverage read then has nothing to serve.
+- An instance registers the four types in its record types and gives them rail sections in one Compliance group. An instance that wants no compliance records leaves them out, and the coverage read then has nothing to serve.
 - The types get the generic list, detail and edit screens, with no type-specific screen code (VEL-532).
 - The needs-attention view (VEL-539, not built yet) shows:
   - Evidence whose `expires on` is past, or within the longest `warn before` of the `in_place` controls it supports (60 days when it supports none). The view reads that field, as it reads a Vendor's renewal date
@@ -259,7 +260,7 @@ VEL-567 says the build should need no new routes or tools, and to record why if 
 |---|---|
 | A built-in list of frameworks, laws, standards or control themes | Core is general. Frameworks are records each instance creates. Themes are tags |
 | How the list of contracting entities is held | Settled by ADR-0025 (VEL-601), which Vendor and Page already use. This design only reads the list |
-| Credentialing of individual people | Not a company obligation register. For this instance it belongs in the Literad product (decision 9) |
+| Credentialing of individual people | Not an organisation's obligation register. It belongs in the system that manages those people |
 | A risk register | Several frameworks need one, ISO 27001 clause 6.1 among them. It is a type of its own and gets its own ticket |
 | Incidents, audits and audit findings | Not needed to start. Later types if a programme begins |
 | A Statement of Applicability document | The coverage view and its CSV hold the same facts. A formatted export can follow |
@@ -268,23 +269,13 @@ VEL-567 says the build should need no new routes or tools, and to record why if 
 | Approval of policy changes | Decision D5 and VEL-569 |
 | Legal advice on what applies | The organisation decides applicability. Lumen records the answer and the reason |
 
-## 10. This instance: Literad and Nextrad
+## 10. One instance's choices
 
-These are choices for this instance only. They live in `apps/literad/src/` and in seeded content, never in core.
-
-- **Contracting entities.** Literad and Nextrad, created by `make seed` as starter entries in the managed list (ADR-0025). Each is its own APP entity (decision 11).
-- **Workspace.** All compliance records sit in Company.
-- **Frameworks to seed (VEL-568).** The Privacy Act 1988 and the APPs, with the Notifiable Data Breaches scheme as a group inside it. Vendor due diligence (kind `internal`). ISO/IEC 27001:2022. "Contracts" (kind `contract`) for clauses that bind us.
-- **Control themes.** Company tags for ISO 27001's four themes, if wanted.
-- **Sources.** ISO 27001 by number, short title and our own wording. The APPs by link to the OAIC's guidance.
-- **Out of scope.** Clinical credentialing (AHPRA and similar) belongs in Literad (decision 9). No patient data or HR data in evidence.
-- **No programme yet.** No compliance programme is under way (plan §5.6, decision 9). These records let one start without rework.
+This section held Literad's and Nextrad's choices. They are now in [Literad's docs](../../apps/literad/docs/compliance.md). The number stays, so older references still work.
 
 ## 11. Decisions
 
-The owner agreed this design on 2026-12-05. The plan's §12 records each item as decisions 122 to 132.
-
-Core:
+The owner agreed this design on 2026-12-05. The plan's §12 records each item as decisions 122 to 132. Decision 11 is Literad's alone, and is in [Literad's docs](../../apps/literad/docs/compliance.md).
 
 | # | Decision |
 |---|---|
@@ -299,12 +290,6 @@ Core:
 | 9 | A risk register is out of scope for now, with its own ticket (§9) |
 | 10 | The coverage view is one new read, with a REST route and an MCP tool (§7.5) |
 
-This instance:
-
-| # | Decision |
-|---|---|
-| 11 | Compliance records sit in Company. The Notifiable Data Breaches scheme is a group inside the Privacy Act framework, not a Framework of its own (§10) |
-
 ## 12. Assumptions and gaps
 
 - ISO 27001 control numbers and its four themes are from memory. Check them against the standard before anyone relies on them.
@@ -317,8 +302,8 @@ This instance:
 
 ## 13. What follows
 
-1. VEL-567 builds the two engine additions (the status and fields hook, and the per-record review interval), the four compliance types, their links and the coverage view. It tests them against the fixture instance as well as this one.
-2. VEL-568 seeds this instance's Frameworks and Obligations, and links them to the controls Lumen already has.
+1. VEL-567 builds the two engine additions (the status and fields hook, and the per-record review interval), the four compliance types, their links and the coverage view. It tests them against the fixture instance as well as Literad's.
+2. VEL-568 seeds Literad's Frameworks and Obligations, and links them to the controls Lumen already has.
 
 ### Where it landed
 

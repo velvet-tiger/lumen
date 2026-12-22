@@ -10,7 +10,7 @@ related:
   - 0006-one-generic-records-table.md
   - 0011-statuses-only-editors-see.md
   - 0013-revisions-as-full-copies.md
-  - ../plans/plan.md
+  - ../../apps/literad/docs/plans/plan.md
 ---
 
 # ADR-0023: Attachments stored on an S3 interface and served through Lumen

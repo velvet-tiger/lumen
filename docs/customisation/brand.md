@@ -1,31 +1,28 @@
 ---
 title: Customise the name, mark and colours
-description: How to change the product name, the mark and the main colours of a Lumen instance, and how to check the change.
+description: How to change the product name, the mark and the main colours of your app, and how to check the change.
 status: active
-updated: 2026-12-22
+updated: 2026-12-23
 type: Guide
 ---
 
 # Customise the name, mark and colours
 
-This guide changes three things: the product name, the mark beside it, and the main colours. Each change is made in `apps/literad/src/web/` only.
+This guide changes three things: the product name, the mark beside it, and the main colours. They are the fields of the `brand` you pass to `mountLumen` in `src/web/main.tsx`. The [web package's README](../../packages/web/README.md#3-write-the-page) has a complete one. Paths start from your app's folder.
 
-## Where each value lives
+| What | Field of `brand` |
+|---|---|
+| The product name | `name` |
+| The main colour | `colours.accent` |
+| The main colour on hover | `colours.accentHover` |
+| Text placed on the main colour | `colours.accentFg` |
+| The mark beside the name | `Mark`, a React component that draws an SVG |
 
-| What | File | Field |
-|---|---|---|
-| The product name | `apps/literad/src/web/brand.ts` | `name` |
-| The main colour | `apps/literad/src/web/brand.ts` | `colours.accent` |
-| The main colour on hover | `apps/literad/src/web/brand.ts` | `colours.accentHover` |
-| Text placed on the main colour | `apps/literad/src/web/brand.ts` | `colours.accentFg` |
-| The mark beside the name | `apps/literad/src/web/BrandMark.tsx` | the component's SVG |
-
-`apps/literad/src/web/main.tsx` passes the brand to core's `mountLumen`, which checks it before it shows anything. A bad brand leaves the page empty, and the browser console names every bad field.
+`mountLumen` checks the brand before it shows anything. A bad brand leaves the page empty, and the browser console names every bad field.
 
 ## Change the name
 
-1. Open `apps/literad/src/web/brand.ts`.
-2. Set `name` to the product name. The check trims spaces from both ends. The name must not be empty.
+Set `name` to the product name. The check trims spaces from both ends. The name must not be empty.
 
 The name then appears in:
 
@@ -37,65 +34,54 @@ The name then appears in:
 ## Change the colours
 
 1. Choose three colours as six-digit hex values, such as `#0f766e`.
-2. Set them in `colours` in `apps/literad/src/web/brand.ts`:
+2. Set them in `colours`:
    - `accent` is the main colour. It colours the mark and the main data element.
    - `accentHover` is the main colour on hover. Use a darker shade.
    - `accentFg` is the text placed on `accent`. Its contrast on `accent` must reach 4.5:1 for words to stay readable.
 
 The check does not test contrast. Test the contrast of `accentFg` on `accent` with a contrast tool before you ship.
 
-The default colours in the `@theme` block of `packages/web/src/styles.css` are Literad's values. The app sets your colours over them when it loads. The defaults only show before that, so they do not need to match your colours.
+Lumen's stylesheet has default colours. The app sets yours over them when it loads, so the defaults only show before that.
 
 ## Change the mark
 
-1. Open `apps/literad/src/web/BrandMark.tsx`.
-2. Replace the SVG. Keep these three things, so the mark keeps its size and follows the main colour:
-   - the `size-5` class on the `svg`;
-   - the `text-accent` class on the `svg`;
-   - `aria-hidden="true"` on the `svg`.
+Replace the SVG in `Mark`. Keep these three things, so the mark keeps its size and follows the main colour:
+
+- the `size-5` class on the `svg`;
+- the `text-accent` class on the `svg`;
+- `aria-hidden="true"` on the `svg`.
 
 The mark is decorative. The name beside it carries the meaning, so do not put words in the mark.
 
 ## What the name does not change yet
 
-- The message titles and messages Lumen shows, such as "Lumen could not load your session" and the refusal messages in `packages/web/src/api/refusalMessages.ts`, still say Lumen.
+- The messages Lumen shows, such as "Lumen could not load your session" and the refusal messages, still say Lumen.
 - The sign-in body text, "Lumen is open to invited people only", still says Lumen.
-- The history label for changes the system made, in `packages/web/src/records/historyLabels.ts`, still says Lumen.
-- The tab title shows "Lumen" for a moment before the app loads. The fallback title is in `apps/literad/src/web/index.html`. Change it there.
-- This guide does not cover the server. Search `packages/server/src` for the old name before you ship.
+- The history label for changes the system made still says Lumen.
+- Some of the server's own messages and the guide it gives agents may still say Lumen.
+
+The tab shows the `<title>` in your `src/web/index.html` for a moment, before the app loads. Set it to your name.
 
 ## Use Tailwind classes
 
-Tailwind scans `apps/literad/src/web/`, which is Vite's `root`, and core's screens. Keep a component that uses Tailwind classes in `apps/literad/src/web/`, or its classes are missing from the CSS, with no error.
+Your own components can use Tailwind's classes. Tailwind scans Vite's `root`, which is `src/web/` in the README's app, and Lumen's screens. A class in a file it does not scan is left out of the CSS, with no error.
 
-An app outside this repository can keep screens in other folders. It writes its own stylesheet, imports it from its entry file, and names each folder:
+To keep components in another folder, name it in your stylesheet with `@source`, and import that stylesheet from `src/web/main.tsx`:
 
 ```css
 @import "@velvet-tiger/lumen-web/styles.css";
 @source "../screens";
 ```
 
-This does not work in `apps/literad/`. Tailwind resolves that `@import` without the `lumen-source` condition, so it looks for a build of the package. That is why `main.tsx` imports the stylesheet itself.
-
 ## Check the change
 
-Run these from the repository root. Each must exit with 0:
+Check the types and build the UI:
 
 ```bash
-make typecheck
-make lint
-make test
-make build
+npx --no-install tsc --project tsconfig.web.json
+npx --no-install vite build
 ```
 
-`make test` starts Postgres, so Docker must be running.
+Then open the app and look at it. Check the shell header, the tab title, the mark's colour and the sign-in page.
 
-Then run the app and look at it:
-
-```bash
-make dev
-```
-
-Open the address Vite prints. Check the shell header, the tab title, the mark's colour and the sign-in page.
-
-`apps/literad/src/web/brand.test.ts` runs `parseBrand` on your brand, so a bad colour fails `make test` before it can leave the page blank.
+`parseBrand(brand)` from `@velvet-tiger/lumen-web` runs the same check in a test. With it, a bad colour fails your tests before it can leave the page blank. The brand must then be in a file of its own, because importing `main.tsx` starts the app.

@@ -8,8 +8,8 @@ superseded-by: ~
 related:
   - 0004-append-only-audit-log-in-the-same-transaction.md
   - 0005-platform-admin-writes-outside-the-plugin-permission-model.md
-  - ../plans/plan.md
-  - ../plans/state-tracker.md
+  - ../../apps/literad/docs/plans/plan.md
+  - ../../apps/literad/docs/plans/state-tracker.md
 ---
 
 # ADR-0030: The first platform admin, through a pending grant on the invitation
