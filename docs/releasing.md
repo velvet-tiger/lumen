@@ -101,21 +101,27 @@ The example is 0.1.0. Run each step from the repository root, on `main`, with no
 
    `make audit` is needed because `npm audit` alone never reports an advisory against the fork. `make verify-packages` fails if a packed file names an app, a path on this machine or a secret. If the fork changed, `make verify-packages` also proves what it holds, and compares it with npm.
 
-4. Commit as `VEL-n: Release 0.1.0`, and merge to `main`.
+4. Check that the date in the changelog is today's. Commit as `VEL-n: Release 0.1.0`, and merge to `main`.
 
-5. Pack from that commit, into an empty folder. Leave out the fork if it did not change:
+5. On `main`, make the files to publish. The first command must print nothing. The second prints the commit: keep it for step 8.
 
    ```bash
-   release=$(mktemp -d)
-   npm run build
-   npm pack --pack-destination "$release" --workspace packages/better-auth-oauth-provider --workspace packages/server --workspace packages/web
+   git status --porcelain -- packages verify-packages.ts build-package.ts package-lock.json
+   git rev-parse HEAD
+   npm ci
+   KEEP_VERIFY_FOLDER=1 make verify-packages
    ```
 
-6. Look at what goes out. This publishes nothing:
+   It must end with `verify-packages passed`, then `kept` and a folder. The tarballs in that folder are the ones it tested. **Publish those, and never pack again**: a new build has been tested by nothing. Put the folder in your shell:
 
    ```bash
-   tar -tzf "$release"/velvet-tiger-lumen-server-0.1.0.tgz
-   npm publish --dry-run "$release"/velvet-tiger-lumen-server-0.1.0.tgz
+   release=/the/folder/it/printed
+   ```
+
+6. Look at what goes out. This publishes nothing. Leave the fork out here and in step 7 if it did not change:
+
+   ```bash
+   for file in "$release"/velvet-tiger-*.tgz; do npm publish --dry-run "$file"; done
    ```
 
 7. **The owner publishes**, in this order. The server cannot be installed before the fork it names is on npm:
@@ -127,10 +133,10 @@ The example is 0.1.0. Run each step from the repository root, on `main`, with no
    npm publish "$release"/velvet-tiger-lumen-web-0.1.0.tgz
    ```
 
-8. Tag the commit:
+8. Tag the commit from step 5, by its hash. `main` may have moved since:
 
    ```bash
-   git tag v0.1.0
+   git tag v0.1.0 <commit>
    git push origin v0.1.0
    ```
 

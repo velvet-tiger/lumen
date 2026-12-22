@@ -23,4 +23,4 @@ The first release.
 
 ### Known problems
 
-- Do not run a real service on this version. You cannot tell Lumen which proxy header holds a client's IP address, so sign-in rate limits do not work behind a proxy.
+- Do not run a real service on this version. You cannot tell Lumen which proxy header holds a client's IP address. A client can choose its own sign-in rate limit. Behind a proxy that appends to `X-Forwarded-For`, one client can lock everyone out of sign-in.
