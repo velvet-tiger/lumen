@@ -1,12 +1,12 @@
 ---
-title: Customise workspaces, tags, entities, record types, tables, routes and tools
-description: How to change the seeded workspaces, the starter tags, the contracting entities, the record types and their layouts, and the instance's own tables, REST routes and MCP tools.
+title: Customise workspaces, tags, entities, record types, tables, routes, tools and outside systems
+description: How to change the seeded workspaces, the starter tags, the contracting entities, the record types and their layouts, the instance's own tables, REST routes and MCP tools, and the outside systems records point at.
 status: active
 updated: 2026-12-22
 type: Guide
 ---
 
-# Customise workspaces, tags, entities, record types, tables, routes and tools
+# Customise workspaces, tags, entities, record types, tables, routes, tools and outside systems
 
 These choices are in `apps/literad/src/server/`, and each change is made there. `instance.ts` gathers them, and the entry files beside it pass them to core.
 
@@ -21,6 +21,7 @@ These choices are in `apps/literad/src/server/`, and each change is made there. 
 | The record types the server registers, in order | `apps/literad/src/server/recordTypes.ts` | `instanceRecordTypes` |
 | The rail: its sections and groups in order, and the landing section | `apps/literad/src/server/sections.ts` | `instanceSections` (`sections` and `landingSection`) |
 | The instance's own REST routes and MCP tools | `apps/literad/src/server/instance.ts` | `extensions` (a list, or left out) |
+| The outside systems a record may point at | `apps/literad/src/server/instance.ts` | `externalRefProviders` (a list, or left out) |
 | Where the instance's own migrations are | `apps/literad/src/server/instance.ts` | `migrationsFolder` (an absolute path, or left out) |
 
 The files hold plain values. Core checks them all with `checkServerInstance` when the server, the worker or any command starts.
@@ -76,7 +77,7 @@ A type is a `RecordTypeDefinition`. Its `fields` are a Zod object, so import `z`
 |---|---|
 | `RecordTypeDefinition` | The type itself |
 | `RecordLinkDefinition` | A link in `links` |
-| `RecordExternalRefDefinition`, `KELPIE_PROVIDER_NAME` | An outside item in `externalRefs`, and Kelpie's provider name |
+| `RecordExternalRefDefinition`, `KELPIE_PROVIDER_NAME` | An outside item in `externalRefs`, and Kelpie's provider name. The instance must [list the provider](#point-at-items-in-another-system) |
 | `RecordLayout` | The `layout` |
 | `RecordUnderCheck`, `RecordIssue` | What a `checkRecord` rule takes and returns |
 | `visibleText(schema)`, `multilineText(schema)` | A one-line or multiline text field with no hidden characters |
@@ -281,6 +282,89 @@ An extension is your own code in the server's process. Core cannot stop these, s
 ### What an extension cannot do yet
 
 There are no operations across workspaces, background jobs, webhooks, file downloads or streamed answers. An extension has no screen of its own either (VEL-764).
+
+## Point at items in another system
+
+A record can hold an **external reference**: a pointer to an item in another system, with a small snapshot of it. A **provider** is the code that knows one system. The design is in [ADR-0026](../adr/0026-external-references-as-cached-snapshots-behind-providers.md). The [server package's README](../../packages/server/README.md#point-at-items-in-another-system) has a complete small provider.
+
+An instance lists its providers in `externalRefProviders`. Core has one of its own, `KELPIE_PROVIDER`. An instance that lists none points at nothing. Literad's lists Kelpie only.
+
+1. Write the provider with `defineExternalRefProvider`, or import `KELPIE_PROVIDER`. Both come from `@velvet-tiger/lumen-server`.
+2. Add it to `externalRefProviders` in `apps/literad/src/server/instance.ts`.
+3. Name it in the `externalRefs` of each type that may point at it. A type may name only a listed provider and one of its object types.
+4. If the type has a layout, place `externalRefs` in it. When a type stops declaring any reference, take the item out again.
+5. Restart the server. Reload each open browser tab.
+
+### What a provider declares
+
+| Field | Holds |
+|---|---|
+| `name` | 1 to 50 lower-case letters and underscores. It is stored with each reference, so never change it. `kelpie` is core's |
+| `displayName` | What people and agents read, such as `Acme Desk` |
+| `objectTypes` | The kinds of item: a `name`, a `displayName` and, if the provider lists the people at one, `contacts: true` |
+| `searchable` | Whether it has a `search` |
+
+### What a provider does
+
+`create(core)` gives back the methods. It runs once, when the web service starts. The worker and the commands never call it.
+
+| Method | Does |
+|---|---|
+| `parseAddress(input)` | Reads a pasted id or web address. Gives null for anything else. It must read every id that `search` gives, because a picked item is added by its id. It is not async |
+| `fetch(request)` | Reads one item. Answers `found` with a snapshot, `not_found`, or `unavailable` with a `reason` code and a `message` for a person |
+| `search(request)` | Finds at most `limit` items by part of their name. Leave it out when `searchable` is false |
+| `contacts(request)` | Lists the people at an item, read live and never stored. Leave it out when no object type has `contacts` |
+
+`fetch` and `contacts` get `expectedSource`, the `source` the snapshot was stored with. If your settings can point at another account of the same system, give each snapshot a `source`. Answer `unavailable` when it no longer matches. Otherwise an item can be marked gone because Lumen asked the wrong account.
+
+### What core does with an answer
+
+Core does not trust it. Every answer goes through `packages/server/src/externalRefs/guardedProvider.ts`:
+
+- Text loses its control and hidden characters, and is cut to what the table holds.
+- A web address must be `http` or `https`. A snapshot with any other is refused whole.
+- A search result is left out when its id is not one `parseAddress` reads back. Core keeps at most `limit`.
+- At most 100 results of one search are looked at, and the rest are dropped unread.
+- At most 200 contacts are shown, each with at most 20 titles.
+- A refresh whose snapshot has another `source` than the stored one is refused, with the reason `source_changed`. The stored snapshot stays.
+- Each person may make 40 searches of one provider a minute in a workspace, and the workspace 120. Past either, a search is refused with the reason `rate_limited`, and your `search` is not called. Kelpie has the same limits.
+- A throw, an answer in the wrong shape, or no answer in 10 seconds becomes `unavailable`, with core's own message. The record page still opens.
+- The log names the provider, the method, the ids and the kind of error, such as `TypeError`. It leaves out an error's name and message, because your code or a library chose them and they can hold a query or an answer.
+
+So core's log line will not tell you what the other system said. Log that yourself with `core.logger`, and log ids and codes only.
+
+Core stops waiting after 10 seconds, but it cannot stop your request. Give each `fetch` call an `AbortSignal.timeout` of less than that.
+
+### Settings and secrets
+
+Pass your provider its settings yourself, as the README's example does. Read them inside `create`. The worker, the commands and the tests import the instance too, and a setting read on import would stop them. `core` holds a `logger` and `now()`, and no database, settings, cipher or job queue.
+
+So a provider's token is one for the whole app. **A different token for each workspace cannot be stored.** A secret that Lumen must send again needs to be sealed, kept out of every answer and log, and removed when its workspace asks. Kelpie's key has that, in ADR-0024 and ADR-0028. Another needs its own ADR first. Never put a secret in a record.
+
+One token for the app also means that every workspace shares what it can read:
+
+- An editor or an owner in any workspace can search all of it by name, and add any item by its id.
+- When the provider lists contacts, anyone who can read a record can read the contacts of the items it points at. That includes viewers.
+
+Give the token the least access that works.
+
+### Turn Kelpie on or off
+
+Listing `KELPIE_PROVIDER` turns on Kelpie's routes, its webhook, its two background jobs, its panel in Settings and its part of a Person's page. The server and the worker then need `SECRET_ENCRYPTION_KEY`, 32 random bytes in base64. Without Kelpie the key may be left out. If it is set, it is still checked.
+
+To turn Kelpie off:
+
+1. Disconnect each workspace in its Settings, so Kelpie stops sending to Lumen. Once Kelpie is off, Lumen cannot tell Kelpie to stop.
+2. Take `KELPIE_PROVIDER` out of the list, and Kelpie's references out of the record types.
+3. Restart the server and the worker. The worker removes Kelpie's schedule from the job queue.
+
+Kelpie's tables stay, and its audit entries can still be read.
+
+A workspace that was not disconnected in step 1 also leaves its sealed key and webhook secret in the database. No screen shows them while Kelpie is off. The server logs a warning with their count when it starts. To delete them, turn Kelpie on again, disconnect each workspace, and turn it off.
+
+### When a provider is no longer listed
+
+The references it made stay on their records, with their last snapshot. They show on the record page, in lists, to agents and in the history. A person can remove one. Nobody can refresh it or add another. Put the provider back, and they work again.
 
 ## What is not yet configurable
 

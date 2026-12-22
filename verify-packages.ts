@@ -2,6 +2,7 @@ import { execFileSync, spawn, spawnSync } from 'node:child_process'
 import type { ChildProcess } from 'node:child_process'
 import { createHash, randomBytes } from 'node:crypto'
 import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, renameSync, rmSync, writeFileSync } from 'node:fs'
+import { createServer as createHttpServer } from 'node:http'
 import { createRequire } from 'node:module'
 import { createServer } from 'node:net'
 import { homedir, tmpdir } from 'node:os'
@@ -21,6 +22,7 @@ import {
   check,
   environmentFile,
   extensionSubstitutions,
+  providerSubstitutions,
   EXTRA_FILES,
   portSubstitution,
   readmeFiles,
@@ -700,8 +702,7 @@ async function checkOneRota(rotas: string, id: string, call: Call): Promise<void
 }
 
 /** Calls the routes and the tools the README's app adds, as its own API key's holder would. */
-async function checkExtension(app: App): Promise<void> {
-  const key = await makeApiKey(app)
+async function checkExtension(app: App, key: string): Promise<void> {
   const headers = { authorization: `Bearer ${key}`, 'content-type': 'application/json', accept: 'application/json, text/event-stream' }
   const call = async (path: string, body?: unknown, sent: Readonly<Record<string, string>> = headers, method = body === undefined ? 'GET' : 'POST') => {
     const response = await fetch(`${app.origin}${path}`, { method, headers: sent, ...(body === undefined ? {} : { body: JSON.stringify(body) }) })
@@ -728,6 +729,62 @@ async function checkExtension(app: App): Promise<void> {
   report('the app’s own routes and tools read, add and rename rows with an API key, and the audit log has every write')
 }
 
+const DESK_TOKEN = 'verify-packages-desk'
+
+/** The help desk the README's provider reads, with one ticket. Answers with its address. */
+async function startDesk(): Promise<string> {
+  const ticket = { id: '41', title: 'Printer offline', state: 'Open' }
+  const desk = createHttpServer((request, response) => {
+    const { pathname, searchParams } = new URL(request.url ?? '/', 'http://desk')
+    const found = pathname === '/api/tickets/41' ? ticket : pathname === '/api/tickets' && searchParams.get('q') === 'printer' ? [ticket] : null
+    const status = request.headers.authorization !== `Bearer ${DESK_TOKEN}` ? 401 : found === null ? 404 : 200
+    response.writeHead(status, { 'content-type': 'application/json' }).end(JSON.stringify(status === 200 ? found : {}))
+  })
+  await new Promise<void>((resolve) => desk.listen(0, '127.0.0.1', resolve))
+  // It must not keep this script running once the checks are done.
+  desk.unref()
+  const address = desk.address()
+  check(address !== null && typeof address === 'object', 'The stand-in help desk has no port.')
+
+  return `http://127.0.0.1:${address.port}`
+}
+
+/** Points a vendor at a ticket through the README's provider, and sees that the app has no Kelpie. */
+async function checkProvider({ origin }: App, key: string): Promise<void> {
+  const send = async (path: string, body?: unknown, headers: Readonly<Record<string, string>> = {}) => {
+    const response = await fetch(`${origin}${path}`, {
+      method: body === undefined ? 'GET' : 'POST',
+      headers: { authorization: `Bearer ${key}`, 'content-type': 'application/json', accept: 'application/json, text/event-stream', ...headers },
+      ...(body === undefined ? {} : { body: JSON.stringify(body) }),
+    })
+
+    return { status: response.status, text: await response.text() }
+  }
+  const records = '/v1/workspaces/head-office/records'
+  const create = async (body: Readonly<Record<string, unknown>>): Promise<string> => {
+    const { status, text } = await send(records, { status: 'active', body: '', fields: {}, ...body })
+    check(status === 201, `Creating a ${String(body.type)} answered ${status}: ${text}`)
+
+    return JSON.parse(text).record.id
+  }
+  const ownerId = await create({ type: 'person', title: 'Robin', classification: 'personal_information', fields: { email: 'robin@example.com' } })
+  const vendor = `${records}/${await create({ type: 'vendor', title: 'Printers Ltd', ownerId, classification: 'internal', fields: { contractingEntities: ['acme'], renewalDate: '2027-07-01' } })}`
+  const refs = `${vendor}/external-refs`
+
+  const found = await send(`${refs}/search?provider=acme_desk&objectType=ticket&q=printer`)
+  check(found.status === 200 && found.text.includes('Printer offline'), `Searching the desk answered ${found.status}: ${found.text}`)
+  const added = await send(refs, { provider: 'acme_desk', objectType: 'ticket', address: '41' }, { 'if-match': '"1"' })
+  check(added.status === 201 && added.text.includes('Printer offline'), `Adding a ticket answered ${added.status}: ${added.text}`)
+  const missing = await send(refs, { provider: 'acme_desk', objectType: 'ticket', address: '42' }, { 'if-match': '"2"' })
+  check(missing.status !== 201 && missing.text.includes('external_not_found'), `Adding a ticket the desk does not have answered ${missing.status}: ${missing.text}`)
+  check((await send(vendor)).text.includes('Printer offline'), 'The vendor does not show its ticket.')
+
+  const guide = await send('/mcp', { jsonrpc: '2.0', id: 1, method: 'tools/call', params: { name: 'lumen_guide', arguments: {} } })
+  check(guide.text.includes('Acme Desk') && !/kelpie/iu.test(guide.text), `The guide for agents does not name the app's system alone: ${guide.text}`)
+  check((await send('/v1/workspaces/head-office/kelpie')).status === 404, 'An app without Kelpie answers its route.')
+  report('the app’s own provider is searched and a vendor points at its ticket, with no Kelpie and no SECRET_ENCRYPTION_KEY')
+}
+
 async function checkRunningApp(app: App): Promise<void> {
   const { folder, env, origin, readme } = app
   const options = { cwd: folder, env }
@@ -735,7 +792,9 @@ async function checkRunningApp(app: App): Promise<void> {
   const server = await startServer(app)
   await checkServer(origin)
   report('the built server serves /healthz, the page and the CSS with core’s classes and the app’s')
-  await checkExtension(app)
+  const key = await makeApiKey(app)
+  await checkExtension(app, key)
+  await checkProvider(app, key)
 
   const devPort = await freePort()
   const devOrigin = `http://127.0.0.1:${devPort}`
@@ -745,15 +804,17 @@ async function checkRunningApp(app: App): Promise<void> {
   await stop(dev)
   report('the Vite dev server serves the same, and the package from node_modules')
 
-  const worker = start(readmeNodeArguments(readme, 'src/server/worker.ts'), options)
+  // The README says only the server needs the desk's settings.
+  const { DESK_ADDRESS: _address, DESK_TOKEN: _token, ...workerEnv } = env
+  const worker = start(readmeNodeArguments(readme, 'src/server/worker.ts'), { cwd: folder, env: workerEnv })
   await waitFor('The worker', worker, () => Promise.resolve(worker.output().includes('worker started')))
   check((await stop(worker)) === 0, `The worker did not stop cleanly.\n${worker.output()}`)
   check((await stop(server)) === 0, `The server did not stop cleanly.\n${server.output()}`)
   report('the worker starts, and both stop cleanly')
 }
 
-/** The app's settings: this checkout's containers, a database of its own, and made-up sign-in values. */
-function appSettings(settings: Environment, database: ScratchDatabase, port: number): Readonly<Record<string, string>> {
+/** The app's settings: this checkout's containers, a database of its own, a stand-in help desk, and made-up sign-in values. */
+function appSettings(settings: Environment, database: ScratchDatabase, port: number, desk: string): Readonly<Record<string, string>> {
   return {
     DATABASE_URL: database.url,
     TEST_DATABASE_URL: setting(settings, 'TEST_DATABASE_URL'),
@@ -764,13 +825,14 @@ function appSettings(settings: Environment, database: ScratchDatabase, port: num
     GOOGLE_CLIENT_ID: 'verify-packages',
     GOOGLE_CLIENT_SECRET: 'verify-packages',
     AUTH_ALLOWED_DOMAINS: 'example.com',
-    SECRET_ENCRYPTION_KEY: randomBytes(32).toString('base64'),
     S3_ENDPOINT: setting(settings, 'S3_ENDPOINT'),
     S3_REGION: setting(settings, 'S3_REGION'),
     S3_BUCKET: setting(settings, 'S3_TEST_BUCKET'),
     S3_ACCESS_KEY_ID: setting(settings, 'S3_ACCESS_KEY_ID'),
     S3_SECRET_ACCESS_KEY: setting(settings, 'S3_SECRET_ACCESS_KEY'),
     S3_FORCE_PATH_STYLE: setting(settings, 'S3_FORCE_PATH_STYLE'),
+    DESK_ADDRESS: desk,
+    DESK_TOKEN,
   }
 }
 
@@ -821,9 +883,9 @@ async function verify(scratch: string, settings: Environment, database: ScratchD
   checkAppClassesAreNew(web)
 
   const port = await freePort()
-  const environment = appSettings(settings, database, port)
+  const environment = appSettings(settings, database, port, await startDesk())
   checkSettingsDocumented(server.readme, environment)
-  const { setUp, table, extension } = splitReadme(server.readme)
+  const { setUp, table, extension, provider } = splitReadme(server.readme)
   const files = substitute({ ...readmeFiles(setUp), ...readmeFiles(web.readme) }, [portSubstitution(port)])
   await checkAlias(scratch, server, fork, readmeFiles(setUp))
   const versionOf = versionReader([...packed, fork])
@@ -836,18 +898,19 @@ async function verify(scratch: string, settings: Environment, database: ScratchD
   writeApp(app.folder, withManifest(files, installs))
   await checkReadmeApp(app)
 
-  const added = readmeInstalls(`${table}\n${extension}`)
+  const added = readmeInstalls(`${table}\n${extension}\n${provider}`)
   writeApp(app.folder, {
-    ...withManifest(substitute(files, [...tableSubstitutions(table), ...extensionSubstitutions(extension), ...VEHICLE_SUBSTITUTIONS]), {
+    ...withManifest(substitute(files, [...tableSubstitutions(table), ...extensionSubstitutions(extension), ...providerSubstitutions(provider), ...VEHICLE_SUBSTITUTIONS]), {
       dependencies: [...installs.dependencies, ...added.dependencies],
       devDependencies: [...installs.devDependencies, ...added.devDependencies],
     }),
     ...readmeFiles(table),
     ...readmeFiles(extension),
+    ...readmeFiles(provider),
     ...EXTRA_FILES,
   })
   install(app)
-  report('the app typechecks with a table, a route, a tool, a type and a screen of its own')
+  report('the app typechecks with a table, a route, a tool, a provider, a type and a screen of its own')
   await checkCommands(app)
   await checkRunningApp(app)
 }

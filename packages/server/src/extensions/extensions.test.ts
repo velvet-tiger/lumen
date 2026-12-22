@@ -29,7 +29,7 @@ import { fixtureBooking } from '../testing/fixtureInstance/schema.ts'
 import { createRecordingLogger } from '../testing/logger.ts'
 import { callTool, connectClient, mcpBearer } from '../testing/oauth.ts'
 import { okValue } from '../testing/records.ts'
-import { addMembership, as } from '../testing/workspaces.ts'
+import { addMembership, as, signInPerson } from '../testing/workspaces.ts'
 import type { TestWorkspace } from '../testing/workspaces.ts'
 import { defineExtension, defineOperation } from './extension.ts'
 import type { Extension } from './extension.ts'
@@ -645,5 +645,84 @@ describe('core’s services in an extension', () => {
 
     expect((await app.request(oddPath(home, '/forge'), as(person, { method: 'POST', body: { account_id: person.accountId } }))).status).toBe(500)
     expect(lines.join('\n')).toContain('context.caller')
+  })
+})
+
+/** Links a record of the operation's workspace to a target, as an instance's own code would. */
+const linkingExtension = defineExtension({
+  namespace: 'linking',
+  tables: [],
+  createServices: (core) => core,
+  operations: (core) => [
+    defineOperation({
+      name: 'link',
+      access: 'write',
+      route: { method: 'POST', path: '/links' },
+      input: { source_id: z.string(), target_id: z.string() },
+      tool: { title: 'Link', description: 'Links a person to a project.' },
+      run: async ({ caller, provenance }, { source_id: sourceId, target_id: targetId }) => {
+        const made = await core.links.create(caller, sourceId, { targetId, kind: 'works_on', ...provenance })
+
+        // Only codes both sides know are expected here. Any other fails the test as an internal error.
+        return made.kind === 'ok'
+          ? { kind: 'ok', value: made.value }
+          : { kind: 'refused', refusal: made.refusal === 'not_found' || made.refusal === 'forbidden' ? made.refusal : 'invalid_input', issues: made.issues }
+      },
+    }),
+  ],
+})
+
+describe('a link an extension makes to a record in another workspace', () => {
+  /** A person who may write in `home`, and a project in `other` made by someone who works there. */
+  async function linkWorld(label: string) {
+    const world = await extensionWorld(database.db, label, 'editor', [linkingExtension])
+    const resident = await signInPerson(database.db, world.app, `${label}-resident`)
+    await addMembership(database.db, world.other.id, resident.accountId, 'editor')
+    const made = await world.app.request(
+      `/v1/workspaces/${world.other.slug}/records`,
+      as(resident, { method: 'POST', body: { type: 'project', title: 'Hidden orchard', status: 'active', ownerId: world.otherRecord.id, body: '', fields: {} } }),
+    )
+    const text = await made.text()
+    expect(made.status, text).toBe(201)
+    const project = z.object({ record: z.object({ id: z.string() }) }).parse(JSON.parse(text)).record
+    const link = (targetId: string) => world.app.request(`/v1/ext/linking/workspaces/${world.home.slug}/links`, as(world.person, { method: 'POST', body: { source_id: world.homeRecord.id, target_id: targetId } }))
+    const coreLink = (targetId: string) =>
+      world.app.request(`/v1/workspaces/${world.home.slug}/records/${world.homeRecord.id}/links`, as(world.person, { method: 'POST', body: { targetId, kind: 'works_on' } }))
+    const linksOf = async () => (await world.app.request(`/v1/workspaces/${world.home.slug}/records/${world.homeRecord.id}/links`, as(world.person))).text()
+
+    return { ...world, project, link, coreLink, linksOf }
+  }
+
+  it('is made when the person reaches that workspace, as in core, even as a viewer', async () => {
+    const { other, person, project, link, linksOf } = await linkWorld('ext-link-reach')
+    await addMembership(database.db, other.id, person.accountId, 'viewer')
+
+    const response = await link(project.id)
+
+    expect(response.status, await response.clone().text()).toBe(200)
+    expect(await linksOf()).toContain('Hidden orchard')
+  })
+
+  it('is refused when they do not, exactly as core refuses a record that does not exist, on both surfaces', async () => {
+    const { app, person, home, homeRecord, other, project, link, coreLink, linksOf } = await linkWorld('ext-link-hidden')
+    const before = await auditEntriesIn(database.db, home.id)
+    const hidden = await link(project.id)
+    const missing = await link(randomUUID())
+    const body = await hidden.text()
+
+    expect(hidden.status).toBe(404)
+    expect(body).toBe(await missing.text())
+    expect((await coreLink(project.id)).status).toBe(404)
+    expect(body).not.toContain('Hidden orchard')
+    expect(body).not.toContain(other.slug)
+
+    const { secret } = await keyOf(database.db, person)
+    const tool = async (targetId: string) => toolAnswer(await callTool(app, secret, 'ext_linking_link', { workspace_id: home.id, source_id: homeRecord.id, target_id: targetId, ...EXTENSION_PROVENANCE }))
+    const answered = await tool(project.id)
+    expect(answered).toMatchObject({ outcome: 'not_found' })
+    expect(answered).toEqual(await tool(randomUUID()))
+
+    expect(await linksOf()).not.toContain('Hidden orchard')
+    expect((await auditEntriesIn(database.db, home.id)).filter((entry) => entry.action.startsWith('link.') || entry.action.startsWith('record_link.'))).toEqual(before.filter((entry) => entry.action.startsWith('link.') || entry.action.startsWith('record_link.')))
   })
 })

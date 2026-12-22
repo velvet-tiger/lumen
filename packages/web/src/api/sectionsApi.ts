@@ -92,6 +92,8 @@ const sectionsSchema = z
   .object({
     sections: z.array(railEntrySchema).min(1).readonly(),
     landingSection: slugSchema,
+    /** The names of the outside systems the instance can point at, such as `kelpie` (VEL-763). Left out: none. */
+    externalRefProviders: z.array(z.string().min(1)).readonly().optional(),
   })
   .strict()
   .superRefine((answer, context) => {

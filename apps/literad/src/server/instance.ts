@@ -1,5 +1,6 @@
 import { fileURLToPath } from 'node:url'
 
+import { KELPIE_PROVIDER } from '@velvet-tiger/lumen-server'
 import type { ServerInstance } from '@velvet-tiger/lumen-server'
 import { instanceRecordTypes } from './recordTypes.ts'
 import { instanceSections } from './sections.ts'
@@ -13,5 +14,6 @@ export const instance: ServerInstance = {
   settings: instanceSettings,
   recordTypes: instanceRecordTypes,
   sections: instanceSections,
+  externalRefProviders: [KELPIE_PROVIDER],
   migrationsFolder: fileURLToPath(new URL('./db/migrations', import.meta.url)),
 }

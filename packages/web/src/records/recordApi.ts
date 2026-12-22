@@ -111,6 +111,11 @@ export type LumenRecord = Readonly<z.infer<typeof recordSchema>>
 export type RecordTag = LumenRecord['tags'][number]
 
 const oneSchema = z.object({ record: recordSchema })
+/** One record as its page reads it. The answer also holds its external references, and the page needs to know if there are any. */
+const readRecordSchema = z.object({ record: recordSchema.extend({ externalRefs: z.array(z.unknown()).readonly().optional() }) })
+
+/** A record, and whether it holds a reference to an item in an outside system. */
+export type ReadRecord = LumenRecord & { readonly holdsExternalRefs: boolean }
 
 /** What a list row shows of one external reference, from its stored snapshot. */
 const externalRefBadgeSchema = z.object({ provider: z.string().min(1), objectType: z.string().min(1), displayName: z.string().min(1), gone: z.boolean() })
@@ -159,7 +164,8 @@ const personPageSchema = z.object({
   owned: z.array(ownedRecordSchema).readonly(),
   ownedTruncated: z.boolean(),
   hasAccount: z.boolean(),
-  kelpie: z.array(personKelpieMatchSchema).readonly(),
+  // Left out by an instance without Kelpie (VEL-763).
+  kelpie: z.array(personKelpieMatchSchema).readonly().optional(),
 })
 
 /** A Person's match in their own workspace's Kelpie connection, given to that workspace's owners only (ADR-0031). */
@@ -294,10 +300,16 @@ export async function listRecords(workspaceSlug: string, query: RecordListQuery,
   )
 }
 
-export async function fetchRecord(workspaceSlug: string, recordId: string, signal: AbortSignal): Promise<ApiResult<LumenRecord>> {
-  const result = await callApiFor({ method: 'GET', url: recordPath(workspaceSlug, recordId), signal }, oneSchema)
+export async function fetchRecord(workspaceSlug: string, recordId: string, signal: AbortSignal): Promise<ApiResult<ReadRecord>> {
+  const result = await callApiFor({ method: 'GET', url: recordPath(workspaceSlug, recordId), signal }, readRecordSchema)
 
-  return result.kind === 'ok' ? { ...result, value: result.value.record } : result
+  if (result.kind !== 'ok') {
+    return result
+  }
+
+  const { externalRefs = [], ...record } = result.value.record
+
+  return { ...result, value: { ...record, holdsExternalRefs: externalRefs.length > 0 } }
 }
 
 /** A Person's page, in any workspace the person reaches. Anyone else gets 404. */

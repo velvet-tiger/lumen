@@ -24,7 +24,7 @@ import { Markdown } from './Markdown.tsx'
 import { HistoryPanel } from './HistoryPanel.tsx'
 import { FarEnd, LinksPanel } from './LinksPanel.tsx'
 import { fetchRecord, fetchRecordLinks, moveRecord } from './recordApi.ts'
-import type { LumenRecord, OwnerCandidate, RecordLinks, RecordTag } from './recordApi.ts'
+import type { LumenRecord, OwnerCandidate, ReadRecord, RecordLinks, RecordTag } from './recordApi.ts'
 import { classificationLabel, formatCalendarDate, formatTime, HIDDEN_OWNER_LABEL, statusLabel } from './recordLabels.ts'
 import { fieldItemId, isFieldLikeItem } from './recordLayout.ts'
 import { RecordLayoutView } from './RecordLayoutView.tsx'
@@ -108,7 +108,7 @@ export function RecordDetailPage({ workspace, section, typeName, recordId }: Det
       ) : candidates.kind !== 'loaded' ? (
         <ReadStatus state={candidates} what="the people who can own records" />
       ) : (
-        <RecordDetail workspace={workspace} type={type.value} candidates={candidates.value} record={loaded} onChanged={onChanged} />
+        <RecordDetail key={loaded.id} workspace={workspace} type={type.value} candidates={candidates.value} record={loaded} onChanged={onChanged} />
       )}
     </div>
   )
@@ -222,7 +222,7 @@ function RecordDetail({
   readonly workspace: Workspace
   readonly type: LoadedType
   readonly candidates: readonly OwnerCandidate[]
-  readonly record: LumenRecord
+  readonly record: ReadRecord
   readonly onChanged: () => void
 }) {
   const writable = canWriteIn(workspace)
@@ -236,6 +236,14 @@ function RecordDetail({
   }
 
   const described = type.described.type
+  // Stays true once a reference is seen, so removing the last one leaves the panel and its notice on screen (VEL-763).
+  const [heldExternalRefs, setHeldExternalRefs] = useState(record.holdsExternalRefs)
+
+  if (record.holdsExternalRefs && !heldExternalRefs) {
+    setHeldExternalRefs(true)
+  }
+
+  const externalRefs = <ExternalRefsPanel workspaceSlug={workspace.slug} record={record} declared={described.externalRefs} writable={writable} onChanged={onChanged} />
   const fieldItem = (id: string): ReactNode | null => {
     switch (id) {
       case 'status':
@@ -293,9 +301,7 @@ function RecordDetail({
           <LinksPanel workspaceSlug={workspace.slug} record={record} declared={described.links} writable={writable} links={links.state} onChanged={onLinksChanged} />
         )
       case 'externalRefs':
-        return described.externalRefs.length === 0 ? null : (
-          <ExternalRefsPanel workspaceSlug={workspace.slug} record={record} declared={described.externalRefs} writable={writable} onChanged={onChanged} />
-        )
+        return described.externalRefs.length === 0 ? null : externalRefs
       case 'attachments':
         return <AttachmentsPanel workspaceSlug={workspace.slug} record={record} writable={writable} acceptsUploads={described.acceptsAttachments} />
       case 'history':
@@ -323,17 +329,21 @@ function RecordDetail({
   }
 
   return (
-    <RecordLayoutView
-      layout={described.layout}
-      renderItem={renderItem}
-      groupOf={(id) => (isFieldLikeItem(id) ? 'fields' : null)}
-      renderGroup={(_group, drawn, _columns, nth) => (
-        // One list per run of field values, so the HTML stays valid however the layout splits them.
-        <section aria-label={nth === 0 ? 'Fields' : `Fields, part ${nth + 1}`}>
-          <dl className="flex flex-col gap-3 text-sm">{drawn}</dl>
-        </section>
-      )}
-    />
+    <div className="flex flex-col gap-4">
+      <RecordLayoutView
+        layout={described.layout}
+        renderItem={renderItem}
+        groupOf={(id) => (isFieldLikeItem(id) ? 'fields' : null)}
+        renderGroup={(_group, drawn, _columns, nth) => (
+          // One list per run of field values, so the HTML stays valid however the layout splits them.
+          <section aria-label={nth === 0 ? 'Fields' : `Fields, part ${nth + 1}`}>
+            <dl className="flex flex-col gap-3 text-sm">{drawn}</dl>
+          </section>
+        )}
+      />
+      {/* A type that takes no references has no place for them in its layout, but a record may hold some from before (VEL-763). */}
+      {described.externalRefs.length === 0 && heldExternalRefs ? externalRefs : null}
+    </div>
   )
 }
 

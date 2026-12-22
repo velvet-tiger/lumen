@@ -7,6 +7,7 @@ import type { Caller } from '../actor.ts'
 import { createInvitation } from '../auth/invitations.ts'
 import { auditEntry } from '../db/schema/index.ts'
 import type { Logger } from '../logger.ts'
+import { lumenGuide } from '../mcp/lumenGuideText.ts'
 import { MCP_PATH, MCP_REQUEST_TIMEOUT_MS, mcpRoutes } from '../mcp/mcpRoutes.ts'
 import { defineMcpTool } from '../mcp/mcpServer.ts'
 import { shippedMcpTools } from '../mcp/tools/shippedTools.ts'
@@ -445,6 +446,7 @@ describe('rate limits on /mcp (VEL-549)', () => {
           tools === 'test'
             ? [writeTool, readTool]
             : shippedMcpTools({ workspaces, registry: FIXTURE_RECORD_TYPES, records: testRecordService(database.db), links: testLinkService(database.db), search: noSearch, attachments: testAttachmentService(database.db), contractingEntities: noContractingEntities, coverage: noCoverage, externalRefs: testExternalRefService(database.db, FIXTURE_RECORD_TYPES, testRecordService(database.db)) }),
+        guide: lumenGuide([]),
         publicOrigin: testAuthConfig.url,
         requestTimeoutMs: MCP_REQUEST_TIMEOUT_MS,
         rateLimits,

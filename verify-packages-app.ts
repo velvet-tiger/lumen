@@ -28,6 +28,8 @@ export type AppFiles = Readonly<Record<string, string>>
 const TABLE_HEADING = '## Add a table'
 /** The heading that ends the steps for an app with a table and no routes or tools of its own. */
 const EXTENSION_HEADING = '## Add a route and a tool'
+/** The heading that ends the steps for an app that points at no other system. */
+const PROVIDER_HEADING = '## Point at items in another system'
 
 function splitAt(text: string, heading: string): readonly [string, string] {
   const [before, after, ...others] = text.split(`${heading}\n`)
@@ -36,12 +38,13 @@ function splitAt(text: string, heading: string): readonly [string, string] {
   return [before, after]
 }
 
-/** The server README's steps for every app, for an app that adds a table, and for one that adds a route and a tool over it. */
-export function splitReadme(readme: string): { readonly setUp: string; readonly table: string; readonly extension: string } {
-  const [setUp, rest] = splitAt(readme, TABLE_HEADING)
-  const [table, extension] = splitAt(rest, EXTENSION_HEADING)
+/** The server README's steps for every app, and for one that adds a table, then a route and a tool over it, then a provider. */
+export function splitReadme(readme: string): { readonly setUp: string; readonly table: string; readonly extension: string; readonly provider: string } {
+  const [setUp, afterSetUp] = splitAt(readme, TABLE_HEADING)
+  const [table, afterTable] = splitAt(afterSetUp, EXTENSION_HEADING)
+  const [extension, provider] = splitAt(afterTable, PROVIDER_HEADING)
 
-  return { setUp, table, extension }
+  return { setUp, table, extension, provider }
 }
 
 /**
@@ -143,6 +146,30 @@ export function extensionSubstitutions(section: string): readonly Substitution[]
   ]
 }
 
+/** The two lines the README's provider section adds to the instance. */
+const PROVIDERS_LINE = 'externalRefProviders: [deskProvider(deskSettings)],'
+const POINTING_TYPE = "{ ...VENDOR_TYPE, externalRefs: [{ provider: 'acme_desk', objectType: 'ticket', label: 'Desk ticket' }] }"
+
+/** The changes the README's provider section asks for, after the extension section's. Fails when the section no longer gives them. */
+export function providerSubstitutions(section: string): readonly Substitution[] {
+  for (const line of [PROVIDERS_LINE, POINTING_TYPE]) {
+    check(section.includes(line), `The README's "${PROVIDER_HEADING}" section does not hold: ${line}`)
+  }
+
+  const instance = 'src/server/instance.ts'
+
+  return [
+    {
+      file: instance,
+      why: 'the imports of the provider and its settings',
+      find: "import { rotaExtension } from './rotaExtension.ts'\n",
+      replace: "import { deskProvider } from './deskProvider.ts'\nimport { deskSettings } from './deskSettings.ts'\nimport { rotaExtension } from './rotaExtension.ts'\n",
+    },
+    { file: instance, why: 'the provider', find: `  ${EXTENSIONS_LINE}\n`, replace: `  ${EXTENSIONS_LINE}\n  ${PROVIDERS_LINE}\n` },
+    { file: instance, why: 'the type that points at a ticket', find: '[PERSON_TYPE, VENDOR_TYPE]', replace: `[PERSON_TYPE, ${POINTING_TYPE}]` },
+  ]
+}
+
 /** A record type of the app's own, which the READMEs leave to the customisation guide. */
 export const VEHICLE_SUBSTITUTIONS: readonly Substitution[] = [
   {
@@ -151,7 +178,7 @@ export const VEHICLE_SUBSTITUTIONS: readonly Substitution[] = [
     find: "import type { ServerInstance } from '@velvet-tiger/lumen-server'\n",
     replace: "import type { ServerInstance } from '@velvet-tiger/lumen-server'\nimport { VEHICLE_TYPE } from './vehicleType.ts'\n",
   },
-  { file: 'src/server/instance.ts', why: 'the app’s own type', find: '[PERSON_TYPE, VENDOR_TYPE]', replace: '[PERSON_TYPE, VENDOR_TYPE, VEHICLE_TYPE]' },
+  { file: 'src/server/instance.ts', why: 'the app’s own type', find: 'recordTypes: [PERSON_TYPE, ', replace: 'recordTypes: [VEHICLE_TYPE, PERSON_TYPE, ' },
   {
     file: 'src/server/instance.ts',
     why: 'the section of the app’s own type',

@@ -39,7 +39,7 @@ function OwnedList({ page }: { readonly page: PersonPage }) {
       <p className="text-sm text-ink-muted">
         {page.hasAccount ? 'A member of this workspace signs in with this work email.' : 'No member of this workspace signs in with this work email yet.'}
       </p>
-      <PersonKelpieMatches matches={page.kelpie} />
+      {page.kelpie === undefined ? null : <PersonKelpieMatches matches={page.kelpie} />}
       {page.owned.length === 0 ? (
         <p className="text-ink-muted">Owns no current records in the workspaces you can see.</p>
       ) : (

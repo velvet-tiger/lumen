@@ -7,6 +7,7 @@ import type { LinkService } from '../../services/links.ts'
 import type { RecordService } from '../../services/records.ts'
 import type { SearchService } from '../../services/search.ts'
 import type { WorkspaceService } from '../../services/workspaces.ts'
+import { lumenGuide } from '../lumenGuideText.ts'
 import type { McpTool } from '../mcpServer.ts'
 import { contractingEntitiesListTool } from './contractingEntitiesList.ts'
 import { externalRefAddTool } from './externalRefAdd.ts'
@@ -45,14 +46,16 @@ export function shippedMcpTools(services: ShippedToolServices): readonly McpTool
   // The reference write tools answer a stale change with the record, so they read it the way record_get does.
   const referenceAnswers = { records: services.records, links: services.links }
 
+  const { providers } = services.registry
+
   return [
     workspacesListTool(services.workspaces),
-    lumenGuideTool(),
+    lumenGuideTool(lumenGuide(providers)),
     typesListTool(services.registry),
     typeDescribeTool(services.registry),
     contractingEntitiesListTool(services.contractingEntities),
     recordsListTool(services.registry, services.records),
-    recordGetTool(services.records, services.links, services.attachments, services.externalRefs),
+    recordGetTool(services.records, services.links, services.attachments, services.externalRefs, providers),
     recordHistoryTool(services.records),
     recordLinkHistoryTool(services.links),
     frameworkCoverageTool(services.coverage),
@@ -63,7 +66,7 @@ export function shippedMcpTools(services: ShippedToolServices): readonly McpTool
     recordArchiveTool(services.records, services.links),
     linkCreateTool(services.links),
     linkDeleteTool(services.links),
-    externalRefAddTool(services.externalRefs, referenceAnswers),
+    externalRefAddTool(services.externalRefs, referenceAnswers, providers),
     externalRefRemoveTool(services.externalRefs, referenceAnswers),
   ]
 }

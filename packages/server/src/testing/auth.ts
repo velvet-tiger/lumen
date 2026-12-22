@@ -63,7 +63,10 @@ import { createWorkspaceService } from '../services/workspaces.ts'
 import type { WorkspaceService } from '../services/workspaces.ts'
 import { createMemoryObjectStore } from '../storage/memoryObjectStore.ts'
 import type { ObjectStore } from '../storage/objectStore.ts'
+import type { InstanceProvider } from '../externalRefs/instanceProvider.ts'
+import { checkProviders } from '../externalRefs/instanceProviderChecks.ts'
 import type { KelpieClient } from '../kelpie/kelpieClient.ts'
+import { NO_KELPIE_SERVICES } from '../kelpie/startKelpie.ts'
 import { refusingKelpieClient, TEST_SECRET_ENCRYPTION_KEY, testExternalRefService, testKelpieMemberService, testKelpieService } from './kelpie.ts'
 import { silentLogger } from './logger.ts'
 import { FIXTURE_RECORD_TYPES, fixtureInstance } from './fixtureInstance/instance.ts'
@@ -272,7 +275,16 @@ export function createTestApp(
   kelpieWebhookClock: () => Date = () => new Date(),
   /** The instance's own routes and tools. Left out: the fixture instance's. */
   extensions: readonly Extension[] = fixtureInstance.extensions ?? [],
+  /** The instance's external reference providers. Left out: the fixture instance's. Without `KELPIE_PROVIDER`, the app has no Kelpie. */
+  externalRefProviders: readonly InstanceProvider[] = fixtureInstance.externalRefProviders ?? [],
 ): Hono {
+  // Checked for each app, because one check starts once.
+  const { checked: providers, problems } = checkProviders(externalRefProviders, { createProviders: true })
+
+  if (problems.length > 0) {
+    throw new Error(`The external reference providers are invalid: ${problems.join('; ')}`)
+  }
+
   const auth = createTestAuth(db, logger, config)
   const records = createRecordService({ db, registry: recordTypes, logger, now: () => new Date() })
   const links = createLinkService({ db, registry: recordTypes, logger, now: linkClock })
@@ -302,13 +314,17 @@ export function createTestApp(
     // Checked for each app, because one check starts once.
     extensions: startExtensions(checkExtensions(extensions, { hasMigrations: true }), { db, records, links, search, logger, now: () => new Date() }),
     coverage: createCoverageService({ db, registry: recordTypes, now: () => new Date(), limits: COVERAGE_LIMITS }),
-    externalRefs: testExternalRefService(db, recordTypes, records, kelpieClient),
+    externalRefs: testExternalRefService(db, recordTypes, records, kelpieClient, undefined, undefined, { kelpie: providers.kelpie, own: providers.startOwn({ logger, now: () => new Date() }) }),
     apiKeys: createApiKeyService({ db, auth, access: testSessionAccess(db, config), now: () => new Date() }),
     oauthConnections: testOAuthConnectionService(db, config, auth),
     tags: createTagService({ db, registry: recordTypes, logger, now: () => new Date() }),
-    kelpie: testKelpieService(db, kelpieClient),
-    kelpieMembers: testKelpieMemberService(db, recordTypes, kelpieClient),
-    kelpieWebhooks: createKelpieWebhookService({ db, cipher: createSecretCipher(TEST_SECRET_ENCRYPTION_KEY), jobs: kelpieJobs, logger, now: kelpieWebhookClock }),
+    ...(providers.kelpie
+      ? {
+          kelpie: testKelpieService(db, kelpieClient),
+          kelpieMembers: testKelpieMemberService(db, recordTypes, kelpieClient),
+          kelpieWebhooks: createKelpieWebhookService({ db, cipher: createSecretCipher(TEST_SECRET_ENCRYPTION_KEY), jobs: kelpieJobs, logger, now: kelpieWebhookClock }),
+        }
+      : NO_KELPIE_SERVICES),
     handbook: createHandbookService({ db, registry: recordTypes, logger, now: () => new Date() }),
     attachments: createAttachmentService({
       db,

@@ -20,6 +20,8 @@ related:
 
 Accepted, 2026-12-06. The owner approved the brief for VEL-557 on 2026-12-06. Plan §12 records its decisions as 134 to 138. The owner approved the search for VEL-558 on 2026-12-06; plan §12 records it as decisions 139 to 145. The owner approved the stage for VEL-560 on 2026-12-06; plan §12 records it as decisions 153 to 157.
 
+Providers from an instance were added on 2026-12-22 for VEL-763. That section is partly proposed, and says which parts.
+
 Amended for contacts by [ADR-0027](0027-contacts-read-live-from-kelpie-and-never-stored.md) (VEL-559). The rule that lists and record pages never call a provider holds for snapshots. Contacts are read on request, held for one minute in memory and never stored.
 
 ## Context
@@ -66,6 +68,23 @@ Added for VEL-560. It amends point 3: the snapshot also keeps a status. It amend
 4. **The key needs `pipeline_stages:read`.** Kelpie's `read:objects` does not give it. The connection check reads `GET /v1/pipeline_stages?limit=1`, and a 403 there is `missing_scope` (ADR-0024).
 5. **Status is cached data, like the summary.** Revisions do not keep it. Adding or refreshing stores it; a refresh still makes no revision and no audit entry.
 6. **Existing references show no stage until refreshed.** Migration 0035 adds the column empty.
+
+### Providers from an instance
+
+Added on 2026-12-22 for VEL-763. It amends point 2: Kelpie is no longer the only provider. The owner decided the first three points, in ADR-0032 and in plan §12 decision 187. The rest is **PROPOSED**: it is built and tested, and the owner still has to confirm it. The names in it become public API when the packages are published.
+
+1. **An instance passes its own providers beside Kelpie's.** The record type registry checks each type's references against the combined list.
+2. **Kelpie stays in core, and an instance turns it on.** Lumen runs without it.
+3. **A provider that must store a secret needs its own ADR.** So a provider gets no way to store one.
+4. **`ServerInstance.externalRefProviders` lists them.** An entry is `KELPIE_PROVIDER` or the result of `defineExternalRefProvider({ declaration, create })`. Left out or empty means no providers. `create` runs once, when the web service starts. The worker and the commands never run it, because the only job that reads an item is Kelpie's.
+5. **`create` gets a logger and a clock, and nothing else.** An author passes their own settings in. One token then serves the whole app, and a token for each workspace is not possible yet.
+6. **An instance's provider is not trusted.** One wrapper, `guardedProvider.ts`, parses and rebuilds every answer. It cleans and cuts text, takes `http` and `https` addresses only, and drops a search result whose id `parseAddress` does not read back. It looks at 100 results of a search, and keeps 200 contacts with 20 titles each. It refuses a refresh whose snapshot has another source than the stored one (`source_changed`). A throw, a wrong shape or 10 seconds without an answer becomes `unavailable`, with a message of core's own. The log holds the provider, the method, a reason, ids and an error class from a fixed list. It never holds the error's name or message, which are the provider's. Kelpie's provider has its own checks and does not go through it.
+7. **An instance's provider cannot answer `not_connected`.** That refusal sends a person to a Settings panel, and only Kelpie has one. A provider says why in an `unavailable` instead.
+8. **A reference outlives its provider.** When the instance no longer lists a provider, its references keep their snapshot. They can be removed, and not refreshed or added. Record pages, lists, history, `record_get` and the seed do not need the provider.
+9. **Without Kelpie there is no trace of it in use.** There are no Kelpie routes, jobs, schedule, Settings panel or Person block, and no word of it in the MCP tools or the guide. `SECRET_ENCRYPTION_KEY` is not required. The tables, their migrations and the audit entries stay.
+10. **`GET /v1/sections` names the listed providers**, as `externalRefProviders`. The web already reads it after sign-in, so it knows what to show without a request that fails.
+11. **Each provider has a search budget of its own.** The limits are Kelpie's: 120 searches a minute for a workspace, with a share of 40 for each person. The wrapper counts, so an author cannot leave it out. Over either, the search answers `unavailable` with `rate_limited`, and the provider is not asked.
+12. **Turning Kelpie off deletes no key.** A workspace that is still connected keeps its sealed key and webhook secret. The server logs their count when it starts. To delete them, turn Kelpie on again and disconnect each workspace.
 
 ### Assumptions to confirm
 

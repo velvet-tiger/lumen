@@ -20,6 +20,7 @@ import type { AccountRecordCaller } from '../../testing/records.ts'
 import { addMembership, as, createTestWorkspace, signInPerson } from '../../testing/workspaces.ts'
 import type { TestWorkspace } from '../../testing/workspaces.ts'
 import type { WorkspaceRole } from '../../workspaceRole.ts'
+import { lumenGuide } from '../lumenGuideText.ts'
 import { MCP_PATH, MCP_REQUEST_TIMEOUT_MS, mcpRoutes } from '../mcpRoutes.ts'
 import { UNKNOWN_WORKSPACE_MESSAGE } from '../workspaceArgument.ts'
 import { recordArchiveTool } from './recordArchive.ts'
@@ -653,6 +654,7 @@ describe('a write whose links cannot be read afterwards (VEL-545)', () => {
         oauthConnections: noOAuthConnections,
         workspaces,
         tools: [recordCreateTool(FIXTURE_RECORD_TYPES, records(), noLinkRead), recordUpdateTool(records(), noLinkRead), recordArchiveTool(records(), noLinkRead)],
+        guide: lumenGuide([]),
         publicOrigin: testAuthConfig.url,
         requestTimeoutMs: MCP_REQUEST_TIMEOUT_MS,
         rateLimits: noRateLimits,

@@ -20,6 +20,7 @@ import type { WorkspaceService } from '../services/workspaces.ts'
 import { mcpInsufficientScope, mcpUnauthenticated } from './challenge.ts'
 import { apiKeyVerifier, authenticateMcpRequest, oauthGrantVerifier } from './mcpCredential.ts'
 import type { BearerTokenVerifier } from './mcpCredential.ts'
+import type { LumenGuide } from './lumenGuideText.ts'
 import { checkMcpTools, createLumenMcpServer } from './mcpServer.ts'
 import type { McpTool } from './mcpServer.ts'
 import { createToolCallLog } from './toolCallLog.ts'
@@ -66,6 +67,8 @@ export interface McpRouteDependencies {
   readonly workspaces: Pick<WorkspaceService, 'listForActor'>
   /** Checked at boot by `checkMcpTools`. */
   readonly tools: readonly McpTool[]
+  /** Served as the resource `lumen://guide`. */
+  readonly guide: LumenGuide
   /** Lumen's public origin. A browser page from anywhere else may not call MCP. */
   readonly publicOrigin: string
   /** `MCP_REQUEST_TIMEOUT_MS` in the app. Tests pass a short one. */
@@ -293,7 +296,7 @@ export function mcpRoutes(dependencies: McpRouteDependencies): Hono<McpEnv> {
 
       const abandoned = new AbortController()
       const sdkErrors = createSdkErrorLog(logger)
-      const server = createLumenMcpServer(tools, { caller, workspaces: dependencies.workspaces, callLog, signal: abandoned.signal }, sdkErrors.onError)
+      const server = createLumenMcpServer(tools, dependencies.guide, { caller, workspaces: dependencies.workspaces, callLog, signal: abandoned.signal }, sdkErrors.onError)
       // JSON answers rather than an SSE stream: every tool answers once, and a
       // stateless server has nothing to stream later.
       const transport = new WebStandardStreamableHTTPServerTransport({

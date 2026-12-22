@@ -7,7 +7,10 @@ import { InvalidJournalError, journalPath, parseJournal } from '../db/migrations
 import type { Extension } from '../extensions/extension.ts'
 import { checkExtensions } from '../extensions/extensionChecks.ts'
 import type { CheckedExtension } from '../extensions/extensionChecks.ts'
-import { EXTERNAL_REF_PROVIDER_DECLARATIONS } from '../externalRefs/providers.ts'
+import type { InstanceProvider } from '../externalRefs/instanceProvider.ts'
+import { checkProviders } from '../externalRefs/instanceProviderChecks.ts'
+import type { CheckedProviders } from '../externalRefs/instanceProviderChecks.ts'
+import type { ExternalRefProviderDeclaration } from '../externalRefs/provider.ts'
 import { createRecordTypeRegistry, PERSON_RECORD_TYPE, recordTypeProblems } from '../records/recordTypes.ts'
 import type { RecordTypeDefinition, RecordTypeRegistry } from '../records/recordTypes.ts'
 import { InvalidInstanceError } from './invalidInstance.ts'
@@ -36,6 +39,12 @@ export type ServerInstance = {
   readonly migrationsFolder?: string | undefined
   /** The instance's own REST routes and MCP tools, each made with `defineExtension` (ADR-0033). */
   readonly extensions?: readonly Extension[] | undefined
+  /**
+   * The outside systems a record may point at (ADR-0026): `KELPIE_PROVIDER`,
+   * and the instance's own made with `defineExternalRefProvider`. Leave it out
+   * for none.
+   */
+  readonly externalRefProviders?: readonly InstanceProvider[] | undefined
 }
 
 /** An instance core has checked. Only `checkServerInstance` makes one. */
@@ -46,11 +55,14 @@ export type CheckedServerInstance = {
   /** Null when the instance has no migrations. */
   readonly migrationsFolder: string | null
   readonly extensions: readonly CheckedExtension[]
+  readonly externalRefProviders: CheckedProviders
 }
 
 export type CheckOptions = {
   /** True for the one command that writes a new migrations folder. Everything else refuses a folder with no journal. */
   readonly allowNewMigrationsFolder?: boolean
+  /** True for the web service, which calls the instance's own providers. It runs each one's `create`, so a provider that does not match its declaration is refused here. */
+  readonly createProviders?: boolean
 }
 
 const textValue = z.string({ error: notSet })
@@ -103,17 +115,17 @@ function personProblems(declared: readonly RecordTypeDefinition[]): readonly str
   return declared.some((type) => type.name === PERSON_RECORD_TYPE) ? [] : [`"${PERSON_RECORD_TYPE}" is not registered, and every owner is a Person`]
 }
 
-function checkRecordTypes(declared: readonly RecordTypeDefinition[]): RecordTypeRegistry {
+function checkRecordTypes(declared: readonly RecordTypeDefinition[], providers: readonly ExternalRefProviderDeclaration[]): RecordTypeRegistry {
   const shape = recordTypesShape.safeParse(declared)
   const problems = shape.success
-    ? [...recordTypeProblems(declared, EXTERNAL_REF_PROVIDER_DECLARATIONS), ...personProblems(declared)]
+    ? [...recordTypeProblems(declared, providers), ...personProblems(declared)]
     : shape.error.issues.map((issue) => [issue.path.join('.'), issue.message].filter((part) => part !== '').join(' '))
 
   if (problems.length > 0) {
     throw new InvalidInstanceError(`The instance's record types are invalid: ${problems.join('; ')}.`)
   }
 
-  return createRecordTypeRegistry(declared, EXTERNAL_REF_PROVIDER_DECLARATIONS)
+  return createRecordTypeRegistry(declared, providers)
 }
 
 /** True for a file that is missing, not readable or a folder: Node gives each of those a `code`. */
@@ -193,14 +205,19 @@ export function checkServerInstance(declared: ServerInstance, options: CheckOpti
   }
 
   const settings = collect(() => parseServerInstanceSettings(declared.settings))
-  const recordTypes = collect(() => checkRecordTypes(declared.recordTypes))
+  const externalRefProviders = checkProviders(declared.externalRefProviders, { createProviders: options.createProviders ?? false })
+  const recordTypes = collect(() => checkRecordTypes(declared.recordTypes, externalRefProviders.checked.declarations))
   const sections = collect(() => parseInstanceSections(declared.sections, { recordTypeNames: declaredTypeNames(declared.recordTypes) }))
   const migrationsFolder = collect(() => checkMigrationsFolder(declared.migrationsFolder, options))
   const extensions = collect(() => checkExtensions(declared.extensions, { hasMigrations: declared.migrationsFolder !== undefined }))
 
-  if (settings === undefined || recordTypes === undefined || sections === undefined || migrationsFolder === undefined || extensions === undefined) {
+  if (externalRefProviders.problems.length > 0) {
+    problems.push(`The instance's externalRefProviders are invalid: ${externalRefProviders.problems.join('; ')}.`)
+  }
+
+  if (problems.length > 0 || settings === undefined || recordTypes === undefined || sections === undefined || migrationsFolder === undefined || extensions === undefined) {
     throw new InvalidInstanceError(problems.join(' '))
   }
 
-  return { settings, recordTypes, sections, migrationsFolder, extensions }
+  return { settings, recordTypes, sections, migrationsFolder, extensions, externalRefProviders: externalRefProviders.checked }
 }

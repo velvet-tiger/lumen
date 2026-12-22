@@ -44,6 +44,8 @@ export type Rail = {
   readonly settings: Section
   /** Null when the instance has no search section. */
   readonly search: Section | null
+  /** The names of the outside systems the instance can point at now (VEL-763). A stored reference may name one it no longer has. */
+  readonly externalRefProviders: readonly string[]
 }
 
 /** Thrown when a rail lacks a section the screens need. The API answer's checks make this a bug. */
@@ -77,7 +79,14 @@ export function railFrom(served: ServedSections): Rail {
     throw new RailError('The rail has no settings section.')
   }
 
-  return { sections, items, landing, settings, search: sections.find((section) => section.shows.kind === 'search') ?? null }
+  return {
+    sections,
+    items,
+    landing,
+    settings,
+    search: sections.find((section) => section.shows.kind === 'search') ?? null,
+    externalRefProviders: served.externalRefProviders ?? [],
+  }
 }
 
 /** The loaded rail. Set by `SectionsRoot` for every signed-in screen that needs it. */

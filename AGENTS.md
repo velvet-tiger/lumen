@@ -19,7 +19,8 @@ Lumen is an internal tool. It is not part of the Literad product, and Literad's 
 - **Records.** One generic `record` table with a type registry in `packages/server/src/records/` (ADR-0006). Every write makes one revision (ADR-0013) and uses optimistic concurrency (`If-Match`). An MCP write must carry a change summary and sources.
 - **Activity feed.** `GET /v1/workspaces/:slug/activity` and the `activity` section kind (`packages/web/src/activity/`) show a workspace's changes from its revisions, not the audit log (VEL-551). Only a person's session reaches it, and a viewer never sees a change made while its record was a draft.
 - **Core and instance.** Core never names a brand, workspace, entity or tag, and never imports an app. This instance's choices live in `apps/literad/src/` as plain values. Its entry files pass them to core (ADR-0032). They import core only through its public entries: `@velvet-tiger/lumen-server`, `@velvet-tiger/lumen-server/schema` (tables an instance table may reference), `@velvet-tiger/lumen-server/testing`, `@velvet-tiger/lumen-web` and `@velvet-tiger/lumen-web/styles.css`. The app never uses a path into `packages/`, and the two packages do not import each other. A test may read the other package's source by path, to check the two agree. `packages/server/src/instance/coreImports.test.ts` guards all of this. Every export there is public API, so add one only when an instance needs it. Core checks the whole instance at start-up (`checkServerInstance`, `mountLumen`).
-- **An instance's own routes and tools.** An instance declares operations in `extensions` (ADR-0033, proposed). Core builds the REST route and the MCP tool from each one. An operation gets its tables only through `packages/server/src/db/extensionData.ts`, which takes its workspace condition from `withinExtensionWorkspace` in `workspaceScope.ts`. Every call it makes on its tables or on core's services goes through `packages/server/src/extensions/operationLife.ts`, which refuses one after the operation or beside an open write. A new helper must too. Never give an extension a database handle. Guide: [`docs/customisation/server.md`](docs/customisation/server.md).
+- **An instance's own routes and tools.** An instance declares operations in `extensions` (ADR-0033). Core builds the REST route and the MCP tool from each one. An operation gets its tables only through `packages/server/src/db/extensionData.ts`, which takes its workspace condition from `withinExtensionWorkspace` in `workspaceScope.ts`. Every call it makes on its tables or on core's services goes through `packages/server/src/extensions/operationLife.ts`, which refuses one after the operation or beside an open write. A new helper must too. Never give an extension a database handle. Guide: [`docs/customisation/server.md`](docs/customisation/server.md).
+- **Outside systems.** An instance lists its external reference providers in `externalRefProviders` (ADR-0026, "Providers from an instance"). Kelpie is one, `KELPIE_PROVIDER`, and core must run without it. So never use a Kelpie service, route, job or word outside the `kelpie` branch in `server.ts`, `worker.ts` and `app.ts`. Take the names in tool and guide text from the providers' declarations. An instance's own provider always goes through `packages/server/src/externalRefs/guardedProvider.ts`. A stored reference can name a provider that is no longer listed, so every reader must cope with that.
 - **Tests.** Core tests in the `server` Vitest project pass in a neutral fixture instance from `packages/server/src/testing/fixtureInstance/`. A test that spawns a command runs `command.ts` there. Web tests use the brand in `packages/web/src/testing/brand.ts`. The `instance` project tests the real instance files.
 
 ## Rules that never bend
@@ -54,7 +55,7 @@ Lumen is an internal tool. It is not part of the Literad product, and Literad's 
 | **Revision** | One saved change to a record, with actor, surface, change summary and sources |
 | **Proposal** | An agent's change held for a person's approval (later phase) |
 | **External reference** | A pointer from a Lumen record to an item in an outside system, with a cached snapshot: display name, summary, link, and status (such as a pipeline stage). Adding or removing one makes a revision; a refresh does not. An item the outside system no longer has is marked gone |
-| **Provider** | The code that knows one outside system for external references: its object types, how to fetch a snapshot, and how to read a pasted id or address. Kelpie is the only provider |
+| **Provider** | The code that knows one outside system for external references: its object types, how to fetch a snapshot, and how to read a pasted id or address. Kelpie's is in core, and an instance may add its own. Literad lists Kelpie only |
 | **Kelpie reference** | An external reference whose provider is Kelpie. It points at a Kelpie company, deal, opportunity or partnership |
 | **Contracting entity** | Literad or Nextrad. They are separate legal entities. There is no parent entity. A managed list a platform admin keeps (ADR-0025) |
 | **Surface** | Where a change came from: UI, API, MCP, or CLI for `make` commands. A CLI change has the actor **operator**, with no account |
@@ -97,7 +98,7 @@ Run `make help` for the full list. Docker must be running.
 | `make typecheck` | `tsc` for the packages and the app |
 | `make lint` | oxlint |
 | `make audit` | `npm audit`, then asks npm for advisories against the upstream version of the OAuth provider that the fork holds. Fails on one, and when npm cannot be asked. Needs the network |
-| `make worker` | Runs the background job worker. Its jobs are defined in `packages/server/src/jobs/`. Needs `SECRET_ENCRYPTION_KEY` |
+| `make worker` | Runs the background job worker. Its jobs are defined in `packages/server/src/jobs/`. Needs `SECRET_ENCRYPTION_KEY` when the instance lists Kelpie, as Literad does |
 | `make migrate` | Applies core's migrations, then the instance's, then pg-boss's schema. Safe to re-run |
 | `make seed` | Creates the instance's workspaces, starter tags and contracting entities if missing. Safe to re-run |
 | `make bootstrap EMAIL=...` | Makes the first platform admin (ADR-0030). On a server with no shell, set `BOOTSTRAP_ADMIN_EMAIL` instead |
@@ -122,7 +123,7 @@ The migrate, seed, account and `db-generate-instance` targets wrap the server pa
 - Each package exports its TypeScript source under the `lumen-source` condition and `dist/` by default. Everything here asks for the source: `node --conditions=lumen-source`, Vite, Vitest, `tsc` and the `lumen` command. So nothing here needs a build, and a stale `dist/` changes nothing. `npm run build --workspace packages/server` writes one, through `build-package.ts`.
 - Tailwind's own `@import` ignores that condition, so `apps/literad/src/web/main.tsx` imports `@velvet-tiger/lumen-web/styles.css` from the script and not from a stylesheet (ADR-0032).
 - No package is published yet. They are for testing only, until Lumen can be told which proxy header holds a client's IP address (VEL-511).
-- The API refuses to start without a valid `SECRET_ENCRYPTION_KEY` (32 random bytes, base64), or with `BOOTSTRAP_ADMIN_EMAIL` outside `AUTH_ALLOWED_DOMAINS`.
+- The API and the worker refuse to start without a valid `SECRET_ENCRYPTION_KEY` (32 random bytes, base64) when the instance lists Kelpie, as Literad does. Without Kelpie it may be left out, and is still checked when set. The API also refuses to start with `BOOTSTRAP_ADMIN_EMAIL` outside `AUTH_ALLOWED_DOMAINS`.
 - The API also refuses to start when `BETTER_AUTH_SECRETS`, `BETTER_AUTH_TRUSTED_ORIGINS`, `BETTER_AUTH_TELEMETRY` or `BETTER_AUTH_TELEMETRY_ENDPOINT` is set. Better Auth reads these itself, and they would override Lumen's settings.
 
 ## Repository layout
@@ -161,8 +162,8 @@ lumen/
 │   │       ├── jobs/          # pg-boss jobs. `jobSender.ts` queues a job inside a caller's transaction
 │   │       ├── search/        # `SearchIndex` and its Postgres implementation (ADR-0022)
 │   │       ├── storage/       # `ObjectStore` for attachments: S3 and in-memory
-│   │       ├── externalRefs/  # External reference providers, including Kelpie (ADR-0026)
-│   │       ├── kelpie/        # Kelpie Cloud client, search budget, webhook signatures, member matching
+│   │       ├── externalRefs/  # External reference providers: Kelpie's, the check and wrapper for an instance's own, and the search budget each has (ADR-0026)
+│   │       ├── kelpie/        # Kelpie Cloud client, webhook signatures, member matching
 │   │       ├── compliance/    # Pure coverage rules for a Framework
 │   │       ├── crypto/        # Sealing secrets with AES-256-GCM
 │   │       ├── rateLimit/     # Per-credential request and write limits (ADR-0017)
