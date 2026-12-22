@@ -10,8 +10,12 @@
   },
   "files": [
     "bin",
-    "dist"
+    "dist",
+    "CHANGELOG.md"
   ],
+  "publishConfig": {
+    "access": "public"
+  },
   "bin": {
     "lumen": "bin/lumen.js"
   },

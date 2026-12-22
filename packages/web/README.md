@@ -350,6 +350,10 @@ A panel gets `workspace`, as a screen does, and:
 - Every other part of Lumen's UI is private, its buttons and form fields included.
 - A screen is your own code, running as the person who is signed in. It can do whatever they can. Do not put text from a record into `dangerouslySetInnerHTML`, or an address from one into a link you have not checked.
 
+## Update
+
+This package and `@velvet-tiger/lumen-server` always have the same version. Update both at once, with the steps in "Update Lumen" in the server's README. The changelog for both is `CHANGELOG.md` in the server package.
+
 ## Entries
 
 | Import | For |

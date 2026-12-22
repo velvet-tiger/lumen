@@ -151,7 +151,7 @@ The instance's migrations are recorded in their own table, `drizzle.__drizzle_in
 
 `lumen migrate` also refuses a folder that holds a migration older than the newest one the database has applied from it, when that older one was never applied. This happens when a migration from another branch is merged with an older timestamp. The error names the folder and the migrations. Regenerate them so they come after the applied ones, then migrate again. It does not detect a migration that was edited after it was applied.
 
-An instance table that references a core table depends on that table's shape. A core release that changes it may need an instance migration too. Read the release's upgrade notes before you upgrade.
+An instance table that references a core table depends on that table's shape. A core release that changes it may need an instance migration too. Read "When you update" in [the changelog](../../packages/server/CHANGELOG.md) before you update.
 
 ## Add routes and tools of your own
 

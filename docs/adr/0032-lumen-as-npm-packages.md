@@ -110,7 +110,7 @@ Every extension keeps Lumen's rules. REST, MCP and the UI share one service laye
 
 - Semantic versions, starting at 0.x. 1.0 ships when the three extension points are built (decision 187).
 - The instance contract and the extension interfaces are the public API. Changing them in a breaking way is a major version once past 1.0.
-- Every release has a changelog entry. A release with a core migration, a contract change or a fork change has upgrade notes. VEL-591 now covers this.
+- Every release has a changelog entry. A release with a core migration, a contract change or a fork change has upgrade notes. VEL-591 now covers this. The process is in [`docs/releasing.md`](../releasing.md), written on 2026-12-23. Nothing has been published through it yet.
 - The published files are `dist/`, the migrations inside it, the `lumen` bin, the licence and a README. Lumen's internal docs, plan and ADRs are not published.
 
 #### Docs

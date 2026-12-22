@@ -8,7 +8,7 @@ type: Index
 
 # Customisation
 
-Lumen is npm packages. Your **app** is a folder of your own that installs them. Its **instance** holds your choices: the workspaces, record types, menu, name and colours, and any code of your own. Your app passes the instance to Lumen when it starts. You change your app and never Lumen's files, so an update is a new version of the packages.
+Lumen is npm packages. Your **app** is a folder of your own that installs them. Its **instance** holds your choices: the workspaces, record types, menu, name and colours, and any code of your own. Your app passes the instance to Lumen when it starts. You change your app and never Lumen's files, so an update is a new version of the packages. ["Update Lumen"](../../packages/server/README.md#update-lumen) has the steps.
 
 To set up a new app, follow the [server package's README](../../packages/server/README.md#set-up-an-app). These guides go further into each part. Their paths start from your app's folder.
 

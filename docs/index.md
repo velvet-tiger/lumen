@@ -17,7 +17,8 @@ These docs are about Lumen itself. Each app keeps its own docs. Literad's are in
 1. [`context/`](context/index.md): what Lumen is, and what its terms mean.
 2. [`architecture/`](architecture/index.md): how Lumen is built.
 3. [`adr/`](adr/index.md): architectural decision records.
-4. [`customisation/`](customisation/index.md): how an app sets its name, colours, record types, routes and screens, without editing Lumen.
+4. [`releasing.md`](releasing.md): how to publish the packages.
+5. [`customisation/`](customisation/index.md): how an app sets its name, colours, record types, routes and screens, without editing Lumen.
 
 ## Quick reference
 
@@ -31,6 +32,8 @@ These docs are about Lumen itself. Each app keeps its own docs. Literad's are in
 | Change record types, the menu, routes, tools or outside systems | [`customisation/server.md`](customisation/server.md) |
 | Add a page of your own, or a part of your own on a record | [`customisation/web.md`](customisation/web.md) |
 | Find the code | [`AGENTS.md`](../AGENTS.md) has the layout |
+| Update an app to a new version of Lumen | ["Update Lumen"](../packages/server/README.md#update-lumen) and [the changelog](../packages/server/CHANGELOG.md) |
+| Publish a release | [`releasing.md`](releasing.md) |
 | Record a decision | [`adr/template.md`](adr/template.md) |
 | Know what is built, and what to work on next | [The state tracker](../apps/literad/docs/plans/state-tracker.md) |
 
