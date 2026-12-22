@@ -1,10 +1,10 @@
 ---
 title: "ADR-0020: Lumen as a starter, with each adopter's choices in an instance folder"
-status: proposed
+status: superseded
 date: 2026-12-02
 type: ADR
 supersedes: ~
-superseded-by: ~
+superseded-by: 0032-lumen-as-npm-packages.md
 related:
   - 0006-one-generic-records-table.md
   - 0007-people-directory-in-company.md
@@ -16,7 +16,9 @@ related:
 
 ## Status
 
-Proposed. Nothing here is decided. Steps 1 to 6 of the proposed order of work are built and tested (VEL-584 to VEL-589). The owner asked on 2026-12-02 for this option to be written up. Its work is VEL-584 to VEL-591.
+Superseded by [ADR-0032](0032-lumen-as-npm-packages.md) on 2026-12-22. The owner chose npm packages over fork and merge (decision 181). The instance contract built under this ADR carries over as the package's extension surface. The text below is kept as it was.
+
+Originally: proposed. Nothing here is decided. Steps 1 to 6 of the proposed order of work are built and tested (VEL-584 to VEL-589). The owner asked on 2026-12-02 for this option to be written up. Its work is VEL-584 to VEL-591.
 
 Note: [ADR-0025](0025-contracting-entities-as-a-managed-list.md) moved contracting entities from the instance settings to data. The instance now holds only the starter entries and a map from old values.
 

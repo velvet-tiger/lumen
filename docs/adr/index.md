@@ -2,7 +2,7 @@
 title: Architectural decision records
 description: The log of decisions that shape Lumen's architecture.
 status: active
-updated: 2026-12-15
+updated: 2026-12-22
 type: Index
 ---
 
@@ -31,7 +31,7 @@ Write an ADR for a decision that shapes the architecture and would be costly to 
 | [0017](0017-in-memory-rate-limits-per-credential.md) | In-memory rate limits per credential | Accepted | 2026-12-01 |
 | [0018](0018-idempotency-keys-and-link-provenance.md) | Idempotency keys on create, and link provenance in its own table | Accepted | 2026-12-01 |
 | [0019](0019-oauth-for-mcp-on-the-better-auth-oauth-provider.md) | OAuth 2.1 for MCP clients on Better Auth's OAuth provider | Accepted | 2026-12-01 |
-| [0020](0020-lumen-as-a-starter-with-an-instance-folder.md) | Lumen as a starter, with each adopter's choices in an instance folder | Proposed | 2026-12-02 |
+| [0020](0020-lumen-as-a-starter-with-an-instance-folder.md) | Lumen as a starter, with each adopter's choices in an instance folder | Superseded by 0032 | 2026-12-02 |
 | [0021](0021-removing-one-revisions-content.md) | Removing one revision's content, in place, with its audit entry in the same transaction | Accepted | 2026-12-05 |
 | [0022](0022-postgres-full-text-search-behind-a-search-index.md) | Postgres full-text search behind a search index interface | Accepted | 2026-12-05 |
 | [0023](0023-attachments-through-lumen-on-an-s3-interface.md) | Attachments stored on an S3 interface and served through Lumen | Accepted | 2026-12-05 |
@@ -43,6 +43,7 @@ Write an ADR for a decision that shapes the architecture and would be costly to 
 | [0029](0029-type-declared-layouts-for-the-record-page-and-form.md) | Record types declare the layout of their page and form | Accepted | 2026-12-08 |
 | [0030](0030-first-platform-admin-through-a-pending-grant-on-the-invitation.md) | The first platform admin, through a pending grant on the invitation | Accepted | 2026-12-09 |
 | [0031](0031-person-is-an-ordinary-workspace-scoped-type.md) | Person is an ordinary workspace-scoped type | Accepted | 2026-12-15 |
+| [0032](0032-lumen-as-npm-packages.md) | Lumen as npm packages, with the instance passed in | Proposed | 2026-12-22 |
 
 ## Expected next
 

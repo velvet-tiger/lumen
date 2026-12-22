@@ -651,6 +651,13 @@ L1 and L2 can overlap: an early read-only MCP server helps seed content.
 | 178 | **No exception for Person names.** A Person the reader cannot reach shows at a link's end as a plain restricted record, and owner names and revision owners name only Persons the reader can read. Supersedes decisions 22 and 31 (VEL-711, §5.4, ADR-0031, decided 2026-12-15) |
 | 179 | **Work email is unique within a workspace**, by service check and by a unique index on the workspace and the lower-case email. Supersedes the uniqueness part of decision 23. A Person matches Kelpie members of their own workspace's connection only (VEL-711, §5.3, ADR-0031, decided 2026-12-15) |
 | 180 | **A Person's page reveals no account or Kelpie user beyond the workspace.** It says an account signs in with the work email only when that account is a member of the Person's workspace. Only owners of the Person's workspace see the Person's Kelpie match. Any editor can write a Person with any address, so without this the page could be used to test addresses (VEL-711 review, ADR-0031, decided 2026-12-16) |
+| 181 | **Lumen ships as npm packages.** An adopter's app depends on them and takes updates with `npm update`, with no fork or merge. Supersedes ADR-0020's update path; its instance contract becomes the package's extension surface (ADR-0032, decided 2026-12-22) |
+| 182 | **Lumen's packages and Literad's own app live in this repository as npm workspaces**, and Literad's app is the first consumer (ADR-0032, decided 2026-12-22) |
+| 183 | **The packages are public on npm** (ADR-0032, decided 2026-12-22) |
+| 184 | **The licence is MIT** (ADR-0032, decided 2026-12-22) |
+| 185 | **The npm scope is `@velvet-tiger`.** Whether it is free on npm is not yet checked (ADR-0032, decided 2026-12-22) |
+| 186 | **The patched Better Auth OAuth provider ships as a published fork** under the same scope, and Lumen depends on the fork. Consumers patch nothing (ADR-0019 decision 22, ADR-0032, decided 2026-12-22) |
+| 187 | **Version 1.0 includes three extension points: web screens, external reference providers, and MCP tools with REST routes.** Nothing is published as 1.0 until all three are built (ADR-0032, decided 2026-12-22) |
 
 ### To decide
 

@@ -1,0 +1,181 @@
+---
+title: "ADR-0032: Lumen as npm packages, with the instance passed in"
+status: proposed
+date: 2026-12-22
+type: ADR
+supersedes: 0020-lumen-as-a-starter-with-an-instance-folder.md
+superseded-by: ~
+related:
+  - 0006-one-generic-records-table.md
+  - 0019-oauth-for-mcp-on-the-better-auth-oauth-provider.md
+  - 0020-lumen-as-a-starter-with-an-instance-folder.md
+  - 0026-external-references-as-cached-snapshots-behind-providers.md
+  - ../customisation/index.md
+  - ../plans/plan.md
+---
+
+# ADR-0032: Lumen as npm packages, with the instance passed in
+
+## Status
+
+Proposed. The owner chose the direction and seven of its terms on 2026-12-22. They are decisions 181 to 187 in the plan's §12 and are listed under "Decided" below. Everything under "Proposed design" is a proposal until this ADR is accepted.
+
+This ADR supersedes ADR-0020's update path. ADR-0020's instance contract carries over as the package's extension surface, as ADR-0020 foresaw under "Core as npm packages".
+
+## Context
+
+ADR-0020 makes an adopter fork Lumen, keep their choices in `src/instance/`, and take updates with `git merge`. Steps 1 to 6 of its work are built (VEL-584 to VEL-589). Two problems remain:
+
+- **Anything outside the contract means editing core.** An adopter who needs a screen, an MCP tool, a REST route or an external reference provider has no slot for it. Each core edit conflicts on the next merge.
+- **The update path itself is unbuilt.** The docs split (VEL-590) and the release process (VEL-591) are not started, and there is no licence.
+
+The owner wants new projects built on Lumen, and wants them to take updates from Lumen over time.
+
+Facts checked on 2026-12-22:
+
+| Fact | How it was checked |
+|---|---|
+| Core reads the instance through static imports. 18 non-test files import `src/instance/`: 10 on the server (`app.ts`, `server.ts`, `records/registry.ts`, the four seed and conversion scripts in `db/`, `services/workspaces.ts`, `services/sections.ts`, `routes/sections.ts`) and 8 in the web, for the brand | Verified by search |
+| Node 26 refuses to strip types from a `.ts` file inside `node_modules` (`ERR_UNSUPPORTED_NODE_MODULES_TYPE_STRIPPING`). Lumen's server has no build step today | Verified by running Node 26.12.1 against a test package |
+| `patches/@better-auth+oauth-provider+1.7.28.patch` ends only the reused token's connection on refresh token reuse (ADR-0019 decision 22). It is applied by Lumen's own `postinstall` | Read the repo |
+| Core tests already run against a neutral fixture instance (VEL-588) | Read the repo |
+| Core has 41 migrations in `src/server/db/migrations/`, and instance migrations run after them from their own table (VEL-589) | Read the repo |
+| External reference providers are a fixed list in `src/server/externalRefs/providers.ts`, holding Kelpie only. MCP tools are registered in `src/server/mcp/mcpServer.ts` from `mcp/tools/shippedTools.ts` | Read the repo |
+
+## Decision
+
+### Decided
+
+The owner decided these on 2026-12-22:
+
+1. **Lumen ships as npm packages.** An adopter's app depends on them and takes updates with `npm update`. It does not fork or merge. (Decision 181)
+2. **One repository, as npm workspaces.** Lumen's packages and Literad's own app live in this repository, and Literad's app is the first consumer. (Decision 182)
+3. **The packages are public on npm.** (Decision 183)
+4. **The licence is MIT.** (Decision 184)
+5. **The npm scope is `@velvet-tiger`.** Whether the scope is free on npm is not yet checked. (Decision 185)
+6. **The Better Auth OAuth provider patch ships as a published fork** under the same scope, and Lumen depends on the fork. Consumers do not patch anything. (Decision 186)
+7. **Version 1.0 includes three extension points:** web screens, external reference providers, and MCP tools with REST routes. Nothing is published as 1.0 until all three are built. (Decision 187)
+
+### Proposed design
+
+#### Packages and folders
+
+| Folder | Package | Holds |
+|---|---|---|
+| `packages/server/` | `@velvet-tiger/lumen-server` | The server, worker, services, routes, MCP endpoint, migrations, the instance contract's types and parsers, and the `lumen` command |
+| `packages/web/` | `@velvet-tiger/lumen-web` | The React UI as a library, its styles and the web half of the contract |
+| `packages/better-auth-oauth-provider/` | `@velvet-tiger/better-auth-oauth-provider` | The 1.7.28 fork with Lumen's patch, keeping Better Auth's MIT notice |
+| `apps/literad/` | Not published | Literad's instance, its Docker setup, `.env`, Makefile and instance docs |
+
+These are new top-level folders, which the owner approves with this ADR.
+
+#### The instance is passed in
+
+Core stops importing `src/instance/`. The consumer calls core with its instance:
+
+```ts
+// apps/literad/server.ts
+import { startLumenServer } from '@velvet-tiger/lumen-server'
+import { instance } from './instance.ts'
+
+await startLumenServer({ instance })
+```
+
+The instance holds what `src/instance/` holds today: settings, record types, layouts, sections, brand, and the instance's own schema and migrations folder. Core checks the whole instance at start-up, as it does now, and refuses to start on a bad value. The fixture instance becomes a normal instance object that the core tests pass in, so the Vitest import redirect goes away.
+
+The worker, migrations, seed and the account commands take the instance the same way, through `startLumenWorker({ instance })` and the `lumen` command, which reads the instance from a path in the consumer's config.
+
+#### The three extension points
+
+Every extension keeps Lumen's rules. REST, MCP and the UI share one service layer. Every workspace-owned row is read through `workspaceScope`. Every write is audited in its own transaction.
+
+- **MCP tools and REST routes.** An instance declares an extension with a namespace, its services, its REST routes and its MCP tools. Routes mount under `/v1/ext/<namespace>/`, behind the same session, API key, rate limit and Origin checks as core routes. Tools go through the same wrapper as core tools, so `workspace_id`, provenance and cancellation apply. Every MCP tool must have a REST route over the same service, so no behaviour is MCP-only. An extension's services get a `Caller` and the scoped data-access helpers. They get no unscoped database handle.
+- **External reference providers.** An instance passes provider declarations and factories beside Kelpie's. The registry checks types against the combined list. Kelpie stays in core as a built-in provider that an instance turns on. A provider that must store a secret needs its own ADR, as the rule on secrets requires.
+- **Web screens.** An instance's rail can name a section that `shows` a `screen` by key, and a type's layout can place a `panel:<key>` item. The web package takes a map from key to React component. Screens and panels call the API through the web package's client. There are no UI-only endpoints.
+
+#### Build, migrations and commands
+
+- Each package compiles to JavaScript and `.d.ts` files in `dist/`. Source stays erasable TypeScript, and the repo's own code still runs with type stripping in development.
+- Core's migrations ship in the server package. `lumen migrate` applies core's migrations, then the instance's, then pg-boss's, as `make migrate` does now.
+- `lumen` replaces the script-running `make` targets: `migrate`, `seed`, `invite`, `admin`, `bootstrap`, `member`, `revoke`, `reinstate` and `db-generate-instance`. Docker and `make up` move to the consumer's app.
+- The server package depends on Better Auth at exact versions, as today. Consumers do not choose its version.
+
+#### Versions and releases
+
+- Semantic versions, starting at 0.x. 1.0 ships when the three extension points are built (decision 187).
+- The instance contract and the extension interfaces are the public API. Changing them in a breaking way is a major version once past 1.0.
+- Every release has a changelog entry. A release with a core migration, a contract change or a fork change has upgrade notes. This replaces VEL-591.
+- The published files are `dist/`, the migrations, the licence and a README. Lumen's internal docs, plan and ADRs are not published.
+
+#### Docs
+
+Starter docs move with the packages: architecture, the customisation guides rewritten for the package, and the extension guides. Literad's plan, state tracker and instance choices move to `apps/literad/`. This replaces VEL-590.
+
+### Proposed order of work
+
+Each step is its own issue and has its own plan.
+
+1. Check the `@velvet-tiger` scope is free on npm, and add the MIT licence.
+2. Pass the instance in: remove the 18 static imports, and make the fixture instance a passed-in object. The behaviour stays the same.
+3. Move the code into `packages/server/`, `packages/web/` and `apps/literad/` as npm workspaces.
+4. Add the build to `dist/` for both packages, and the `lumen` command.
+5. Publish the Better Auth fork and switch to it. Remove `patch-package` and `patches/`.
+6. Extension point: MCP tools and REST routes.
+7. Extension point: external reference providers, with Kelpie as a built-in.
+8. Extension point: web screens and record panels.
+9. Split the docs and write the release process.
+10. Publish 1.0.
+
+## Consequences
+
+### Positive
+
+- An adopter takes updates with `npm update` and never merges core.
+- An adopter can add screens, tools, routes and providers without editing core.
+- Literad's app uses the same public surface as any adopter, so the surface is proved by use.
+- The core tests no longer need an import redirect.
+
+### Negative
+
+- Lumen needs a build step, which it does not have today.
+- The extension interfaces become a public API that has to stay stable.
+- Releases need a changelog and upgrade notes every time.
+- 1.0 waits for all three extension points (decision 187), so the first usable release is further off than with a phased plan.
+
+### Risks
+
+- **Public code.** The repository and packages must hold no patient data, secrets, credentials or HR data, and no Literad-only detail in published files. The `files` list in each package decides what ships.
+- **The fork falls behind.** The Better Auth fork must be rebased for every Better Auth upgrade. Sending the fix upstream would let it be dropped.
+- **Extensions weaken isolation.** An extension's code runs inside Lumen with the database. The scoped helpers lower the risk, but nothing stops an extension that imports Drizzle directly. Code review is the guard.
+- **Instance migrations against core tables.** An instance table that references a core table can break on a core release. Upgrade notes must name every change to a core table.
+- **Web build.** Not yet checked: how a consumer's Vite and Tailwind setup compiles and styles a library UI from `node_modules`. Step 4 must confirm it before step 8.
+- **TypeScript 7 emit.** Not yet checked: whether the compiler rewrites `.ts` import paths to `.js` on emit. Step 4 must confirm it.
+
+## Alternatives considered
+
+### Keep ADR-0020's fork and merge
+
+This is the path built so far. Not chosen. It leaves no slot for screens, tools, routes or providers, so adopters would edit core and conflict on merge.
+
+### Separate repositories for the packages and Literad's app
+
+This would prove the adopter path more strictly. Not chosen (decision 182). Every core change would need a publish before Literad could use it.
+
+### Private registry or git dependencies
+
+Not chosen (decision 183). The owner chose public npm.
+
+### Consumers apply the Better Auth patch
+
+Not chosen (decision 186). The patch is a security fix, and a consumer could miss it without noticing.
+
+### Phased extension points before 1.0
+
+The first package release would hold only the current contract, with each extension point added in a minor release. Not chosen (decision 187).
+
+## References
+
+- ADR-0020 (Lumen as a starter, with an instance folder), which this supersedes
+- ADR-0006 (one generic records table), ADR-0019 (OAuth for MCP), ADR-0026 (external references behind providers)
+- [Customisation](../customisation/index.md), the current instance contract
+- Plan §12, decisions 181 to 187
