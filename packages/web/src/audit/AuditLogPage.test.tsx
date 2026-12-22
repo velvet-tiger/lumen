@@ -87,6 +87,16 @@ describe('the audit log page', () => {
     expect(urls.at(-1)).toBe(`${AUDIT_API_URL}?cursor=next-page`)
   })
 
+  it('says which extension made a change, what it calls the change, and to which item (VEL-762)', async () => {
+    const changed = (id: string, item: string) => ({ ...entry(id, 'extension.changed'), target: { type: 'extension_item', id: item }, details: { extension: 'rota', action: 'shift_added' } })
+    stubAuditApi(() => Response.json({ entries: [changed('e-3', 'shift-1'), changed('e-4', 'shift-2')], nextCursor: null }))
+    renderApp(fakeSessionSource({ session }), '/audit')
+
+    expect(await screen.findAllByText('extension.changed')).toHaveLength(2)
+    expect(screen.getByText('extension: rota, action: shift_added, item: shift-1')).toBeInTheDocument()
+    expect(screen.getByText('extension: rota, action: shift_added, item: shift-2')).toBeInTheDocument()
+  })
+
   it('asks for one workspace when one is picked', async () => {
     const { urls } = stubAuditApi(() => Response.json({ entries: [], nextCursor: null }))
     const { user } = renderApp(fakeSessionSource({ session }), '/audit')

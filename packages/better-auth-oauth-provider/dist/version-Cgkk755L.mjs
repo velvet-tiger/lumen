@@ -1,0 +1,56 @@
+// src/signed-query.ts
+const signedQueryIssuedAtParam = "ba_iat";
+const postLoginClearedParam = "ba_pl";
+const signedQueryParameterNameParam = "ba_param";
+/**
+* Rewrites a standard base64 string into the base64url alphabet.
+*
+* The verifier compares signatures in this form, so a `sig` matches whether it
+* is written in the standard or the base64url alphabet.
+*/
+function toBase64Url(value) {
+	let end = value.length;
+	while (end > 0 && value.charCodeAt(end - 1) === 61) end--;
+	return value.slice(0, end).replace(/\+/g, "-").replace(/\//g, "_");
+}
+function canonicalizeOAuthQueryParams(params) {
+	const canonicalParams = new URLSearchParams();
+	const entries = [...params.entries()].sort(([keyA, valueA], [keyB, valueB]) => {
+		if (keyA < keyB) return -1;
+		if (keyA > keyB) return 1;
+		if (valueA < valueB) return -1;
+		if (valueA > valueB) return 1;
+		return 0;
+	});
+	for (const [key, value] of entries) canonicalParams.append(key, value);
+	return canonicalParams;
+}
+function setSignedOAuthQueryParameterNames(params) {
+	params.delete(signedQueryParameterNameParam);
+	const signedParameterNames = [.../* @__PURE__ */ new Set([...params.keys(), signedQueryParameterNameParam])].sort();
+	for (const parameterName of signedParameterNames) params.append(signedQueryParameterNameParam, parameterName);
+}
+function getSignedOAuthQueryParameterNames(params) {
+	const signedParameterNames = params.getAll(signedQueryParameterNameParam);
+	if (!signedParameterNames.length) return;
+	return new Set(signedParameterNames);
+}
+function buildSignedOAuthQuery(search) {
+	const params = new URLSearchParams(search);
+	if (!params.has("sig")) return;
+	const signedParameterNames = getSignedOAuthQueryParameterNames(params);
+	if (!signedParameterNames) return;
+	const signedParams = new URLSearchParams();
+	for (const [key, value] of params.entries()) if (key === "sig" || key === signedQueryParameterNameParam || signedParameterNames.has(key)) signedParams.append(key, value);
+	return signedParams.toString();
+}
+function getSignedQueryIssuedAt(oauthQuery) {
+	const raw = new URLSearchParams(oauthQuery).get(signedQueryIssuedAtParam);
+	if (!raw) return null;
+	const issuedAt = Number(raw);
+	if (!Number.isFinite(issuedAt) || issuedAt <= 0) return null;
+	return new Date(issuedAt);
+}
+// src/version.ts
+const PACKAGE_VERSION = "1.7.28";
+export { postLoginClearedParam as a, toBase64Url as c, getSignedQueryIssuedAt as i, buildSignedOAuthQuery as n, setSignedOAuthQueryParameterNames as o, canonicalizeOAuthQueryParams as r, signedQueryIssuedAtParam as s, PACKAGE_VERSION as t };

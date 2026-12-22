@@ -32,7 +32,7 @@ afterAll(() => {
 })
 
 function app() {
-  return createApp({ logger: silentLogger, probe: healthyProbe, auth: signedOutAuthenticator, sessionAccess: noSessionAccess, workspaces: noWorkspaces, audit: noAuditLog, activity: noActivityFeed, admin: noPlatformAdmins, contractingEntities: noContractingEntities, records: noRecords, recordTypes: noRecordTypes, links: noLinks, coverage: noCoverage, externalRefs: noExternalRefs, search: noSearch, tags: noTags, kelpie: noKelpie, kelpieMembers: noKelpieMembers, kelpieWebhooks: noKelpieWebhooks, handbook: noHandbook, attachments: noAttachments, attachmentMaxBytes: 1, ...instanceRail, apiKeys: noApiKeys, oauthConnections: noOAuthConnections, rateLimits: noRateLimits, publicOrigin: testAuthConfig.url, webDirectory: bundle })
+  return createApp({ logger: silentLogger, probe: healthyProbe, auth: signedOutAuthenticator, sessionAccess: noSessionAccess, workspaces: noWorkspaces, audit: noAuditLog, activity: noActivityFeed, admin: noPlatformAdmins, contractingEntities: noContractingEntities, records: noRecords, recordTypes: noRecordTypes, links: noLinks, coverage: noCoverage, externalRefs: noExternalRefs, search: noSearch, extensions: [], tags: noTags, kelpie: noKelpie, kelpieMembers: noKelpieMembers, kelpieWebhooks: noKelpieWebhooks, handbook: noHandbook, attachments: noAttachments, attachmentMaxBytes: 1, ...instanceRail, apiKeys: noApiKeys, oauthConnections: noOAuthConnections, rateLimits: noRateLimits, publicOrigin: testAuthConfig.url, webDirectory: bundle })
 }
 
 describe('serving the built UI', () => {
@@ -89,7 +89,7 @@ describe('serving the built UI', () => {
     const empty = mkdtempSync(join(tmpdir(), 'lumen-empty-'))
 
     try {
-      expect(() => createApp({ logger: silentLogger, probe: healthyProbe, auth: signedOutAuthenticator, sessionAccess: noSessionAccess, workspaces: noWorkspaces, audit: noAuditLog, activity: noActivityFeed, admin: noPlatformAdmins, contractingEntities: noContractingEntities, records: noRecords, recordTypes: noRecordTypes, links: noLinks, coverage: noCoverage, externalRefs: noExternalRefs, search: noSearch, tags: noTags, kelpie: noKelpie, kelpieMembers: noKelpieMembers, kelpieWebhooks: noKelpieWebhooks, handbook: noHandbook, attachments: noAttachments, attachmentMaxBytes: 1, ...instanceRail, apiKeys: noApiKeys, oauthConnections: noOAuthConnections, rateLimits: noRateLimits, publicOrigin: testAuthConfig.url, webDirectory: empty })).toThrow(WebBundleError)
+      expect(() => createApp({ logger: silentLogger, probe: healthyProbe, auth: signedOutAuthenticator, sessionAccess: noSessionAccess, workspaces: noWorkspaces, audit: noAuditLog, activity: noActivityFeed, admin: noPlatformAdmins, contractingEntities: noContractingEntities, records: noRecords, recordTypes: noRecordTypes, links: noLinks, coverage: noCoverage, externalRefs: noExternalRefs, search: noSearch, extensions: [], tags: noTags, kelpie: noKelpie, kelpieMembers: noKelpieMembers, kelpieWebhooks: noKelpieWebhooks, handbook: noHandbook, attachments: noAttachments, attachmentMaxBytes: 1, ...instanceRail, apiKeys: noApiKeys, oauthConnections: noOAuthConnections, rateLimits: noRateLimits, publicOrigin: testAuthConfig.url, webDirectory: empty })).toThrow(WebBundleError)
     } finally {
       rmSync(empty, { recursive: true, force: true })
     }
@@ -98,7 +98,7 @@ describe('serving the built UI', () => {
 
 describe('without a UI bundle', () => {
   it('answers a JSON 404 for any unknown path', async () => {
-    const response = await createApp({ logger: silentLogger, probe: healthyProbe, auth: signedOutAuthenticator, sessionAccess: noSessionAccess, workspaces: noWorkspaces, audit: noAuditLog, activity: noActivityFeed, admin: noPlatformAdmins, contractingEntities: noContractingEntities, records: noRecords, recordTypes: noRecordTypes, links: noLinks, coverage: noCoverage, externalRefs: noExternalRefs, search: noSearch, tags: noTags, kelpie: noKelpie, kelpieMembers: noKelpieMembers, kelpieWebhooks: noKelpieWebhooks, handbook: noHandbook, attachments: noAttachments, attachmentMaxBytes: 1, ...instanceRail, apiKeys: noApiKeys, oauthConnections: noOAuthConnections, rateLimits: noRateLimits, publicOrigin: testAuthConfig.url, webDirectory: null }).request('/')
+    const response = await createApp({ logger: silentLogger, probe: healthyProbe, auth: signedOutAuthenticator, sessionAccess: noSessionAccess, workspaces: noWorkspaces, audit: noAuditLog, activity: noActivityFeed, admin: noPlatformAdmins, contractingEntities: noContractingEntities, records: noRecords, recordTypes: noRecordTypes, links: noLinks, coverage: noCoverage, externalRefs: noExternalRefs, search: noSearch, extensions: [], tags: noTags, kelpie: noKelpie, kelpieMembers: noKelpieMembers, kelpieWebhooks: noKelpieWebhooks, handbook: noHandbook, attachments: noAttachments, attachmentMaxBytes: 1, ...instanceRail, apiKeys: noApiKeys, oauthConnections: noOAuthConnections, rateLimits: noRateLimits, publicOrigin: testAuthConfig.url, webDirectory: null }).request('/')
 
     expect(response.status).toBe(404)
     expect(await response.json()).toEqual({ error: 'not_found' })

@@ -1,12 +1,12 @@
 ---
-title: Customise workspaces, tags, entities, record types and tables
-description: How to change the seeded workspaces, the starter tags, the contracting entities, the record types and their layouts, and the instance's own tables of a Lumen instance.
+title: Customise workspaces, tags, entities, record types, tables, routes and tools
+description: How to change the seeded workspaces, the starter tags, the contracting entities, the record types and their layouts, and the instance's own tables, REST routes and MCP tools.
 status: active
 updated: 2026-12-22
 type: Guide
 ---
 
-# Customise workspaces, tags, entities, record types and tables
+# Customise workspaces, tags, entities, record types, tables, routes and tools
 
 These choices are in `apps/literad/src/server/`, and each change is made there. `instance.ts` gathers them, and the entry files beside it pass them to core.
 
@@ -20,6 +20,7 @@ These choices are in `apps/literad/src/server/`, and each change is made there. 
 | The keys each old contracting entity value becomes when `make seed` converts records | `apps/literad/src/server/settings.ts` | `legacyContractingEntities` |
 | The record types the server registers, in order | `apps/literad/src/server/recordTypes.ts` | `instanceRecordTypes` |
 | The rail: its sections and groups in order, and the landing section | `apps/literad/src/server/sections.ts` | `instanceSections` (`sections` and `landingSection`) |
+| The instance's own REST routes and MCP tools | `apps/literad/src/server/instance.ts` | `extensions` (a list, or left out) |
 | Where the instance's own migrations are | `apps/literad/src/server/instance.ts` | `migrationsFolder` (an absolute path, or left out) |
 
 The files hold plain values. Core checks them all with `checkServerInstance` when the server, the worker or any command starts.
@@ -135,7 +136,7 @@ Instances add record types, not tables. A new type needs no migration, because o
 
 1. Write the table in `apps/literad/src/server/db/schema.ts` with Drizzle's `pgTable`. Add `drizzle-orm` to `dependencies` in `apps/literad/package.json`, at the version `packages/server/package.json` names. Start its name with your instance's name, such as `acme_contract`. A later core release could add a table with an unprefixed name, and the two would clash.
 2. To reference a core table, import it from `@velvet-tiger/lumen-server/schema`. It exports `workspace`, `record` and `user`. `record` is unique on its id and workspace id together, so a foreign key on both keeps a row in its record's workspace. Never re-export a core table from this file. drizzle-kit generates every table the file exports, so a re-exported core table would be created twice.
-3. If the table holds rows that belong to a workspace, give it a `workspace_id` column that references `workspace`. Core has no public way to read or write such a table yet. The scoped data-access helpers are core's own until the extension point for MCP tools and REST routes gives them to an instance's services (VEL-762). Until then, do not query it from instance code: nothing would keep one workspace's rows from another.
+3. If the table holds rows that belong to a workspace, give it a `workspace_id` column that references `workspace`. Read and write it only through [an extension](#add-routes-and-tools-of-the-instances-own), whose helpers keep one workspace's rows from another. Put `workspace_id` in each unique constraint.
 4. Run `make db-generate-instance`. It runs `lumen db-generate-instance`, which reads the schema's path from `lumen.schema` in `apps/literad/package.json` and needs `drizzle-kit` in `devDependencies`. Node must be able to load the schema file, so write it in erasable TypeScript, with `.ts` in its import paths. The command writes a numbered SQL file and a snapshot into `apps/literad/src/server/db/migrations/`. It never touches core's folder, `packages/server/src/db/migrations/`. The first time, it also creates the folder and its journal, if `migrationsFolder` names one that does not exist. For SQL a schema cannot hold, such as a trigger, run `npm run db:generate:instance -- --custom --name add_guard`. It writes an empty migration to fill in. The command takes no other argument.
 5. Read the SQL file. Check it creates or changes only your tables. Instance migrations run as the application role, and nothing stops them changing core. They must never alter or drop a core table, column, constraint or trigger. Core's guards depend on them: the append-only audit log, the revisions that cannot change, and the trigger that keeps a workspace owner.
 6. Run `make migrate`.
@@ -148,6 +149,138 @@ The instance's migrations are recorded in their own table, `drizzle.__drizzle_in
 `make migrate` also refuses a folder that holds a migration older than the newest one the database has applied from it, when that older one was never applied. This happens when a migration from another branch is merged with an older timestamp. The error names the folder and the migrations. Regenerate them so they come after the applied ones, then migrate again. It does not detect a migration that was edited after it was applied.
 
 An instance table that references a core table depends on that table's shape. A core release that changes it may need an instance migration too. Read the release's upgrade notes before you upgrade (the release process is VEL-591).
+
+## Add routes and tools of the instance's own
+
+An **extension** gives the instance its own REST routes and MCP tools. The design is in [ADR-0033](../adr/0033-instance-extensions-as-operations.md). The [server package's README](../../packages/server/README.md#add-a-route-and-a-tool) has a complete small one. Literad's instance has none.
+
+You declare **operations**. Core builds each one's route, and its tool if it asks for one. So a tool always has a route, and both check and answer the same. An operation never sees the request, the MCP message or the database.
+
+1. Write the table, if you need one, as above.
+2. Write the extension with `defineExtension` and `defineOperation` from `@velvet-tiger/lumen-server`.
+3. Add it to `extensions` in `apps/literad/src/server/instance.ts`.
+4. Test it through the running app, for two workspaces and for a viewer.
+
+### What an extension declares
+
+| Field | Holds |
+|---|---|
+| `namespace` | 2 to 20 lower-case letters and digits, starting with a letter. It is in every route and tool name |
+| `tables` | The instance's own tables it reads or writes. Each needs a NOT NULL `workspaceId` that references `workspace`, and no two columns with one name in the database |
+| `createServices(core)` | Makes your services. Called once, when the instance is checked, so it runs for commands too. Keep `core` and call it only inside an operation |
+| `operations(services)` | The list of operations |
+
+### What an operation declares
+
+| Field | Holds |
+|---|---|
+| `name` | Snake case. The tool is `ext_<namespace>_<name>`, at most 64 characters |
+| `access` | `read`, or `write` for an editor or owner |
+| `role` | `'owner'` narrows it to owners. An API key or a connected app is never an owner, so such an operation cannot have a `tool` |
+| `route` | The method and path. It is served at `/v1/ext/<namespace>/workspaces/:slug<path>`. `GET` goes with `read`, and any other method with `write` |
+| `input` | Zod fields, the same for the route and the tool. An input in the path, such as `:id`, must be text. Bound a number to what its column holds |
+| `refusals` | Your own refusal codes, each with a 4xx status |
+| `tool` | The tool's title and description. Leave it out for a route only |
+| `run(context, input)` | Does the work, and answers `{ kind: 'ok', value }` or `{ kind: 'refused', refusal, issues }` |
+
+A `GET` reads its input from the path and the query string. Numbers and booleans are converted, and a repeated parameter makes a list. So a `GET` takes no nested input. Any other method takes a JSON body of at most 64 KiB. Both refuse an input that is not declared. The answer is your `value` as JSON, with status 200.
+
+Core's own refusals need no declaration, and you cannot declare one again:
+
+- `not_found` (404), `forbidden` (403), `invalid_input` (400), `conflict` (409), `provenance_required` (422) and `cancelled` (408).
+- Every code of core's record, link and search services, such as `email_taken` or `link_exists`. Each has the status core's own route gives it. They are in `packages/server/src/routes/refusalStatuses.ts`.
+
+Any other code must be in `refusals`. TypeScript refuses one that is not, in the answer and in `constraints`. At run time it is a bug, and answers 500.
+
+A value that passes your `input` and that Postgres cannot hold, such as 3,000,000,000 in an `integer` column, answers `invalid_input`. It cannot say which input was wrong, so bound each number in `input` too.
+
+### What an operation gets
+
+`context` holds:
+
+- `caller`. Pass it to core's services. They accept no other, and there is nothing in it to read.
+- `accountId`, the account the operation acts for. With an API key or a connected app, it is the person's who made it.
+- `surface`: `ui`, `api` or `mcp`.
+- `workspace`, with its `id`, `slug`, `name` and the caller's `role`.
+- `data`, the only way to your tables.
+- `provenance`, with `summary` and `sources`. A tool that writes must send both, as `change_summary` and `sources`. On a route they are optional, as `summary` and `sources` in the body. Pass them to core's record services, or keep them in your own table. The audit log does not hold them, because it takes no free text.
+- `signal`, which aborts when the caller stops waiting. Pass it to anything slow.
+
+`data.select(table, { where, orderBy, limit, offset })` and `data.count(table, where)` read. A select gives at most 100 rows unless you set `limit`, which can be up to 1,000.
+
+`data.write(change, work)` runs `work` in one transaction. `work` gets `tx`, with `select`, `selectForUpdate`, `insert`, `update` and `delete`.
+
+- `change.action` is a fixed name such as `shift_added`. `change.targetId` is the changed item's id, or a function that finds it in the result. They go in the audit entry, `extension.changed`. One write makes one entry. A write that changed nothing makes none.
+- `change.constraints` turns a broken unique or foreign key constraint into a refusal: `{ acme_shift_day_unique: 'day_taken' }`. Any other database error is a 500.
+- A refusal, an error or a cancelled request undoes the whole write.
+- `insert` and `update` take values, never SQL. For arithmetic on a column, lock the row, then set the value:
+
+  ```ts
+  data.write({ action: 'shift_joined', targetId: id }, async (tx) => {
+    const [shift] = await tx.selectForUpdate(acmeShift, { where: eq(acmeShift.id, id) })
+
+    if (shift === undefined) {
+      return { kind: 'refused', refusal: 'not_found' }
+    }
+
+    await tx.update(acmeShift, { people: shift.people + 1 }, eq(acmeShift.id, id))
+
+    return { kind: 'ok', value: { id } }
+  })
+  ```
+
+`core` gives your services `records` (get, list, create, update, archive), `links` (listForRecord, create, remove), `search`, a `logger` and `now()`. They follow the same rules as core's own routes, in the operation's workspace only. A record of another workspace is `not_found`, even when the caller can reach it. The target of a new link may be in another workspace, as in core. An operation declared `read` cannot write through them. A record write and a `data.write` are two transactions. If the second fails, the first stays.
+
+Return a service's refusal as it came. A change to a record can also answer `stale`, when someone saved it first. That is not a refusal, so map it. `conflict` is the usual answer:
+
+```ts
+const archived = await core.records.archive(caller, id, { expectedRevision })
+
+switch (archived.kind) {
+  case 'ok':
+    return { kind: 'ok', value: { id: archived.value.id } }
+  case 'stale':
+    return { kind: 'refused', refusal: 'conflict' }
+  case 'refused':
+    return archived
+}
+```
+
+### When the context works
+
+Core stops an operation that breaks one of these, undoes a write that is still open, and answers 500. The log says which.
+
+- **Only until the operation answers.** Never keep `context`, `data` or `caller` for a later call. They would act for the wrong person, so they throw.
+- **Only `tx` inside `data.write`.** `data.select`, `data.count`, a second `data.write` and core's services all throw there. Each would take another database connection while the write holds one, and enough requests doing that would stop the server. Make those calls before or after the write.
+- **Await every call.** An operation that answers while one is running fails, and that call's write is undone. Several reads may run at once. A `data.write` runs alone.
+- **An error always counts.** A call that throws fails the operation, even inside a `try`. A refusal is an answer and does not throw.
+
+### What core enforces
+
+- Every route needs a session or an API key. A change made with a session needs Lumen's own origin. Rate limits count each request.
+- Core finds the workspace before your code runs. One the caller cannot reach answers `not_found`.
+- Core checks the role before your code runs, and again inside each write.
+- Every statement `data` runs has a condition on this workspace beside your `where`. Core also checks each row a statement gives back, and throws when one is from another workspace, which undoes a write. `count` gives back a number and no rows, so nothing checks it.
+- `insert` sets `workspaceId`, and neither `insert` nor `update` accepts one. Neither accepts SQL as a value.
+- `data` takes only the tables you list.
+- The server, the worker and every command refuse to start on a bad declaration, and name the extension and the operation.
+
+### What only code review catches
+
+An extension is your own code in the server's process. Core cannot stop these, so look for them in every review:
+
+- **A database connection of its own.** An extension that imports `postgres`, or connects through `drizzle-orm`, bypasses every rule above: workspaces, roles and the audit log. Import only table columns and operators such as `eq` from `drizzle-orm`.
+- **Text from a request in raw SQL.** Never put it in `sql.raw`. Text such as `true) or (true` closes the parentheses core adds. Core cannot refuse that without reading SQL as Postgres does. The check on the rows stops a `select`, an `update` and a `delete`. It cannot stop a `count`, or a subquery in the text. A value in `` sql`…` `` is sent as a parameter, and is safe.
+- **A `where` or an `orderBy` that reads another table.** A subquery on `record`, or on another table, is not held to the workspace. Only the outer rows are.
+- **A unique constraint without `workspaceId`.** It lets one workspace learn that another holds a value. Put `workspaceId` in every unique constraint.
+- **A foreign key to `record` on the id alone.** It lets a row name another workspace's record. Use both `id` and `workspace_id`.
+- **Text in a log line.** Log ids only.
+- **Text as a `targetId`.** The audit log keeps it, and the audit page shows it. Give the item's id.
+- **A repeated call.** `record_create` has an idempotency key, and an extension's writes do not. A unique constraint is the usual way to make a retry safe.
+
+### What an extension cannot do yet
+
+There are no operations across workspaces, background jobs, webhooks, file downloads or streamed answers. An extension has no screen of its own either (VEL-764).
 
 ## What is not yet configurable
 

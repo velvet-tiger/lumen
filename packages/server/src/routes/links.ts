@@ -9,6 +9,7 @@ import { LINK_CHANGE_CURSOR_MAX_CHARACTERS } from '../services/linkHistory.ts'
 import type { LinkChangeFarView, LinkChangeView } from '../services/linkHistory.ts'
 import type { LinkEndView, LinkRefusal, LinkService, LinkView, RecordLinks } from '../services/links.ts'
 import type { RecordCaller } from '../services/records.ts'
+import { LINK_REFUSAL_STATUSES } from './refusalStatuses.ts'
 import { requireCaller, surfaceOf } from './requireSession.ts'
 import type { SessionCheckDependencies, SessionVariables } from './requireSession.ts'
 import { idSchema, invalidRequest, noStore, readBody, requireSameOriginForCookies, slugSchema } from './requestRules.ts'
@@ -56,21 +57,6 @@ const LINK_BODY_MARGIN_BYTES = 16 * 1024
 export const LINK_REQUEST_MAX_BYTES =
   (REVISION_SUMMARY_MAX_CHARACTERS + REVISION_SOURCES_MAX * REVISION_SOURCE_MAX_CHARACTERS + RECORD_LINK_NOTE_MAX_CHARACTERS) * JSON_BYTES_PER_CHARACTER +
   LINK_BODY_MARGIN_BYTES
-
-/** The HTTP status for each refusal. Exported so a test can check the UI has a message for each. */
-export const LINK_REFUSAL_STATUSES = {
-  not_found: 404,
-  forbidden: 403,
-  invalid_input: 400,
-  unknown_link_kind: 422,
-  link_exists: 409,
-  link_limit_reached: 409,
-  self_link: 422,
-  archived: 409,
-  provenance_required: 422,
-  // Only a write given an abort signal can be cancelled. The routes pass none yet, so this is unused here.
-  cancelled: 408,
-} as const satisfies Record<LinkRefusal, number>
 
 /** Codes the link routes answer with besides the service's refusals. Exported for the UI messages test. */
 export const LINK_ROUTE_ERRORS = ['invalid_request', 'too_large'] as const

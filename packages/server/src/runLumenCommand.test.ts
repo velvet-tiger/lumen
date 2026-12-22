@@ -53,11 +53,11 @@ function run(nodeArguments: readonly string[], databaseUrl: string): Promise<Run
   })
 }
 
-/** A program that runs `migrate` for the fixture with `migrationsFolder` in place of its own, which is empty. Undefined leaves the folder out. */
+/** A program that runs `migrate` for the fixture with `migrationsFolder` in place of its own table's. Undefined leaves the folder out. */
 function migrateWith(migrationsFolder: string | undefined): readonly string[] {
   const program = `const { runLumenCommand } = await import(${JSON.stringify(INDEX)});
-    const { fixtureInstance: { migrationsFolder: _own, ...rest } } = await import(${JSON.stringify(FIXTURE)});
-    await runLumenCommand({ instance: { ...rest, ...${JSON.stringify({ migrationsFolder })} }, argv: ['migrate'] });`
+    const { fixtureInstanceWithoutTables } = await import(${JSON.stringify(FIXTURE)});
+    await runLumenCommand({ instance: { ...fixtureInstanceWithoutTables, ...${JSON.stringify({ migrationsFolder })} }, argv: ['migrate'] });`
 
   return ['--input-type=module', '--eval', program]
 }

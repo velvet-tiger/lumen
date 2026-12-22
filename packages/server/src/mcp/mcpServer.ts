@@ -130,11 +130,14 @@ async function settleTool<Output>(
 ): Promise<CallToolResult> {
   let workspaceId: string | null = null
   let outcome: McpToolOutcome<Output>
+  let text: string
 
   try {
     outcome = await work((workspace) => {
       workspaceId = workspace.id
     })
+    // Here, so a value JSON cannot hold is logged and answered as any other failure.
+    text = outcome.kind === 'refused' ? outcome.message : JSON.stringify(outcome.value)
   } catch (error: unknown) {
     // The request's last stop, like `app.onError`. The SDK would put the raw
     // message in the tool result, and a failed query's message holds its
@@ -145,11 +148,29 @@ async function settleTool<Output>(
 
   context.callLog.record(name, outcome.kind, workspaceId)
 
-  if (outcome.kind === 'refused') {
-    return toolError(outcome.message)
-  }
+  return outcome.kind === 'refused' ? toolError(text) : { content: [{ type: 'text', text }] }
+}
 
-  return { content: [{ type: 'text', text: JSON.stringify(outcome.value) }] }
+/**
+ * Runs `work` in the workspace the call named, or refuses an id the caller
+ * cannot use. Every workspace tool goes through here, an extension's too.
+ */
+export function settleWorkspaceTool<Output>(
+  name: string,
+  context: McpRequestContext,
+  workspaceId: string,
+  work: (toolContext: McpWorkspaceToolContext) => ToolResult<Output>,
+): Promise<CallToolResult> {
+  return settleTool(name, context, async (setWorkspace) => {
+    const resolution = await resolveWorkspaceArgument(context.workspaces, context.caller.actor, workspaceId)
+
+    if (resolution.kind === 'refused') {
+      return { kind: 'refused', message: resolution.message }
+    }
+
+    setWorkspace(resolution.workspace)
+    return work({ caller: context.caller, signal: context.signal, workspace: resolution.workspace })
+  })
 }
 
 function registerGlobalTool<Input extends z.ZodRawShape, Output>(
@@ -181,22 +202,15 @@ function registerWorkspaceTool<Input extends z.ZodRawShape, Output>(
   server.registerTool(
     spec.name,
     { title: spec.title, description: spec.description, inputSchema: advertised, annotations: { readOnlyHint: spec.readOnly } },
-    (args) =>
-      settleTool(spec.name, context, async (setWorkspace) => {
-        // The SDK has parsed `args` with `advertised`, and they pass through
-        // unchanged, so a transform runs once. TypeScript cannot take a key
-        // off this generic object's type, so the id is read with a schema of
-        // its own: a plain string, so reading it again changes nothing.
-        const { workspace_id: workspaceId } = workspaceArgumentSchema.parse(args)
-        const resolution = await resolveWorkspaceArgument(context.workspaces, context.caller.actor, workspaceId)
+    (args) => {
+      // The SDK has parsed `args` with `advertised`, and they pass through
+      // unchanged, so a transform runs once. TypeScript cannot take a key
+      // off this generic object's type, so the id is read with a schema of
+      // its own: a plain string, so reading it again changes nothing.
+      const { workspace_id: workspaceId } = workspaceArgumentSchema.parse(args)
 
-        if (resolution.kind === 'refused') {
-          return { kind: 'refused', message: resolution.message }
-        }
-
-        setWorkspace(resolution.workspace)
-        return spec.run({ caller: context.caller, signal: context.signal, workspace: resolution.workspace }, args)
-      }),
+      return settleWorkspaceTool(spec.name, context, workspaceId, (toolContext) => spec.run(toolContext, args))
+    },
   )
 }
 

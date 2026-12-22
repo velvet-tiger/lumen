@@ -19,6 +19,7 @@ Lumen is an internal tool. It is not part of the Literad product, and Literad's 
 - **Records.** One generic `record` table with a type registry in `packages/server/src/records/` (ADR-0006). Every write makes one revision (ADR-0013) and uses optimistic concurrency (`If-Match`). An MCP write must carry a change summary and sources.
 - **Activity feed.** `GET /v1/workspaces/:slug/activity` and the `activity` section kind (`packages/web/src/activity/`) show a workspace's changes from its revisions, not the audit log (VEL-551). Only a person's session reaches it, and a viewer never sees a change made while its record was a draft.
 - **Core and instance.** Core never names a brand, workspace, entity or tag, and never imports an app. This instance's choices live in `apps/literad/src/` as plain values. Its entry files pass them to core (ADR-0032). They import core only through its public entries: `@velvet-tiger/lumen-server`, `@velvet-tiger/lumen-server/schema` (tables an instance table may reference), `@velvet-tiger/lumen-server/testing`, `@velvet-tiger/lumen-web` and `@velvet-tiger/lumen-web/styles.css`. The app never uses a path into `packages/`, and the two packages do not import each other. A test may read the other package's source by path, to check the two agree. `packages/server/src/instance/coreImports.test.ts` guards all of this. Every export there is public API, so add one only when an instance needs it. Core checks the whole instance at start-up (`checkServerInstance`, `mountLumen`).
+- **An instance's own routes and tools.** An instance declares operations in `extensions` (ADR-0033, proposed). Core builds the REST route and the MCP tool from each one. An operation gets its tables only through `packages/server/src/db/extensionData.ts`, which takes its workspace condition from `withinExtensionWorkspace` in `workspaceScope.ts`. Every call it makes on its tables or on core's services goes through `packages/server/src/extensions/operationLife.ts`, which refuses one after the operation or beside an open write. A new helper must too. Never give an extension a database handle. Guide: [`docs/customisation/server.md`](docs/customisation/server.md).
 - **Tests.** Core tests in the `server` Vitest project pass in a neutral fixture instance from `packages/server/src/testing/fixtureInstance/`. A test that spawns a command runs `command.ts` there. Web tests use the brand in `packages/web/src/testing/brand.ts`. The `instance` project tests the real instance files.
 
 ## Rules that never bend
@@ -72,13 +73,17 @@ The stack is still a proposal in the plan's §12, not a recorded decision.
 | UI | React, Vite, React Router, Tailwind, shadcn/ui on Radix. Tokens in `packages/web/src/styles.css`, kit in `packages/web/src/components/ui/`. Markdown through react-markdown, never raw HTML | Built |
 | Tests | Vitest. Server tests against real Postgres in Docker. UI tests in jsdom with Testing Library | Built |
 | Lint | oxlint. No formatter | Built |
-| Auth | Better Auth, pinned at exactly 1.7.28. Google sign-in only, at `/v1/auth`. Organization plugin for workspaces (ADR-0003), API key plugin (ADR-0014), and `@better-auth/oauth-provider` with `@better-auth/cimd` for MCP clients (ADR-0019) | Built. OAuth not yet tried with Claude.ai (VEL-550). D2 still open (VEL-513) |
+| Auth | Better Auth, pinned at exactly 1.7.28. Google sign-in only, at `/v1/auth`. Organization plugin for workspaces (ADR-0003), API key plugin (ADR-0014), and `@better-auth/oauth-provider`, as Lumen's fork, with `@better-auth/cimd` for MCP clients (ADR-0019) | Built. OAuth not yet tried with Claude.ai (VEL-550). D2 still open (VEL-513) |
 | MCP | `@modelcontextprotocol/server`, pinned at exactly 2.4.0. Stateless Streamable HTTP at `/mcp`, bearer tokens only (ADR-0016) | Built |
 | Object storage | S3-compatible through `@aws-sdk/client-s3` behind `ObjectStore` (ADR-0023). SeaweedFS locally | Built locally. Hosted provider waits on D4 (VEL-511) |
 | Hosting | Pending the region decision (VEL-511) | Not built |
 | Secrets | AES-256-GCM through `node:crypto`, under `SECRET_ENCRYPTION_KEY` (ADR-0024) | Built |
 
-**Never install with `--ignore-scripts`.** `postinstall` runs `patch-package`, which patches the OAuth provider in `patches/`. Skipping it breaks refresh token handling silently (ADR-0019).
+**`@better-auth/oauth-provider` is an alias for Lumen's fork**, in `packages/better-auth-oauth-provider/`. Its `dist/` is upstream's build plus `lumen.patch`, and is committed. Never edit it by hand. `node check-fork.ts` in that folder proves what it holds. A Better Auth upgrade follows `REBASING.md` there, and needs one `npm install --force`.
+
+**There must be one copy each of `better-auth`, `@better-auth/core` and the OAuth provider.** The root `overrides` hold the first two to the server's version. The server, the worker and `lumen member` refuse to start on a second copy, through `packages/server/src/auth/betterAuthInstall.ts`. `npm ls` does not show the problem.
+
+**Audit with `make audit`, never `npm audit` alone.** `npm audit` asks about the fork's name, which has no advisories. Run `make audit` with the other checks after any change to a dependency, and before every release.
 
 ## Commands
 
@@ -91,6 +96,7 @@ Run `make help` for the full list. Docker must be running.
 | `make test` | Starts the containers and runs Vitest. Fails rather than skips without a test database or bucket |
 | `make typecheck` | `tsc` for the packages and the app |
 | `make lint` | oxlint |
+| `make audit` | `npm audit`, then asks npm for advisories against the upstream version of the OAuth provider that the fork holds. Fails on one, and when npm cannot be asked. Needs the network |
 | `make worker` | Runs the background job worker. Its jobs are defined in `packages/server/src/jobs/`. Needs `SECRET_ENCRYPTION_KEY` |
 | `make migrate` | Applies core's migrations, then the instance's, then pg-boss's schema. Safe to re-run |
 | `make seed` | Creates the instance's workspaces, starter tags and contracting entities if missing. Safe to re-run |
@@ -103,7 +109,7 @@ Run `make help` for the full list. Docker must be running.
 | `make db-generate` | Generates a core migration from `packages/server/src/db/schema/` |
 | `make db-generate-instance` | Generates an instance migration. For an empty one, run `npm run db:generate:instance -- --custom --name <name>`. Most instances never need it (docs/customisation/server.md) |
 | `make build` | Builds the UI into `apps/literad/dist/web`, which the server serves |
-| `make verify-packages` | Builds and packs both packages, checks what is in them, then installs and runs them in a new app in a temporary folder. The app's files are the code blocks in the packages' READMEs. Needs the network. Run it after a change to a manifest, a public entry, a build file, a migration, a package README or the `lumen` command |
+| `make verify-packages` | Builds and packs both packages and the OAuth provider fork, checks what is in them, then installs and runs them in a new app in a temporary folder. The app's files are the code blocks in the packages' READMEs. Fails if the app has an unpatched OAuth provider or two copies of a Better Auth package. Needs the network. Run it after a change to a manifest, a public entry, a build file, a migration, a package README or the `lumen` command |
 
 The migrate, seed, account and `db-generate-instance` targets wrap the server package's `lumen` command, which is what an adopter runs: `lumen migrate`, `lumen invite <email>`. Core's messages name `lumen`, never `make`. It reads the instance and schema paths from the `lumen` key in `apps/literad/package.json`, then `.env.local`, then `.env`. The environment wins. Run it through `make` or `npm run`, which ask for the source and not `dist/`.
 
@@ -115,7 +121,7 @@ The migrate, seed, account and `db-generate-instance` targets wrap the server pa
 - Run Compose through `make`. The Makefile names the project after the repository's folder, so each checkout and worktree keeps its own data. `docker compose` alone refuses to run.
 - Each package exports its TypeScript source under the `lumen-source` condition and `dist/` by default. Everything here asks for the source: `node --conditions=lumen-source`, Vite, Vitest, `tsc` and the `lumen` command. So nothing here needs a build, and a stale `dist/` changes nothing. `npm run build --workspace packages/server` writes one, through `build-package.ts`.
 - Tailwind's own `@import` ignores that condition, so `apps/literad/src/web/main.tsx` imports `@velvet-tiger/lumen-web/styles.css` from the script and not from a stylesheet (ADR-0032).
-- The published packages install the unpatched OAuth provider until VEL-761. They are for testing only.
+- No package is published yet. They are for testing only, until Lumen can be told which proxy header holds a client's IP address (VEL-511).
 - The API refuses to start without a valid `SECRET_ENCRYPTION_KEY` (32 random bytes, base64), or with `BOOTSTRAP_ADMIN_EMAIL` outside `AUTH_ALLOWED_DOMAINS`.
 - The API also refuses to start when `BETTER_AUTH_SECRETS`, `BETTER_AUTH_TRUSTED_ORIGINS`, `BETTER_AUTH_TELEMETRY` or `BETTER_AUTH_TELEMETRY_ENDPOINT` is set. Better Auth reads these itself, and they would override Lumen's settings.
 
@@ -128,10 +134,10 @@ lumen/
 ├── Makefile           # The commands above. Passes the app's own to apps/literad/Makefile
 ├── package.json       # The npm workspaces, and the scripts `make` runs
 ├── build-package.ts   # Builds one package into its `dist/`. Each package's `build` script runs it
-├── verify-packages.ts # `make verify-packages`. verify-packages-app.ts reads the app it installs into from the packages' READMEs, and verify-packages-page.ts runs the built page in jsdom
+├── verify-packages.ts # `make verify-packages`. verify-packages-app.ts reads the app it installs into from the packages' READMEs, verify-packages-page.ts runs the built page in jsdom, and verify-packages-registry.ts stands in for npm until the fork is published
 ├── vitest.config.ts   # One config for every test, as three projects: `server`, `instance` and `web`
-├── patches/           # patch-package patches, applied by `postinstall`. Redo or drop one when its package is upgraded
 ├── packages/
+│   ├── better-auth-oauth-provider/ # `@velvet-tiger/better-auth-oauth-provider`, the fork of Better Auth's OAuth provider. `upstream/` holds the npm tarball it comes from
 │   ├── server/            # `@velvet-tiger/lumen-server`. `package.json` names its public entries
 │   │   ├── bin/lumen.js   # The `lumen` command. Loads src/cli.ts, or dist/cli.js once installed
 │   │   ├── drizzle.config.ts # For core's migrations
@@ -148,6 +154,7 @@ lumen/
 │   │       ├── routes/        # Thin HTTP adapters over services/
 │   │       ├── mcp/           # The /mcp endpoint, auth and tools/ (thin adapters over services/)
 │   │       ├── db/            # Connection, schema, migrations, workspace scope, reads and writes, seed
+│   │       ├── extensions/    # An instance's own operations: the public types, the start-up check and what runs them (ADR-0033)
 │   │       ├── records/       # The record type registry, list sorts and layouts (ADR-0029)
 │   │       ├── auth/          # Better Auth setup, sign-in policy, invitations, OAuth provider, admin CLI tools
 │   │       ├── audit/         # Audit event registry and the one writer

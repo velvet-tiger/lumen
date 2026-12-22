@@ -154,7 +154,7 @@ describe('lumen db-generate-instance', () => {
   )
 
   it.each(['db-generate-instance', 'migrate'])('refuses a schema with no migrations folder in %s, naming both', async (command) => {
-    await writeApp({ instance: './instance.ts', schema: './schema.ts' }, `import { fixtureInstance } from ${JSON.stringify(FIXTURE)}; const { migrationsFolder, ...rest } = fixtureInstance; export const instance = rest`)
+    await writeApp({ instance: './instance.ts', schema: './schema.ts' }, `export { fixtureInstanceWithoutTables as instance } from ${JSON.stringify(FIXTURE)}`)
     await writeFile(join(app, 'schema.ts'), '')
     const result = await lumen([command])
 

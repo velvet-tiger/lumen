@@ -24,6 +24,18 @@ export interface TextProblem {
 
 const NUL_MESSAGE = 'Text may not contain the NUL character (U+0000)'
 
+/** Half of a surrogate pair on its own. It has no UTF-8 form, and Postgres refuses it in `jsonb`. */
+const LONE_SURROGATE = /\p{Surrogate}/u
+
+/** Why Postgres could not hold `text`, or null when it can. Pure. */
+function characterProblem(text: string): string | null {
+  if (text.includes('\u0000')) {
+    return NUL_MESSAGE
+  }
+
+  return LONE_SURROGATE.test(text) ? 'Text may not contain half of a surrogate pair (U+D800 to U+DFFF)' : null
+}
+
 /**
  * One container being walked: the next child is at `next`. `keys` is null
  * for an array. `key` is how its parent named it, for building a path only
@@ -54,9 +66,9 @@ function childAt(frame: Frame): { readonly key: string; readonly value: unknown 
 
 /**
  * The first problem Postgres would have with an input, or null when there
- * is none: a string or object key holding a NUL character (U+0000), which
- * Postgres refuses in `text` and in `jsonb`; arrays and objects nested
- * deeper than INPUT_MAX_DEPTH; or more than INPUT_MAX_VALUES values.
+ * is none: a string or object key holding a NUL character (U+0000) or half
+ * of a surrogate pair, which Postgres refuses in `jsonb`; arrays and objects
+ * nested deeper than INPUT_MAX_DEPTH; or more than INPUT_MAX_VALUES values.
  *
  * Runs before any schema or role check, so its cost must stay small for
  * anything a body can hold. It keeps one frame per open container, never a
@@ -84,8 +96,10 @@ export function findTextProblem(input: unknown): TextProblem | null {
 
       frame.next += 1
 
-      if (frame.keys !== null && child.key.includes('\u0000')) {
-        return { path: pathOf(frames, child.key), message: NUL_MESSAGE }
+      const keyProblem = frame.keys === null ? null : characterProblem(child.key)
+
+      if (keyProblem !== null) {
+        return { path: pathOf(frames, child.key), message: keyProblem }
       }
 
       pending = child
@@ -101,8 +115,10 @@ export function findTextProblem(input: unknown): TextProblem | null {
     }
 
     if (typeof value === 'string') {
-      if (value.includes('\u0000')) {
-        return { path: pathOf(frames, key), message: NUL_MESSAGE }
+      const problem = characterProblem(value)
+
+      if (problem !== null) {
+        return { path: pathOf(frames, key), message: problem }
       }
 
       continue

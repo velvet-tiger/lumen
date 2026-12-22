@@ -10,6 +10,7 @@ related:
   - 0019-oauth-for-mcp-on-the-better-auth-oauth-provider.md
   - 0020-lumen-as-a-starter-with-an-instance-folder.md
   - 0026-external-references-as-cached-snapshots-behind-providers.md
+  - 0033-instance-extensions-as-operations.md
   - ../customisation/index.md
   - ../plans/plan.md
 ---
@@ -89,7 +90,7 @@ The worker, migrations, seed and the account commands take the instance the same
 
 Every extension keeps Lumen's rules. REST, MCP and the UI share one service layer. Every workspace-owned row is read through `workspaceScope`. Every write is audited in its own transaction.
 
-- **MCP tools and REST routes.** An instance declares an extension with a namespace, its services, its REST routes and its MCP tools. Routes mount under `/v1/ext/<namespace>/`, behind the same session, API key, rate limit and Origin checks as core routes. Tools go through the same wrapper as core tools, so `workspace_id`, provenance and cancellation apply. Every MCP tool must have a REST route over the same service, so no behaviour is MCP-only. An extension's services get a `Caller` and the scoped data-access helpers. They get no unscoped database handle.
+- **MCP tools and REST routes.** An instance declares an extension with a namespace, its services, its REST routes and its MCP tools. Routes mount under `/v1/ext/<namespace>/`, behind the same session, API key, rate limit and Origin checks as core routes. Tools go through the same wrapper as core tools, so `workspace_id`, provenance and cancellation apply. Every MCP tool must have a REST route over the same service, so no behaviour is MCP-only. An extension's services get a `Caller` and the scoped data-access helpers. They get no unscoped database handle. [ADR-0033](0033-instance-extensions-as-operations.md) has the interface.
 - **External reference providers.** An instance passes provider declarations and factories beside Kelpie's. The registry checks types against the combined list. Kelpie stays in core as a built-in provider that an instance turns on. A provider that must store a secret needs its own ADR, as the rule on secrets requires.
 - **Web screens.** An instance's rail can name a section that `shows` a `screen` by key, and a type's layout can place a `panel:<key>` item. The web package takes a map from key to React component. Screens and panels call the API through the web package's client. There are no UI-only endpoints.
 
@@ -152,7 +153,8 @@ Each step is its own issue and has its own plan.
 - **The fork falls behind.** The Better Auth fork must be rebased for every Better Auth upgrade. Sending the fix upstream would let it be dropped.
 - **Extensions weaken isolation.** An extension's code runs inside Lumen with the database. The scoped helpers lower the risk, but nothing stops an extension that imports Drizzle directly. Code review is the guard.
 - **Instance migrations against core tables.** An instance table that references a core table can break on a core release. Upgrade notes must name every change to a core table.
-- **Test-only tarballs until step 5.** The Better Auth patch is applied by this repository's `postinstall`, which a consumer does not run. So until VEL-761, a consumer gets the unpatched OAuth provider. Each package's README says so. The READMEs also name the sign-in rate limit problem behind a proxy (VEL-511), which outlasts the patch. Nothing is published before then.
+- **Test-only tarballs until step 5.** The Better Auth patch is applied by this repository's `postinstall`, which a consumer does not run. So until VEL-761, a consumer gets the unpatched OAuth provider. Each package's README says so. The READMEs also name the sign-in rate limit problem behind a proxy (VEL-511), which outlasts the patch. Nothing is published before then. *Update, 2026-12-22 (VEL-761):* the packages install the fork, and the READMEs no longer give the first reason. The rate limit problem remains.
+- **Advisories do not reach the fork** (added 2026-12-22, VEL-761). `npm audit` looks up the fork's own name. An advisory against `@better-auth/oauth-provider` is not reported in an adopter's app. Here, `make audit` also asks npm about the upstream version the fork holds, and fails on an advisory or a failed lookup. The release process (VEL-591) must run it.
 
 ### Questions step 4 settled
 
@@ -188,6 +190,36 @@ The app's files and its `npm install` lines are read from the two packages' READ
 - So the package exports `./styles.css`, and `mountLumen` no longer imports it. The app writes `@import "@velvet-tiger/lumen-web/styles.css"` and its own `@source` lines. Its classes can then use Lumen's design tokens, such as `bg-warning-line`, which Lumen's own screens never use.
 - In the dev server, Vite pre-bundles the package, serves the fonts from `node_modules`, and updates the CSS when a class is added to an app's screen.
 - **For VEL-764:** Tailwind resolves a CSS `@import` with its own fixed conditions, and ignores Vite's `resolve.conditions`. Inside this repository that import would look for `dist/`. So Literad's `main.tsx` imports the stylesheet from the script, where Vite applies `lumen-source`. Literad's screens must stay under `apps/literad/src/web/`, or its Vite config needs an alias for the stylesheet.
+
+### Questions step 5 settled
+
+Checked on 2026-12-22 by experiment (VEL-761), with npm 11.20.0 and Node 26.12.1. The packed server and fork were installed in empty apps outside the repository. A server on this machine stood in for npm, because the fork is not published. `make verify-packages` repeats the first and third checks on each run, and fails on a second or unpatched copy.
+
+**Does cimd load the fork?** Yes, through an npm alias. `@better-auth/cimd` imports `@better-auth/oauth-provider` by name. The server package depends on `"@better-auth/oauth-provider": "npm:@velvet-tiger/better-auth-oauth-provider@1.7.2801"`. A default and a strict install each have one copy, the fork, and the server and cimd both load it.
+
+**How is the fork numbered?** Upstream's version with two more digits: `1.7.2801`, then `1.7.2802`. The first on 1.7.29 is `1.7.2901`.
+
+- `1.7.28-lumen.1` does not satisfy cimd's `^1.7.28`. A default install then gave cimd an unpatched second copy with no warning. A strict install failed.
+- `1.7.28` satisfies it, but npm compares only the version. In an app that itself depended on the original 1.7.28, npm gave the server the original, with no warning. It also leaves no number for a second release.
+- npm does not notice a stale fork, because `1.7.2801` also satisfies `^1.7.29`. `fork.test.ts` holds the fork and Better Auth to one version.
+
+**What if another package in the app wants the original?**
+
+| The app also has | Result |
+|---|---|
+| A package that depends on `^1.7.28` | One copy, the fork |
+| A package that depends on exactly `1.7.28` | That package gets its own original. The server and cimd load the fork |
+| A package with a peer dependency on `^1.7.28`, or the app's own dependency on the original | The server loads the fork. cimd loads the original |
+
+In the last case the server, the worker and `lumen member` refuse to start. The check is `packages/server/src/auth/betterAuthInstall.ts`.
+
+**What about `better-auth` itself?** The fork, cimd and api-key have it and `@better-auth/core` as peers, at `^1.7.28`. An app that installs the server alone gets one copy of each, at the server's version. An app that names the fork itself does not. npm then puts the newest `better-auth` at the app's root, and the plugins load that beside the server's 1.7.28. `npm ls` reports nothing.
+
+- So an app that must name the fork also names `better-auth` and `@better-auth/core` at the server's exact versions. That applies to the tarball install today, and to an app whose other packages want the original. An app that installs the published server alone needs none of it.
+- The start-up check compares all three packages, as the server and each plugin load them. Its message gives both folders and the `npm install` line that fixes it.
+- In this repository the root `overrides` hold both packages to the server's version. Without them, a rebase to 1.7.29 left the plugins on 1.7.31. With them, the same rebase kept one copy, and the typecheck and the OAuth tests passed.
+
+**Does the alias work as a workspace?** Not alone. npm does not match an alias to a workspace, and asks the registry. So the root `package.json` also has the fork's folder as a development dependency, under the original name. npm then links the folder for everything here. `npm ci` and `npm install` need no flag. Working out a new tree, as a Better Auth upgrade does, needs `npm install --force` until that version of the fork is on npm. An `overrides` entry for the fork was tried and left links that go nowhere.
 
 ## Alternatives considered
 

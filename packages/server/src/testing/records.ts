@@ -373,6 +373,27 @@ export async function startTransactionOnOwnConnection(
 }
 
 /**
+ * Waits until some backend is blocked by the one with this pid, for work whose
+ * own pid a test cannot learn, such as a request. Polls and fails as
+ * `waitUntilWaitingOnLock` does.
+ */
+export async function waitUntilBlocking(db: Database, pid: number): Promise<void> {
+  const deadline = Date.now() + 5_000
+
+  while (Date.now() < deadline) {
+    const [row] = await db.execute(sql`select count(*)::int as waiting from pg_stat_activity where wait_event_type = 'Lock' and ${pid} = any(pg_blocking_pids(pid))`)
+
+    if (z.object({ waiting: z.number() }).parse(row).waiting > 0) {
+      return
+    }
+
+    await new Promise((resolve) => setTimeout(resolve, 10))
+  }
+
+  throw new Error(`Backend ${pid} blocked no other within five seconds`)
+}
+
+/**
  * Waits until the backend with this pid is blocked on a lock. Polls the
  * database's own view of its backends rather than guessing a time. Fails
  * after five seconds, which only happens when nothing holds the lock.

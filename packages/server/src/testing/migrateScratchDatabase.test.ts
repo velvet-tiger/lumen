@@ -7,16 +7,19 @@ import { afterAll, beforeAll, describe, expect, it } from 'vitest'
 
 import { connectTestDatabase } from './database.ts'
 import type { TestDatabase } from './database.ts'
-import { fixtureInstance } from './fixtureInstance/instance.ts'
+import { fixtureInstance, fixtureInstanceWithoutTables } from './fixtureInstance/instance.ts'
 import { migrateScratchDatabase } from './index.ts'
 
 let database: TestDatabase
 let folder: string
+let emptyFolder: string
 
 beforeAll(async () => {
   database = await connectTestDatabase()
   folder = await mkdtemp(join(tmpdir(), 'lumen-scratch-migrations-'))
   await mkdir(join(folder, 'meta'))
+  emptyFolder = await mkdtemp(join(tmpdir(), 'lumen-no-migrations-'))
+  await mkdir(join(emptyFolder, 'meta'))
   const entries = ['0000_one', '0001_two'].map((tag, idx) => ({ idx, version: '7', when: 1_700_000_000_000 + idx, tag, breakpoints: true }))
   await writeFile(join(folder, 'meta', '_journal.json'), JSON.stringify({ version: '7', dialect: 'postgresql', entries }))
   await writeFile(join(folder, '0000_one.sql'), 'CREATE TABLE "one" ("workspace_id" text REFERENCES "public"."workspace"("id"));')
@@ -24,6 +27,7 @@ beforeAll(async () => {
 
 afterAll(async () => {
   await rm(folder, { recursive: true, force: true })
+  await rm(emptyFolder, { recursive: true, force: true })
   await database.close()
 })
 
@@ -50,9 +54,9 @@ describe('migrateScratchDatabase', () => {
   })
 
   it('gives empty lists for an instance with no migrations', async () => {
-    expect(await migrateScratchDatabase(fixtureInstance)).toEqual({ declared: [], applied: [] })
+    await writeFile(join(emptyFolder, 'meta', '_journal.json'), JSON.stringify({ version: '7', dialect: 'postgresql', entries: [] }))
 
-    const { migrationsFolder: _left, ...withoutFolder } = fixtureInstance
-    expect(await migrateScratchDatabase(withoutFolder)).toEqual({ declared: [], applied: [] })
+    expect(await migrateScratchDatabase({ ...fixtureInstanceWithoutTables, migrationsFolder: emptyFolder })).toEqual({ declared: [], applied: [] })
+    expect(await migrateScratchDatabase(fixtureInstanceWithoutTables)).toEqual({ declared: [], applied: [] })
   })
 })

@@ -1,3 +1,4 @@
+import { BetterAuthInstallError } from './auth/betterAuthInstall.ts'
 import { ConfigError } from './config.ts'
 import { MissingContractingEntityError, UnmappedContractingEntityError } from './db/convertContractingEntities.ts'
 import { SkippedMigrationsError } from './db/migrations.ts'
@@ -7,6 +8,7 @@ import { WebBundleError } from './webBundle.ts'
 
 /** Problems the person running Lumen can fix. Their messages say how, so a stack would only hide them. */
 const EXPECTED_ERRORS = [
+  BetterAuthInstallError,
   ConfigError,
   InvalidInstanceError,
   JobQueueStartError,

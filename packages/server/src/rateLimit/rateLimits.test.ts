@@ -31,6 +31,7 @@ import type { TestDatabase } from '../testing/database.ts'
 import { FIXTURE_RECORD_TYPES } from '../testing/fixtureInstance/instance.ts'
 import { testExternalRefService } from '../testing/kelpie.ts'
 import { createRecordingLogger, silentLogger } from '../testing/logger.ts'
+import { callTool, connectClient } from '../testing/oauth.ts'
 import { createRecordTeam, testAttachmentService, testLinkService, testRecordService } from '../testing/records.ts'
 import type { RecordTeam } from '../testing/records.ts'
 import { addMembership, as, signInPerson } from '../testing/workspaces.ts'
@@ -524,5 +525,53 @@ describe('rate limits on /mcp (VEL-549)', () => {
       ['test_read', 'ok'],
       ['no_such_tool', 'unknown_tool'],
     ])
+  })
+})
+
+describe('rate limits on an extension’s routes and tools (VEL-762)', () => {
+  const path = (team: RecordTeam) => `/v1/ext/bookings/workspaces/${team.workspace.slug}/bookings`
+  const booking = (label: string) => ({ label, places: 1 })
+
+  it('counts a write against the write limit and a read against the request limit, for a key and for a session', async () => {
+    const app = appWithLimits(testRateLimits(database.db, SMALL_LIMITS, fakeClock().now))
+    const team = await createRecordTeam(database.db, 'rateext')
+    const person = await editorWithSession(app, team, 'rateext-person')
+    const { secret } = await keyOf(person, 'Extension agent')
+    const add = (label: string) => app.request(path(team), { method: 'POST', headers: bearer(secret), body: JSON.stringify(booking(label)) })
+
+    for (const label of ['One', 'Two', 'Three']) {
+      expect((await add(label)).status).toBe(200)
+    }
+
+    await expectRateLimited(await add('Four'), 60)
+    expect((await app.request(path(team), { headers: bearer(secret) })).status).toBe(200)
+    expect((await app.request(path(team), { headers: bearer(secret) })).status).toBe(200)
+    await expectRateLimited(await app.request(path(team), { headers: bearer(secret) }), 60)
+
+    for (const label of ['Five', 'Six', 'Seven', 'Eight']) {
+      expect((await app.request(path(team), as(person, { method: 'POST', body: booking(label) }))).status).toBe(200)
+    }
+
+    await expectRateLimited(await app.request(path(team), as(person, { method: 'POST', body: booking('Nine') })), 60)
+  })
+
+  it('counts a write tool against the write limit of a key and of a connection, and a read tool against neither’s', async () => {
+    const app = appWithLimits(testRateLimits(database.db, { ...SMALL_LIMITS, account: { requests: 100, writes: 100 } }, fakeClock().now))
+    const team = await createRecordTeam(database.db, 'rateextmcp')
+    const person = await editorWithSession(app, team, 'rateextmcp-person')
+    const { secret } = await keyOf(person, 'Extension agent')
+    const { tokens } = await connectClient(app, person, { workspaceIds: [team.workspace.id], access: 'write' })
+
+    for (const [name, token] of [['key', secret], ['connection', tokens.access_token]] as const) {
+      const args = { workspace_id: team.workspace.id, change_summary: 'Booked', sources: ['TICKET-1'] }
+      const add = (label: string) => callTool(app, token, 'ext_bookings_add', { ...args, ...booking(`${name} ${label}`) })
+
+      for (const label of ['One', 'Two', 'Three']) {
+        expect((await add(label)).status, name).toBe(200)
+      }
+
+      expect((await add('Four')).status, name).toBe(429)
+      expect((await callTool(app, token, 'ext_bookings_list', { workspace_id: team.workspace.id })).status, name).toBe(200)
+    }
   })
 })

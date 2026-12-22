@@ -4,6 +4,9 @@ import { isAbsolute } from 'node:path'
 import { z } from 'zod'
 
 import { InvalidJournalError, journalPath, parseJournal } from '../db/migrations.ts'
+import type { Extension } from '../extensions/extension.ts'
+import { checkExtensions } from '../extensions/extensionChecks.ts'
+import type { CheckedExtension } from '../extensions/extensionChecks.ts'
 import { EXTERNAL_REF_PROVIDER_DECLARATIONS } from '../externalRefs/providers.ts'
 import { createRecordTypeRegistry, PERSON_RECORD_TYPE, recordTypeProblems } from '../records/recordTypes.ts'
 import type { RecordTypeDefinition, RecordTypeRegistry } from '../records/recordTypes.ts'
@@ -31,6 +34,8 @@ export type ServerInstance = {
    * Leave it out when the instance has no tables of its own.
    */
   readonly migrationsFolder?: string | undefined
+  /** The instance's own REST routes and MCP tools, each made with `defineExtension` (ADR-0033). */
+  readonly extensions?: readonly Extension[] | undefined
 }
 
 /** An instance core has checked. Only `checkServerInstance` makes one. */
@@ -40,6 +45,7 @@ export type CheckedServerInstance = {
   readonly sections: InstanceSections
   /** Null when the instance has no migrations. */
   readonly migrationsFolder: string | null
+  readonly extensions: readonly CheckedExtension[]
 }
 
 export type CheckOptions = {
@@ -190,10 +196,11 @@ export function checkServerInstance(declared: ServerInstance, options: CheckOpti
   const recordTypes = collect(() => checkRecordTypes(declared.recordTypes))
   const sections = collect(() => parseInstanceSections(declared.sections, { recordTypeNames: declaredTypeNames(declared.recordTypes) }))
   const migrationsFolder = collect(() => checkMigrationsFolder(declared.migrationsFolder, options))
+  const extensions = collect(() => checkExtensions(declared.extensions, { hasMigrations: declared.migrationsFolder !== undefined }))
 
-  if (settings === undefined || recordTypes === undefined || sections === undefined || migrationsFolder === undefined) {
+  if (settings === undefined || recordTypes === undefined || sections === undefined || migrationsFolder === undefined || extensions === undefined) {
     throw new InvalidInstanceError(problems.join(' '))
   }
 
-  return { settings, recordTypes, sections, migrationsFolder }
+  return { settings, recordTypes, sections, migrationsFolder, extensions }
 }

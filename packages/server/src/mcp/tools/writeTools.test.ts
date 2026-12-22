@@ -220,7 +220,8 @@ describe('the write tools describe themselves (VEL-545)', () => {
         ),
       })
       .parse(await rpc(w.app, w.viewerKey.secret, JSON.stringify({ jsonrpc: '2.0', id: nextId++, method: 'tools/list', params: {} })))
-    const writes = listed.tools.filter((tool) => !tool.annotations.readOnlyHint)
+    // An extension's tools are the instance's own, and have their own tests (extensions/extensions.test.ts).
+    const writes = listed.tools.filter((tool) => !tool.annotations.readOnlyHint && !tool.name.startsWith('ext_'))
 
     expect(writes.map((tool) => tool.name)).toEqual([
       'record_create',

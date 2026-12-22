@@ -48,7 +48,7 @@
     "@better-auth/api-key": "1.7.28",
     "@better-auth/cimd": "1.7.28",
     "@better-auth/core": "1.7.28",
-    "@better-auth/oauth-provider": "1.7.28",
+    "@better-auth/oauth-provider": "npm:@velvet-tiger/better-auth-oauth-provider@1.7.2801",
     "@hono/node-server": "^2.1.11",
     "@modelcontextprotocol/server": "2.4.0",
     "better-auth": "1.7.28",

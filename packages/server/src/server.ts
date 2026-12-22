@@ -3,6 +3,7 @@ import { existsSync } from 'node:fs'
 import { serve } from '@hono/node-server'
 
 import { createApp } from './app.ts'
+import { checkBetterAuthInstall } from './auth/betterAuthInstall.ts'
 import { createAuth } from './auth/createAuth.ts'
 import { mcpResourceOf } from './auth/oauthProviderPlugin.ts'
 import { createInvitationLookup } from './auth/invitations.ts'
@@ -10,6 +11,7 @@ import { parseServerConfig } from './config.ts'
 import { connectDatabase } from './db/connection.ts'
 import { createDatabaseProbe } from './db/probe.ts'
 import { exitOnExpectedError } from './expectedErrors.ts'
+import { startExtensions } from './extensions/runExtension.ts'
 import { checkServerInstance } from './instance/serverInstance.ts'
 import type { CheckedServerInstance, ServerInstance } from './instance/serverInstance.ts'
 import { createLogger, stdoutSink } from './logger.ts'
@@ -54,11 +56,15 @@ export type LumenServerOptions = {
 
 /**
  * Starts the web service for an instance: REST, MCP, the health check, and the
- * built UI when there is one. Checks the instance first. A bad instance or
- * setting prints one line and exits 1, before anything is opened.
+ * built UI when there is one. Checks the installed Better Auth packages and
+ * the instance first. A bad install, instance or setting prints one line and exits 1, before anything is opened.
  */
 export async function startLumenServer({ instance, webDirectory }: LumenServerOptions): Promise<void> {
-  await exitOnExpectedError(() => serveInstance(checkServerInstance(instance), checkWebDirectory(webDirectory)))
+  await exitOnExpectedError(() => {
+    checkBetterAuthInstall()
+
+    return serveInstance(checkServerInstance(instance), checkWebDirectory(webDirectory))
+  })
 }
 
 async function serveInstance(instance: CheckedServerInstance, webDirectory: string): Promise<void> {
@@ -67,6 +73,7 @@ async function serveInstance(instance: CheckedServerInstance, webDirectory: stri
   logger.info('instance loaded', {
     sections: instance.sections.sections.length,
     recordTypes: instance.recordTypes.types.length,
+    extensions: instance.extensions.length,
   })
   const connection = connectDatabase(config.databaseUrl)
 
@@ -93,6 +100,8 @@ async function serveInstance(instance: CheckedServerInstance, webDirectory: stri
   const boss = await startJobQueue({ databaseUrl: config.databaseUrl, logger, maintenance: false })
   await ensureQueue(boss, KELPIE_WEBHOOK_REFRESH_JOB, KELPIE_WEBHOOK_REFRESH_QUEUE)
   const providers = createExternalRefProviderRegistry([createKelpieProvider({ db: connection.db, cipher, client: kelpieClient, logger, searchBudget, contactsCache })])
+  const links = createLinkService({ db: connection.db, registry: instance.recordTypes, logger, now })
+  const search = createSearchService({ db: connection.db, registry: instance.recordTypes, index: postgresSearchIndex(connection.db), records })
   const app = createApp({
     logger,
     probe: createDatabaseProbe(connection.db),
@@ -117,8 +126,10 @@ async function serveInstance(instance: CheckedServerInstance, webDirectory: stri
     contractingEntities: createContractingEntityService({ db: connection.db, logger, now }),
     records,
     recordTypes: instance.recordTypes,
-    search: createSearchService({ db: connection.db, registry: instance.recordTypes, index: postgresSearchIndex(connection.db), records }),
-    links: createLinkService({ db: connection.db, registry: instance.recordTypes, logger, now }),
+    search,
+    links,
+    // The same services the routes use, so an extension reads and writes records as they do.
+    extensions: startExtensions(instance.extensions, { db: connection.db, records, links, search, logger, now }),
     coverage: createCoverageService({ db: connection.db, registry: instance.recordTypes, now, limits: COVERAGE_LIMITS }),
     externalRefs: createExternalRefService({ db: connection.db, registry: instance.recordTypes, providers, records, logger, now }),
     apiKeys: createApiKeyService({ db: connection.db, auth, access: sessionAccess, now }),

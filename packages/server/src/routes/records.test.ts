@@ -590,7 +590,7 @@ describe('input Postgres would refuse', () => {
     expect(await storedRevision(w.note.id)).toBe(1)
   })
 
-  it('refuses NUL in list filters, cursors and record text with 400, never 500', async () => {
+  it('refuses NUL in list filters, cursors and record text, and half a surrogate pair, with 400, never 500', async () => {
     const w = await world('rec-nul')
     const list = async (query: string) => {
       const response = await w.app.request(`${recordsPath(w.workspace.slug)}${query}`, as(w.viewer))
@@ -609,6 +609,9 @@ describe('input Postgres would refuse', () => {
       ['title', { title: 'Bad\u0000title', slug: 'nul-title' }],
       ['body', { body: 'Bad\u0000body', slug: 'nul-body' }],
       ['fields.topic', { fields: { topic: 'bad\u0000topic' }, slug: 'nul-field' }],
+      // Half of a surrogate pair, which Postgres refuses in `jsonb`.
+      ['fields.topic', { fields: { topic: 'half \ud800' }, slug: 'half-field' }],
+      ['sources.0', { sources: ['half \ud800'], slug: 'half-source' }],
     ]
 
     for (const [path, overrides] of writes) {

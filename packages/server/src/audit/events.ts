@@ -45,6 +45,7 @@ export const AUDIT_TARGET_TYPES = [
   'kelpie_connection',
   'contracting_entity',
   'external_ref',
+  'extension_item',
 ] as const
 
 export type AuditTargetType = (typeof AUDIT_TARGET_TYPES)[number]
@@ -66,6 +67,9 @@ const attachmentDetails = z.object({ recordId: z.string().min(1), sizeBytes: z.n
 
 /** Which first-admin path an entry came from (VEL-652): `lumen bootstrap` or BOOTSTRAP_ADMIN_EMAIL. */
 const bootstrapVia = z.enum(['bootstrap_command', 'bootstrap_setting'])
+
+/** An extension's name for what happened, such as `shift_added` (VEL-762). */
+export const EXTENSION_ACTION_PATTERN = /^[a-z][a-z0-9_]{0,49}$/u
 
 const linkDetails = z.object({ kind: z.string().min(1), sourceId: z.string().min(1), targetId: z.string().min(1) }).strict()
 
@@ -193,6 +197,15 @@ export const AUDIT_EVENTS = {
   // cache update, so it writes no entry.
   'external_ref.added': { target: 'external_ref', details: externalRefDetails },
   'external_ref.removed': { target: 'external_ref', details: externalRefDetails },
+
+  // A change an instance's own extension made to one of its own tables
+  // (VEL-762, ADR-0033). One event for every extension, so this registry
+  // stays closed. `extension` is its namespace, `action` its own word for the
+  // change, and the target id names the item. Nothing else about the item.
+  'extension.changed': {
+    target: 'extension_item',
+    details: z.object({ extension: z.string().min(1), action: z.string().regex(EXTENSION_ACTION_PATTERN) }).strict(),
+  },
 
   // A workspace's tags (VEL-529, ADR-0009). Nothing but the target id, which
   // names the tag: like a record's title, a tag's name is left out of the log.

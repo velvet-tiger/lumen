@@ -6,6 +6,7 @@ import type { RecordIssue } from '../records/recordRules.ts'
 import { SEARCH_CURSOR_MAX_CHARACTERS } from '../services/search.ts'
 import type { SearchInput, SearchRefusal, SearchResultView, SearchService, SuggestInput, SuggestionView } from '../services/search.ts'
 import type { Caller } from '../actor.ts'
+import { SEARCH_REFUSAL_STATUSES } from './refusalStatuses.ts'
 import { requireCaller, surfaceOf } from './requireSession.ts'
 import type { SessionCheckDependencies, SessionVariables } from './requireSession.ts'
 import { invalidRequest, noStore, requireSameOriginForCookies } from './requestRules.ts'
@@ -37,15 +38,6 @@ export interface SearchRouteDependencies extends SessionCheckDependencies {
 }
 
 type Env = { Variables: SessionVariables }
-
-/** The HTTP status for each refusal. Exported so a test can check the UI has a message for each. */
-export const SEARCH_REFUSAL_STATUSES = {
-  not_found: 404,
-  invalid_input: 400,
-  invalid_status: 422,
-  invalid_cursor: 400,
-  tag_invalid: 422,
-} as const satisfies Record<SearchRefusal, number>
 
 /** Codes the search routes answer with besides the service's refusals. Exported for the UI messages test. */
 export const SEARCH_ROUTE_ERRORS = ['invalid_request'] as const

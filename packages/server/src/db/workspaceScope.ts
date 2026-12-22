@@ -1,5 +1,6 @@
 import { and, eq, inArray, isNotNull, isNull, not, or, sql } from 'drizzle-orm'
 import type { SQL } from 'drizzle-orm'
+import type { PgColumn, PgTable } from 'drizzle-orm/pg-core'
 import { z } from 'zod'
 
 import type { Actor, ApiKeyPrincipal, OAuthGrantPrincipal } from '../actor.ts'
@@ -79,6 +80,11 @@ import type { ApiKeyRole, OAuthAccessLevel } from './schema/index.ts'
  * reads every attachment's storage key, in every workspace, to tell which
  * stored objects no row names. It is a job with no caller, and it reads keys
  * only, never a file name or a record.
+ *
+ * An instance's own tables are not core's, so `withinScope` does not take
+ * them. A query on one gets its workspace condition from
+ * `withinExtensionWorkspace`, and only `db/extensionData.ts` runs such a query
+ * (VEL-762, ADR-0033).
  */
 
 /**
@@ -352,6 +358,23 @@ export function revisionEditorOnlyForViewer(scope: WorkspaceScope): SQL {
   const editorOnly = or(...statuses.map((entry) => and(eq(record.type, entry.type), eq(recordRevision.status, entry.status))))
 
   return sql`(${inArray(recordRevision.workspaceId, viewerWorkspaces)} and ${editorOnly})`
+}
+
+/** One of an instance's own tables whose rows belong to a workspace. Start-up checks that the column is NOT NULL and references `workspace` (VEL-762). */
+export type ExtensionTable = PgTable & { readonly workspaceId: PgColumn }
+
+/**
+ * The condition on every statement an extension runs on one of its own tables
+ * (VEL-762, ADR-0033): rows in this one workspace, which core has already
+ * found in the caller's scope, and the extension's own `where` within them.
+ *
+ * The parentheses matter. Drizzle's `and()` does not add them around a raw
+ * condition, and `workspace_id = $1 and a or b` reads every workspace.
+ */
+export function withinExtensionWorkspace(workspace: Pick<ScopedWorkspace, 'id'>, table: ExtensionTable, where?: SQL): SQL {
+  const inWorkspace = eq(table.workspaceId, workspace.id)
+
+  return where === undefined ? inWorkspace : sql`(${inWorkspace} and (${where}))`
 }
 
 /** A record a scoped read gave back to this caller: its id, its workspace and its owner. */

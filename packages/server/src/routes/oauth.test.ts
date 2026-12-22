@@ -52,7 +52,7 @@ import {
   workspacesReached,
 } from '../testing/oauth.ts'
 import type { ConnectedClient } from '../testing/oauth.ts'
-import { ensureTestContractingEntity, okValue, recordCaller, TEST_CONTRACTING_ENTITY } from '../testing/records.ts'
+import { ensureTestContractingEntity, okValue, recordCaller, startTransactionOnOwnConnection, TEST_CONTRACTING_ENTITY, waitUntilBlocking } from '../testing/records.ts'
 import { addMembership, as, createTestWorkspace, signInPerson } from '../testing/workspaces.ts'
 import type { SignedInPerson, TestWorkspace } from '../testing/workspaces.ts'
 import type { WorkspaceRole } from '../workspaceRole.ts'
@@ -1434,7 +1434,7 @@ describe('after the owner decisions, review fixes (VEL-550)', () => {
   }
 
   // VEL-582: the plugin's family wipe is scoped to the reused token's connection by the patch in
-  // patches/@better-auth+oauth-provider+1.7.28.patch. Without it these tests fail on connection B.
+  // packages/better-auth-oauth-provider/lumen.patch. Without it these tests fail on connection B.
   it('reusing a rotated refresh token after the window ends only that connection: another connection to the same client keeps working', async () => {
     const { person, first, second } = await personInTwo('oauth-family-wipe', ['editor', 'editor'])
     const a = await connectClient(app, person, { workspaceIds: [first.id], access: 'read' })
@@ -1492,6 +1492,37 @@ describe('after the owner decisions, review fixes (VEL-550)', () => {
     // Revoking it again takes the plugin's already-revoked path, which ends the family.
     expect((await revokeRefresh(a.tokens.refresh_token ?? '', a.clientId)).status).toBe(400)
 
+    expect(await refreshRowsOfCode(aCode)).toBe(0)
+    expect(await refreshRowsOfCode(bCode)).toBe(1)
+    await expectStillWorking(b, second.id)
+  })
+
+  it('losing the race to revoke a live refresh token ends only that connection', async () => {
+    const { person, first, second } = await personInTwo('oauth-revoke-race', ['editor', 'editor'])
+    const a = await connectClient(app, person, { workspaceIds: [first.id], access: 'read' })
+    const b = await connectClient(app, person, { workspaceIds: [second.id], access: 'read' }, a.clientId)
+    const aCode = await codeOfToken(a.tokens.access_token)
+    const bCode = await codeOfToken(b.tokens.access_token)
+
+    // Another revoke of A's token, held before its commit. The request below still reads the token as live, then waits on this row.
+    const { promise: released, resolve: release } = Promise.withResolvers<void>()
+    const { promise: written, resolve: announceWritten } = Promise.withResolvers<void>()
+    const winner = await startTransactionOnOwnConnection(database.db, async (tx) => {
+      await tx.update(oauthRefreshToken).set({ revoked: new Date() }).where(eq(oauthRefreshToken.authorizationCodeId, aCode))
+      announceWritten()
+      await released
+    })
+    await written
+    const loser = revokeRefresh(a.tokens.refresh_token ?? '', a.clientId)
+
+    try {
+      await waitUntilBlocking(database.db, winner.pid)
+    } finally {
+      release()
+      await winner.done
+    }
+
+    expect((await loser).status).toBe(400)
     expect(await refreshRowsOfCode(aCode)).toBe(0)
     expect(await refreshRowsOfCode(bCode)).toBe(1)
     await expectStillWorking(b, second.id)
