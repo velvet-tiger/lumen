@@ -666,6 +666,7 @@ L1 and L2 can overlap: an early read-only MCP server helps seed content.
 | 193 | **The feed has no MCP tool yet.** Agents cannot read the feed through MCP in this release. An `activity_list` tool is later work (VEL-551, owner decision 2026-12-05) |
 | 194 | **An instance declares its own REST routes and MCP tools as operations**, and Lumen builds both from one declaration. An operation works in one workspace. Each write makes one `extension.changed` audit entry. Organisation-wide operations, jobs, webhooks, file downloads and idempotency keys are left out for now (ADR-0033, decided 2026-12-22) |
 | 195 | **ADR-0001 and ADR-0007 are Literad's. Every other ADR up to 0033 is Lumen's**, with no change of number. The plan, the state tracker, `docs/context/product.md` and section 10 of the compliance design also move to `apps/literad/docs/`. The move is VEL-590 (decided 2026-12-22) |
+| 196 | **An instance lists its own reference providers, and turns Kelpie on.** A provider gets a logger and a clock only, so it cannot store a secret. Lumen checks every answer, waits 10 seconds at most and limits searches. A reference outlives its provider, and turning Kelpie off deletes no key (ADR-0026 "Providers from an instance", decided 2026-12-22) |
 
 ### To decide
 
