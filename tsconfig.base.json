@@ -7,6 +7,13 @@
     "allowImportingTsExtensions": true,
     "verbatimModuleSyntax": true,
 
+    /*
+     * Lumen's packages export their TypeScript source under this condition, and
+     * `dist/` under the default one. Everything in this repository asks for the
+     * source, so a missing or stale build never matters here.
+     */
+    "customConditions": ["lumen-source"],
+
     /* Node strips types rather than compiling them, so nothing non-erasable is allowed. */
     "erasableSyntaxOnly": true,
     "isolatedModules": true,

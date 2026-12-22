@@ -1,0 +1,293 @@
+{
+  "version": "7",
+  "dialect": "postgresql",
+  "entries": [
+    {
+      "idx": 0,
+      "version": "7",
+      "when": 1795847465943,
+      "tag": "0000_sign_in_and_invitations",
+      "breakpoints": true
+    },
+    {
+      "idx": 1,
+      "version": "7",
+      "when": 1795857173317,
+      "tag": "0001_workspaces",
+      "breakpoints": true
+    },
+    {
+      "idx": 2,
+      "version": "7",
+      "when": 1795858849550,
+      "tag": "0002_revocation_and_workspace_rules",
+      "breakpoints": true
+    },
+    {
+      "idx": 3,
+      "version": "7",
+      "when": 1795858854783,
+      "tag": "0003_workspace_owner_required",
+      "breakpoints": true
+    },
+    {
+      "idx": 4,
+      "version": "7",
+      "when": 1795862070820,
+      "tag": "0004_audit_entry",
+      "breakpoints": true
+    },
+    {
+      "idx": 5,
+      "version": "7",
+      "when": 1795862075835,
+      "tag": "0005_audit_entry_append_only",
+      "breakpoints": true
+    },
+    {
+      "idx": 6,
+      "version": "7",
+      "when": 1795863666557,
+      "tag": "0006_audit_entry_hardening",
+      "breakpoints": true
+    },
+    {
+      "idx": 7,
+      "version": "7",
+      "when": 1795900894005,
+      "tag": "0007_record",
+      "breakpoints": true
+    },
+    {
+      "idx": 8,
+      "version": "7",
+      "when": 1795901895117,
+      "tag": "0008_record_owner_restrict",
+      "breakpoints": true
+    },
+    {
+      "idx": 9,
+      "version": "7",
+      "when": 1795911016269,
+      "tag": "0009_person_email_unique",
+      "breakpoints": true
+    },
+    {
+      "idx": 10,
+      "version": "7",
+      "when": 1795915491516,
+      "tag": "0010_record_link",
+      "breakpoints": true
+    },
+    {
+      "idx": 11,
+      "version": "7",
+      "when": 1795927393162,
+      "tag": "0011_tags",
+      "breakpoints": true
+    },
+    {
+      "idx": 12,
+      "version": "7",
+      "when": 1795989931528,
+      "tag": "0012_vendor_indexes",
+      "breakpoints": true
+    },
+    {
+      "idx": 13,
+      "version": "7",
+      "when": 1796009421175,
+      "tag": "0013_page_tree",
+      "breakpoints": true
+    },
+    {
+      "idx": 14,
+      "version": "7",
+      "when": 1796011595929,
+      "tag": "0014_page_tree_sort_key_limits",
+      "breakpoints": true
+    },
+    {
+      "idx": 15,
+      "version": "7",
+      "when": 1796014614297,
+      "tag": "0015_record_revision",
+      "breakpoints": true
+    },
+    {
+      "idx": 16,
+      "version": "7",
+      "when": 1796016402495,
+      "tag": "0016_record_revision_hardening",
+      "breakpoints": true
+    },
+    {
+      "idx": 17,
+      "version": "7",
+      "when": 1796020708117,
+      "tag": "0017_workspace_owner_hardening",
+      "breakpoints": true
+    },
+    {
+      "idx": 18,
+      "version": "7",
+      "when": 1796035377804,
+      "tag": "0018_workspace_api_keys",
+      "breakpoints": true
+    },
+    {
+      "idx": 19,
+      "version": "7",
+      "when": 1796035378804,
+      "tag": "0019_per_person_api_keys",
+      "breakpoints": true
+    },
+    {
+      "idx": 20,
+      "version": "7",
+      "when": 1796093609580,
+      "tag": "0020_idempotency_keys_and_link_changes",
+      "breakpoints": true
+    },
+    {
+      "idx": 21,
+      "version": "7",
+      "when": 1796099016476,
+      "tag": "0021_link_change_target_index",
+      "breakpoints": true
+    },
+    {
+      "idx": 22,
+      "version": "7",
+      "when": 1796106962724,
+      "tag": "0022_oauth_for_mcp",
+      "breakpoints": true
+    },
+    {
+      "idx": 23,
+      "version": "7",
+      "when": 1796108962158,
+      "tag": "0023_oauth_connection_client_no_cascade",
+      "breakpoints": true
+    },
+    {
+      "idx": 24,
+      "version": "7",
+      "when": 1796109334833,
+      "tag": "0024_oauth_client_owner_set_null",
+      "breakpoints": true
+    },
+    {
+      "idx": 25,
+      "version": "7",
+      "when": 1796110948442,
+      "tag": "0025_oauth_connection_per_approval",
+      "breakpoints": true
+    },
+    {
+      "idx": 26,
+      "version": "7",
+      "when": 1796111688141,
+      "tag": "0026_oauth_connection_bound",
+      "breakpoints": true
+    },
+    {
+      "idx": 27,
+      "version": "7",
+      "when": 1796112249208,
+      "tag": "0027_oauth_tokens_bound_by_code",
+      "breakpoints": true
+    },
+    {
+      "idx": 28,
+      "version": "7",
+      "when": 1796116488586,
+      "tag": "0028_refresh_replay_index",
+      "breakpoints": true
+    },
+    {
+      "idx": 29,
+      "version": "7",
+      "when": 1796450348531,
+      "tag": "0029_record_revision_redaction",
+      "breakpoints": true
+    },
+    {
+      "idx": 30,
+      "version": "7",
+      "when": 1796453188374,
+      "tag": "0030_record_search_vector",
+      "breakpoints": true
+    },
+    {
+      "idx": 31,
+      "version": "7",
+      "when": 1796457882682,
+      "tag": "0031_attachment",
+      "breakpoints": true
+    },
+    {
+      "idx": 32,
+      "version": "7",
+      "when": 1796469543460,
+      "tag": "0032_kelpie_connection",
+      "breakpoints": true
+    },
+    {
+      "idx": 33,
+      "version": "7",
+      "when": 1796472300769,
+      "tag": "0033_contracting_entity",
+      "breakpoints": true
+    },
+    {
+      "idx": 34,
+      "version": "7",
+      "when": 1796504479811,
+      "tag": "0034_external_ref",
+      "breakpoints": true
+    },
+    {
+      "idx": 35,
+      "version": "7",
+      "when": 1796518751646,
+      "tag": "0035_external_ref_status",
+      "breakpoints": true
+    },
+    {
+      "idx": 36,
+      "version": "7",
+      "when": 1796544600909,
+      "tag": "0036_kelpie_webhook",
+      "breakpoints": true
+    },
+    {
+      "idx": 37,
+      "version": "7",
+      "when": 1796546073633,
+      "tag": "0037_kelpie_webhook_claim",
+      "breakpoints": true
+    },
+    {
+      "idx": 38,
+      "version": "7",
+      "when": 1796761708807,
+      "tag": "0038_invitation_pending_admin_grant",
+      "breakpoints": true
+    },
+    {
+      "idx": 39,
+      "version": "7",
+      "when": 1797331320549,
+      "tag": "0039_person_email_unique_per_workspace",
+      "breakpoints": true
+    },
+    {
+      "idx": 40,
+      "version": "7",
+      "when": 1797920256832,
+      "tag": "0040_record_revision_workspace_feed_index",
+      "breakpoints": true
+    }
+  ]
+}

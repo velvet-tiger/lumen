@@ -13,18 +13,19 @@ Lumen is an internal tool. It is not part of the Literad product, and Literad's 
 
 ## How the code fits together
 
-- **One service layer.** `src/server/services/` holds the behaviour and knows nothing about HTTP. REST routes (`src/server/routes/`) and MCP tools (`src/server/mcp/tools/`) are thin adapters over it. The UI calls the REST API through `src/web/api/`.
-- **Workspace scope in one place.** Every query on workspace-owned rows goes through `src/server/db/workspaceScope.ts` (`withinScope`).
-- **Audit in the same transaction.** Every security event writes an audit entry in the same transaction as its change (ADR-0004). The registry is `src/server/audit/events.ts`. Entries and logs carry ids, never email addresses.
-- **Records.** One generic `record` table with a type registry in `src/server/records/` (ADR-0006). Every write makes one revision (ADR-0013) and uses optimistic concurrency (`If-Match`). An MCP write must carry a change summary and sources.
-- **Core and instance.** Core never names a brand, workspace, entity or tag. This instance's choices live in `src/instance/` (ADR-0020).
-- **Tests.** Core tests in the `server` Vitest project run against a neutral fixture instance in `src/server/testing/fixtureInstance/`. Imports of `src/instance/server/` are redirected there. Scripts a test starts get the same redirect through `FIXTURE_INSTANCE_NODE_ARGUMENTS`. The `instance` project tests the real instance files.
+- **One service layer.** `packages/server/src/services/` holds the behaviour and knows nothing about HTTP. REST routes (`packages/server/src/routes/`) and MCP tools (`packages/server/src/mcp/tools/`) are thin adapters over it. The UI calls the REST API through `packages/web/src/api/`.
+- **Workspace scope in one place.** Every query on workspace-owned rows goes through `packages/server/src/db/workspaceScope.ts` (`withinScope`).
+- **Audit in the same transaction.** Every security event writes an audit entry in the same transaction as its change (ADR-0004). The registry is `packages/server/src/audit/events.ts`. Entries and logs carry ids, never email addresses.
+- **Records.** One generic `record` table with a type registry in `packages/server/src/records/` (ADR-0006). Every write makes one revision (ADR-0013) and uses optimistic concurrency (`If-Match`). An MCP write must carry a change summary and sources.
+- **Activity feed.** `GET /v1/workspaces/:slug/activity` and the `activity` section kind (`packages/web/src/activity/`) show a workspace's changes from its revisions, not the audit log (VEL-551). Only a person's session reaches it, and a viewer never sees a change made while its record was a draft.
+- **Core and instance.** Core never names a brand, workspace, entity or tag, and never imports an app. This instance's choices live in `apps/literad/src/` as plain values. Its entry files pass them to core (ADR-0032). They import core only through its public entries: `@velvet-tiger/lumen-server`, `@velvet-tiger/lumen-server/schema` (tables an instance table may reference), `@velvet-tiger/lumen-server/testing`, `@velvet-tiger/lumen-web` and `@velvet-tiger/lumen-web/styles.css`. The app never uses a path into `packages/`, and the two packages do not import each other. A test may read the other package's source by path, to check the two agree. `packages/server/src/instance/coreImports.test.ts` guards all of this. Every export there is public API, so add one only when an instance needs it. Core checks the whole instance at start-up (`checkServerInstance`, `mountLumen`).
+- **Tests.** Core tests in the `server` Vitest project pass in a neutral fixture instance from `packages/server/src/testing/fixtureInstance/`. A test that spawns a command runs `command.ts` there. Web tests use the brand in `packages/web/src/testing/brand.ts`. The `instance` project tests the real instance files.
 
 ## Rules that never bend
 
 - **Lumen never holds patient data, secrets, credentials or HR data.** Not in records, seed data, test fixtures, docs or commits. HR data lives in Xero. A record may say *where* a secret lives ("in the hosting dashboard for service X"), never the secret. An API key's secret is never stored, only its hash (ADR-0014).
   - One exception: a secret Lumen must send again is stored sealed with AES-256-GCM, only where an ADR names it. Today that is the Kelpie Cloud workspace key (ADR-0024) and each Kelpie webhook's signing secret (ADR-0028). The value never goes into a log, an answer or a fixture.
-- **Don't read or print `.env` files.** Use `.env.example` for reference.
+- **Don't read or print `.env` files.** Use `apps/literad/.env.example` for reference.
 - **The UI and agents use the same API.** No UI-only endpoints and no MCP-only behaviour.
 - **Every workspace-owned row carries a workspace id.** A record in a workspace the caller can't reach answers "not found".
 - **Don't invent a vendor's behaviour.** For Better Auth, Kelpie Cloud, the hosting provider and every other outside system, say what you verified, what you read in their docs, and what you assumed. Mark each.
@@ -68,7 +69,7 @@ The stack is still a proposal in the plan's §12, not a recorded decision.
 | Server | Hono on `@hono/node-server` | Built |
 | Database | PostgreSQL 18 (Docker locally), Drizzle, postgres.js | Built |
 | Jobs | pg-boss, in a separate worker process | Built |
-| UI | React, Vite, React Router, Tailwind, shadcn/ui on Radix. Tokens in `src/web/styles.css`, kit in `src/web/components/ui/`. Markdown through react-markdown, never raw HTML | Built |
+| UI | React, Vite, React Router, Tailwind, shadcn/ui on Radix. Tokens in `packages/web/src/styles.css`, kit in `packages/web/src/components/ui/`. Markdown through react-markdown, never raw HTML | Built |
 | Tests | Vitest. Server tests against real Postgres in Docker. UI tests in jsdom with Testing Library | Built |
 | Lint | oxlint. No formatter | Built |
 | Auth | Better Auth, pinned at exactly 1.7.28. Google sign-in only, at `/v1/auth`. Organization plugin for workspaces (ADR-0003), API key plugin (ADR-0014), and `@better-auth/oauth-provider` with `@better-auth/cimd` for MCP clients (ADR-0019) | Built. OAuth not yet tried with Claude.ai (VEL-550). D2 still open (VEL-513) |
@@ -85,12 +86,12 @@ Run `make help` for the full list. Docker must be running.
 
 | Command | Does |
 |---|---|
-| `make setup` | First run after cloning. Installs dependencies, creates `.env` from `.env.example`, generates `SECRET_ENCRYPTION_KEY`, starts the containers and migrates |
+| `make setup` | First run after cloning. Installs dependencies, creates `apps/literad/.env` from the `.env.example` beside it, generates `SECRET_ENCRYPTION_KEY`, starts the containers and migrates |
 | `make dev` | Starts the containers, migrates, runs the API and the Vite dev server. Open the address Vite prints |
 | `make test` | Starts the containers and runs Vitest. Fails rather than skips without a test database or bucket |
-| `make typecheck` | `tsc` for the server and the UI |
+| `make typecheck` | `tsc` for the packages and the app |
 | `make lint` | oxlint |
-| `make worker` | Runs the background job worker. Its jobs are defined in `src/server/jobs/`. Needs `SECRET_ENCRYPTION_KEY` |
+| `make worker` | Runs the background job worker. Its jobs are defined in `packages/server/src/jobs/`. Needs `SECRET_ENCRYPTION_KEY` |
 | `make migrate` | Applies core's migrations, then the instance's, then pg-boss's schema. Safe to re-run |
 | `make seed` | Creates the instance's workspaces, starter tags and contracting entities if missing. Safe to re-run |
 | `make bootstrap EMAIL=...` | Makes the first platform admin (ADR-0030). On a server with no shell, set `BOOTSTRAP_ADMIN_EMAIL` instead |
@@ -99,16 +100,22 @@ Run `make help` for the full list. Docker must be running.
 | `make member EMAIL=... WORKSPACE=... ROLE=... [CHANGE=yes]` | Gives an account a role in a workspace. Changes an existing role only with `CHANGE=yes` |
 | `make revoke EMAIL=...` | Revokes an address and ends its sessions. Never delete the invitation row instead |
 | `make reinstate EMAIL=...` | Clears a revocation |
-| `make db-generate` | Generates a core migration from `src/server/db/schema/` |
-| `make db-generate-instance` | Generates an instance migration. Most instances never need it (docs/customisation/server.md) |
-| `make build` | Builds the UI into `dist/web`, which the server serves |
+| `make db-generate` | Generates a core migration from `packages/server/src/db/schema/` |
+| `make db-generate-instance` | Generates an instance migration. For an empty one, run `npm run db:generate:instance -- --custom --name <name>`. Most instances never need it (docs/customisation/server.md) |
+| `make build` | Builds the UI into `apps/literad/dist/web`, which the server serves |
+| `make verify-packages` | Builds and packs both packages, checks what is in them, then installs and runs them in a new app in a temporary folder. The app's files are the code blocks in the packages' READMEs. Needs the network. Run it after a change to a manifest, a public entry, a build file, a migration, a package README or the `lumen` command |
 
-The seed and account commands also run as `npm run <name> -- <args>`, for example `npm run invite -- <email>`.
+The migrate, seed, account and `db-generate-instance` targets wrap the server package's `lumen` command, which is what an adopter runs: `lumen migrate`, `lumen invite <email>`. Core's messages name `lumen`, never `make`. It reads the instance and schema paths from the `lumen` key in `apps/literad/package.json`, then `.env.local`, then `.env`. The environment wins. Run it through `make` or `npm run`, which ask for the source and not `dist/`.
 
 ### Configuration
 
-- Read configuration only through `src/server/config.ts`. Nothing else reads `process.env`.
-- Postgres and the object store have no fixed host port. `make up` writes the assigned ports and local storage settings into `.env.local`, which overrides `.env`.
+- Read configuration only through `packages/server/src/config.ts`. Nothing else reads `process.env`.
+- Postgres and the object store have no fixed host port. `make up` writes the assigned ports and local storage settings into `apps/literad/.env.local`, which overrides `apps/literad/.env`.
+- `SECRET_ENCRYPTION_KEY` is in `apps/literad/.env`. `make` moves a `.env` left at the repository root there before anything reads or creates one. If both exist, it changes neither and says which is used.
+- Run Compose through `make`. The Makefile names the project after the repository's folder, so each checkout and worktree keeps its own data. `docker compose` alone refuses to run.
+- Each package exports its TypeScript source under the `lumen-source` condition and `dist/` by default. Everything here asks for the source: `node --conditions=lumen-source`, Vite, Vitest, `tsc` and the `lumen` command. So nothing here needs a build, and a stale `dist/` changes nothing. `npm run build --workspace packages/server` writes one, through `build-package.ts`.
+- Tailwind's own `@import` ignores that condition, so `apps/literad/src/web/main.tsx` imports `@velvet-tiger/lumen-web/styles.css` from the script and not from a stylesheet (ADR-0032).
+- The published packages install the unpatched OAuth provider until VEL-761. They are for testing only.
 - The API refuses to start without a valid `SECRET_ENCRYPTION_KEY` (32 random bytes, base64), or with `BOOTSTRAP_ADMIN_EMAIL` outside `AUTH_ALLOWED_DOMAINS`.
 - The API also refuses to start when `BETTER_AUTH_SECRETS`, `BETTER_AUTH_TRUSTED_ORIGINS`, `BETTER_AUTH_TELEMETRY` or `BETTER_AUTH_TELEMETRY_ENDPOINT` is set. Better Auth reads these itself, and they would override Lumen's settings.
 
@@ -118,34 +125,51 @@ The seed and account commands also run as `npm run <name> -- <args>`, for exampl
 lumen/
 ├── AGENTS.md          # This file
 ├── CLAUDE.md          # Copy of this file's hand-written part, kept in step by Automatic
-├── Makefile           # The commands above
-├── docker-compose.yml # Local Postgres and SeaweedFS
+├── Makefile           # The commands above. Passes the app's own to apps/literad/Makefile
+├── package.json       # The npm workspaces, and the scripts `make` runs
+├── build-package.ts   # Builds one package into its `dist/`. Each package's `build` script runs it
+├── verify-packages.ts # `make verify-packages`. verify-packages-app.ts reads the app it installs into from the packages' READMEs, and verify-packages-page.ts runs the built page in jsdom
+├── vitest.config.ts   # One config for every test, as three projects: `server`, `instance` and `web`
 ├── patches/           # patch-package patches, applied by `postinstall`. Redo or drop one when its package is upgraded
-├── src/
-│   ├── server/
-│   │   ├── config.ts      # Parses the environment. The only reader of process.env
-│   │   ├── app.ts         # createApp(deps): the Hono app
-│   │   ├── server.ts      # Web service entry point
-│   │   ├── worker.ts      # Job worker entry point
-│   │   ├── services/      # Behaviour. Knows nothing about HTTP
-│   │   ├── routes/        # Thin HTTP adapters over services/
-│   │   ├── mcp/           # The /mcp endpoint, auth and tools/ (thin adapters over services/)
-│   │   ├── db/            # Connection, schema, migrations, workspace scope, reads and writes, seed
-│   │   ├── records/       # The record type registry, list sorts and layouts (ADR-0029)
-│   │   ├── auth/          # Better Auth setup, sign-in policy, invitations, OAuth provider, admin CLI tools
-│   │   ├── audit/         # Audit event registry and the one writer
-│   │   ├── jobs/          # pg-boss jobs. `jobSender.ts` queues a job inside a caller's transaction
-│   │   ├── search/        # `SearchIndex` and its Postgres implementation (ADR-0022)
-│   │   ├── storage/       # `ObjectStore` for attachments: S3 and in-memory
-│   │   ├── externalRefs/  # External reference providers, including Kelpie (ADR-0026)
-│   │   ├── kelpie/        # Kelpie Cloud client, search budget, webhook signatures, member matching
-│   │   ├── compliance/    # Pure coverage rules for a Framework
-│   │   ├── crypto/        # Sealing secrets with AES-256-GCM
-│   │   ├── rateLimit/     # Per-credential request and write limits (ADR-0017)
-│   │   ├── instance/      # The instance contract: types and parsers
-│   │   └── testing/       # Test helpers and `fixtureInstance/`
-│   ├── instance/          # This instance's choices: brand, record types, layouts, sections, settings (ADR-0020)
-│   └── web/               # React UI. `records/` holds the generic record screens, drawn from each type's layout
+├── packages/
+│   ├── server/            # `@velvet-tiger/lumen-server`. `package.json` names its public entries
+│   │   ├── bin/lumen.js   # The `lumen` command. Loads src/cli.ts, or dist/cli.js once installed
+│   │   ├── drizzle.config.ts # For core's migrations
+│   │   ├── tsconfig.build.json # What goes in `dist/`: the public entries and what they import. Each package has one
+│   │   └── src/
+│   │       ├── config.ts      # Parses the environment. The only reader of process.env
+│   │       ├── app.ts         # createApp(deps): the Hono app
+│   │       ├── index.ts       # What an instance may import from the server
+│   │       ├── server.ts      # startLumenServer(): the web service
+│   │       ├── worker.ts      # startLumenWorker(): the job worker
+│   │       ├── cli.ts         # Reads the app's `lumen` config and `.env` files, then calls runLumenCommand()
+│   │       ├── runLumenCommand.ts # Runs migrate, seed, the account commands and db-generate-instance
+│   │       ├── services/      # Behaviour. Knows nothing about HTTP
+│   │       ├── routes/        # Thin HTTP adapters over services/
+│   │       ├── mcp/           # The /mcp endpoint, auth and tools/ (thin adapters over services/)
+│   │       ├── db/            # Connection, schema, migrations, workspace scope, reads and writes, seed
+│   │       ├── records/       # The record type registry, list sorts and layouts (ADR-0029)
+│   │       ├── auth/          # Better Auth setup, sign-in policy, invitations, OAuth provider, admin CLI tools
+│   │       ├── audit/         # Audit event registry and the one writer
+│   │       ├── jobs/          # pg-boss jobs. `jobSender.ts` queues a job inside a caller's transaction
+│   │       ├── search/        # `SearchIndex` and its Postgres implementation (ADR-0022)
+│   │       ├── storage/       # `ObjectStore` for attachments: S3 and in-memory
+│   │       ├── externalRefs/  # External reference providers, including Kelpie (ADR-0026)
+│   │       ├── kelpie/        # Kelpie Cloud client, search budget, webhook signatures, member matching
+│   │       ├── compliance/    # Pure coverage rules for a Framework
+│   │       ├── crypto/        # Sealing secrets with AES-256-GCM
+│   │       ├── rateLimit/     # Per-credential request and write limits (ADR-0017)
+│   │       ├── instance/      # The instance contract: types, parsers and the start-up check
+│   │       └── testing/       # Test helpers and `fixtureInstance/`
+│   └── web/               # `@velvet-tiger/lumen-web`, the React UI
+│       └── src/           # `records/` holds the generic record screens, drawn from each type's layout
+├── apps/
+│   └── literad/           # Literad's app. Imports the packages by name, never by path (ADR-0032)
+│       ├── Makefile       # Containers, `.env`, migrations, account commands
+│       ├── docker-compose.yml # Local Postgres and SeaweedFS. Run it through `make`
+│       ├── .env.example   # `make setup` copies it to `.env`
+│       ├── vite.config.ts # Builds the UI into `dist/web`
+│       └── src/           # `server/` holds the entry files, settings, record types, layouts and sections. `web/` holds the brand and index.html
 └── docs/
     ├── context/       # What Lumen is, and its domain terms
     ├── architecture/  # How it is built

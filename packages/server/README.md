@@ -1,0 +1,275 @@
+# @velvet-tiger/lumen-server
+
+The server half of Lumen, a context layer that people and agents share. It holds the REST API, the MCP endpoint, the job worker, the database migrations and the `lumen` command. `@velvet-tiger/lumen-web` is the UI.
+
+> **For testing only.** Do not run a real service on this version, for two reasons.
+>
+> - Lumen patches one security behaviour in `@better-auth/oauth-provider`: reusing a refresh token must end only that token's connection. This package still installs the unpatched version. A fork with the patch will replace it.
+> - You cannot yet tell Lumen which proxy header holds a client's IP address. A client can choose its own sign-in rate limit. Behind a proxy that appends to `X-Forwarded-For`, one client can lock everyone out of sign-in.
+
+## What you need
+
+- Node 24 or later
+- PostgreSQL 18, with an empty database. Lumen does not create the database
+- An S3-compatible object store, with a private bucket. Lumen does not create the bucket
+- A Google Cloud project, for sign-in
+
+## Set up an app
+
+These steps go from an empty folder to a signed-in page.
+
+### 1. Pack the packages
+
+The packages are not on npm yet. Pack them from a clone of Lumen's repository, into your app's folder:
+
+```bash
+npm ci
+npm run build
+npm pack --workspace packages/server --workspace packages/web --pack-destination /path/to/your-app
+```
+
+### 2. Start the app
+
+Work in your app's folder from here. `"type": "module"` is required. `lumen.instance` says where your instance is. Create `package.json`:
+
+```json
+{
+  "name": "acme-notes",
+  "private": true,
+  "type": "module",
+  "lumen": {
+    "instance": "./src/server/instance.ts"
+  }
+}
+```
+
+Keep your secrets out of Git. Create `.gitignore`:
+
+```gitignore
+node_modules/
+dist/
+.env
+.env.local
+```
+
+Install the server:
+
+```bash
+npm install ./velvet-tiger-lumen-server-0.0.0.tgz
+npm install --save-dev typescript @types/node
+```
+
+Node runs your server files directly. So write them in erasable TypeScript: no enums, namespaces or parameter properties. Name the file in every relative import, such as `./instance.ts`. `skipLibCheck` is needed because Drizzle's own types name database drivers you do not have. Create `tsconfig.json`:
+
+```json
+{
+  "compilerOptions": {
+    "target": "es2023",
+    "module": "nodenext",
+    "moduleResolution": "nodenext",
+    "types": ["node"],
+    "strict": true,
+    "noEmit": true,
+    "skipLibCheck": true,
+    "erasableSyntaxOnly": true,
+    "verbatimModuleSyntax": true,
+    "allowImportingTsExtensions": true
+  },
+  "include": ["src/server"]
+}
+```
+
+### 3. Write the instance
+
+It holds your workspaces, record types and menu. Create `src/server/instance.ts`:
+
+```ts
+import { PERSON_TYPE, VENDOR_TYPE } from '@velvet-tiger/lumen-server'
+import type { ServerInstance } from '@velvet-tiger/lumen-server'
+
+export const instance: ServerInstance = {
+  settings: {
+    seedWorkspaces: [{ slug: 'head-office', name: 'Head office' }],
+    starterTags: ['Facilities'],
+    starterContractingEntities: [{ key: 'acme', name: 'Acme' }],
+    legacyContractingEntities: {},
+  },
+  recordTypes: [PERSON_TYPE, VENDOR_TYPE],
+  sections: {
+    sections: [
+      { slug: 'people', label: 'People', icon: 'users', shows: { kind: 'records', recordType: 'person' } },
+      { slug: 'vendors', label: 'Vendors', icon: 'boxes', shows: { kind: 'records', recordType: 'vendor' } },
+      { slug: 'settings', label: 'Settings', icon: 'settings', shows: { kind: 'settings' } },
+    ],
+    landingSection: 'vendors',
+  },
+}
+```
+
+### 4. Write the server and the worker
+
+`webDirectory` is where your Vite build puts the UI. Every file in it is public. Create `src/server/server.ts`:
+
+```ts
+import { fileURLToPath } from 'node:url'
+import { startLumenServer } from '@velvet-tiger/lumen-server'
+import { instance } from './instance.ts'
+
+await startLumenServer({ instance, webDirectory: fileURLToPath(new URL('../../dist/web', import.meta.url)) })
+```
+
+The worker runs the background jobs. Create `src/server/worker.ts`:
+
+```ts
+import { startLumenWorker } from '@velvet-tiger/lumen-server'
+import { instance } from './instance.ts'
+
+await startLumenWorker({ instance })
+```
+
+### 5. Build the UI
+
+Follow the README of `@velvet-tiger/lumen-web`. It ends with a build in `dist/web`. Without one, the server answers the API and has no page.
+
+### 6. Create the Google client
+
+In the Google Cloud console, create an OAuth client of the type **Web application**. Add this authorised redirect URI, with your own `BETTER_AUTH_URL` in front:
+
+```text
+http://localhost:3000/v1/auth/callback/google
+```
+
+`BETTER_AUTH_URL` is the address the browser opens. In these steps the server serves the built UI, so it is `http://localhost:3000`. With the Vite dev server it is `http://localhost:5173`, and the client needs that redirect URI too.
+
+### 7. Write the settings
+
+Put these in `.env`, one `NAME=value` on each line. Never commit it. A missing or wrong setting stops the server and is named.
+
+| Setting | Holds |
+|---|---|
+| `DATABASE_URL` | The `postgres://` address of a database that exists |
+| `PORT` | The server's port: `3000` in these steps |
+| `LOG_LEVEL` | `debug`, `info`, `warn` or `error` |
+| `BETTER_AUTH_URL` | The address the browser opens: `http://localhost:3000` in these steps |
+| `BETTER_AUTH_SECRET` | A random secret of at least 32 characters: `openssl rand -base64 32` |
+| `GOOGLE_CLIENT_ID`, `GOOGLE_CLIENT_SECRET` | Your Google OAuth client |
+| `AUTH_ALLOWED_DOMAINS` | The Google Workspace domains that may sign in, separated by commas |
+| `SECRET_ENCRYPTION_KEY` | 32 random bytes in base64: `openssl rand -base64 32` |
+| `S3_ENDPOINT`, `S3_REGION` | The object store. The endpoint is `https`, unless it is on `localhost` |
+| `S3_BUCKET` | A bucket that exists. It must be private, with no public read. Lumen checks permissions itself, and cannot check the bucket |
+| `S3_ACCESS_KEY_ID`, `S3_SECRET_ACCESS_KEY` | A key with access to that bucket only |
+| `S3_FORCE_PATH_STYLE` | `true` or `false`. Most stores you run yourself need `true` |
+
+### 8. Migrate, seed and start
+
+Use an address in one of your allowed domains.
+
+```bash
+npx --no-install lumen migrate
+npx --no-install lumen seed
+npx --no-install lumen bootstrap you@your-domain
+node --env-file=.env --env-file-if-exists=.env.local src/server/server.ts
+```
+
+Keep `--no-install`. Without it, in a folder where this package is missing, `npx` can download and run an unrelated npm package that is also called `lumen`.
+
+The commands and the server must read the same files, or they can use different databases. `lumen` reads `.env.local` and `.env`, and `.env.local` wins. The `node` command above does the same.
+
+Run the worker in a second terminal:
+
+```bash
+node --env-file=.env --env-file-if-exists=.env.local src/server/worker.ts
+```
+
+### 9. Sign in
+
+1. Open `http://localhost:3000` and sign in with the address you gave `bootstrap`. You are now a platform admin, but you are in no workspace yet.
+2. Give yourself a role in the workspace that `seed` created. Use `/admin`, or run this:
+
+   ```bash
+   npx --no-install lumen member you@your-domain head-office owner
+   ```
+
+3. Load the page again. It opens on Vendors.
+
+## Add a table
+
+Most apps add record types and need no table. Skip this section until you need one.
+
+1. Install Drizzle's generator, and `drizzle-orm` at the version `npm ls drizzle-orm` shows:
+
+   ```bash
+   npm install drizzle-orm
+   npm install --save-dev drizzle-kit
+   ```
+
+   `drizzle-kit` brings an old `esbuild` that `npm audit` reports. This in your `package.json` replaces it:
+
+   ```json
+   "overrides": { "@esbuild-kit/esm-loader": "npm:tsx@^4.21.0" }
+   ```
+
+2. Name your schema beside `instance`, in the `lumen` part of `package.json`. A schema needs a migrations folder, so do the next step too.
+
+   ```json
+   "schema": "./src/server/db/schema.ts"
+   ```
+
+3. Add your migrations folder to the `instance` object, and import `fileURLToPath` from `node:url`. You do not create the folder. The first `db-generate-instance` does.
+
+   ```ts
+   migrationsFolder: fileURLToPath(new URL('./db/migrations', import.meta.url)),
+   ```
+
+4. Write the table. Start its name with your app's name, so a later Lumen table cannot clash with it. Create `src/server/db/schema.ts`:
+
+   ```ts
+   import { workspace } from '@velvet-tiger/lumen-server/schema'
+   import { pgTable, text } from 'drizzle-orm/pg-core'
+
+   export const acmeRota = pgTable('acme_rota', {
+     id: text().primaryKey(),
+     workspaceId: text().notNull().references(() => workspace.id),
+   })
+   ```
+
+5. Generate the migration, read its SQL, then apply it. Commit the migrations folder.
+
+   ```bash
+   npx --no-install lumen db-generate-instance --name add_rota
+   npx --no-install lumen migrate
+   ```
+
+Once the instance names a migrations folder, the server, the worker and every other command refuse to start without its journal.
+
+## The `lumen` command
+
+Run it in your app's folder, as `npx --no-install lumen <command>` or from a script in your `package.json`. It reads `lumen` in `package.json`, then `.env.local`, then `.env`. A variable already in the environment wins, then `.env.local`.
+
+| Command | Does |
+|---|---|
+| `lumen migrate` | Applies Lumen's migrations, then yours, then the job queue's. Safe to run again |
+| `lumen seed` | Creates the workspaces, tags and contracting entities in your settings, if missing. Safe to run again |
+| `lumen bootstrap <email>` | Makes the first platform admin |
+| `lumen invite <email>` | Invites an address to sign in |
+| `lumen admin <email>` | Makes an existing account a platform admin |
+| `lumen member <email> <workspace> <role> [--change-role]` | Gives an account a role: owner, editor or viewer |
+| `lumen revoke <email>` | Takes access away and ends sessions |
+| `lumen reinstate <email>` | Gives access back |
+| `lumen db-generate-instance [--custom] [--name <name>]` | Generates a migration from your schema. `--custom` writes an empty one for your own SQL. Read the SQL before you apply it |
+
+Run `lumen migrate` after every update of this package, before you start the server.
+
+## Entries
+
+| Import | For |
+|---|---|
+| `@velvet-tiger/lumen-server` | The start functions, the built-in record types, and what your own type is made of |
+| `@velvet-tiger/lumen-server/schema` | The tables your own table may reference |
+| `@velvet-tiger/lumen-server/testing` | `migrateScratchDatabase(instance)`, for your tests. It needs `TEST_DATABASE_URL` |
+
+If you import `zod` or `drizzle-orm`, install the version this package depends on. Two copies do not work together.
+
+## Licence
+
+MIT. See `LICENSE`.

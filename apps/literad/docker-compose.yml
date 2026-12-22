@@ -1,0 +1,60 @@
+# Local development database and object storage only. These credentials are
+# fixed on purpose so .env.example works after `make setup`. Never point a
+# deployed environment at this file.
+#
+# Run it through `make`. The Makefile sets the project name from the
+# repository's folder, so each checkout keeps its own data. Compose alone would
+# name the project after this folder and start empty databases, so it refuses.
+name: ${LUMEN_COMPOSE_PROJECT:?use make, for example make up}
+
+services:
+  db:
+    image: postgres:18-alpine
+    environment:
+      POSTGRES_USER: lumen
+      POSTGRES_PASSWORD: lumen
+      POSTGRES_DB: lumen_dev
+    # No fixed host port. Docker publishes 5432 on a free ephemeral one, so a
+    # second checkout, or another project's Postgres, cannot collide with this.
+    # `make up` reads the assigned port back and writes it into `.env.local`.
+    # The port is on 127.0.0.1 only, because the password above is public.
+    ports:
+      - "127.0.0.1::5432"
+    # Postgres 18 images want the whole directory mounted, not the data
+    # subdirectory, so that a later pg_upgrade can cross versions in place.
+    volumes:
+      - lumen_db_data:/var/lib/postgresql
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready --username lumen --dbname lumen_dev"]
+      interval: 5s
+      timeout: 5s
+      retries: 10
+
+  # S3-compatible object storage for attachments (VEL-530, ADR-0023).
+  # SeaweedFS in its single-process `mini` mode, which creates both buckets
+  # on start if they are missing. MinIO stopped publishing community images
+  # in October 2025, so it is not used. The tag is pinned: change it on
+  # purpose, and run the storage tests after.
+  s3:
+    image: chrislusf/seaweedfs:4.56
+    command: ["mini", "-dir=/data", "-bucket=lumen-attachments,lumen-test"]
+    # SeaweedFS makes an admin identity from these two variables. They are
+    # public development values, like the database password above.
+    environment:
+      AWS_ACCESS_KEY_ID: lumen
+      AWS_SECRET_ACCESS_KEY: lumen-local-dev
+    # The S3 port only, on 127.0.0.1, on an ephemeral port like Postgres.
+    # `make up` writes the assigned port into `.env.local`.
+    ports:
+      - "127.0.0.1::8333"
+    volumes:
+      - lumen_s3_data:/data
+    healthcheck:
+      test: ["CMD-SHELL", "wget -q -O /dev/null http://127.0.0.1:8333/healthz"]
+      interval: 5s
+      timeout: 5s
+      retries: 20
+
+volumes:
+  lumen_db_data:
+  lumen_s3_data:

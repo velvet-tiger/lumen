@@ -655,10 +655,15 @@ L1 and L2 can overlap: an early read-only MCP server helps seed content.
 | 182 | **Lumen's packages and Literad's own app live in this repository as npm workspaces**, and Literad's app is the first consumer (ADR-0032, decided 2026-12-22) |
 | 183 | **The packages are public on npm** (ADR-0032, decided 2026-12-22) |
 | 184 | **The licence is MIT** (ADR-0032, decided 2026-12-22) |
-| 185 | **The npm scope is `@velvet-tiger`.** Whether it is free on npm is not yet checked (ADR-0032, decided 2026-12-22) |
+| 185 | **The npm scope is `@velvet-tiger`.** The owner confirmed on 2026-12-22 that the npm organisation is ours. Packages there carry the copyright holder Velvet Tiger (ADR-0032, decided 2026-12-22) |
 | 186 | **The patched Better Auth OAuth provider ships as a published fork** under the same scope, and Lumen depends on the fork. Consumers patch nothing (ADR-0019 decision 22, ADR-0032, decided 2026-12-22) |
 | 187 | **Version 1.0 includes three extension points: web screens, external reference providers, and MCP tools with REST routes.** Nothing is published as 1.0 until all three are built (ADR-0032, decided 2026-12-22) |
 | 188 | **ADR-0032's design and order of work are accepted**, including the new top-level folders `packages/` and `apps/`. The work is VEL-757 to VEL-765, with VEL-590 and VEL-591 (ADR-0032, decided 2026-12-22) |
+| 189 | **The activity feed reads revisions, not the audit log.** A feed row is a revision the viewer can see. A viewer does not see a change made while its record was a draft, and the feed says how many are hidden. The port to main narrowed that count to follow ADR-0011: it leaves out a record that is still a draft, it covers the whole UTC days the window touches, and there is no count under a surface, person or agents filter, so a viewer cannot learn who made a hidden change, how, or at what time. Backfilled revisions, made by the system, are not activity and are left out (VEL-551, owner decision 2026-12-05, ADR-0013) |
+| 190 | **The activity feed is a rail section, named Activity, shown in each workspace.** With no dates it shows the last seven days. A From or To day includes that whole day in the person's local time. A window may not be longer than a year, and paging keeps the first page's window (VEL-551, owner decision 2026-12-05) |
+| 191 | **An agent is a change made through an API key or an MCP client.** The feed marks each agent change and names the person it acted for. An MCP client shows the name it has now, or its host when it has none. A deleted key or connection says so (VEL-551, owner decision 2026-12-05) |
+| 192 | **Link changes are not in the feed.** The feed lists record revisions only. Link changes stay in each record's History panel and link history (VEL-581) until a later issue adds them (VEL-551, owner decision 2026-12-05) |
+| 193 | **The feed has no MCP tool yet.** Agents cannot read the feed through MCP in this release. An `activity_list` tool is later work (VEL-551, owner decision 2026-12-05) |
 
 ### To decide
 

@@ -1,0 +1,1 @@
+CREATE INDEX "record_revision_workspace_feed_idx" ON "record_revision" USING btree ("workspace_id","created_at" DESC NULLS LAST,"record_id" DESC NULLS LAST,"revision" DESC NULLS LAST);

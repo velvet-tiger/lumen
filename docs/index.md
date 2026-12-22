@@ -2,7 +2,7 @@
 title: Lumen documentation
 description: Start here. What each docs section holds, and where to find things.
 status: active
-updated: 2026-12-02
+updated: 2026-12-22
 type: Index
 ---
 
@@ -30,6 +30,7 @@ Lumen is the internal context layer for Literad and Nextrad. It holds the handbo
 | Know the rules every change must follow | [`context/product.md`](context/product.md) "Rules that never bend" |
 | See the target architecture | [`architecture/overview.md`](architecture/overview.md) |
 | Change the product name, mark or colours | [`customisation/brand.md`](customisation/brand.md) |
+| Find the code | `packages/server/` (the server), `packages/web/` (the UI) and `apps/literad/` (Literad's app). [`AGENTS.md`](../AGENTS.md) has the layout |
 | Know how an instance is customised, and what is not yet configurable | [`customisation/index.md`](customisation/index.md) |
 | Record a decision | [`adr/template.md`](adr/template.md), then the plan's §12 |
 

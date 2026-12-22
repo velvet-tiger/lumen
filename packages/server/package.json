@@ -1,0 +1,75 @@
+{
+  "name": "@velvet-tiger/lumen-server",
+  "version": "0.0.0",
+  "private": true,
+  "description": "The Lumen server: services, REST API, MCP endpoint, job worker, commands and core migrations.",
+  "license": "MIT",
+  "type": "module",
+  "engines": {
+    "node": ">=24"
+  },
+  "files": [
+    "bin",
+    "dist"
+  ],
+  "bin": {
+    "lumen": "bin/lumen.js"
+  },
+  "imports": {
+    "#cli": {
+      "lumen-source": "./src/cli.ts",
+      "default": "./dist/cli.js"
+    }
+  },
+  "exports": {
+    ".": {
+      "lumen-source": "./src/index.ts",
+      "types": "./dist/index.d.ts",
+      "default": "./dist/index.js"
+    },
+    "./schema": {
+      "lumen-source": "./src/schema.ts",
+      "types": "./dist/schema.d.ts",
+      "default": "./dist/schema.js"
+    },
+    "./testing": {
+      "lumen-source": "./src/testing/index.ts",
+      "types": "./dist/testing/index.d.ts",
+      "default": "./dist/testing/index.js"
+    }
+  },
+  "scripts": {
+    "build": "node ../../build-package.ts 'db/migrations/*.sql' db/migrations/meta/_journal.json",
+    "typecheck": "tsc --project tsconfig.json",
+    "db:generate": "drizzle-kit generate"
+  },
+  "dependencies": {
+    "@aws-sdk/client-s3": "^3.1184.0",
+    "@better-auth/api-key": "1.7.28",
+    "@better-auth/cimd": "1.7.28",
+    "@better-auth/core": "1.7.28",
+    "@better-auth/oauth-provider": "1.7.28",
+    "@hono/node-server": "^2.1.11",
+    "@modelcontextprotocol/server": "2.4.0",
+    "better-auth": "1.7.28",
+    "drizzle-orm": "^0.45.4",
+    "hono": "^4.13.23",
+    "pg-boss": "^12.40.0",
+    "postgres": "^3.4.9",
+    "zod": "^4.6.7"
+  },
+  "peerDependencies": {
+    "drizzle-kit": "^0.31.11"
+  },
+  "peerDependenciesMeta": {
+    "drizzle-kit": {
+      "optional": true
+    }
+  },
+  "devDependencies": {
+    "@types/node": "^26.6.11",
+    "drizzle-kit": "^0.31.11",
+    "typescript": "^7.0.2",
+    "vitest": "^5.1.2"
+  }
+}

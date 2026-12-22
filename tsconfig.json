@@ -1,0 +1,10 @@
+{
+  "extends": "./tsconfig.base.json",
+  "compilerOptions": {
+    "module": "nodenext",
+    "moduleResolution": "nodenext",
+    "lib": ["ES2024"],
+    "types": ["node"]
+  },
+  "include": ["vitest.config.ts", "build-package.ts", "build-package.test.ts", "verify-packages.ts", "verify-packages-app.ts", "verify-packages-page.ts"]
+}
