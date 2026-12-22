@@ -229,7 +229,7 @@ Run on 2026-12-05 against `https://au.kelpiecrm.com`, with a workspace key the o
 | `GET /v1/companies?limit=1` | 200 | `application/json` | `data` empty |
 
 - The MCP answer is plain JSON, not `text/event-stream`. The connection client reads JSON only, so the check works with this answer. (Verified)
-- `createKelpieClient` in `src/server/kelpie/kelpieClient.ts` returned `working` for this key, and named the Kelpie workspace NextRad. (Verified)
+- `createKelpieClient` in `packages/server/src/kelpie/kelpieClient.ts` returned `working` for this key, and named the Kelpie workspace NextRad. (Verified)
 - The check made six requests with one key, well under the 600 per minute limit. (Verified)
 
 Not run live: a refused key (401), a key without the scope (403), an unknown workspace (404) and a rate limit (429). The client maps each status to a failure message, and its tests cover the mapping. The Kelpie status codes for those cases come from Kelpie's documented error shape (Documented, not checked live).

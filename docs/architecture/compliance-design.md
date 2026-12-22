@@ -245,7 +245,7 @@ VEL-567 says the build should need no new routes or tools, and to record why if 
 
 ## 8. Other screens
 
-- An instance registers the four types in `src/instance/server/recordTypes.ts` and gives them rail sections in one Compliance group in `src/instance/server/sections.ts`. An instance that wants no compliance records leaves them out, and the coverage read then has nothing to serve.
+- An instance registers the four types in `apps/literad/src/server/recordTypes.ts` and gives them rail sections in one Compliance group in `apps/literad/src/server/sections.ts`. An instance that wants no compliance records leaves them out, and the coverage read then has nothing to serve.
 - The types get the generic list, detail and edit screens, with no type-specific screen code (VEL-532).
 - The needs-attention view (VEL-539, not built yet) shows:
   - Evidence whose `expires on` is past, or within the longest `warn before` of the `in_place` controls it supports (60 days when it supports none). The view reads that field, as it reads a Vendor's renewal date
@@ -270,7 +270,7 @@ VEL-567 says the build should need no new routes or tools, and to record why if 
 
 ## 10. This instance: Literad and Nextrad
 
-These are choices for this instance only. They live in `src/instance/` and in seeded content, never in core.
+These are choices for this instance only. They live in `apps/literad/src/` and in seeded content, never in core.
 
 - **Contracting entities.** Literad and Nextrad, created by `make seed` as starter entries in the managed list (ADR-0025). Each is its own APP entity (decision 11).
 - **Workspace.** All compliance records sit in Company.
@@ -322,7 +322,7 @@ This instance:
 
 ### Where it landed
 
-VEL-567 built the engine additions, the four types and the coverage view. The rules are in `src/server/compliance/coverage.ts` and the screen in `src/web/compliance/`. These points differ from, or add to, the design above:
+VEL-567 built the engine additions, the four types and the coverage view. The rules are in `packages/server/src/compliance/coverage.ts` and the screen in `packages/web/src/compliance/`. These points differ from, or add to, the design above:
 
 - The issue text expected no new routes; §7.5 records why the view needs one. It is `GET /v1/workspaces/:slug/records/:id/coverage`, with the `framework_coverage` MCP tool over the same service.
 - An obligation of the framework that the reader cannot reach is counted on the framework, and it stops "Ready".

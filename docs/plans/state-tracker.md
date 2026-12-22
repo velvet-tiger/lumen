@@ -131,11 +131,13 @@ These issues have nothing left blocking them:
 
 ## L5: Starter kit
 
+Paths moved in VEL-759: `src/server/` is now `packages/server/src/`, `src/web/` is `packages/web/src/`, `src/instance/` is `apps/literad/src/`, and `docker-compose.yml`, `.env` and `dist/web` are in `apps/literad/`. Entries finished before it keep the old paths.
+
 The packages work follows ADR-0032. Its parent issue is VEL-766.
 
 - [x] VEL-757 Confirm the `@velvet-tiger` npm scope and add the MIT licence (step 1). The npm organisation `velvet-tiger` exists, and the owner confirmed on 2026-12-22 that it is ours. `LICENSE` names Velvet Tiger, and `package.json` names MIT
 - [x] VEL-758 Pass the instance into core instead of importing it (step 2). Built and tested. Core imports nothing from `src/instance/`. The instance, its tests included, imports only core's four public entries: `src/server/index.ts`, `src/server/schema.ts`, `src/server/testing/index.ts` and `src/web/index.ts`. `src/server/instance/coreImports.test.ts` guards both. `startLumenServer`, `startLumenWorker` and `runLumenCommand` in `src/server/index.ts` take the instance and check it with `checkServerInstance` before anything opens. `mountLumen` in `src/web/index.ts` takes the brand, and screens read it with `useBrand`. The entry files are in `src/instance/server/` and `src/instance/web/`. Core tests pass the fixture instance in, so the import redirect from VEL-588 is gone
-- [ ] VEL-759 Move the code into `packages/` and `apps/literad/` as npm workspaces (step 3)
+- [x] VEL-759 Move the code into `packages/` and `apps/literad/` as npm workspaces (step 3). Built and tested. `packages/server/` is `@velvet-tiger/lumen-server` and `packages/web/` is `@velvet-tiger/lumen-web`. `apps/literad/` is Literad's app, with its containers, `.env` and Makefile. All three are private, so nothing can be published. The app imports the packages by name only, and `packages/server/src/instance/coreImports.test.ts` guards that. Each export has a `lumen-source` condition for its TypeScript source, which everything in this repository uses. The `dist/` files the other conditions name come with VEL-760. The Makefile names the Compose project after the repository's folder, so each checkout keeps its data. A `.env` at the repository root is moved to `apps/literad/` before anything reads or creates one
 - [ ] VEL-760 Build the packages to `dist/` and add the `lumen` command (step 4)
 - [ ] VEL-761 Publish the Better Auth OAuth provider fork and switch to it (step 5)
 - [ ] VEL-762 Extension point: MCP tools and REST routes (step 6)

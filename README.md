@@ -16,20 +16,22 @@ make setup
 make dev
 ```
 
-`make dev` refuses to start until `.env` has the sign-in settings. If your `.env` predates sign-in, copy the sign-in block from `.env.example` into it.
+`make dev` refuses to start until `apps/literad/.env` has the sign-in settings. If yours predates sign-in, copy the sign-in block from `apps/literad/.env.example` into it.
 
-Docker runs Postgres and SeaweedFS, a local S3-compatible store for attachments (ADR-0023). `make up`, which `make dev` and `make test` run first, starts both and writes their ports and the store's development keys into `.env.local`. The API and the worker refuse to start without the `S3_*` settings.
+The code is in `packages/server/`, `packages/web/` and `apps/literad/`, as npm workspaces. A clone from before that move has its `.env` at the repository root. Run `make setup` after you pull. It installs the workspaces and moves `.env` to `apps/literad/`, with its `SECRET_ENCRYPTION_KEY`. If both files exist, it changes neither and says which one is used.
+
+Docker runs Postgres and SeaweedFS, a local S3-compatible store for attachments (ADR-0023). `make up`, which `make dev` and `make test` run first, starts both and writes their ports and the store's development keys into `apps/literad/.env.local`. Use `make`, not `docker compose` directly: the Makefile sets the project name that keeps each checkout's data apart. The API and the worker refuse to start without the `S3_*` settings.
 
 ### Set up Google sign-in
 
-The placeholders in `.env.example` let the API start, but Google rejects them. To sign in locally:
+The placeholders in `apps/literad/.env.example` let the API start, but Google rejects them. To sign in locally:
 
 1. In Google Cloud console, open APIs & Services, then Credentials.
 2. Create an OAuth client ID of type "Web application".
 3. Add `http://localhost:5173` under "Authorised JavaScript origins".
 4. Add `http://localhost:5173/v1/auth/callback/google` under "Authorised redirect URIs". It must match `BETTER_AUTH_URL` followed by `/v1/auth/callback/google`.
-5. Put the client ID and secret in `.env` as `GOOGLE_CLIENT_ID` and `GOOGLE_CLIENT_SECRET`. Never commit them.
-6. Set `AUTH_ALLOWED_DOMAINS` in `.env` to your Google Workspace's primary domain, lowercase. To allow addresses on a secondary domain of that Workspace, list it as well, comma-separated.
+5. Put the client ID and secret in `apps/literad/.env` as `GOOGLE_CLIENT_ID` and `GOOGLE_CLIENT_SECRET`. Never commit them.
+6. Set `AUTH_ALLOWED_DOMAINS` in `apps/literad/.env` to your Google Workspace's primary domain, lowercase. To allow addresses on a secondary domain of that Workspace, list it as well, comma-separated.
 7. Make yourself the first platform admin: `make bootstrap EMAIL=you@your-domain`. It invites the address, and your first sign-in makes you a platform admin. Use `make invite` instead for anyone else.
 8. Run `make dev`, open `http://localhost:5173` and choose "Sign in with Google".
 

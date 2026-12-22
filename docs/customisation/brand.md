@@ -8,23 +8,23 @@ type: Guide
 
 # Customise the name, mark and colours
 
-This guide changes three things: the product name, the mark beside it, and the main colours. Each change is made in `src/instance/web/` only.
+This guide changes three things: the product name, the mark beside it, and the main colours. Each change is made in `apps/literad/src/web/` only.
 
 ## Where each value lives
 
 | What | File | Field |
 |---|---|---|
-| The product name | `src/instance/web/brand.ts` | `name` |
-| The main colour | `src/instance/web/brand.ts` | `colours.accent` |
-| The main colour on hover | `src/instance/web/brand.ts` | `colours.accentHover` |
-| Text placed on the main colour | `src/instance/web/brand.ts` | `colours.accentFg` |
-| The mark beside the name | `src/instance/web/BrandMark.tsx` | the component's SVG |
+| The product name | `apps/literad/src/web/brand.ts` | `name` |
+| The main colour | `apps/literad/src/web/brand.ts` | `colours.accent` |
+| The main colour on hover | `apps/literad/src/web/brand.ts` | `colours.accentHover` |
+| Text placed on the main colour | `apps/literad/src/web/brand.ts` | `colours.accentFg` |
+| The mark beside the name | `apps/literad/src/web/BrandMark.tsx` | the component's SVG |
 
-`src/instance/web/main.tsx` passes the brand to core's `mountLumen`, which checks it before it shows anything. A bad brand leaves the page empty, and the browser console names every bad field.
+`apps/literad/src/web/main.tsx` passes the brand to core's `mountLumen`, which checks it before it shows anything. A bad brand leaves the page empty, and the browser console names every bad field.
 
 ## Change the name
 
-1. Open `src/instance/web/brand.ts`.
+1. Open `apps/literad/src/web/brand.ts`.
 2. Set `name` to the product name. The check trims spaces from both ends. The name must not be empty.
 
 The name then appears in:
@@ -37,18 +37,18 @@ The name then appears in:
 ## Change the colours
 
 1. Choose three colours as six-digit hex values, such as `#0f766e`.
-2. Set them in `colours` in `src/instance/web/brand.ts`:
+2. Set them in `colours` in `apps/literad/src/web/brand.ts`:
    - `accent` is the main colour. It colours the mark and the main data element.
    - `accentHover` is the main colour on hover. Use a darker shade.
    - `accentFg` is the text placed on `accent`. Its contrast on `accent` must reach 4.5:1 for words to stay readable.
 
 The check does not test contrast. Test the contrast of `accentFg` on `accent` with a contrast tool before you ship.
 
-The default colours in the `@theme` block of `src/web/styles.css` are Literad's values. The app sets your colours over them when it loads. The defaults only show before that, so they do not need to match your colours.
+The default colours in the `@theme` block of `packages/web/src/styles.css` are Literad's values. The app sets your colours over them when it loads. The defaults only show before that, so they do not need to match your colours.
 
 ## Change the mark
 
-1. Open `src/instance/web/BrandMark.tsx`.
+1. Open `apps/literad/src/web/BrandMark.tsx`.
 2. Replace the SVG. Keep these three things, so the mark keeps its size and follows the main colour:
    - the `size-5` class on the `svg`;
    - the `text-accent` class on the `svg`;
@@ -58,15 +58,15 @@ The mark is decorative. The name beside it carries the meaning, so do not put wo
 
 ## What the name does not change yet
 
-- The message titles and messages Lumen shows, such as "Lumen could not load your session" and the refusal messages in `src/web/api/refusalMessages.ts`, still say Lumen.
+- The message titles and messages Lumen shows, such as "Lumen could not load your session" and the refusal messages in `packages/web/src/api/refusalMessages.ts`, still say Lumen.
 - The sign-in body text, "Lumen is open to invited people only", still says Lumen.
-- The history label for changes the system made, in `src/web/records/historyLabels.ts`, still says Lumen.
-- The tab title shows "Lumen" for a moment before the app loads. The fallback title is in `src/instance/web/index.html`. Change it there.
-- This guide does not cover the server. Search `src/server` for the old name before you ship.
+- The history label for changes the system made, in `packages/web/src/records/historyLabels.ts`, still says Lumen.
+- The tab title shows "Lumen" for a moment before the app loads. The fallback title is in `apps/literad/src/web/index.html`. Change it there.
+- This guide does not cover the server. Search `packages/server/src` for the old name before you ship.
 
 ## Use Tailwind classes
 
-Tailwind scans `src/instance/web/` and core's `src/web/`. Keep a component that uses Tailwind classes in one of them, or its classes are missing from the built CSS.
+Tailwind scans `apps/literad/src/web/` and core's `packages/web/src/`. Keep a component that uses Tailwind classes in one of them, or its classes are missing from the built CSS.
 
 ## Check the change
 
@@ -89,4 +89,4 @@ make dev
 
 Open the address Vite prints. Check the shell header, the tab title, the mark's colour and the sign-in page.
 
-`src/instance/web/brand.test.ts` runs `parseBrand` on your brand, so a bad colour fails `make test` before it can leave the page blank.
+`apps/literad/src/web/brand.test.ts` runs `parseBrand` on your brand, so a bad colour fails `make test` before it can leave the page blank.
