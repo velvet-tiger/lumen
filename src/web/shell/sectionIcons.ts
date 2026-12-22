@@ -1,4 +1,5 @@
 import {
+  ActivityIcon,
   BookOpenIcon,
   BoxesIcon,
   FileCheckIcon,
@@ -27,6 +28,7 @@ export const SECTION_ICONS: Readonly<Record<SectionIconName, LucideIcon>> = {
   'folder-kanban': FolderKanbanIcon,
   server: ServerIcon,
   users: UsersIcon,
+  activity: ActivityIcon,
   search: SearchIcon,
   settings: SettingsIcon,
   scale: ScaleIcon,

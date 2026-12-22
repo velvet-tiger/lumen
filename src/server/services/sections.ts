@@ -13,6 +13,8 @@ export type SectionShowsView =
   | { readonly kind: 'records'; readonly recordType: string }
   | { readonly kind: 'search' }
   | { readonly kind: 'settings' }
+  /** The workspace's activity feed (VEL-551). */
+  | { readonly kind: 'activity' }
 
 export type SectionView = {
   readonly slug: string

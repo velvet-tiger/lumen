@@ -24,6 +24,7 @@ export const SECTION_ICON_NAMES = [
   'folder-kanban',
   'server',
   'users',
+  'activity',
   'search',
   'settings',
   'scale',
@@ -43,6 +44,7 @@ const showsSchema = z.discriminatedUnion('kind', [
   recordsShowsSchema,
   z.object({ kind: z.literal('search') }).strict(),
   z.object({ kind: z.literal('settings') }).strict(),
+  z.object({ kind: z.literal('activity') }).strict(),
 ])
 
 const sectionFields = {

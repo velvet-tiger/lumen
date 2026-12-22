@@ -20,11 +20,14 @@ import type { RecordCaller } from './records.ts'
  */
 
 /**
- * The API key that acted for the account, by its name now. `deleted` when the
- * key's row is gone, and then its name is unknown. A key a person revoked
- * keeps its row, so it still has its name.
+ * The credential that acted for the account, by its name now. An API key is
+ * named by its name. An MCP client is named by its client name, or by the host
+ * it asked from when it has none. `deleted` when the credential's row is gone,
+ * and then its name is unknown. A key or connection a person revoked keeps its
+ * row, so it still has its name.
  */
 export interface RevisionCredentialView {
+  readonly kind: 'api_key' | 'oauth_grant'
   readonly name: string | null
   readonly deleted: boolean
 }
@@ -34,7 +37,7 @@ export interface RevisionActorView {
   readonly kind: RevisionActorKind
   readonly accountId: string | null
   readonly name: string | null
-  /** The API key the account acted through, or null when none did. */
+  /** The API key or MCP client the account acted through, or null when none did. */
   readonly credential: RevisionCredentialView | null
 }
 
@@ -145,17 +148,30 @@ function parseStored<Output>(schema: z.ZodType<Output>, value: unknown, row: Rev
   return parsed.data
 }
 
-/** The key a revision was made through, for a revision made by an API key. Pure. */
+/** The external references a stored revision held, from its column. Pure. */
+export function storedExternalRefs(value: unknown, row: RevisionWithActorRow): readonly RevisionExternalRef[] {
+  return parseStored(storedExternalRefsSchema, value, row, 'external references')
+}
+
+/** The credential a revision was made through, for an API key or an MCP client. Pure. */
 function credentialView(row: RevisionWithActorRow, kind: RevisionActorKind): RevisionCredentialView | null {
-  if (kind !== 'api_key' || row.revision.actorCredentialId === null) {
+  if (row.revision.actorCredentialId === null) {
     return null
   }
 
-  return row.credentialRowId === null ? { name: null, deleted: true } : { name: row.credentialName, deleted: false }
+  if (kind === 'api_key') {
+    return row.credentialRowId === null ? { kind, name: null, deleted: true } : { kind, name: row.credentialName, deleted: false }
+  }
+
+  if (kind === 'oauth_grant') {
+    return row.connectionRowId === null ? { kind, name: null, deleted: true } : { kind, name: row.clientName ?? row.clientHost, deleted: false }
+  }
+
+  return null
 }
 
-/** A stored revision as a history list shows it. Pure. */
-function toSummaryView(row: RevisionWithActorRow): RevisionSummaryView {
+/** A stored revision as a history list shows it. Pure. Shared with the activity feed (VEL-551). */
+export function toSummaryView(row: RevisionWithActorRow): RevisionSummaryView {
   const stored = row.revision
   const kind = parseStored(actorKindSchema, stored.actorKind, row, 'an actor kind')
 
@@ -187,7 +203,7 @@ function toView(row: RevisionWithActorRow, ownerName: string | null): RevisionVi
     classification: stored.classification,
     reviewBy: stored.reviewBy,
     tags: parseStored(storedTagsSchema, stored.tags, row, 'tags'),
-    externalRefs: parseStored(storedExternalRefsSchema, stored.externalRefs, row, 'external references'),
+    externalRefs: storedExternalRefs(stored.externalRefs, row),
   }
 }
 

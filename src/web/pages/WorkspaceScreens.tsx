@@ -1,6 +1,7 @@
 import type { ReactNode } from 'react'
 import { Navigate, useParams, useSearchParams } from 'react-router'
 
+import { ActivityPage } from '../activity/ActivityPage.tsx'
 import { ADMIN_PAGE_PATH } from '../admin/adminPaths.ts'
 import { CoveragePage } from '../compliance/CoveragePage.tsx'
 import { FRAMEWORK_TYPE_NAME } from '../compliance/coveragePaths.ts'
@@ -107,6 +108,9 @@ export function WorkspaceSectionScreen() {
       ) : section.shows.kind === 'settings' ? (
         // Keyed by workspace, so switching workspaces starts the page afresh.
         <WorkspaceSettingsPage key={workspace.slug} workspace={workspace} />
+      ) : section.shows.kind === 'activity' ? (
+        // Keyed by workspace, so a feed never shows another workspace's changes.
+        <ActivityPage key={workspace.slug} workspace={workspace} />
       ) : handbook === 'arrange' ? (
         <HandbookPage key={workspace.slug} workspace={workspace} section={section} />
       ) : handbook === 'landing' ? (

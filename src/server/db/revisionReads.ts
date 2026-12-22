@@ -2,7 +2,7 @@ import { and, count, desc, eq, lt, not } from 'drizzle-orm'
 import type { SQL } from 'drizzle-orm'
 
 import type { DatabaseExecutor } from './connection.ts'
-import { apiKeyTable, record, recordRevision, user } from './schema/index.ts'
+import { apiKeyTable, oauthClient, oauthConnection, record, recordRevision, user } from './schema/index.ts'
 import { revisionEditorOnlyForViewer, withinScope } from './workspaceScope.ts'
 import type { WorkspaceScope } from './workspaceScope.ts'
 
@@ -14,13 +14,18 @@ import type { WorkspaceScope } from './workspaceScope.ts'
  * as a draft Page (ADR-0011): the condition is part of the same statement.
  *
  * The actor's name is read from their account now, not stored: no account
- * details are copied into history. So is the name of the API key that acted
- * for them. Changes nothing.
+ * details are copied into history. So are the names of the API key or MCP
+ * client that acted for them, and the host an MCP client asked from. Changes
+ * nothing.
  */
 
 export type RevisionRow = typeof recordRevision.$inferSelect
 
-/** A revision with its actor's account name, or null when the account is gone or there was none. */
+/**
+ * A revision with its actor's account name, or null when the account is gone
+ * or there was none. Also the names of the credential that acted for the
+ * account: its API key row, or its OAuth connection row for an MCP client.
+ */
 export interface RevisionWithActorRow {
   readonly revision: RevisionRow
   readonly actorName: string | null
@@ -28,10 +33,24 @@ export interface RevisionWithActorRow {
   readonly credentialRowId: string | null
   /** That key's name, which a person may leave out. */
   readonly credentialName: string | null
+  /** The id of the OAuth connection row the revision's credential id names, or null when there is no such row: none was named, or it is deleted. */
+  readonly connectionRowId: string | null
+  /** The MCP client's name, which a client may leave out. */
+  readonly clientName: string | null
+  /** The host the connection's client asked from, shown on its consent page. */
+  readonly clientHost: string | null
 }
 
-/** The columns every revision read selects: the revision, its actor's name, and its key's name. */
-const revisionWithActor = { revision: recordRevision, actorName: user.name, credentialRowId: apiKeyTable.id, credentialName: apiKeyTable.name }
+/** The columns every revision read selects: the revision, its actor's name, and the names of the credential that acted for it. */
+export const revisionWithActor = {
+  revision: recordRevision,
+  actorName: user.name,
+  credentialRowId: apiKeyTable.id,
+  credentialName: apiKeyTable.name,
+  connectionRowId: oauthConnection.id,
+  clientName: oauthClient.name,
+  clientHost: oauthConnection.clientHost,
+}
 
 export interface RevisionPageQuery {
   readonly workspaceId: string
@@ -52,16 +71,34 @@ function visibleRevisionsOf(scope: WorkspaceScope, workspaceId: string, recordId
 }
 
 /** The revision joined to its record, so the scope's record rules apply to it. */
-const onItsRecord = and(eq(record.id, recordRevision.recordId), eq(record.workspaceId, recordRevision.workspaceId))
+export const onItsRecord = and(eq(record.id, recordRevision.recordId), eq(record.workspaceId, recordRevision.workspaceId))
 
-/** A page of a record's revisions the caller may see, newest first. */
-export async function listRevisions(db: DatabaseExecutor, scope: WorkspaceScope, query: RevisionPageQuery): Promise<readonly RevisionWithActorRow[]> {
+/** The revision's account. Shared with the activity reads, so both read the same actor. */
+export const actorAccountJoin = eq(user.id, recordRevision.actorAccountId)
+
+/** The API key that acted. Only for a revision an API key made, so a credential id is read as the kind it belongs to. */
+export const actorApiKeyJoin = and(eq(recordRevision.actorKind, 'api_key'), eq(apiKeyTable.id, recordRevision.actorCredentialId))
+
+/** The OAuth connection that acted. Only for a revision an MCP client made, for the same reason. */
+export const actorConnectionJoin = and(eq(recordRevision.actorKind, 'oauth_grant'), eq(oauthConnection.id, recordRevision.actorCredentialId))
+
+/** The MCP client a connection names. */
+export const actorClientJoin = eq(oauthClient.clientId, oauthConnection.clientId)
+
+function revisionWithActorQuery(db: DatabaseExecutor) {
   return db
     .select(revisionWithActor)
     .from(recordRevision)
     .innerJoin(record, onItsRecord)
-    .leftJoin(user, eq(user.id, recordRevision.actorAccountId))
-    .leftJoin(apiKeyTable, eq(apiKeyTable.id, recordRevision.actorCredentialId))
+    .leftJoin(user, actorAccountJoin)
+    .leftJoin(apiKeyTable, actorApiKeyJoin)
+    .leftJoin(oauthConnection, actorConnectionJoin)
+    .leftJoin(oauthClient, actorClientJoin)
+}
+
+/** A page of a record's revisions the caller may see, newest first. */
+export async function listRevisions(db: DatabaseExecutor, scope: WorkspaceScope, query: RevisionPageQuery): Promise<readonly RevisionWithActorRow[]> {
+  return revisionWithActorQuery(db)
     .where(and(visibleRevisionsOf(scope, query.workspaceId, query.recordId), query.before === null ? undefined : lt(recordRevision.revision, query.before)))
     .orderBy(desc(recordRevision.revision))
     .limit(query.limit)
@@ -94,12 +131,7 @@ export async function findRevision(
   scope: WorkspaceScope,
   target: { readonly workspaceId: string; readonly recordId: string; readonly revision: number },
 ): Promise<RevisionWithActorRow | null> {
-  const [row] = await db
-    .select(revisionWithActor)
-    .from(recordRevision)
-    .innerJoin(record, onItsRecord)
-    .leftJoin(user, eq(user.id, recordRevision.actorAccountId))
-    .leftJoin(apiKeyTable, eq(apiKeyTable.id, recordRevision.actorCredentialId))
+  const [row] = await revisionWithActorQuery(db)
     .where(and(visibleRevisionsOf(scope, target.workspaceId, target.recordId), eq(recordRevision.revision, target.revision)))
     .limit(1)
 

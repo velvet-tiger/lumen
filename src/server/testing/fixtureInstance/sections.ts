@@ -37,6 +37,7 @@ export const instanceSections: InstanceSections = parseInstanceSections(
           { slug: 'proof', label: 'Proof', icon: 'file-check', shows: { kind: 'records', recordType: 'evidence' } },
         ],
       },
+      { slug: 'changes', label: 'Changes', icon: 'activity', shows: { kind: 'activity' } },
       { slug: 'find', label: 'Find', icon: 'search', shows: { kind: 'search' } },
       { slug: 'admin', label: 'Admin', icon: 'settings', shows: { kind: 'settings' } },
     ],

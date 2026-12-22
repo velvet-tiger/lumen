@@ -971,7 +971,7 @@ describe('the history', () => {
 
   it('names the API key a revision was made through, or says the key was deleted (VEL-545)', async () => {
     const api = widgetApi()
-    const viaKey = (name: string | null, deleted: boolean) => ({ kind: 'api_key', accountId: 'account-1', name: 'Editor Person', credential: { name, deleted } })
+    const viaKey = (name: string | null, deleted: boolean) => ({ kind: 'api_key', accountId: 'account-1', name: 'Editor Person', credential: { kind: 'api_key', name, deleted } })
     api.on('GET', '/v1/workspaces/alpha/records/w-1/revisions', () =>
       Response.json({
         revisions: [
@@ -1250,7 +1250,7 @@ describe('link changes in the history (VEL-581)', () => {
   const alpha = { id: 'ws-1', slug: 'alpha', name: 'Alpha' }
   const beta = { id: 'ws-2', slug: 'beta', name: 'Beta' }
   const hub = { id: 'ws-c', slug: 'hub', name: 'Hub' }
-  const byKey = { kind: 'api_key', accountId: 'account-1', name: 'Editor Person', credential: { name: 'Laptop agent', deleted: false } }
+  const byKey = { kind: 'api_key', accountId: 'account-1', name: 'Editor Person', credential: { kind: 'api_key', name: 'Laptop agent', deleted: false } }
 
   function linkChange(id: string, overrides: Record<string, unknown>) {
     return {

@@ -10,6 +10,7 @@ import { shippedMcpTools } from './mcp/tools/shippedTools.ts'
 import type { RateLimiting } from './rateLimit/rateLimitRefusal.ts'
 import type { InstanceSections } from '../instance/server/sections.ts'
 import type { RecordTypeRegistry } from './records/recordTypes.ts'
+import { activityRoutes } from './routes/activity.ts'
 import { adminRoutes } from './routes/admin.ts'
 import { apiKeyRoutes } from './routes/apiKeys.ts'
 import { attachmentRoutes } from './routes/attachments.ts'
@@ -31,6 +32,7 @@ import { sessionRoutes } from './routes/session.ts'
 import { tagRoutes } from './routes/tags.ts'
 import { workspaceRoutes } from './routes/workspaces.ts'
 import { safeErrorMessage } from './safeErrorMessage.ts'
+import type { ActivityService } from './services/activity.ts'
 import type { ApiKeyService } from './services/apiKeys.ts'
 import type { AttachmentService } from './services/attachments.ts'
 import type { AuditService } from './services/audit.ts'
@@ -70,6 +72,8 @@ export interface AppDependencies {
   readonly oauthConnections: OAuthConnectionService
   /** Reading the audit log. Writing it is part of each change, never a route. */
   readonly audit: AuditService
+  /** A workspace's activity feed: its changes in a time window, newest first (VEL-551). */
+  readonly activity: ActivityService
   /** What a platform admin does from the admin screens. */
   readonly admin: PlatformAdminService
   /** The organisation's contracting entities: anyone reads them, a platform admin changes them (ADR-0025). */
@@ -145,6 +149,7 @@ export function createApp(dependencies: AppDependencies): Hono {
 
   app.route('/', sessionRoutes({ ...sessionChecks, workspaces: dependencies.workspaces, audit: dependencies.audit, admin: dependencies.admin }))
   app.route('/', auditRoutes({ ...sessionChecks, audit: dependencies.audit }))
+  app.route('/', activityRoutes({ ...sessionChecks, activity: dependencies.activity }))
   app.route('/', workspaceRoutes({ ...sessionChecks, workspaces: dependencies.workspaces, publicOrigin: dependencies.publicOrigin }))
   app.route('/', apiKeyRoutes({ ...sessionChecks, apiKeys: dependencies.apiKeys, publicOrigin: dependencies.publicOrigin }))
   app.route(

@@ -24,6 +24,7 @@ export const SECTION_ICON_NAMES = [
   'folder-kanban',
   'server',
   'users',
+  'activity',
   'search',
   'settings',
   'scale',
@@ -35,7 +36,7 @@ export const SECTION_ICON_NAMES = [
 
 export type SectionIconName = (typeof SECTION_ICON_NAMES)[number]
 
-/** A section: a list of one record type, the search page, or the settings page. */
+/** A section: a list of one record type, the search page, the settings page, or the activity feed. */
 export type InstanceSection = {
   readonly slug: string
   readonly label: string
@@ -44,6 +45,7 @@ export type InstanceSection = {
     | { readonly kind: 'records'; readonly recordType: string }
     | { readonly kind: 'search' }
     | { readonly kind: 'settings' }
+    | { readonly kind: 'activity' }
 }
 
 /** A section that lists one record type. A group holds only these. */
@@ -110,8 +112,13 @@ const recordsShows = z
 
 const shows = z.discriminatedUnion(
   'kind',
-  [recordsShows, z.object({ kind: z.literal('search') }).strict(), z.object({ kind: z.literal('settings') }).strict()],
-  { error: (issue) => (issue.input === undefined ? 'is not set' : 'must be one of the kinds records, search or settings') },
+  [
+    recordsShows,
+    z.object({ kind: z.literal('search') }).strict(),
+    z.object({ kind: z.literal('settings') }).strict(),
+    z.object({ kind: z.literal('activity') }).strict(),
+  ],
+  { error: (issue) => (issue.input === undefined ? 'is not set' : 'must be one of the kinds records, search, settings or activity') },
 )
 
 const sectionFields = {

@@ -45,7 +45,7 @@ const summarySchema = z
         kind: z.string(),
         accountId: z.string().nullable(),
         name: z.string().nullable(),
-        credential: z.object({ name: z.string().nullable(), deleted: z.boolean() }).strict().nullable(),
+        credential: z.object({ kind: z.enum(['api_key', 'oauth_grant']), name: z.string().nullable(), deleted: z.boolean() }).strict().nullable(),
       })
       .strict(),
     surface: z.string(),

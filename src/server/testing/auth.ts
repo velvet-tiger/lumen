@@ -23,6 +23,8 @@ import type { RateLimiting } from '../rateLimit/rateLimitRefusal.ts'
 import { createRecordTypeRegistry } from '../records/recordTypes.ts'
 import type { RecordTypeRegistry } from '../records/recordTypes.ts'
 import { RECORD_TYPES } from '../records/registry.ts'
+import { createActivityService } from '../services/activity.ts'
+import type { ActivityService } from '../services/activity.ts'
 import { createApiKeyService } from '../services/apiKeys.ts'
 import { createAuditService } from '../services/audit.ts'
 import type { ApiKeyService } from '../services/apiKeys.ts'
@@ -283,6 +285,7 @@ export function createTestApp(
       allowedDomains: config.allowedDomains,
       now: () => new Date(),
     }),
+    activity: createActivityService({ db, registry: recordTypes, now: () => new Date() }),
     audit: createAuditService({ db }),
     admin: createPlatformAdminService({ db, changes: auth.workspaces, logger, allowedDomains: config.allowedDomains, now: () => new Date() }),
     contractingEntities: createContractingEntityService({ db, logger, now: () => new Date() }),
@@ -447,6 +450,11 @@ export const noWorkspaces: WorkspaceService = {
 export const noAuditLog: AuditService = {
   listEntries: () => Promise.resolve({ kind: 'refused', refusal: 'not_found' }),
   canViewAuditLog: () => Promise.resolve(false),
+}
+
+/** An activity feed for tests that do not exercise it: every read is refused as not found. Pairs with signedOutAuthenticator. */
+export const noActivityFeed: ActivityService = {
+  list: () => Promise.resolve({ kind: 'refused', refusal: 'not_found' }),
 }
 
 /** A platform admin service for tests that do not exercise it: nobody is an admin. Pairs with signedOutAuthenticator. */

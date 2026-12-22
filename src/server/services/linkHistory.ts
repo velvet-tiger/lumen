@@ -212,7 +212,7 @@ function credentialView(row: LinkChangeWithActorRow, kind: RevisionActorView['ki
     return null
   }
 
-  return row.credentialRowId === null ? { name: null, deleted: true } : { name: row.credentialName, deleted: false }
+  return row.credentialRowId === null ? { kind: 'api_key', name: null, deleted: true } : { kind: 'api_key', name: row.credentialName, deleted: false }
 }
 
 /** The change's provenance. Pure. */

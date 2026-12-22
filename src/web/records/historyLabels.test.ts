@@ -12,10 +12,19 @@ describe('actorLabel', () => {
   it('names the API key an account acted through, or says it was deleted (VEL-545)', () => {
     const key = { kind: 'api_key', accountId: 'a-1', name: 'Sam Example' }
 
-    expect(actorLabel({ ...key, credential: { name: 'Laptop agent', deleted: false } })).toBe('Sam Example, via key Laptop agent')
-    expect(actorLabel({ ...key, credential: { name: null, deleted: true } })).toBe('Sam Example, via a deleted key')
-    expect(actorLabel({ ...key, credential: { name: null, deleted: false } })).toBe('Sam Example, via an unnamed key')
-    expect(actorLabel({ ...key, name: null, credential: { name: 'Laptop agent', deleted: false } })).toBe('An API key, via key Laptop agent')
+    expect(actorLabel({ ...key, credential: { kind: 'api_key', name: 'Laptop agent', deleted: false } })).toBe('Sam Example, via key Laptop agent')
+    expect(actorLabel({ ...key, credential: { kind: 'api_key', name: null, deleted: true } })).toBe('Sam Example, via a deleted key')
+    expect(actorLabel({ ...key, credential: { kind: 'api_key', name: null, deleted: false } })).toBe('Sam Example, via an unnamed key')
+    expect(actorLabel({ ...key, name: null, credential: { kind: 'api_key', name: 'Laptop agent', deleted: false } })).toBe('An API key, via key Laptop agent')
+  })
+
+  it('names the MCP client an account acted through, or says it was deleted (VEL-551)', () => {
+    const client = { kind: 'oauth_grant', accountId: 'a-1', name: 'Sam Example' }
+
+    expect(actorLabel({ ...client, credential: { kind: 'oauth_grant', name: 'Claude Code', deleted: false } })).toBe('Sam Example, via MCP client Claude Code')
+    expect(actorLabel({ ...client, credential: { kind: 'oauth_grant', name: null, deleted: true } })).toBe('Sam Example, via a deleted MCP client')
+    expect(actorLabel({ ...client, credential: { kind: 'oauth_grant', name: null, deleted: false } })).toBe('Sam Example, via an unnamed MCP client')
+    expect(actorLabel({ ...client, name: null, credential: { kind: 'oauth_grant', name: 'Claude Code', deleted: false } })).toBe('A connected app, via MCP client Claude Code')
   })
 
   it('gives each kind of actor its own words when there is no name', () => {

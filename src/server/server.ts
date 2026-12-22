@@ -16,6 +16,7 @@ import { createLogger, stdoutSink } from './logger.ts'
 import { CREDENTIAL_RATE_LIMITS, createCredentialLimiter } from './rateLimit/credentialLimiter.ts'
 import { databaseRateLimitRecorder } from './rateLimit/rateLimitRefusal.ts'
 import { RECORD_TYPES } from './records/registry.ts'
+import { createActivityService } from './services/activity.ts'
 import { createApiKeyService } from './services/apiKeys.ts'
 import { createAttachmentService } from './services/attachments.ts'
 import { createAuditService } from './services/audit.ts'
@@ -94,6 +95,7 @@ async function main(): Promise<void> {
       allowedDomains: config.auth.allowedDomains,
       now,
     }),
+    activity: createActivityService({ db: connection.db, registry: RECORD_TYPES, now }),
     audit: createAuditService({ db: connection.db }),
     admin: createPlatformAdminService({
       db: connection.db,

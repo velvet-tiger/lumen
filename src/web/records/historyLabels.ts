@@ -33,20 +33,25 @@ const CREDENTIAL_SUFFIXES: ReadonlyMap<string, string> = new Map([
   ['oauth_grant', ' (connected app)'],
 ])
 
-/** The API key a revision was made through, in words: its name now, or that it was deleted. */
+/** What each kind of credential is called in "via …". */
+const CREDENTIAL_NOUNS: Readonly<Record<'api_key' | 'oauth_grant', string>> = { api_key: 'key', oauth_grant: 'MCP client' }
+
+/** The API key or MCP client a revision was made through, in words: its name now, or that it was deleted. */
 function credentialLabel(credential: NonNullable<RevisionSummary['actor']['credential']>): string {
+  const noun = CREDENTIAL_NOUNS[credential.kind]
+
   if (credential.deleted) {
-    return 'via a deleted key'
+    return `via a deleted ${noun}`
   }
 
-  return credential.name === null ? 'via an unnamed key' : `via key ${credential.name}`
+  return credential.name === null ? `via an unnamed ${noun}` : `via ${noun} ${credential.name}`
 }
 
 /**
  * Who made a revision: the account's name now, or the kind of actor when
- * there is no name. When an API key acted for the account, its name follows:
- * "Sam Example, via key Laptop agent". Without the key's name, the kind of
- * credential follows instead. An unknown kind shows as it is.
+ * there is no name. When an API key or MCP client acted for the account, it
+ * follows: "Sam Example, via key Laptop agent". Without its name it reads "an
+ * unnamed key" or "an unnamed MCP client". An unknown kind shows as it is.
  */
 export function actorLabel(actor: RevisionSummary['actor']): string {
   const who = actor.name ?? ACTOR_KIND_LABELS.get(actor.kind) ?? actor.kind

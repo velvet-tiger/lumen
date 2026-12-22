@@ -141,7 +141,7 @@ describe('a record’s link history', () => {
       createdAt: expect.any(Date),
       far,
       provenance: {
-        actor: { kind: 'api_key', accountId: w.t.editor.actor.account.id, name: w.t.editor.actor.account.name, credential: { name: 'Laptop agent', deleted: false } },
+        actor: { kind: 'api_key', accountId: w.t.editor.actor.account.id, name: w.t.editor.actor.account.name, credential: { kind: 'api_key', name: 'Laptop agent', deleted: false } },
         surface: 'mcp',
         summary: PROVENANCE.summary,
         sources: PROVENANCE.sources,

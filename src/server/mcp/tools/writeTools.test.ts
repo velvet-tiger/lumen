@@ -624,7 +624,7 @@ describe('history after a key is gone (VEL-545)', () => {
     const page = okValue(await records().listRevisions(w.person, w.home.slug, created.id, {}))
     expect(page.revisions.map((revision) => [revision.revision, revision.actor.credential])).toEqual([
       [2, null],
-      [1, { name: null, deleted: true }],
+      [1, { kind: 'api_key', name: null, deleted: true }],
     ])
     expect(await database.db.select().from(idempotencyKey).where(eq(idempotencyKey.credentialId, doomed.id))).toEqual([])
   })

@@ -269,7 +269,7 @@ function revisionSummaryJson(view: RevisionSummaryView) {
       kind: view.actor.kind,
       accountId: view.actor.accountId,
       name: view.actor.name,
-      credential: view.actor.credential === null ? null : { name: view.actor.credential.name, deleted: view.actor.credential.deleted },
+      credential: view.actor.credential === null ? null : { kind: view.actor.credential.kind, name: view.actor.credential.name, deleted: view.actor.credential.deleted },
     },
     surface: view.surface,
     summary: view.summary,

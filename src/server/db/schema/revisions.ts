@@ -1,5 +1,5 @@
 import { sql } from 'drizzle-orm'
-import { boolean, check, date, foreignKey, integer, jsonb, pgTable, primaryKey, text, timestamp } from 'drizzle-orm/pg-core'
+import { boolean, check, date, foreignKey, index, integer, jsonb, pgTable, primaryKey, text, timestamp } from 'drizzle-orm/pg-core'
 
 import { AUDIT_ACTOR_KINDS, AUDIT_SURFACES } from './audit.ts'
 import { record } from './records.ts'
@@ -110,5 +110,7 @@ export const recordRevision = pgTable(
     check('record_revision_fields_check', sql`jsonb_typeof(fields) = 'object'`),
     check('record_revision_reverted_from_check', sql`reverted_from is null or (reverted_from >= 1 and reverted_from < revision)`),
     check('record_revision_redacted_check', sql`(redacted_at is null) = (redacted_by_account_id is null)`),
+    // The activity feed reads one workspace's revisions newest first, in the order of this index (VEL-551).
+    index('record_revision_workspace_feed_idx').on(table.workspaceId, table.createdAt.desc(), table.recordId.desc(), table.revision.desc()),
   ],
 )

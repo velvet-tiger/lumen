@@ -57,6 +57,8 @@ describe('GET /v1/sections', () => {
     const served = parseServedSections(await response.json())
     expect(outline(served.sections)).toEqual(outline(serverInstanceContract.sections.sections))
     expect(served.landingSection).toBe(serverInstanceContract.sections.landingSection)
+    // The web's parser read the activity section too (VEL-551).
+    expect(allSections(served.sections).filter((section) => section.shows.kind === 'activity').map((section) => section.slug)).toEqual(['changes'])
 
     for (const section of allSections(served.sections)) {
       if (section.shows.kind === 'records') {

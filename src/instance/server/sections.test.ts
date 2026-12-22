@@ -62,7 +62,7 @@ describe('parseInstanceSections', () => {
     ['an icon the web does not map', sectionsWith({ ...guides, icon: 'home' }, suppliers, find, settings), 'sections.0.icon must be one of book-open, boxes'],
     ['no icon', sectionsWith({ slug: 'guides', label: 'Guides', shows: guides.shows }, suppliers, find, settings), 'sections.0.icon is not set'],
     ['no shows', sectionsWith({ slug: 'guides', label: 'Guides', icon: 'book-open' }, suppliers, find, settings), 'sections.0.shows is not set'],
-    ['a kind of section the web does not know', sectionsWith({ ...guides, shows: { kind: 'map' } }, suppliers, find, settings), 'sections.0.shows.kind must be one of the kinds records, search or settings'],
+    ['a kind of section the web does not know', sectionsWith({ ...guides, shows: { kind: 'map' } }, suppliers, find, settings), 'sections.0.shows.kind must be one of the kinds records, search, settings or activity'],
     ['a records section with no record type', sectionsWith({ ...guides, shows: { kind: 'records' } }, suppliers, find, settings), 'sections.0.shows.recordType is not set'],
     [
       'a record type the instance does not register',
@@ -113,6 +113,11 @@ describe('parseInstanceSections', () => {
       'sections.0.sections.1.shows.kind must be records, because a group holds records sections only',
     ],
     [
+      'an activity section inside a group',
+      sectionsWith({ slug: 'library', label: 'Library', sections: [guides, { slug: 'activity', label: 'Activity', icon: 'activity', shows: { kind: 'activity' } }] }, find, settings),
+      'sections.0.sections.1.shows.kind must be records, because a group holds records sections only',
+    ],
+    [
       'a record type inside a group that the instance does not register',
       sectionsWith({ slug: 'library', label: 'Library', sections: [{ ...guides, shows: { kind: 'records', recordType: 'contract' } }] }, find, settings),
       'sections.0.sections.0.shows.recordType names a record type the instance does not register: "contract"',
@@ -140,7 +145,7 @@ describe('parseInstanceSections', () => {
 
 describe("Literad's rail", () => {
   it('lists the entries in rail order, with the data and compliance sections in groups, and lands on the handbook', () => {
-    expect(instanceSections.sections.map((entry) => entry.slug)).toEqual(['handbook', 'data', 'compliance', 'search', 'settings'])
+    expect(instanceSections.sections.map((entry) => entry.slug)).toEqual(['handbook', 'data', 'compliance', 'activity', 'search', 'settings'])
     expect(instanceSections.landingSection).toBe('handbook')
   })
 

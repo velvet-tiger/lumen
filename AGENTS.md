@@ -17,6 +17,7 @@ Lumen is an internal tool. It is not part of the Literad product, and Literad's 
 - **Workspace scope in one place.** Every query on workspace-owned rows goes through `src/server/db/workspaceScope.ts` (`withinScope`).
 - **Audit in the same transaction.** Every security event writes an audit entry in the same transaction as its change (ADR-0004). The registry is `src/server/audit/events.ts`. Entries and logs carry ids, never email addresses.
 - **Records.** One generic `record` table with a type registry in `src/server/records/` (ADR-0006). Every write makes one revision (ADR-0013) and uses optimistic concurrency (`If-Match`). An MCP write must carry a change summary and sources.
+- **Activity feed.** `GET /v1/workspaces/:slug/activity` and the `activity` section kind (`src/web/activity/`) show a workspace's changes from its revisions, not the audit log (VEL-551). Only a person's session reaches it, and a viewer never sees a change made while its record was a draft.
 - **Core and instance.** Core never names a brand, workspace, entity or tag. This instance's choices live in `src/instance/` (ADR-0020).
 - **Tests.** Core tests in the `server` Vitest project run against a neutral fixture instance in `src/server/testing/fixtureInstance/`. Imports of `src/instance/server/` are redirected there. Scripts a test starts get the same redirect through `FIXTURE_INSTANCE_NODE_ARGUMENTS`. The `instance` project tests the real instance files.
 

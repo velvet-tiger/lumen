@@ -38,12 +38,12 @@ The rail's check, `parseInstanceSections`, applies these rules to `instanceSecti
 
 - A section's slug is a workspace slug of at most 100 characters. It is not `new`, which is reserved. No slug appears twice, whether it names a section or a group.
 - A section's label is a visible name of at most 40 characters.
-- A section's icon is one of `book-open`, `boxes`, `folder-kanban`, `server`, `users`, `search`, `settings`, `scale`, `list-checks`, `shield-check` or `file-check`.
-- A section's `shows` is `records` with a `recordType`, `search` or `settings`.
+- A section's icon is one of `book-open`, `boxes`, `folder-kanban`, `server`, `users`, `activity`, `search`, `settings`, `scale`, `list-checks`, `shield-check`, `file-check` or `file-text`.
+- A section's `shows` is `records` with a `recordType`, `search`, `settings` or `activity`. An `activity` section shows the workspace's activity feed: its record changes, newest first. It is optional, and has no other rule.
 - A `records` section names a record type the instance registers. No type appears in two sections.
 - Exactly one section shows `settings`, where members and invitations are managed. At most one shows `search`.
 - A group has a slug of at most 100 characters and a label that is a visible name of at most 40 characters. It has no icon.
-- A group holds one or more `records` sections. It holds no `search` or `settings` section, and no other group.
+- A group holds one or more `records` sections. It holds no `search`, `settings` or `activity` section, and no other group.
 - `landingSection` is the slug of one of the sections, not of a group.
 
 A bad setting stops the server, `make seed` and `make member` with the file and every bad field named. A bad rail stops the server when it starts, with the file and every bad field named.
