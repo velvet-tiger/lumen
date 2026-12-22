@@ -1,6 +1,6 @@
 ---
 title: "ADR-0032: Lumen as npm packages, with the instance passed in"
-status: proposed
+status: accepted
 date: 2026-12-22
 type: ADR
 supersedes: 0020-lumen-as-a-starter-with-an-instance-folder.md
@@ -18,7 +18,7 @@ related:
 
 ## Status
 
-Proposed. The owner chose the direction and seven of its terms on 2026-12-22. They are decisions 181 to 187 in the plan's §12 and are listed under "Decided" below. Everything under "Proposed design" is a proposal until this ADR is accepted.
+Accepted. The owner chose the direction and seven of its terms on 2026-12-22 (decisions 181 to 187 in the plan's §12, listed under "Decided" below). The owner accepted the design and the order of work the same day (decision 188). The work is VEL-757 to VEL-765, with VEL-590 and VEL-591. None of it is built yet.
 
 This ADR supersedes ADR-0020's update path. ADR-0020's instance contract carries over as the package's extension surface, as ADR-0020 foresaw under "Core as npm packages".
 
@@ -56,7 +56,7 @@ The owner decided these on 2026-12-22:
 6. **The Better Auth OAuth provider patch ships as a published fork** under the same scope, and Lumen depends on the fork. Consumers do not patch anything. (Decision 186)
 7. **Version 1.0 includes three extension points:** web screens, external reference providers, and MCP tools with REST routes. Nothing is published as 1.0 until all three are built. (Decision 187)
 
-### Proposed design
+### Design
 
 #### Packages and folders
 
@@ -67,7 +67,7 @@ The owner decided these on 2026-12-22:
 | `packages/better-auth-oauth-provider/` | `@velvet-tiger/better-auth-oauth-provider` | The 1.7.28 fork with Lumen's patch, keeping Better Auth's MIT notice |
 | `apps/literad/` | Not published | Literad's instance, its Docker setup, `.env`, Makefile and instance docs |
 
-These are new top-level folders, which the owner approves with this ADR.
+These are new top-level folders, which the owner approved with this ADR.
 
 #### The instance is passed in
 
@@ -104,27 +104,27 @@ Every extension keeps Lumen's rules. REST, MCP and the UI share one service laye
 
 - Semantic versions, starting at 0.x. 1.0 ships when the three extension points are built (decision 187).
 - The instance contract and the extension interfaces are the public API. Changing them in a breaking way is a major version once past 1.0.
-- Every release has a changelog entry. A release with a core migration, a contract change or a fork change has upgrade notes. This replaces VEL-591.
+- Every release has a changelog entry. A release with a core migration, a contract change or a fork change has upgrade notes. VEL-591 now covers this.
 - The published files are `dist/`, the migrations, the licence and a README. Lumen's internal docs, plan and ADRs are not published.
 
 #### Docs
 
-Starter docs move with the packages: architecture, the customisation guides rewritten for the package, and the extension guides. Literad's plan, state tracker and instance choices move to `apps/literad/`. This replaces VEL-590.
+Starter docs move with the packages: architecture, the customisation guides rewritten for the package, and the extension guides. Literad's plan, state tracker and instance choices move to `apps/literad/`. VEL-590 now covers this.
 
-### Proposed order of work
+### Order of work
 
 Each step is its own issue and has its own plan.
 
-1. Check the `@velvet-tiger` scope is free on npm, and add the MIT licence.
-2. Pass the instance in: remove the 18 static imports, and make the fixture instance a passed-in object. The behaviour stays the same.
-3. Move the code into `packages/server/`, `packages/web/` and `apps/literad/` as npm workspaces.
-4. Add the build to `dist/` for both packages, and the `lumen` command.
-5. Publish the Better Auth fork and switch to it. Remove `patch-package` and `patches/`.
-6. Extension point: MCP tools and REST routes.
-7. Extension point: external reference providers, with Kelpie as a built-in.
-8. Extension point: web screens and record panels.
-9. Split the docs and write the release process.
-10. Publish 1.0.
+1. Check the `@velvet-tiger` scope is free on npm, and add the MIT licence. (VEL-757)
+2. Pass the instance in: remove the 18 static imports, and make the fixture instance a passed-in object. The behaviour stays the same. (VEL-758)
+3. Move the code into `packages/server/`, `packages/web/` and `apps/literad/` as npm workspaces. (VEL-759)
+4. Add the build to `dist/` for both packages, and the `lumen` command. (VEL-760)
+5. Publish the Better Auth fork and switch to it. Remove `patch-package` and `patches/`. (VEL-761)
+6. Extension point: MCP tools and REST routes. (VEL-762)
+7. Extension point: external reference providers, with Kelpie as a built-in. (VEL-763)
+8. Extension point: web screens and record panels. (VEL-764)
+9. Split the docs (VEL-590) and write the release process (VEL-591).
+10. Publish 1.0. (VEL-765)
 
 ## Consequences
 
@@ -178,4 +178,4 @@ The first package release would hold only the current contract, with each extens
 - ADR-0020 (Lumen as a starter, with an instance folder), which this supersedes
 - ADR-0006 (one generic records table), ADR-0019 (OAuth for MCP), ADR-0026 (external references behind providers)
 - [Customisation](../customisation/index.md), the current instance contract
-- Plan §12, decisions 181 to 187
+- Plan §12, decisions 181 to 188

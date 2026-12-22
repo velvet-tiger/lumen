@@ -2,7 +2,7 @@
 title: State tracker
 description: What is built, what is decided, and what to work on next. Living checklist against the Linear issues.
 status: active
-updated: 2026-12-15
+updated: 2026-12-22
 type: Plan
 related:
   - plan.md
@@ -130,6 +130,22 @@ These issues have nothing left blocking them:
 - [ ] VEL-574 Virus-scan attachments
 
 ## L5: Starter kit
+
+The packages work follows ADR-0032. None of it is started.
+
+- [ ] VEL-757 Confirm the `@velvet-tiger` npm scope and add the MIT licence (step 1)
+- [ ] VEL-758 Pass the instance into core instead of importing it (step 2)
+- [ ] VEL-759 Move the code into `packages/` and `apps/literad/` as npm workspaces (step 3)
+- [ ] VEL-760 Build the packages to `dist/` and add the `lumen` command (step 4)
+- [ ] VEL-761 Publish the Better Auth OAuth provider fork and switch to it (step 5)
+- [ ] VEL-762 Extension point: MCP tools and REST routes (step 6)
+- [ ] VEL-763 Extension point: external reference providers (step 7)
+- [ ] VEL-764 Extension point: web screens and record panels (step 8)
+- [ ] VEL-590 Split the docs into package docs and Literad's docs (step 9)
+- [ ] VEL-591 Release process, changelog and upgrade notes (step 9)
+- [ ] VEL-765 Publish Lumen 1.0 to npm (step 10)
+
+The instance contract below was built under ADR-0020 and carries over.
 
 - [x] VEL-589 Starter: a separate migrations folder for instance tables (ADR-0020, step 6). Built and tested. An instance's own tables go in `src/instance/server/db/schema.ts`, which holds none. `make db-generate-instance` (`drizzle.instance.config.ts`) generates their migrations into `src/instance/server/db/migrations/`. `make migrate` applies core's migrations, then the instance's, then pg-boss's schema (`runMigrations` in `src/server/db/migrations.ts`). The instance's are recorded in `drizzle.__drizzle_instance_migrations`. Drizzle reads only the newest entry in its table, so a shared table would skip a core migration older than an instance one; a test shows this, and another shows the separate table applies it. Core keeps Drizzle's default table, so existing databases re-run nothing. Before each folder runs, `make migrate` refuses, naming the folder and migrations, when a journal entry at or below the newest recorded one was never applied (`findSkippedMigrations`). It does not detect an edited migration. `src/instance/server/db/migrations.test.ts`, in the `instance` project, applies the real instance folder to a new database. Core tests apply the fixture instance's empty folder in `src/server/testing/fixtureInstance/migrations/`. Generation was tried with a throwaway table that references `workspace`: drizzle-kit wrote only to the instance folder and did not emit the imported core table.
 - [x] VEL-588 Starter: run core tests against a fixture instance (ADR-0020, step 5). Built and tested. `src/server/testing/fixtureInstance/` holds a neutral instance: workspaces Head office, North and South, entities `north`, `south` and `both`, its own starter tags, every core record type and a rail with its own slugs. `redirect.ts` is the one resolver. A Vite plugin in `vitest.config.ts` applies it to the `server` project, and `register.ts` applies it, through `node --import`, to the commands the seed, member, invite and revocation tests spawn. The contract's types, parsers, `SECTION_ICON_NAMES` and schema rules moved to core in `src/server/instance/`. The real instance files keep only Literad's values and re-export the rest, and the fixture imports core only, so an adopter's files never load in core tests. `exportsMatch.ts` fails `make typecheck` when a fixture module's exports differ from the file it replaces. `redirect.test.ts` proves the redirect is on, in the test process and in a spawned command. A new `instance` project runs `src/instance/server/**/*.test.ts` against the real instance, checks it does not get the fixture, and checks Literad's `make member` hint. No core test under `src/server/` or `src/web/` names Literad's workspaces, entities or starter tags. VEL-711 removed the person directory and `person_outside_company`.
