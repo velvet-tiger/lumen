@@ -7,12 +7,12 @@ import type { Caller } from '../actor.ts'
 import { reinstateAccess, revokeAccess } from '../auth/revocation.ts'
 import { auditEntry, workspaceMember } from '../db/schema/index.ts'
 import type { Logger } from '../logger.ts'
-import { RECORD_TYPES } from '../records/registry.ts'
 import type { WorkspaceView } from '../services/workspaces.ts'
 import { createWorkspaceService } from '../services/workspaces.ts'
 import { createTestApp, createTestAuth, FROM_COMMAND_LINE, testApiKeyService, testAuthConfig, testOAuthConnectionService, noAttachments, noContractingEntities, noCoverage, noRateLimits, noSearch } from '../testing/auth.ts'
 import { connectTestDatabase } from '../testing/database.ts'
 import type { TestDatabase } from '../testing/database.ts'
+import { FIXTURE_RECORD_TYPES } from '../testing/fixtureInstance/instance.ts'
 import { testExternalRefService } from '../testing/kelpie.ts'
 import { createRecordingLogger, silentLogger } from '../testing/logger.ts'
 import { recordCaller, testLinkService, testRecordService } from '../testing/records.ts'
@@ -456,14 +456,14 @@ describe('the tool runner (VEL-543)', () => {
   it('ships the workspace, read, contracting entity, coverage, search and write tools', () => {
     const services = {
       workspaces: { listForActor: () => Promise.resolve([]) },
-      registry: RECORD_TYPES,
+      registry: FIXTURE_RECORD_TYPES,
       records: testRecordService(database.db),
       links: testLinkService(database.db),
       search: noSearch,
       attachments: noAttachments,
       contractingEntities: noContractingEntities,
       coverage: noCoverage,
-      externalRefs: testExternalRefService(database.db, RECORD_TYPES, testRecordService(database.db)),
+      externalRefs: testExternalRefService(database.db, FIXTURE_RECORD_TYPES, testRecordService(database.db)),
     }
 
     expect(shippedMcpTools(services).map((tool) => tool.name)).toEqual([

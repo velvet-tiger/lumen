@@ -1,4 +1,4 @@
-import type { Brand } from '../../instance/brand.ts'
+import type { Brand } from './brand.ts'
 
 /** A CSS custom property and its value, as `style.setProperty` takes them. */
 export type CssProperty = readonly [name: string, value: string]

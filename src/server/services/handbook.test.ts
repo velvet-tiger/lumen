@@ -6,12 +6,12 @@ import { afterAll, beforeAll, describe, expect, it } from 'vitest'
 import { grantPlatformAdmin } from '../auth/platformAdmins.ts'
 import { insertExternalRef } from '../db/externalRefWrites.ts'
 import { pageTree, recordRevision } from '../db/schema/index.ts'
-import { RECORD_TYPES } from '../records/registry.ts'
 import { SORT_KEY_MAX_CHARACTERS } from '../records/sortKeys.ts'
 import { auditEntriesAbout, failAuditEntries } from '../testing/audit.ts'
 import { uniqueEmail } from '../testing/auth.ts'
 import { connectTestDatabase } from '../testing/database.ts'
 import type { TestDatabase } from '../testing/database.ts'
+import { FIXTURE_RECORD_TYPES } from '../testing/fixtureInstance/instance.ts'
 import { createRecordingLogger, silentLogger } from '../testing/logger.ts'
 import { okValue, recordCaller, withStepBeforeTransaction } from '../testing/records.ts'
 import { addMembership, createTestWorkspace } from '../testing/workspaces.ts'
@@ -41,11 +41,11 @@ afterAll(async () => {
 })
 
 function records(): RecordService {
-  return createRecordService({ db: database.db, registry: RECORD_TYPES, logger: silentLogger, now: () => new Date() })
+  return createRecordService({ db: database.db, registry: FIXTURE_RECORD_TYPES, logger: silentLogger, now: () => new Date() })
 }
 
 function handbook(logger = silentLogger): HandbookService {
-  return createHandbookService({ db: database.db, registry: RECORD_TYPES, logger, now: () => new Date() })
+  return createHandbookService({ db: database.db, registry: FIXTURE_RECORD_TYPES, logger, now: () => new Date() })
 }
 
 async function member(workspace: TestWorkspace, label: string, role: WorkspaceRole): Promise<AccountRecordCaller> {
@@ -217,7 +217,7 @@ describe('reading the tree', () => {
 
   it('gives the pages with one tag as a flat list by title', async () => {
     const w = await world('hb-tag')
-    const tags = createTagService({ db: database.db, registry: RECORD_TYPES, logger: silentLogger, now: () => new Date() })
+    const tags = createTagService({ db: database.db, registry: FIXTURE_RECORD_TYPES, logger: silentLogger, now: () => new Date() })
     const tagId = okValue(await tags.create(w.editor, w.workspace.slug, { name: 'HQ' })).id
     const leave = await createPage(w, 'Leave', { tagIds: [tagId] })
     await createPage(w, 'Annual leave', { parentId: leave.id, tagIds: [tagId] })
@@ -422,7 +422,7 @@ describe('moving a page', () => {
         okValue(await move(w, a.id, other.id))
         interleaved = await database.db.select().from(pageTree).where(eq(pageTree.recordId, a.id))
       }),
-      registry: RECORD_TYPES,
+      registry: FIXTURE_RECORD_TYPES,
       logger: silentLogger,
       now: () => new Date(),
     })
@@ -448,7 +448,7 @@ describe('moving a page', () => {
       db: withStepBeforeTransaction(database.db, async () => {
         okValue(await records().update(w.editor, w.workspace.slug, p.id, { expectedRevision: p.revision, changes: { title: 'P, renamed' } }))
       }),
-      registry: RECORD_TYPES,
+      registry: FIXTURE_RECORD_TYPES,
       logger: silentLogger,
       now: () => new Date(),
     })

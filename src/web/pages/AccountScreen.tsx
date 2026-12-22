@@ -1,7 +1,7 @@
 import type { ReactNode } from 'react'
 import { Link, useLocation } from 'react-router'
 
-import { brand } from '../../instance/brand.ts'
+import { useBrand } from '../brand/brandContext.ts'
 import { buttonVariants } from '../components/ui/button-variants.ts'
 import { useSignedInSession } from '../session/sessionContext.ts'
 import { AppShell } from '../shell/AppShell.tsx'
@@ -14,6 +14,7 @@ import { railWorkspaceFor, returnPathFrom } from './statusPageState.ts'
  * workspace has no rail, so the page stands alone with a link back to `/`.
  */
 export function AccountScreen({ children }: { readonly children: ReactNode }) {
+  const brand = useBrand()
   const { session } = useSignedInSession()
   const { state } = useLocation()
   const workspace = railWorkspaceFor(session.workspaces, returnPathFrom(state))

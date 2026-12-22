@@ -1,10 +1,9 @@
-import type { InstanceSection, InstanceSections, SectionIconName } from '../../instance/server/sections.ts'
 import { isInstanceGroup } from '../instance/sections.ts'
+import type { InstanceSection, InstanceSections, SectionIconName } from '../instance/sections.ts'
 
 /**
  * The rail as the API serves it (plan §7.1, ADR-0020). The web reads the rail
- * from here, so an instance sets its sections once, in
- * `src/instance/server/sections.ts`. Knows nothing about HTTP;
+ * from here, so an instance sets its sections once. Knows nothing about HTTP;
  * `routes/sections.ts` is the adapter.
  */
 

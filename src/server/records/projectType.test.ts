@@ -1,10 +1,10 @@
 import { describe, expect, it } from 'vitest'
 
+import { FIXTURE_RECORD_TYPES } from '../testing/fixtureInstance/instance.ts'
 import { checkFields, envelopeRefusal } from './recordRules.ts'
 import { MULTILINE_KEYWORD } from './fieldWidgets.ts'
 import { PROJECT_DOCUMENTATION_LINKS_MAX, PROJECT_SUMMARY_MAX_CHARACTERS, PROJECT_TYPE } from './projectType.ts'
 import { describeRecordType } from './recordTypes.ts'
-import { RECORD_TYPES } from './registry.ts'
 
 describe('the Project type', () => {
   it('needs an owner, has no classification, and has the plan’s statuses', () => {
@@ -64,7 +64,7 @@ describe('the Project type', () => {
   })
 
   it('is in the production registry, and describes its fields for a generic form', () => {
-    const described = describeRecordType(RECORD_TYPES, 'project')
+    const described = describeRecordType(FIXTURE_RECORD_TYPES, 'project')
 
     expect(described?.ownerRequired).toBe(true)
     expect(described?.fieldsSchema).toMatchObject({

@@ -9,7 +9,7 @@ export const LUMEN_GUIDE_URI = 'lumen://guide'
 
 export const LUMEN_GUIDE_MARKDOWN = `# Lumen: how to use it
 
-Lumen is the context layer for Literad and Nextrad. It holds the handbook, vendors, projects, systems and people. Agents read and change it over MCP.
+Lumen is the context layer for your organisation. It holds the handbook, vendors, projects, systems and people. Agents read and change it over MCP.
 
 ## Kelpie references
 

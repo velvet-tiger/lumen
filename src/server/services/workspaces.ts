@@ -1,7 +1,6 @@
 import { eq } from 'drizzle-orm'
 import { z } from 'zod'
 
-import { serverInstance } from '../../instance/server/settings.ts'
 import type { Actor } from '../actor.ts'
 import type { AuditActor, AuditSurface } from '../audit/events.ts'
 import { recordAuditEntry } from '../audit/record.ts'
@@ -29,6 +28,7 @@ import { classifyWorkspaceConstraint } from '../db/workspaceConstraints.ts'
 import { lockMemberRole, setMemberRole } from '../db/workspaceWrites.ts'
 import { findReachableWorkspace, loadAccountWorkspaceScope, loadWorkspaceScope } from '../db/workspaceScope.ts'
 import type { ScopedWorkspace, WorkspaceScope } from '../db/workspaceScope.ts'
+import type { SeedWorkspace } from '../instance/settings.ts'
 import type { Logger } from '../logger.ts'
 import type { WorkspaceRole } from '../workspaceRole.ts'
 import type { SignedInAccount } from './session.ts'
@@ -886,11 +886,8 @@ async function grantRole(dependencies: WorkspaceServiceDependencies, input: Gran
   return { kind: 'added', email, workspace: target.slug, role: input.role }
 }
 
-/** The instance's seeded workspaces by name, such as "Company, Nextrad and Literad". */
-const SEEDED_WORKSPACE_NAMES = new Intl.ListFormat('en-AU', { type: 'conjunction' }).format(serverInstance.seedWorkspaces.map((seed) => seed.name))
-
-/** One line for the person running `make member`. */
-export function describeGrantRoleOutcome(outcome: GrantRoleOutcome): string {
+/** One line for the person running `make member`. `seeded` are the workspaces `make seed` creates, named when the workspace is unknown. */
+export function describeGrantRoleOutcome(outcome: GrantRoleOutcome, seeded: readonly SeedWorkspace[]): string {
   switch (outcome.kind) {
     case 'added':
       return `${outcome.email} is now ${outcome.role} in ${outcome.workspace}.`
@@ -905,6 +902,6 @@ export function describeGrantRoleOutcome(outcome: GrantRoleOutcome): string {
     case 'no_account':
       return `No account for ${outcome.email}. Invite the address with \`make invite\`, and have them sign in once, first.`
     case 'no_workspace':
-      return `No workspace "${outcome.workspace}". Run \`make seed\` to create ${SEEDED_WORKSPACE_NAMES}.`
+      return `No workspace "${outcome.workspace}". Run \`make seed\` to create ${new Intl.ListFormat('en-AU', { type: 'conjunction' }).format(seeded.map((seed) => seed.name))}.`
   }
 }

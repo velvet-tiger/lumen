@@ -5,10 +5,10 @@ import { afterAll, beforeAll, describe, expect, it } from 'vitest'
 
 import { grantPlatformAdmin } from '../auth/platformAdmins.ts'
 import { contractingEntity } from '../db/schema/index.ts'
-import { RECORD_TYPES } from '../records/registry.ts'
 import { uniqueEmail } from '../testing/auth.ts'
 import { connectTestDatabase } from '../testing/database.ts'
 import type { TestDatabase } from '../testing/database.ts'
+import { FIXTURE_RECORD_TYPES } from '../testing/fixtureInstance/instance.ts'
 import { silentLogger } from '../testing/logger.ts'
 import { ensureTestContractingEntity, okValue, recordCaller, TEST_CONTRACTING_ENTITY } from '../testing/records.ts'
 import { addMembership, createTestWorkspace } from '../testing/workspaces.ts'
@@ -45,7 +45,7 @@ async function member(workspace: TestWorkspace, label: string, role: 'owner' | '
 }
 
 function records(): RecordService {
-  return createRecordService({ db: database.db, registry: RECORD_TYPES, logger: silentLogger, now: () => new Date() })
+  return createRecordService({ db: database.db, registry: FIXTURE_RECORD_TYPES, logger: silentLogger, now: () => new Date() })
 }
 
 interface VendorWorld {
@@ -169,7 +169,7 @@ describe('vendors with the production types', () => {
   it('lets a Project depend on a vendor', async () => {
     const w = await world('vendor-link')
     const service = records()
-    const links = createLinkService({ db: database.db, registry: RECORD_TYPES, logger: silentLogger, now: () => new Date() })
+    const links = createLinkService({ db: database.db, registry: FIXTURE_RECORD_TYPES, logger: silentLogger, now: () => new Date() })
     const hosting = okValue(await service.create(w.editor, w.workspace.slug, vendor(w, 'Hosting', { renewalDate: '2027-07-01' })))
     const project = okValue(
       await service.create(w.editor, w.workspace.slug, { type: 'project', title: 'Job board', status: 'active', ownerId: w.person.id, body: '', fields: {} }),

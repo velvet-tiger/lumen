@@ -2,10 +2,7 @@ import { existsSync } from 'node:fs'
 import { fileURLToPath } from 'node:url'
 
 import react from '@vitejs/plugin-react'
-import type { Plugin } from 'vite'
 import { configDefaults, defineConfig } from 'vitest/config'
-
-import { fixtureInstancePath } from './src/server/testing/fixtureInstance/redirect.ts'
 
 /**
  * Integration tests need TEST_DATABASE_URL. Locally it comes from `.env`, with
@@ -27,32 +24,9 @@ if (existsSync(environmentFile)) {
 }
 
 /**
- * Sends core server code's imports of the instance contract to the fixture
- * instance in `src/server/testing/fixtureInstance/`, so core tests never assert
- * an adopter's facts (ADR-0020, VEL-588).
- */
-function fixtureInstance(): Plugin {
-  return {
-    name: 'lumen-fixture-instance',
-    enforce: 'pre',
-    async resolveId(source, importer, options) {
-      const resolved = await this.resolve(source, importer, { ...options, skipSelf: true })
-
-      if (resolved === null || resolved.external === true) {
-        return resolved
-      }
-
-      const [target = resolved.id] = resolved.id.split('?')
-
-      return fixtureInstancePath(target) ?? resolved
-    },
-  }
-}
-
-/**
  * Three projects. `server` runs core server tests in Node against real
- * Postgres, with the fixture instance. `instance` runs the adopter's own
- * instance tests against the real instance files. `web` renders the UI in
+ * Postgres, with the fixture instance they pass in. `instance` runs the
+ * adopter's own tests against the real instance files. `web` renders the UI in
  * jsdom and touches no database or network.
  */
 export default defineConfig({
@@ -60,7 +34,6 @@ export default defineConfig({
     projects: [
       {
         extends: true,
-        plugins: [fixtureInstance()],
         test: {
           name: 'server',
           include: ['src/server/**/*.test.ts'],

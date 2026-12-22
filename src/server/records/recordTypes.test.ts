@@ -2,11 +2,11 @@ import { describe, expect, it } from 'vitest'
 import { z } from 'zod'
 
 import { KELPIE_PROVIDER_DECLARATION } from '../externalRefs/kelpieProvider.ts'
+import { FIXTURE_RECORD_TYPES } from '../testing/fixtureInstance/instance.ts'
 import { TEST_NOTE_TYPE, TEST_PERSON_TYPE, testRecordTypes } from '../testing/records.ts'
 import { CONTRACTING_ENTITY_PICKER, PERSON_PICKER } from './fieldWidgets.ts'
 import { defaultReviewDate, recordCheckIssues, reviewIntervalMonthsOf } from './recordRules.ts'
 import { addMonths, calendarDate } from './reviewDate.ts'
-import { RECORD_TYPES } from './registry.ts'
 import { contractingEntityFields, createRecordTypeRegistry, describeRecordType, EXTERNAL_REFS_PER_RECORD_MAX, editorOnlyStatusesOf, InvalidRecordTypeError, listRecordTypes, PERSON_RECORD_TYPE, TYPE_DESCRIPTION_MAX_CHARACTERS } from './recordTypes.ts'
 import type { RecordTypeDefinition } from './recordTypes.ts'
 import { layoutProblem } from './recordLayout.ts'
@@ -49,11 +49,11 @@ describe('the record type registry', () => {
   })
 
   it('runs with Project, Person, Vendor, Contract, System, Page and the compliance types (VEL-535, VEL-537, VEL-534, VEL-608, VEL-536, VEL-533, VEL-567)', () => {
-    expect(listRecordTypes(RECORD_TYPES).map((type) => type.name)).toEqual(['project', 'person', 'vendor', 'contract', 'system', 'page', 'framework', 'obligation', 'control', 'evidence'])
+    expect(listRecordTypes(FIXTURE_RECORD_TYPES).map((type) => type.name)).toEqual(['project', 'person', 'vendor', 'contract', 'system', 'page', 'framework', 'obligation', 'control', 'evidence'])
   })
 
   it('gives every production type a description, which agents choose a type from (VEL-544)', () => {
-    for (const type of listRecordTypes(RECORD_TYPES)) {
+    for (const type of listRecordTypes(FIXTURE_RECORD_TYPES)) {
       expect(type.description.trim(), type.name).not.toBe('')
       expect(type.description.length, type.name).toBeLessThanOrEqual(TYPE_DESCRIPTION_MAX_CHARACTERS)
     }
@@ -101,7 +101,7 @@ describe('the record type registry', () => {
   })
 
   it('keeps draft pages, and nothing else, from viewers in production', () => {
-    expect(editorOnlyStatusesOf(RECORD_TYPES)).toEqual([{ type: 'page', status: 'draft' }])
+    expect(editorOnlyStatusesOf(FIXTURE_RECORD_TYPES)).toEqual([{ type: 'page', status: 'draft' }])
   })
 
   it('accepts date fields to sort on, a default sort and list columns that name the type’s own fields', () => {
@@ -211,13 +211,13 @@ describe('the record type registry', () => {
   })
 
   it('names the contracting entity fields of the production types, and whether each is a list', () => {
-    expect(contractingEntityFields(RECORD_TYPES.find('vendor') ?? TEST_NOTE_TYPE)).toEqual([{ key: 'contractingEntities', list: true }])
-    expect(contractingEntityFields(RECORD_TYPES.find('contract') ?? TEST_NOTE_TYPE)).toEqual([{ key: 'contractingEntity', list: false }])
+    expect(contractingEntityFields(FIXTURE_RECORD_TYPES.find('vendor') ?? TEST_NOTE_TYPE)).toEqual([{ key: 'contractingEntities', list: true }])
+    expect(contractingEntityFields(FIXTURE_RECORD_TYPES.find('contract') ?? TEST_NOTE_TYPE)).toEqual([{ key: 'contractingEntity', list: false }])
     for (const name of ['framework', 'obligation', 'control']) {
-      expect(contractingEntityFields(RECORD_TYPES.find(name) ?? TEST_NOTE_TYPE), name).toEqual([{ key: 'appliesTo', list: true }])
+      expect(contractingEntityFields(FIXTURE_RECORD_TYPES.find(name) ?? TEST_NOTE_TYPE), name).toEqual([{ key: 'appliesTo', list: true }])
     }
 
-    expect(contractingEntityFields(RECORD_TYPES.find('page') ?? TEST_NOTE_TYPE)).toEqual([{ key: 'appliesTo', list: true }])
+    expect(contractingEntityFields(FIXTURE_RECORD_TYPES.find('page') ?? TEST_NOTE_TYPE)).toEqual([{ key: 'appliesTo', list: true }])
     expect(contractingEntityFields(TEST_NOTE_TYPE)).toEqual([])
   })
 
@@ -400,8 +400,8 @@ describe('record type layouts (VEL-649)', () => {
   })
 
   it('gives every type the registry holds a layout that places each of its items once', () => {
-    for (const type of listRecordTypes(RECORD_TYPES)) {
-      const described = describeRecordType(RECORD_TYPES, type.name)
+    for (const type of listRecordTypes(FIXTURE_RECORD_TYPES)) {
+      const described = describeRecordType(FIXTURE_RECORD_TYPES, type.name)
       const shape = {
         hasClassification: type.hasClassification,
         hasExternalRefs: type.externalRefs.length > 0,

@@ -6,7 +6,6 @@ import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from 'vitest
 import { z } from 'zod'
 
 import { idempotencyKey, record, recordLinkChange, recordRevision } from '../../db/schema/index.ts'
-import { RECORD_TYPES } from '../../records/registry.ts'
 import { createRecordService } from '../../services/records.ts'
 import type { RecordService, RecordView } from '../../services/records.ts'
 import { auditEntriesAbout } from '../../testing/audit.ts'
@@ -14,6 +13,7 @@ import { createWorkspaceService } from '../../services/workspaces.ts'
 import { createTestApp, createTestAuth, noOAuthConnections, noRateLimits, testApiKeyService, testAuthConfig, uniqueEmail } from '../../testing/auth.ts'
 import { connectTestDatabase } from '../../testing/database.ts'
 import type { TestDatabase } from '../../testing/database.ts'
+import { FIXTURE_RECORD_TYPES } from '../../testing/fixtureInstance/instance.ts'
 import { silentLogger } from '../../testing/logger.ts'
 import { ensureTestContractingEntity, okValue, recordCaller, TEST_CONTRACTING_ENTITY } from '../../testing/records.ts'
 import type { AccountRecordCaller } from '../../testing/records.ts'
@@ -49,7 +49,7 @@ afterEach(() => {
 })
 
 function records(): RecordService {
-  return createRecordService({ db: database.db, registry: RECORD_TYPES, logger: silentLogger, now: () => new Date() })
+  return createRecordService({ db: database.db, registry: FIXTURE_RECORD_TYPES, logger: silentLogger, now: () => new Date() })
 }
 
 let nextId = 1
@@ -651,7 +651,7 @@ describe('a write whose links cannot be read afterwards (VEL-545)', () => {
         apiKeys: testApiKeyService(database.db),
         oauthConnections: noOAuthConnections,
         workspaces,
-        tools: [recordCreateTool(RECORD_TYPES, records(), noLinkRead), recordUpdateTool(records(), noLinkRead), recordArchiveTool(records(), noLinkRead)],
+        tools: [recordCreateTool(FIXTURE_RECORD_TYPES, records(), noLinkRead), recordUpdateTool(records(), noLinkRead), recordArchiveTool(records(), noLinkRead)],
         publicOrigin: testAuthConfig.url,
         requestTimeoutMs: MCP_REQUEST_TIMEOUT_MS,
         rateLimits: noRateLimits,

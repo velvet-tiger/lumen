@@ -1,10 +1,10 @@
 import { describe, expect, it } from 'vitest'
 
+import { FIXTURE_RECORD_TYPES } from '../testing/fixtureInstance/instance.ts'
 import { isTimeZoneName, PERSON_TYPE } from './personType.ts'
 import { managerChainReaches } from './personRules.ts'
 import { checkFields, envelopeRefusal } from './recordRules.ts'
 import { describeRecordType, PERSON_RECORD_TYPE } from './recordTypes.ts'
-import { RECORD_TYPES } from './registry.ts'
 
 const envelope = { status: 'active', classification: 'personal_information', ownerId: null } as const
 
@@ -82,7 +82,7 @@ describe('the Person type', () => {
   })
 
   it('is in the production registry, with a Person picker for the manager', () => {
-    const described = describeRecordType(RECORD_TYPES, PERSON_RECORD_TYPE)
+    const described = describeRecordType(FIXTURE_RECORD_TYPES, PERSON_RECORD_TYPE)
 
     expect(described).toMatchObject({ hasClassification: true, fixedClassification: 'personal_information', ownerRequired: false })
     expect(described?.fieldsSchema).toMatchObject({

@@ -2,11 +2,14 @@ import { RouterProvider } from 'react-router'
 import type { DataRouter } from 'react-router'
 
 import type { SectionsSource } from './api/sectionsApi.ts'
+import type { Brand } from './brand/brand.ts'
+import { BrandContext } from './brand/brandContext.ts'
 import type { SessionSource } from './session/session.ts'
 import { SessionSourceContext } from './session/sessionContext.ts'
 import { SectionsSourceContext } from './shell/sectionsSourceContext.ts'
 
 export type LumenAppProps = {
+  readonly brand: Brand
   readonly sessionSource: SessionSource
   /** Where the signed-in screens read the rail sections. */
   readonly sectionsSource: SectionsSource
@@ -14,16 +17,18 @@ export type LumenAppProps = {
 }
 
 /**
- * The app root. Both dependencies come from outside: the browser entry point
- * passes the real router and sources, and tests pass a memory router and
- * fake sources.
+ * The app root. Everything it needs comes from outside: `mountLumen` passes
+ * the instance's brand and the real router and sources, and tests pass a
+ * fixture brand, a memory router and fake sources.
  */
-export function LumenApp({ sessionSource, sectionsSource, router }: LumenAppProps) {
+export function LumenApp({ brand, sessionSource, sectionsSource, router }: LumenAppProps) {
   return (
-    <SessionSourceContext value={sessionSource}>
-      <SectionsSourceContext value={sectionsSource}>
-        <RouterProvider router={router} />
-      </SectionsSourceContext>
-    </SessionSourceContext>
+    <BrandContext value={brand}>
+      <SessionSourceContext value={sessionSource}>
+        <SectionsSourceContext value={sectionsSource}>
+          <RouterProvider router={router} />
+        </SectionsSourceContext>
+      </SessionSourceContext>
+    </BrandContext>
   )
 }

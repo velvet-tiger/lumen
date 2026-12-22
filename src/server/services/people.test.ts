@@ -6,10 +6,10 @@ import { afterAll, beforeAll, describe, expect, it } from 'vitest'
 import { grantPlatformAdmin } from '../auth/platformAdmins.ts'
 import { classifyRecordConstraint } from '../db/recordConstraints.ts'
 import { record } from '../db/schema/index.ts'
-import { RECORD_TYPES } from '../records/registry.ts'
 import { uniqueEmail } from '../testing/auth.ts'
 import { connectTestDatabase } from '../testing/database.ts'
 import type { TestDatabase } from '../testing/database.ts'
+import { FIXTURE_RECORD_TYPES } from '../testing/fixtureInstance/instance.ts'
 import { silentLogger } from '../testing/logger.ts'
 import { ensureTestContractingEntity, okValue, recordCaller, TEST_CONTRACTING_ENTITY } from '../testing/records.ts'
 import { OWNED_RECORDS_MAX } from './records.ts'
@@ -32,7 +32,7 @@ afterAll(async () => {
 })
 
 function service(): RecordService {
-  return createRecordService({ db: database.db, registry: RECORD_TYPES, logger: silentLogger, now: () => new Date() })
+  return createRecordService({ db: database.db, registry: FIXTURE_RECORD_TYPES, logger: silentLogger, now: () => new Date() })
 }
 
 interface Team {

@@ -1,4 +1,4 @@
-import { brand } from '../../instance/brand.ts'
+import { useBrand } from '../brand/brandContext.ts'
 
 /**
  * The instance's mark, wrapped so it is hidden from assistive technology. The
@@ -6,7 +6,7 @@ import { brand } from '../../instance/brand.ts'
  * it was before the mark moved into the instance.
  */
 export function ProductMark() {
-  const { Mark } = brand
+  const { Mark } = useBrand()
 
   return (
     <span aria-hidden="true" className="contents">

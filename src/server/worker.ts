@@ -1,14 +1,16 @@
-import { ConfigError, parseWorkerConfig } from './config.ts'
+import { parseWorkerConfig } from './config.ts'
 import { createSecretCipher } from './crypto/secretCipher.ts'
 import { connectDatabase } from './db/connection.ts'
+import { exitOnExpectedError } from './expectedErrors.ts'
 import { createKelpieContactsCache, createKelpieProvider } from './externalRefs/kelpieProvider.ts'
 import { createExternalRefProviderRegistry } from './externalRefs/provider.ts'
+import { checkServerInstance } from './instance/serverInstance.ts'
+import type { CheckedServerInstance, ServerInstance } from './instance/serverInstance.ts'
 import { jobDefinitions } from './jobs/definitions.ts'
-import { JobQueueStartError, registerJob, startJobQueue } from './jobs/queue.ts'
+import { registerJob, startJobQueue } from './jobs/queue.ts'
 import { createKelpieClient, KELPIE_CHECK_TIMEOUT_MS } from './kelpie/kelpieClient.ts'
 import { createSearchBudget, KELPIE_SEARCHES_PER_CALLER_PER_MINUTE, KELPIE_SEARCHES_PER_MINUTE } from './kelpie/searchBudget.ts'
 import { createLogger, stdoutSink } from './logger.ts'
-import { RECORD_TYPES } from './records/registry.ts'
 import { createExternalRefService } from './services/externalRefs.ts'
 import { createRecordService } from './services/records.ts'
 import { onShutdown } from './shutdown.ts'
@@ -17,8 +19,19 @@ import { createS3ObjectStore } from './storage/s3ObjectStore.ts'
 /** How often an idle worker checks for new jobs. */
 const POLLING_INTERVAL_SECONDS = 2
 
-/** Entry point for the background worker. Processes every job in `jobs/definitions.ts`. */
-async function main(): Promise<void> {
+export type LumenWorkerOptions = {
+  readonly instance: ServerInstance
+}
+
+/**
+ * Starts the background worker for an instance. Processes every job in
+ * `jobs/definitions.ts`. Checks the instance first, as `startLumenServer` does.
+ */
+export async function startLumenWorker({ instance }: LumenWorkerOptions): Promise<void> {
+  await exitOnExpectedError(() => runWorker(checkServerInstance(instance)))
+}
+
+async function runWorker(instance: CheckedServerInstance): Promise<void> {
   const config = parseWorkerConfig(process.env)
   const logger = createLogger(config.logLevel, stdoutSink)
   const database = connectDatabase(config.databaseUrl)
@@ -37,9 +50,9 @@ async function main(): Promise<void> {
   })
   const externalRefs = createExternalRefService({
     db: database.db,
-    registry: RECORD_TYPES,
+    registry: instance.recordTypes,
     providers: createExternalRefProviderRegistry([provider]),
-    records: createRecordService({ db: database.db, registry: RECORD_TYPES, logger, now }),
+    records: createRecordService({ db: database.db, registry: instance.recordTypes, logger, now }),
     logger,
     now,
   })
@@ -55,15 +68,4 @@ async function main(): Promise<void> {
     await boss.stop({ graceful: true, close: true })
     await database.close()
   })
-}
-
-try {
-  await main()
-} catch (error: unknown) {
-  if (error instanceof ConfigError || error instanceof JobQueueStartError) {
-    process.stderr.write(`${error.message}\n`)
-    process.exit(1)
-  }
-
-  throw error
 }

@@ -1,13 +1,13 @@
 import { describe, expect, it } from 'vitest'
 
-import { BrandMark } from './BrandMark.tsx'
 import { parseBrand } from './brand.ts'
 
-// Uses a fixture brand, not Literad's, so an adopter's own brand passes too.
+const Mark = () => null
+
 const valid = {
   name: 'Acme Notes',
   colours: { accent: '#123456', accentHover: '#0b2a4d', accentFg: '#ffffff' },
-  Mark: BrandMark,
+  Mark,
 }
 
 describe('parseBrand', () => {
@@ -25,6 +25,6 @@ describe('parseBrand', () => {
   })
 
   it('refuses a brand with no colours and names the missing field', () => {
-    expect(() => parseBrand({ name: 'Acme Notes', Mark: BrandMark })).toThrow('colours is not set')
+    expect(() => parseBrand({ name: 'Acme Notes', Mark })).toThrow('colours is not set')
   })
 })

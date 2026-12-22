@@ -1,10 +1,10 @@
 import { describe, expect, it } from 'vitest'
 
 import { fieldControls } from '../../web/records/fieldControls.ts'
+import { FIXTURE_RECORD_TYPES } from '../testing/fixtureInstance/instance.ts'
 import { CONTRACTING_ENTITY_PICKER_KEYWORD, PERSON_PICKER_KEYWORD } from './fieldWidgets.ts'
 import { checkFields, envelopeRefusal } from './recordRules.ts'
 import { describeRecordType } from './recordTypes.ts'
-import { RECORD_TYPES } from './registry.ts'
 import { VENDOR_TYPE } from './vendorType.ts'
 
 /** The smallest vendor the type accepts. */
@@ -117,7 +117,7 @@ describe('the Vendor type', () => {
   })
 
   it('marks each contracting entity as a key from the managed list, with help text that names no company', () => {
-    expect(describeRecordType(RECORD_TYPES, 'vendor')?.fieldsSchema).toMatchObject({
+    expect(describeRecordType(FIXTURE_RECORD_TYPES, 'vendor')?.fieldsSchema).toMatchObject({
       properties: {
         contractingEntities: {
           type: 'array',
@@ -132,7 +132,7 @@ describe('the Vendor type', () => {
   })
 
   it('opens its list soonest renewal first, and shows the contracting entities and the renewal date', () => {
-    expect(describeRecordType(RECORD_TYPES, 'vendor')).toMatchObject({
+    expect(describeRecordType(FIXTURE_RECORD_TYPES, 'vendor')).toMatchObject({
       sortableDateFields: ['renewalDate', 'contractEndDate', 'lastReviewedOn'],
       defaultSort: 'field:renewalDate',
       listColumns: ['contractingEntities', 'renewalDate'],
@@ -144,7 +144,7 @@ describe('the Vendor type', () => {
   })
 
   it('describes every field in a shape the generic form can show, with a Person picker for the reviewer', () => {
-    const described = describeRecordType(RECORD_TYPES, 'vendor')
+    const described = describeRecordType(FIXTURE_RECORD_TYPES, 'vendor')
 
     if (described === null) {
       throw new Error('The production registry has no vendor type')

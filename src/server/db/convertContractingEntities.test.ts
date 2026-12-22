@@ -3,12 +3,12 @@ import { randomUUID } from 'node:crypto'
 import { asc, eq, inArray } from 'drizzle-orm'
 import { afterAll, beforeAll, describe, expect, it } from 'vitest'
 
-import { RECORD_TYPES } from '../records/registry.ts'
 import { createRecordService } from '../services/records.ts'
 import type { RecordService } from '../services/records.ts'
 import { auditEntriesAbout } from '../testing/audit.ts'
 import { connectTestDatabase } from '../testing/database.ts'
 import type { TestDatabase } from '../testing/database.ts'
+import { FIXTURE_RECORD_TYPES } from '../testing/fixtureInstance/instance.ts'
 import { silentLogger } from '../testing/logger.ts'
 import { createRecordTeam, ensureTestContractingEntity, okValue, TEST_CONTRACTING_ENTITY } from '../testing/records.ts'
 import type { RecordTeam } from '../testing/records.ts'
@@ -44,7 +44,7 @@ afterAll(async () => {
 })
 
 function records(): RecordService {
-  return createRecordService({ db: database.db, registry: RECORD_TYPES, logger: silentLogger, now: () => new Date() })
+  return createRecordService({ db: database.db, registry: FIXTURE_RECORD_TYPES, logger: silentLogger, now: () => new Date() })
 }
 
 function freshKey(label: string): string {

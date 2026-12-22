@@ -1,6 +1,13 @@
 @import "tailwindcss";
 
 /*
+ * Tailwind scans only the app that is being built, which is the instance's
+ * folder. Without this line every class core uses is left out of the CSS,
+ * with no error.
+ */
+@source "./";
+
+/*
  * Lumen's typefaces, served from src/web/fonts (SIL Open Font License 1.1,
  * licences beside the files). IBM Plex Sans sets every word and figure, at
  * 400, 500 and 600. IBM Plex Mono has one job: record ids, slugs, revision

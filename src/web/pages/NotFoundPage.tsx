@@ -1,6 +1,6 @@
 import { Link } from 'react-router'
 
-import { brand } from '../../instance/brand.ts'
+import { useBrand } from '../brand/brandContext.ts'
 import { buttonVariants } from '../components/ui/button-variants.ts'
 
 /**
@@ -9,6 +9,8 @@ import { buttonVariants } from '../components/ui/button-variants.ts'
  * which workspaces exist.
  */
 export function NotFoundPage() {
+  const brand = useBrand()
+
   return (
     <main className="flex min-h-full items-center justify-center bg-surface-sunken p-4">
       <div className="w-full max-w-md rounded-lg border border-border bg-surface-raised p-6">

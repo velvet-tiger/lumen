@@ -6,7 +6,6 @@ import { afterAll, beforeAll, describe, expect, it } from 'vitest'
 import { z } from 'zod'
 
 import { contractingEntity, record } from '../../db/schema/index.ts'
-import { RECORD_TYPES } from '../../records/registry.ts'
 import { createAttachmentService } from '../../services/attachments.ts'
 import { createLinkService } from '../../services/links.ts'
 import type { LinkService } from '../../services/links.ts'
@@ -16,6 +15,7 @@ import { createTagService } from '../../services/tags.ts'
 import { createTestApp, testApiKeyService, uniqueEmail } from '../../testing/auth.ts'
 import { connectTestDatabase } from '../../testing/database.ts'
 import type { TestDatabase } from '../../testing/database.ts'
+import { FIXTURE_RECORD_TYPES, fixtureInstance } from '../../testing/fixtureInstance/instance.ts'
 import { silentLogger } from '../../testing/logger.ts'
 import { ensureTestContractingEntity, okValue, recordCaller, TEST_CONTRACTING_ENTITY } from '../../testing/records.ts'
 import type { AccountRecordCaller } from '../../testing/records.ts'
@@ -26,7 +26,6 @@ import { MCP_PATH } from '../mcpRoutes.ts'
 import { createMemoryObjectStore } from '../../storage/memoryObjectStore.ts'
 import { UNKNOWN_WORKSPACE_MESSAGE } from '../workspaceArgument.ts'
 import { refusalText } from './recordAnswers.ts'
-import { serverInstance } from '../../../instance/server/settings.ts'
 
 /**
  * The MCP read tools over HTTP against real Postgres, with the production
@@ -47,11 +46,11 @@ afterAll(async () => {
 })
 
 function records(): RecordService {
-  return createRecordService({ db: database.db, registry: RECORD_TYPES, logger: silentLogger, now: () => new Date() })
+  return createRecordService({ db: database.db, registry: FIXTURE_RECORD_TYPES, logger: silentLogger, now: () => new Date() })
 }
 
 function links(): LinkService {
-  return createLinkService({ db: database.db, registry: RECORD_TYPES, logger: silentLogger, now: () => new Date() })
+  return createLinkService({ db: database.db, registry: FIXTURE_RECORD_TYPES, logger: silentLogger, now: () => new Date() })
 }
 
 let nextId = 1
@@ -275,7 +274,7 @@ describe('the read tools describe themselves from the registry (VEL-544)', () =>
       })
       .parse(await rpc(w.app, w.viewerKey, JSON.stringify({ jsonrpc: '2.0', id: nextId++, method: 'tools/list', params: {} })))
     const byName = new Map(listed.tools.map((tool) => [tool.name, tool]))
-    const typeNames = RECORD_TYPES.types.map((type) => type.name)
+    const typeNames = FIXTURE_RECORD_TYPES.types.map((type) => type.name)
 
     // The write tools (VEL-545) follow the read tools.
     expect([...byName.keys()].slice(0, 11)).toEqual([
@@ -298,7 +297,7 @@ describe('the read tools describe themselves from the registry (VEL-544)', () =>
     }
 
     // types_list says what every type is for, from the registry.
-    for (const type of RECORD_TYPES.types) {
+    for (const type of FIXTURE_RECORD_TYPES.types) {
       expect(byName.get('types_list')?.description).toContain(type.description)
     }
 
@@ -316,7 +315,7 @@ describe('the read tools describe themselves from the registry (VEL-544)', () =>
     const types = z
       .object({ types: z.array(z.object({ name: z.string(), statuses: z.array(z.string()), links: z.array(z.unknown()) }).strict()) })
       .parse(await answer(w.app, w.viewerKey, 'types_list'))
-    expect(types.types.map((type) => type.name)).toEqual(RECORD_TYPES.types.map((type) => type.name))
+    expect(types.types.map((type) => type.name)).toEqual(FIXTURE_RECORD_TYPES.types.map((type) => type.name))
     expect(types.types.find((type) => type.name === 'system')?.links).toContainEqual({ kind: 'hosted_on', to: 'vendor', label: 'Hosted on' })
     // A link a type makes once says so; others leave `single` out (VEL-608).
     expect(types.types.find((type) => type.name === 'contract')?.links).toEqual([{ kind: 'for', to: 'vendor', label: 'For', single: true }])
@@ -336,7 +335,7 @@ describe('the read tools describe themselves from the registry (VEL-544)', () =>
     expect(described.linked_from).toContainEqual({ kind: 'hosted_on', from: 'system', label: 'Hosts' })
     expect(described.linked_from).toContainEqual({ kind: 'for', from: 'contract', label: 'Contracts' })
     expect(described.fields).not.toHaveProperty('$schema')
-    expect(described.description).toBe(RECORD_TYPES.find('vendor')?.description)
+    expect(described.description).toBe(FIXTURE_RECORD_TYPES.find('vendor')?.description)
     // A date field keeps its format and drops the long pattern that says the same.
     const renewal = z.object({ properties: z.object({ renewalDate: z.record(z.string(), z.unknown()) }) }).parse(described.fields).properties.renewalDate
     expect(renewal).toMatchObject({ type: 'string', format: 'date' })
@@ -357,7 +356,7 @@ describe('the read tools describe themselves from the registry (VEL-544)', () =>
       ...(['invalid_owner', 'owner_required', 'manager_invalid', 'email_taken'] as const).map((refusal) => refusalText(refusal, [])),
     ]
 
-    for (const seed of serverInstance.seedWorkspaces) {
+    for (const seed of fixtureInstance.settings.seedWorkspaces) {
       for (const text of texts) {
         expect(text, seed.name).not.toContain(seed.name)
       }
@@ -443,7 +442,7 @@ describe('records_list (VEL-544)', () => {
 
   it('filters by a tag’s name, ignoring case, archived tags too, and refuses a name with no tag (VEL-544)', async () => {
     const w = await world('mcpread-tag')
-    const tagService = createTagService({ db: database.db, registry: RECORD_TYPES, logger: silentLogger, now: () => new Date() })
+    const tagService = createTagService({ db: database.db, registry: FIXTURE_RECORD_TYPES, logger: silentLogger, now: () => new Date() })
     const tagged = await tagService.create(w.person, w.home.slug, { name: 'Surveying' })
     const old = await tagService.create(w.person, w.home.slug, { name: 'Old area' })
 
@@ -623,7 +622,7 @@ describe('record_get (VEL-544)', () => {
     const w = await world('mcpread-attachments')
     const hosted = await createIn(w.person, w.home, vendor(w, 'Acme Hosting'))
     const store = createMemoryObjectStore()
-    const attachments = createAttachmentService({ db: database.db, registry: RECORD_TYPES, store, maxBytes: 1_048_576, logger: silentLogger, now: () => new Date() })
+    const attachments = createAttachmentService({ db: database.db, registry: FIXTURE_RECORD_TYPES, store, maxBytes: 1_048_576, logger: silentLogger, now: () => new Date() })
     const bytes = new TextEncoder().encode('%PDF-1.7 contract bytes')
     const uploaded = okValue(await attachments.upload(w.person, w.home.slug, hosted.id, { fileName: 'contract.pdf', contentType: 'application/pdf', bytes }))
 

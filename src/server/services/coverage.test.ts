@@ -3,10 +3,10 @@ import { randomUUID } from 'node:crypto'
 import { afterAll, beforeAll, describe, expect, it } from 'vitest'
 
 import { contractingEntity } from '../db/schema/index.ts'
-import { RECORD_TYPES } from '../records/registry.ts'
 import { uniqueEmail } from '../testing/auth.ts'
 import { connectTestDatabase } from '../testing/database.ts'
 import type { TestDatabase } from '../testing/database.ts'
+import { FIXTURE_RECORD_TYPES } from '../testing/fixtureInstance/instance.ts'
 import { silentLogger } from '../testing/logger.ts'
 import { ensureTestContractingEntity, okValue, recordCaller, TEST_CONTRACTING_ENTITY } from '../testing/records.ts'
 import type { AccountRecordCaller } from '../testing/records.ts'
@@ -52,15 +52,15 @@ afterAll(async () => {
 const AS_AT = '2026-12-06'
 
 function records(): RecordService {
-  return createRecordService({ db: database.db, registry: RECORD_TYPES, logger: silentLogger, now: () => new Date(`${AS_AT}T10:00:00Z`) })
+  return createRecordService({ db: database.db, registry: FIXTURE_RECORD_TYPES, logger: silentLogger, now: () => new Date(`${AS_AT}T10:00:00Z`) })
 }
 
 function links(): LinkService {
-  return createLinkService({ db: database.db, registry: RECORD_TYPES, logger: silentLogger, now: () => new Date() })
+  return createLinkService({ db: database.db, registry: FIXTURE_RECORD_TYPES, logger: silentLogger, now: () => new Date() })
 }
 
 function coverage(limits: CoverageLimits = COVERAGE_LIMITS): CoverageService {
-  return createCoverageService({ db: database.db, registry: RECORD_TYPES, now: () => new Date(`${AS_AT}T10:00:00Z`), limits })
+  return createCoverageService({ db: database.db, registry: FIXTURE_RECORD_TYPES, now: () => new Date(`${AS_AT}T10:00:00Z`), limits })
 }
 
 async function member(workspace: TestWorkspace, label: string, role: WorkspaceRole): Promise<AccountRecordCaller> {

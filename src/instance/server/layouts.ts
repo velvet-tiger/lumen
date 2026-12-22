@@ -1,4 +1,4 @@
-import type { RecordLayout } from '../../server/records/recordLayout.ts'
+import type { RecordLayout } from '../../server/index.ts'
 
 /**
  * How this instance lays out each record type's page and form (VEL-649).

@@ -3,11 +3,11 @@ import { afterAll, beforeAll, describe, expect, it } from 'vitest'
 import { connectTestDatabase } from '../testing/database.ts'
 import { SNIPPET_START, SNIPPET_STOP } from '../search/snippet.ts'
 import type { TestDatabase } from '../testing/database.ts'
+import { FIXTURE_RECORD_TYPES } from '../testing/fixtureInstance/instance.ts'
 import { ensureTestContractingEntity, okValue, TEST_CONTRACTING_ENTITY } from '../testing/records.ts'
 import { createIn, ownerIn, pageInput, searchRecords, searchService, searchWorld, systemInput, uniqueWord, vendorInput } from '../testing/search.ts'
 import type { SearchWorld } from '../testing/search.ts'
 import { createTagService } from './tags.ts'
-import { RECORD_TYPES } from '../records/registry.ts'
 import { silentLogger } from '../testing/logger.ts'
 import type { SearchPage } from './search.ts'
 import { createSearchService } from './search.ts'
@@ -167,7 +167,7 @@ describe('search filters (VEL-538)', () => {
   it('filters by workspace, type, status, owner, tag and archive state', async () => {
     const w = await searchWorld(database.db, 'search-filters')
     const word = uniqueWord()
-    const tags = createTagService({ db: database.db, registry: RECORD_TYPES, logger: silentLogger, now: () => new Date() })
+    const tags = createTagService({ db: database.db, registry: FIXTURE_RECORD_TYPES, logger: silentLogger, now: () => new Date() })
     const tag = okValue(await tags.create(w.homeOwner, w.home.slug, { name: `Finance ${word}` }))
     const vendor = await createIn(database.db, w.homeOwner, w.home, vendorInput(w, `${word} Vendor`, { tagIds: [tag.id] }))
     const evaluating = await createIn(database.db, w.homeOwner, w.home, vendorInput(w, `${word} Trial`, { status: 'evaluating' }))
@@ -324,7 +324,7 @@ describe('search ranking, paging and query text (VEL-538)', () => {
     const word = uniqueWord()
     const page = await createIn(database.db, w.homeOwner, w.home, pageInput(w, `${word} Page`))
     await createIn(database.db, w.homeOwner, w.home, systemInput(w, `${word} System`))
-    const withoutSystems = createRecordTypeRegistry(RECORD_TYPES.types.filter((type) => type.name !== 'system'))
+    const withoutSystems = createRecordTypeRegistry(FIXTURE_RECORD_TYPES.types.filter((type) => type.name !== 'system'))
     const narrowed = createSearchService({
       db: database.db,
       registry: withoutSystems,

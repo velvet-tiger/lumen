@@ -3,7 +3,6 @@ import type { Hono } from 'hono'
 import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from 'vitest'
 import { z } from 'zod'
 
-import { serverInstance } from '../../instance/server/settings.ts'
 import { createInvitation, findInvitation as findSignInInvitation } from '../auth/invitations.ts'
 import { revokeAccess } from '../auth/revocation.ts'
 import { grantPlatformAdmin } from '../auth/platformAdmins.ts'
@@ -13,6 +12,7 @@ import type { StoredAuditEntry } from '../testing/audit.ts'
 import { createTestApp, signInWithGoogle, testAuthConfig, uniqueEmail, workspaceClaims } from '../testing/auth.ts'
 import { connectTestDatabase } from '../testing/database.ts'
 import type { TestDatabase } from '../testing/database.ts'
+import { fixtureInstance } from '../testing/fixtureInstance/instance.ts'
 import { silentLogger } from '../testing/logger.ts'
 import { addMembership, as, createTestWorkspace, signInPerson } from '../testing/workspaces.ts'
 import type { SignedInPerson, TestWorkspace } from '../testing/workspaces.ts'
@@ -643,18 +643,18 @@ describe('the L0 set-up, from the API alone', () => {
     // The test database outlives a run, and `make seed` tests write these
     // slugs too. Start from none of them. A seeded workspace may hold records from
     // older runs, which a delete would refuse, so old ones are renamed aside.
-    const slugs = serverInstance.seedWorkspaces.map((seed) => seed.slug)
+    const slugs = fixtureInstance.settings.seedWorkspaces.map((seed) => seed.slug)
     await database.db
       .update(workspace)
       .set({ slug: sql`${workspace.slug} || '-old-' || replace(${workspace.id}, '-', '')` })
       .where(inArray(workspace.slug, slugs))
 
     // 1. The admin creates every seeded workspace, and owns each.
-    const [hub, team] = serverInstance.seedWorkspaces.map((seed) => seed.slug)
+    const [hub, team] = fixtureInstance.settings.seedWorkspaces.map((seed) => seed.slug)
     if (hub === undefined || team === undefined) {
       throw new Error('This test needs at least two seeded workspaces')
     }
-    for (const seed of serverInstance.seedWorkspaces) {
+    for (const seed of fixtureInstance.settings.seedWorkspaces) {
       const created = await app.request('/v1/admin/workspaces', as(admin, { method: 'POST', body: { slug: seed.slug, name: seed.name } }))
       expect(created.status, seed.slug).toBe(201)
     }

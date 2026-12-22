@@ -1,11 +1,11 @@
 import { describe, expect, it } from 'vitest'
 
 import { fieldControls } from '../../web/records/fieldControls.ts'
+import { FIXTURE_RECORD_TYPES } from '../testing/fixtureInstance/instance.ts'
 import { CONTRACTING_ENTITY_PICKER_KEYWORD } from './fieldWidgets.ts'
 import { PAGE_TYPE } from './pageType.ts'
 import { bodyMissing, checkFields, envelopeRefusal } from './recordRules.ts'
 import { describeRecordType } from './recordTypes.ts'
-import { RECORD_TYPES } from './registry.ts'
 
 function issuesOf(fields: unknown): readonly string[] | 'valid' | 'too_large' {
   const checked = checkFields(PAGE_TYPE, fields)
@@ -56,11 +56,11 @@ describe('the Page type', () => {
       ['about', 'vendor'],
     ])
     // A System's runbook link now has a type at its far end.
-    expect(RECORD_TYPES.find('system')?.links.find((link) => link.kind === 'runbook')?.targetType).toBe(RECORD_TYPES.find('page')?.name)
+    expect(FIXTURE_RECORD_TYPES.find('system')?.links.find((link) => link.kind === 'runbook')?.targetType).toBe(FIXTURE_RECORD_TYPES.find('page')?.name)
   })
 
   it('marks the entities a policy applies to as keys from the managed list, with help text that names no company', () => {
-    expect(describeRecordType(RECORD_TYPES, 'page')?.fieldsSchema).toMatchObject({
+    expect(describeRecordType(FIXTURE_RECORD_TYPES, 'page')?.fieldsSchema).toMatchObject({
       properties: {
         appliesTo: {
           type: 'array',
@@ -72,7 +72,7 @@ describe('the Page type', () => {
   })
 
   it('shows its fields in the generic form, kind first, and lists its kind', () => {
-    const described = describeRecordType(RECORD_TYPES, 'page')
+    const described = describeRecordType(FIXTURE_RECORD_TYPES, 'page')
     const controls = fieldControls(described?.fieldsSchema ?? {})
 
     expect(controls.map((control) => [control.key, control.kind])).toEqual([

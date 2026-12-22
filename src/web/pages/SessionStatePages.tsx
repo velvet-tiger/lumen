@@ -1,12 +1,14 @@
 import type { ReactNode } from 'react'
 import { Link } from 'react-router'
 
-import { brand } from '../../instance/brand.ts'
+import { useBrand } from '../brand/brandContext.ts'
 import { Button } from '../components/ui/button.tsx'
 import { buttonVariants } from '../components/ui/button-variants.ts'
 
 /** A centred card for the screens shown before a signed-in shell exists. */
 function StatePanel({ title, children }: { readonly title: string; readonly children: ReactNode }) {
+  const brand = useBrand()
+
   return (
     <main className="flex min-h-full items-center justify-center bg-surface-sunken p-4">
       <div className="w-full max-w-md rounded-lg border border-border bg-surface-raised p-6">
@@ -22,6 +24,8 @@ function StatePanel({ title, children }: { readonly title: string; readonly chil
 
 /** Shown while the session loads, and then while the rail sections load. */
 export function SessionLoadingPage() {
+  const brand = useBrand()
+
   return (
     <main className="flex min-h-full items-center justify-center p-4">
       <p role="status" className="text-ink-muted">
@@ -55,6 +59,8 @@ export function SectionsFailedPage({
   readonly onRetry: () => void
   readonly onSignOut: () => void
 }) {
+  const brand = useBrand()
+
   return (
     <StatePanel title={`${brand.name} could not load its sections`}>
       <p role="alert" className="rounded-md bg-danger-soft p-3 text-sm text-danger">
@@ -86,6 +92,8 @@ export function SignOutFailedPage({
   readonly onRetry: () => void
   readonly onCancel: () => void
 }) {
+  const brand = useBrand()
+
   return (
     <StatePanel title="Lumen could not sign you out">
       <p>You may still be signed in.</p>
@@ -125,6 +133,8 @@ export function SignInPage({
   readonly failure: string | null
   readonly onSignIn: () => void
 }) {
+  const brand = useBrand()
+
   return (
     <StatePanel title={signedOut ? 'You have signed out' : `Sign in to ${brand.name}`}>
       <p>Use your company Google account. Lumen is open to invited people only.</p>

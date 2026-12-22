@@ -4,12 +4,12 @@ import type { Hono } from 'hono'
 import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from 'vitest'
 import { z } from 'zod'
 
-import { RECORD_TYPES } from '../records/registry.ts'
 import { createRecordService } from '../services/records.ts'
 import { createTestApp, testApiKeyService, testAuthConfig, uniqueEmail } from '../testing/auth.ts'
 import { connectTestDatabase } from '../testing/database.ts'
 import type { TestDatabase } from '../testing/database.ts'
 import { createKelpieClient } from '../kelpie/kelpieClient.ts'
+import { FIXTURE_RECORD_TYPES } from '../testing/fixtureInstance/instance.ts'
 import { FAKE_KELPIE_WORKSPACE, fakeKelpie } from '../testing/kelpie.ts'
 import type { FakeKelpie } from '../testing/kelpie.ts'
 import { silentLogger } from '../testing/logger.ts'
@@ -266,7 +266,7 @@ interface MatchWorld extends World {
  * can open the Person's page.
  */
 async function matchWorld(label: string, fake: FakeKelpie): Promise<MatchWorld> {
-  const app = createTestApp(database.db, silentLogger, testAuthConfig, RECORD_TYPES, undefined, undefined, undefined, createKelpieClient({ fetch: fake.fetch, timeoutMs: 1_000 }))
+  const app = createTestApp(database.db, silentLogger, testAuthConfig, FIXTURE_RECORD_TYPES, undefined, undefined, undefined, createKelpieClient({ fetch: fake.fetch, timeoutMs: 1_000 }))
   const owner = await signInPerson(database.db, app, `${label}-owner`)
   const editor = await signInPerson(database.db, app, `${label}-editor`)
   const outsider = await signInPerson(database.db, app, `${label}-outsider`)
@@ -278,7 +278,7 @@ async function matchWorld(label: string, fake: FakeKelpie): Promise<MatchWorld> 
 
   const email = uniqueEmail(`${label}-person`)
   const name = `Person ${label}`
-  const records = createRecordService({ db: database.db, registry: RECORD_TYPES, logger: silentLogger, now: () => new Date() })
+  const records = createRecordService({ db: database.db, registry: FIXTURE_RECORD_TYPES, logger: silentLogger, now: () => new Date() })
   const created = okValue(
     await records.create(writer, workspace.slug, {
       type: 'person',
@@ -335,7 +335,7 @@ describe('matching Persons to Kelpie users through the routes (VEL-561)', () => 
   it("adds the Person's Kelpie match to their page", async () => {
     const w = await matchWorld('route-person-match', fakeKelpie())
     const matched = fakeKelpie({ members: [{ id: 'mem_1', name: 'Kelpie Person', email: w.person.email, role: 'admin' }] })
-    const app = createTestApp(database.db, silentLogger, testAuthConfig, RECORD_TYPES, undefined, undefined, undefined, createKelpieClient({ fetch: matched.fetch, timeoutMs: 1_000 }))
+    const app = createTestApp(database.db, silentLogger, testAuthConfig, FIXTURE_RECORD_TYPES, undefined, undefined, undefined, createKelpieClient({ fetch: matched.fetch, timeoutMs: 1_000 }))
 
     const response = await app.request(`/v1/people/${w.person.id}`, as(w.owner))
 
@@ -350,7 +350,7 @@ describe('matching Persons to Kelpie users through the routes (VEL-561)', () => 
   it('still answers the Person page when Kelpie fails, with the failure on that connection', async () => {
     const w = await matchWorld('route-person-down', fakeKelpie())
     const down = fakeKelpie({ membersStatus: 503 })
-    const app = createTestApp(database.db, silentLogger, testAuthConfig, RECORD_TYPES, undefined, undefined, undefined, createKelpieClient({ fetch: down.fetch, timeoutMs: 1_000 }))
+    const app = createTestApp(database.db, silentLogger, testAuthConfig, FIXTURE_RECORD_TYPES, undefined, undefined, undefined, createKelpieClient({ fetch: down.fetch, timeoutMs: 1_000 }))
 
     const response = await app.request(`/v1/people/${w.person.id}`, as(w.owner))
     const text = await response.text()

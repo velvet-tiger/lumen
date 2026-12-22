@@ -5,8 +5,7 @@ import type { Hono } from 'hono'
 import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from 'vitest'
 import { z } from 'zod'
 
-import { serverInstance } from '../../instance/server/settings.ts'
-import type { SeedWorkspace } from '../../instance/server/settings.ts'
+import type { SeedWorkspace } from '../instance/settings.ts'
 import { createInvitation, findInvitation } from '../auth/invitations.ts'
 import { inviteAddress } from '../auth/inviteAddress.ts'
 import { makePlatformAdmin } from '../auth/makeAdmin.ts'
@@ -28,6 +27,7 @@ import type { StoredAuditEntry } from '../testing/audit.ts'
 import { createTestApp, createTestAuth, FROM_COMMAND_LINE, signInWithGoogle, testAuthConfig, testClientIp, uniqueEmail, workspaceClaims } from '../testing/auth.ts'
 import { connectTestDatabase } from '../testing/database.ts'
 import type { TestDatabase } from '../testing/database.ts'
+import { fixtureInstance } from '../testing/fixtureInstance/instance.ts'
 import { silentLogger } from '../testing/logger.ts'
 import { createRecordTeam, okValue, recordCaller, testNote, testRecordService } from '../testing/records.ts'
 import { addMembership, as, createTestWorkspace, signInPerson } from '../testing/workspaces.ts'
@@ -125,7 +125,7 @@ async function roleOf(workspaceId: string, accountId: string): Promise<string | 
  * instance this is South, which holds no records.
  */
 function seededWorkspaceWithNoRecords(): SeedWorkspace {
-  const seed = serverInstance.seedWorkspaces.at(-1)
+  const seed = fixtureInstance.settings.seedWorkspaces.at(-1)
 
   if (seed === undefined) {
     throw new Error('These tests need a seeded workspace')
@@ -266,7 +266,7 @@ describe('the command line', () => {
     const missing = seededWorkspaceWithNoRecords()
     await deleteSeededWorkspace(missing.slug)
 
-    await seedWorkspaces(database.db)
+    await seedWorkspaces(database.db, fixtureInstance.settings.seedWorkspaces)
     const created = await findWorkspaceBySlug(database.db, missing.slug)
     const entries = await auditEntriesAbout(database.db, created?.id ?? '')
 
@@ -277,9 +277,9 @@ describe('the command line', () => {
       details: { slug: missing.slug, name: missing.name },
     })
 
-    const ids = await Promise.all(serverInstance.seedWorkspaces.map(async (seed) => (await findWorkspaceBySlug(database.db, seed.slug))?.id ?? ''))
+    const ids = await Promise.all(fixtureInstance.settings.seedWorkspaces.map(async (seed) => (await findWorkspaceBySlug(database.db, seed.slug))?.id ?? ''))
     const before = await Promise.all(ids.map((id) => auditEntriesAbout(database.db, id)))
-    await seedWorkspaces(database.db)
+    await seedWorkspaces(database.db, fixtureInstance.settings.seedWorkspaces)
     const after = await Promise.all(ids.map((id) => auditEntriesAbout(database.db, id)))
 
     expect(after).toEqual(before)
@@ -743,14 +743,14 @@ describe('a change and its audit entry commit together', () => {
     const restore = await failAuditEntries(database.db, { action: 'workspace.created' })
 
     try {
-      await expect(seedWorkspaces(database.db)).rejects.toThrow()
+      await expect(seedWorkspaces(database.db, fixtureInstance.settings.seedWorkspaces)).rejects.toThrow()
     } finally {
       await restore()
     }
 
     expect(await findWorkspaceBySlug(database.db, missing.slug)).toBeNull()
     // Put it back for the rest of the suite.
-    await seedWorkspaces(database.db)
+    await seedWorkspaces(database.db, fixtureInstance.settings.seedWorkspaces)
   })
 
   it('keeps the sessions when the entry for ending them after a failed re-check cannot be written', async () => {

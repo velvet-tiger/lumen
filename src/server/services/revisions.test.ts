@@ -6,11 +6,11 @@ import { afterAll, beforeAll, describe, expect, it } from 'vitest'
 import { grantPlatformAdmin } from '../auth/platformAdmins.ts'
 import { recordRevision } from '../db/schema/index.ts'
 import { findPostgresError } from '../db/workspaceConstraints.ts'
-import { RECORD_TYPES } from '../records/registry.ts'
 import { auditEntriesAbout, failAuditEntries } from '../testing/audit.ts'
 import { uniqueEmail } from '../testing/auth.ts'
 import { connectTestDatabase } from '../testing/database.ts'
 import type { TestDatabase } from '../testing/database.ts'
+import { FIXTURE_RECORD_TYPES } from '../testing/fixtureInstance/instance.ts'
 import { silentLogger } from '../testing/logger.ts'
 import { createRecordTeam, okValue, recordCaller, testNote, testRecordService, testRecordTypes } from '../testing/records.ts'
 import type { RecordTeam } from '../testing/records.ts'
@@ -364,8 +364,8 @@ describe('the record_revision table', () => {
 })
 
 describe('pages: moves, drafts and reverts (production types)', () => {
-  const pageRecords = () => createRecordService({ db: database.db, registry: RECORD_TYPES, logger: silentLogger, now: () => new Date() })
-  const handbook = () => createHandbookService({ db: database.db, registry: RECORD_TYPES, logger: silentLogger, now: () => new Date() })
+  const pageRecords = () => createRecordService({ db: database.db, registry: FIXTURE_RECORD_TYPES, logger: silentLogger, now: () => new Date() })
+  const handbook = () => createHandbookService({ db: database.db, registry: FIXTURE_RECORD_TYPES, logger: silentLogger, now: () => new Date() })
 
   async function member(workspaceId: string, label: string, role: 'owner' | 'editor' | 'viewer'): Promise<AccountRecordCaller> {
     const caller = await recordCaller(database.db, label)

@@ -15,13 +15,6 @@ import type { Database } from './connection.ts'
 export const MIGRATIONS_FOLDER = fileURLToPath(new URL('./migrations', import.meta.url))
 
 /**
- * The instance's own migrations, generated from `src/instance/server/db/schema.ts`
- * (ADR-0020 step 6). Only `npm run migrate` applies this folder. Core tests pass
- * the fixture instance's folder, so an adopter's tables never reach the core suite.
- */
-export const INSTANCE_MIGRATIONS_FOLDER = fileURLToPath(new URL('../../instance/server/db/migrations', import.meta.url))
-
-/**
  * Where the instance's applied migrations are recorded. Drizzle's migrator reads
  * only the newest `created_at` in its table and applies every journal entry
  * newer than it. If core and the instance shared one table, an instance

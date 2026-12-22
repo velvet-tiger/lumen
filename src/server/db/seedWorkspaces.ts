@@ -1,15 +1,14 @@
 import { randomUUID } from 'node:crypto'
 
-import { serverInstance } from '../../instance/server/settings.ts'
-import type { SeedWorkspace } from '../../instance/server/settings.ts'
 import { recordAuditEntry } from '../audit/record.ts'
+import type { SeedWorkspace } from '../instance/settings.ts'
 import { drizzleAuditWriter } from './auditWrites.ts'
 import type { Database } from './connection.ts'
 import { workspace } from './schema/index.ts'
 
 /**
- * The workspaces an instance starts with, for `make seed`. They are declared
- * in `src/instance/server/settings.ts` (ADR-0020).
+ * The workspaces an instance starts with, for `make seed`. It declares
+ * them in its settings (ADR-0020).
  *
  * They are written straight into the `workspace` table, matched by slug. The
  * organization plugin's create call needs an existing account to make its
@@ -23,11 +22,11 @@ export interface SeedOutcome {
 }
 
 /**
- * Creates any of `seeds` that are missing, by default the instance's. Safe to
+ * Creates any of `seeds` that are missing. Safe to
  * repeat: a slug that exists is left exactly as it is, name included, and
  * records nothing. Each new workspace commits with its audit entry.
  */
-export async function seedWorkspaces(db: Database, seeds: readonly SeedWorkspace[] = serverInstance.seedWorkspaces): Promise<readonly SeedOutcome[]> {
+export async function seedWorkspaces(db: Database, seeds: readonly SeedWorkspace[]): Promise<readonly SeedOutcome[]> {
   const outcomes: SeedOutcome[] = []
 
   for (const seed of seeds) {

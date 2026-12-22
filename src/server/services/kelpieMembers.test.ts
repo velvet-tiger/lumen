@@ -5,10 +5,10 @@ import { afterAll, beforeAll, describe, expect, it } from 'vitest'
 
 import { kelpieConnection } from '../db/schema/index.ts'
 import { createKelpieClient } from '../kelpie/kelpieClient.ts'
-import { RECORD_TYPES } from '../records/registry.ts'
 import { uniqueEmail } from '../testing/auth.ts'
 import { connectTestDatabase } from '../testing/database.ts'
 import type { TestDatabase } from '../testing/database.ts'
+import { FIXTURE_RECORD_TYPES } from '../testing/fixtureInstance/instance.ts'
 import { FAKE_KELPIE_WORKSPACE, fakeKelpie, testKelpieMemberService, testKelpieService } from '../testing/kelpie.ts'
 import type { FakeKelpie, FakeKelpieOptions } from '../testing/kelpie.ts'
 import { silentLogger } from '../testing/logger.ts'
@@ -74,7 +74,7 @@ interface Person {
 }
 
 async function createPerson(setup: Setup, label: string, options: { readonly status?: string; readonly email?: string } = {}): Promise<Person> {
-  const records = createRecordService({ db: database.db, registry: RECORD_TYPES, logger: silentLogger, now: () => new Date() })
+  const records = createRecordService({ db: database.db, registry: FIXTURE_RECORD_TYPES, logger: silentLogger, now: () => new Date() })
   const email = options.email ?? uniqueEmail(label)
   const name = `Person ${label} ${randomUUID().slice(0, 8)}`
   const created = okValue(
@@ -95,7 +95,7 @@ async function createPerson(setup: Setup, label: string, options: { readonly sta
 function serviceWith(options: FakeKelpieOptions, now: () => number = () => Date.now()): { readonly service: KelpieMemberService; readonly fake: FakeKelpie } {
   const fake = fakeKelpie(options)
 
-  return { service: testKelpieMemberService(database.db, RECORD_TYPES, createKelpieClient({ fetch: fake.fetch, timeoutMs: 1_000 }), now), fake }
+  return { service: testKelpieMemberService(database.db, FIXTURE_RECORD_TYPES, createKelpieClient({ fetch: fake.fetch, timeoutMs: 1_000 }), now), fake }
 }
 
 function memberCalls(fake: FakeKelpie): number {
@@ -264,7 +264,7 @@ describe("a Person's Kelpie matches", () => {
         signal?.addEventListener('abort', () => reject(signal.reason))
       })
     }
-    const service = testKelpieMemberService(database.db, RECORD_TYPES, createKelpieClient({ fetch: hanging, timeoutMs: 50 }))
+    const service = testKelpieMemberService(database.db, FIXTURE_RECORD_TYPES, createKelpieClient({ fetch: hanging, timeoutMs: 50 }))
 
     const pages = await Promise.all([1, 2, 3, 4, 5].map(() => service.matchesForPerson(s.owner, alex.id)))
 

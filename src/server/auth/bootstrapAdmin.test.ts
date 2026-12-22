@@ -6,7 +6,8 @@ import type { Database } from '../db/connection.ts'
 import { runMigrations } from '../db/migrations.ts'
 import { auditEntry, invitation, platformAdmin, user } from '../db/schema/index.ts'
 import { createTestApp, signInWithGoogle, testAuthConfig, uniqueEmail, workspaceClaims } from '../testing/auth.ts'
-import { connectTestDatabase, createScratchDatabase, FIXTURE_INSTANCE_MIGRATIONS_FOLDER } from '../testing/database.ts'
+import { connectTestDatabase, createScratchDatabase } from '../testing/database.ts'
+import { fixtureInstance } from '../testing/fixtureInstance/instance.ts'
 import type { ScratchDatabase, TestDatabase } from '../testing/database.ts'
 import { silentLogger } from '../testing/logger.ts'
 import { bootstrapPlatformAdmin, describeBootstrapOutcome, hasEverHadPlatformAdmin, openBootstrapInvitation } from './bootstrapAdmin.ts'
@@ -169,7 +170,7 @@ describe('BOOTSTRAP_ADMIN_EMAIL', () => {
   /** A new, migrated Lumen that has never had a platform admin. */
   async function freshLumen(): Promise<Database> {
     scratch = await createScratchDatabase('bootstrap')
-    await runMigrations(scratch.url, FIXTURE_INSTANCE_MIGRATIONS_FOLDER, silentLogger)
+    await runMigrations(scratch.url, fixtureInstance.migrationsFolder, silentLogger)
     return scratch.db
   }
 

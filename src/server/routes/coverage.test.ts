@@ -4,13 +4,13 @@ import type { Hono } from 'hono'
 import { afterAll, beforeAll, describe, expect, it } from 'vitest'
 import { z } from 'zod'
 
-import { RECORD_TYPES } from '../records/registry.ts'
 import { createLinkService } from '../services/links.ts'
 import { createRecordService } from '../services/records.ts'
 import type { CreateRecordInput, RecordView } from '../services/records.ts'
 import { createTestApp, testApiKeyService, testAuthConfig, uniqueEmail } from '../testing/auth.ts'
 import { connectTestDatabase } from '../testing/database.ts'
 import type { TestDatabase } from '../testing/database.ts'
+import { FIXTURE_RECORD_TYPES } from '../testing/fixtureInstance/instance.ts'
 import { silentLogger } from '../testing/logger.ts'
 import { ensureTestContractingEntity, okValue, recordCaller, TEST_CONTRACTING_ENTITY } from '../testing/records.ts'
 import type { AccountRecordCaller } from '../testing/records.ts'
@@ -37,8 +37,8 @@ afterAll(async () => {
   await database.close()
 })
 
-const records = () => createRecordService({ db: database.db, registry: RECORD_TYPES, logger: silentLogger, now: () => new Date() })
-const links = () => createLinkService({ db: database.db, registry: RECORD_TYPES, logger: silentLogger, now: () => new Date() })
+const records = () => createRecordService({ db: database.db, registry: FIXTURE_RECORD_TYPES, logger: silentLogger, now: () => new Date() })
+const links = () => createLinkService({ db: database.db, registry: FIXTURE_RECORD_TYPES, logger: silentLogger, now: () => new Date() })
 
 const coverageSchema = z
   .object({

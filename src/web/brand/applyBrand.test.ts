@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest'
 
-import type { Brand } from '../../instance/brand.ts'
 import { applyBrand, brandCssProperties } from './applyBrand.ts'
+import type { Brand } from './brand.ts'
 
 const acme: Brand = {
   name: 'Acme Notes',

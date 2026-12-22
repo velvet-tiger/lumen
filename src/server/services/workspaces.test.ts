@@ -3,12 +3,12 @@ import { randomUUID } from 'node:crypto'
 import { eq } from 'drizzle-orm'
 import { afterAll, beforeAll, describe, expect, it } from 'vitest'
 
-import { serverInstance } from '../../instance/server/settings.ts'
 import type { WorkspaceChanges } from '../auth/createAuth.ts'
 import { user, workspaceMember } from '../db/schema/index.ts'
 import { createTestAuth, testAuthConfig, uniqueEmail } from '../testing/auth.ts'
 import { connectTestDatabase } from '../testing/database.ts'
 import type { TestDatabase } from '../testing/database.ts'
+import { fixtureInstance } from '../testing/fixtureInstance/instance.ts'
 import { createRecordingLogger, silentLogger } from '../testing/logger.ts'
 import { addMembership, createTestWorkspace } from '../testing/workspaces.ts'
 import { createWorkspaceService, describeGrantRoleOutcome } from './workspaces.ts'
@@ -72,7 +72,7 @@ describe('grantRole, for `make member`', () => {
 
     const left = await workspaces.grantRole({ email: person.email, workspaceSlug: target.slug, role: 'editor', changeRole: false })
     expect(left).toEqual({ kind: 'has_other_role', email: person.email, workspace: target.slug, role: 'viewer' })
-    expect(describeGrantRoleOutcome(left)).toContain('CHANGE=yes')
+    expect(describeGrantRoleOutcome(left, fixtureInstance.settings.seedWorkspaces)).toContain('CHANGE=yes')
     expect(await roleOf(person.id)).toBe('viewer')
 
     const changed = await workspaces.grantRole({ email: person.email, workspaceSlug: target.slug, role: 'editor', changeRole: true })
@@ -129,9 +129,9 @@ describe('grantRole, for `make member`', () => {
   })
 
   it("names the instance's seeded workspaces when the workspace is unknown", () => {
-    const names = new Intl.ListFormat('en-AU', { type: 'conjunction' }).format(serverInstance.seedWorkspaces.map((seed) => seed.name))
+    const names = new Intl.ListFormat('en-AU', { type: 'conjunction' }).format(fixtureInstance.settings.seedWorkspaces.map((seed) => seed.name))
 
-    expect(describeGrantRoleOutcome({ kind: 'no_workspace', workspace: 'no-such-workspace' })).toBe(
+    expect(describeGrantRoleOutcome({ kind: 'no_workspace', workspace: 'no-such-workspace' }, fixtureInstance.settings.seedWorkspaces)).toBe(
       `No workspace "no-such-workspace". Run \`make seed\` to create ${names}.`,
     )
   })

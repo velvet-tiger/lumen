@@ -1,11 +1,11 @@
 import { screen, within } from '@testing-library/react'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
-import { brand } from '../../instance/brand.ts'
 import { refusalMessage } from '../api/refusalMessages.ts'
 import { SectionsRefusedError } from '../api/sectionsApi.ts'
 import type { SectionsSource, ServedSections } from '../api/sectionsApi.ts'
 import type { Session, SessionLookup, SessionSource } from '../session/session.ts'
+import { testBrand } from '../testing/brand.ts'
 import { stubApi } from '../testing/fakeApi.ts'
 import { fakeSessionSource, renderApp } from '../testing/renderApp.tsx'
 import { fakeSectionsSource } from '../testing/sections.ts'
@@ -253,7 +253,7 @@ describe('a group in the navigation drawer', () => {
   async function openDrawer(user: ReturnType<typeof render>['user']): Promise<HTMLElement> {
     await user.click(await screen.findByRole('button', { name: 'Open navigation' }))
 
-    return within(await screen.findByRole('dialog', { name: brand.name })).getByRole('navigation', { name: 'Alpha sections' })
+    return within(await screen.findByRole('dialog', { name: testBrand.name })).getByRole('navigation', { name: 'Alpha sections' })
   }
 
   it('lists every top menu item and then settings, with a group as one item whose sections stay hidden until it opens', async () => {
@@ -304,7 +304,7 @@ describe('loading the rail', () => {
     const pending: SectionsSource = { getSections: () => new Promise<ServedSections>(() => undefined) }
     renderApp(fakeSessionSource({ session }), '/w/alpha/find', undefined, pending)
 
-    expect(await screen.findByRole('status')).toHaveTextContent(`Loading ${brand.name}…`)
+    expect(await screen.findByRole('status')).toHaveTextContent(`Loading ${testBrand.name}…`)
     expect(screen.queryByRole('navigation', { name: 'Alpha sections' })).not.toBeInTheDocument()
   })
 
@@ -315,7 +315,7 @@ describe('loading the rail', () => {
     }
     const { user } = renderApp(fakeSessionSource({ session }), '/w/alpha/find', undefined, source)
 
-    expect(await screen.findByRole('heading', { level: 1, name: `${brand.name} could not load its sections` })).toBeInTheDocument()
+    expect(await screen.findByRole('heading', { level: 1, name: `${testBrand.name} could not load its sections` })).toBeInTheDocument()
     expect(screen.getByRole('alert')).toHaveTextContent('The sections could not be read.')
 
     failing = false
@@ -363,13 +363,13 @@ describe('loading the rail', () => {
 
     // While the session is read again: the loading page, not the failure page.
     await vi.waitFor(() => expect(signedIn).toBe(false))
-    expect(await screen.findByRole('status')).toHaveTextContent(`Loading ${brand.name}…`)
+    expect(await screen.findByRole('status')).toHaveTextContent(`Loading ${testBrand.name}…`)
     expect(screen.queryByRole('alert')).not.toBeInTheDocument()
-    expect(screen.queryByRole('heading', { level: 1, name: `${brand.name} could not load its sections` })).not.toBeInTheDocument()
+    expect(screen.queryByRole('heading', { level: 1, name: `${testBrand.name} could not load its sections` })).not.toBeInTheDocument()
 
     answerRefresh({ kind: 'signedOut' })
 
-    expect(await screen.findByRole('heading', { level: 1, name: `Sign in to ${brand.name}` })).toBeInTheDocument()
+    expect(await screen.findByRole('heading', { level: 1, name: `Sign in to ${testBrand.name}` })).toBeInTheDocument()
     expect(screen.queryByRole('navigation', { name: 'Alpha sections' })).not.toBeInTheDocument()
   })
 
@@ -378,7 +378,7 @@ describe('loading the rail', () => {
     const sessionSource = fakeSessionSource({ session })
     renderApp(sessionSource, '/w/alpha/find', undefined, { getSections })
 
-    expect(await screen.findByRole('heading', { level: 1, name: `${brand.name} could not load its sections` })).toBeInTheDocument()
+    expect(await screen.findByRole('heading', { level: 1, name: `${testBrand.name} could not load its sections` })).toBeInTheDocument()
     expect(screen.getByRole('alert')).toHaveTextContent(refusalMessage('unauthenticated'))
     const calls = getSections.mock.calls.length
     // StrictMode mounts twice, so the first render reads the rail at most twice.
@@ -387,7 +387,7 @@ describe('loading the rail', () => {
     await new Promise((resolve) => setTimeout(resolve, 100))
 
     expect(getSections).toHaveBeenCalledTimes(calls)
-    expect(screen.getByRole('heading', { level: 1, name: `${brand.name} could not load its sections` })).toBeInTheDocument()
+    expect(screen.getByRole('heading', { level: 1, name: `${testBrand.name} could not load its sections` })).toBeInTheDocument()
     expect(sessionSource.getSession.mock.calls.length).toBeLessThanOrEqual(4)
   })
 })

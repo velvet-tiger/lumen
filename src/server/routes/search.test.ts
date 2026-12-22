@@ -2,10 +2,10 @@ import type { Hono } from 'hono'
 import { afterAll, beforeAll, describe, expect, it } from 'vitest'
 import { z } from 'zod'
 
-import { RECORD_TYPES } from '../records/registry.ts'
 import { createTestApp, testApiKeyService, testAuthConfig, testRateLimits } from '../testing/auth.ts'
 import { connectTestDatabase } from '../testing/database.ts'
 import type { TestDatabase } from '../testing/database.ts'
+import { FIXTURE_RECORD_TYPES } from '../testing/fixtureInstance/instance.ts'
 import { silentLogger } from '../testing/logger.ts'
 import type { AccountRecordCaller } from '../testing/records.ts'
 import { createIn, ownerIn, pageInput, searchRecords, searchWorld, uniqueWord, vendorInput } from '../testing/search.ts'
@@ -237,7 +237,7 @@ describe('GET /v1/search (VEL-538)', () => {
   it('counts against the caller’s request limit', async () => {
     // A fixed clock, so the three requests always fall in one window.
     const fixedClock = (): number => Date.UTC(2026, 11, 5, 10, 0, 30)
-    const limited = createTestApp(database.db, silentLogger, testAuthConfig, RECORD_TYPES, testRateLimits(database.db, {
+    const limited = createTestApp(database.db, silentLogger, testAuthConfig, FIXTURE_RECORD_TYPES, testRateLimits(database.db, {
       api_key: { requests: 2, writes: 1 },
       account: { requests: 2, writes: 1 },
       oauth_grant: { requests: 2, writes: 1 },

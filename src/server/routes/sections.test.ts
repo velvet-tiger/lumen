@@ -1,7 +1,6 @@
 import { afterAll, beforeAll, describe, expect, it } from 'vitest'
 
-import { serverInstanceContract } from '../../instance/server/instance.ts'
-import { SECTION_ICON_NAMES as SERVER_ICON_NAMES, parseInstanceSections } from '../../instance/server/sections.ts'
+import { SECTION_ICON_NAMES as SERVER_ICON_NAMES, parseInstanceSections } from '../instance/sections.ts'
 import { SECTION_ICON_NAMES as WEB_ICON_NAMES, parseServedSections } from '../../web/api/sectionsApi.ts'
 import type { ServedRailEntry, ServedSection } from '../../web/api/sectionsApi.ts'
 import { NEW_RECORD_SEGMENT } from '../../web/records/recordSections.ts'
@@ -9,6 +8,7 @@ import { PERSON_RECORD_TYPE } from '../records/recordTypes.ts'
 import { createTestApp, testApiKeyService, testAuthConfig } from '../testing/auth.ts'
 import { connectTestDatabase } from '../testing/database.ts'
 import type { TestDatabase } from '../testing/database.ts'
+import { fixtureInstance } from '../testing/fixtureInstance/instance.ts'
 import { silentLogger } from '../testing/logger.ts'
 import { createRecordTeam } from '../testing/records.ts'
 import { addMembership, signInPerson } from '../testing/workspaces.ts'
@@ -55,8 +55,8 @@ describe('GET /v1/sections', () => {
     expect(response.status).toBe(200)
     expect(response.headers.get('cache-control')).toBe('no-store')
     const served = parseServedSections(await response.json())
-    expect(outline(served.sections)).toEqual(outline(serverInstanceContract.sections.sections))
-    expect(served.landingSection).toBe(serverInstanceContract.sections.landingSection)
+    expect(outline(served.sections)).toEqual(outline(fixtureInstance.sections.sections))
+    expect(served.landingSection).toBe(fixtureInstance.sections.landingSection)
     // The web's parser read the activity section too (VEL-551).
     expect(allSections(served.sections).filter((section) => section.shows.kind === 'activity').map((section) => section.slug)).toEqual(['changes'])
 
@@ -82,7 +82,7 @@ describe('GET /v1/sections', () => {
 
     expect(response.status).toBe(200)
     expect(response.headers.get('cache-control')).toBe('no-store')
-    expect(parseServedSections(await response.json()).landingSection).toBe(serverInstanceContract.sections.landingSection)
+    expect(parseServedSections(await response.json()).landingSection).toBe(fixtureInstance.sections.landingSection)
   })
 
   it('answers 401 without a credential', async () => {

@@ -8,10 +8,10 @@ import { findRecord } from '../db/recordReads.ts'
 import { listLinkEnds, listOwnedEnds } from '../db/linkReads.ts'
 import { loadAccountWorkspaceScope } from '../db/workspaceScope.ts'
 import { editorOnlyStatusesOf } from '../records/recordTypes.ts'
-import { RECORD_TYPES } from '../records/registry.ts'
 import { testApiKeyService, uniqueEmail } from '../testing/auth.ts'
 import { connectTestDatabase } from '../testing/database.ts'
 import type { TestDatabase } from '../testing/database.ts'
+import { FIXTURE_RECORD_TYPES } from '../testing/fixtureInstance/instance.ts'
 import { silentLogger } from '../testing/logger.ts'
 import { okValue, recordCaller } from '../testing/records.ts'
 import { addMembership, createTestWorkspace } from '../testing/workspaces.ts'
@@ -48,15 +48,15 @@ const DRAFT_TITLE = 'Draft redundancy plan'
 const DRAFT_NOTE = 'Draft link note'
 
 function records(): RecordService {
-  return createRecordService({ db: database.db, registry: RECORD_TYPES, logger: silentLogger, now: () => new Date() })
+  return createRecordService({ db: database.db, registry: FIXTURE_RECORD_TYPES, logger: silentLogger, now: () => new Date() })
 }
 
 function links(): LinkService {
-  return createLinkService({ db: database.db, registry: RECORD_TYPES, logger: silentLogger, now: () => new Date() })
+  return createLinkService({ db: database.db, registry: FIXTURE_RECORD_TYPES, logger: silentLogger, now: () => new Date() })
 }
 
 function handbook(): HandbookService {
-  return createHandbookService({ db: database.db, registry: RECORD_TYPES, logger: silentLogger, now: () => new Date() })
+  return createHandbookService({ db: database.db, registry: FIXTURE_RECORD_TYPES, logger: silentLogger, now: () => new Date() })
 }
 
 async function member(workspace: TestWorkspace, label: string, role: WorkspaceRole): Promise<AccountRecordCaller> {
@@ -275,7 +275,7 @@ describe('a draft page, read by a viewer of its workspace', () => {
 
   it('is left out by the link reads themselves, so a list’s limit counts only the ends shown', async () => {
     const w = await world('draft-link-reads')
-    const scope = await loadAccountWorkspaceScope(database.db, w.viewer.actor.account.id, editorOnlyStatusesOf(RECORD_TYPES))
+    const scope = await loadAccountWorkspaceScope(database.db, w.viewer.actor.account.id, editorOnlyStatusesOf(FIXTURE_RECORD_TYPES))
     const project = await findRecord(database.db, scope, w.workspace.id, w.project.id)
     const person = await findRecord(database.db, scope, w.workspace.id, w.person.id)
 
@@ -374,7 +374,7 @@ describe('a draft page, read by a viewer of its workspace', () => {
 
   it('is left out of a tag’s count of records, while the check before a delete still counts it', async () => {
     const w = await world('draft-tag-count')
-    const tags = createTagService({ db: database.db, registry: RECORD_TYPES, logger: silentLogger, now: () => new Date() })
+    const tags = createTagService({ db: database.db, registry: FIXTURE_RECORD_TYPES, logger: silentLogger, now: () => new Date() })
     const hq = okValue(await tags.create(w.editor, w.workspace.slug, { name: 'HQ' }))
     okValue(await records().update(w.editor, w.workspace.slug, w.draft.id, { expectedRevision: w.draft.revision, changes: { tagIds: [hq.id] } }))
     okValue(await records().update(w.editor, w.workspace.slug, w.published.id, { expectedRevision: w.published.revision, changes: { tagIds: [hq.id] } }))

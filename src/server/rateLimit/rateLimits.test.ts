@@ -10,7 +10,6 @@ import type { Logger } from '../logger.ts'
 import { MCP_PATH, MCP_REQUEST_TIMEOUT_MS, mcpRoutes } from '../mcp/mcpRoutes.ts'
 import { defineMcpTool } from '../mcp/mcpServer.ts'
 import { shippedMcpTools } from '../mcp/tools/shippedTools.ts'
-import { RECORD_TYPES } from '../records/registry.ts'
 import { createWorkspaceService } from '../services/workspaces.ts'
 import { failAuditEntries } from '../testing/audit.ts'
 import {
@@ -29,6 +28,7 @@ import {
 } from '../testing/auth.ts'
 import { connectTestDatabase } from '../testing/database.ts'
 import type { TestDatabase } from '../testing/database.ts'
+import { FIXTURE_RECORD_TYPES } from '../testing/fixtureInstance/instance.ts'
 import { testExternalRefService } from '../testing/kelpie.ts'
 import { createRecordingLogger, silentLogger } from '../testing/logger.ts'
 import { createRecordTeam, testAttachmentService, testLinkService, testRecordService } from '../testing/records.ts'
@@ -148,7 +148,7 @@ function exceededEntriesBy(accountId: string) {
 }
 
 function appWithLimits(rateLimits: RateLimiting, logger: Logger = silentLogger): Hono {
-  return createTestApp(database.db, logger, testAuthConfig, RECORD_TYPES, rateLimits)
+  return createTestApp(database.db, logger, testAuthConfig, FIXTURE_RECORD_TYPES, rateLimits)
 }
 
 describe('rate limits on /v1 (VEL-549)', () => {
@@ -443,7 +443,7 @@ describe('rate limits on /mcp (VEL-549)', () => {
         tools:
           tools === 'test'
             ? [writeTool, readTool]
-            : shippedMcpTools({ workspaces, registry: RECORD_TYPES, records: testRecordService(database.db), links: testLinkService(database.db), search: noSearch, attachments: testAttachmentService(database.db), contractingEntities: noContractingEntities, coverage: noCoverage, externalRefs: testExternalRefService(database.db, RECORD_TYPES, testRecordService(database.db)) }),
+            : shippedMcpTools({ workspaces, registry: FIXTURE_RECORD_TYPES, records: testRecordService(database.db), links: testLinkService(database.db), search: noSearch, attachments: testAttachmentService(database.db), contractingEntities: noContractingEntities, coverage: noCoverage, externalRefs: testExternalRefService(database.db, FIXTURE_RECORD_TYPES, testRecordService(database.db)) }),
         publicOrigin: testAuthConfig.url,
         requestTimeoutMs: MCP_REQUEST_TIMEOUT_MS,
         rateLimits,

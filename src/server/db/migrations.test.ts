@@ -8,8 +8,9 @@ import { migrate } from 'drizzle-orm/postgres-js/migrator'
 import { afterAll, beforeAll, describe, expect, it } from 'vitest'
 import { z } from 'zod'
 
-import { connectTestDatabase, createScratchDatabase, FIXTURE_INSTANCE_MIGRATIONS_FOLDER } from '../testing/database.ts'
+import { connectTestDatabase, createScratchDatabase } from '../testing/database.ts'
 import type { TestDatabase } from '../testing/database.ts'
+import { fixtureInstance } from '../testing/fixtureInstance/instance.ts'
 import { silentLogger } from '../testing/logger.ts'
 import { createTestWorkspace } from '../testing/workspaces.ts'
 import {
@@ -85,7 +86,7 @@ describe('runMigrations', () => {
   })
 
   it('is safe to run again on an up-to-date database', async () => {
-    await expect(runMigrations(database.url, FIXTURE_INSTANCE_MIGRATIONS_FOLDER, silentLogger)).resolves.toBeUndefined()
+    await expect(runMigrations(database.url, fixtureInstance.migrationsFolder, silentLogger)).resolves.toBeUndefined()
   })
 })
 

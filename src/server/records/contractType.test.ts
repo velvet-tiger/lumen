@@ -1,11 +1,11 @@
 import { describe, expect, it } from 'vitest'
 
 import { fieldControls } from '../../web/records/fieldControls.ts'
+import { FIXTURE_RECORD_TYPES } from '../testing/fixtureInstance/instance.ts'
 import { CONTRACT_TYPE } from './contractType.ts'
 import { CONTRACTING_ENTITY_PICKER_KEYWORD } from './fieldWidgets.ts'
 import { checkFields, envelopeRefusal } from './recordRules.ts'
 import { describeRecordType } from './recordTypes.ts'
-import { RECORD_TYPES } from './registry.ts'
 
 /** The smallest contract the type accepts. */
 const minimal = { contractingEntity: 'acme', renewalDate: '2027-07-01' } as const
@@ -73,7 +73,7 @@ describe('the Contract type (VEL-608)', () => {
   })
 
   it('marks the contracting entity as one key from the managed list', () => {
-    expect(describeRecordType(RECORD_TYPES, 'contract')?.fieldsSchema).toMatchObject({
+    expect(describeRecordType(FIXTURE_RECORD_TYPES, 'contract')?.fieldsSchema).toMatchObject({
       required: ['contractingEntity', 'renewalDate'],
       properties: {
         contractingEntity: { type: 'string', title: 'Contracting entity', [CONTRACTING_ENTITY_PICKER_KEYWORD]: true },
@@ -83,7 +83,7 @@ describe('the Contract type (VEL-608)', () => {
   })
 
   it('opens its list soonest renewal first, hides ended contracts, and links to one Vendor', () => {
-    expect(describeRecordType(RECORD_TYPES, 'contract')).toMatchObject({
+    expect(describeRecordType(FIXTURE_RECORD_TYPES, 'contract')).toMatchObject({
       sortableDateFields: ['renewalDate', 'endDate'],
       defaultSort: 'field:renewalDate',
       listColumns: ['contractingEntity', 'renewalDate'],
@@ -96,7 +96,7 @@ describe('the Contract type (VEL-608)', () => {
   })
 
   it('describes every field in a shape the generic form can show, with a single contracting entity picker', () => {
-    const described = describeRecordType(RECORD_TYPES, 'contract')
+    const described = describeRecordType(FIXTURE_RECORD_TYPES, 'contract')
 
     if (described === null) {
       throw new Error('The production registry has no contract type')

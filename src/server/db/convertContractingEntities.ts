@@ -1,7 +1,6 @@
 import { and, asc, eq, sql } from 'drizzle-orm'
 import { z } from 'zod'
 
-import { serverInstance } from '../../instance/server/settings.ts'
 import { recordAuditEntry } from '../audit/record.ts'
 import { PAGE_RECORD_TYPE } from '../records/pageType.ts'
 import { VENDOR_CONTRACTING_ENTITIES_FIELD, VENDOR_TYPE } from '../records/vendorType.ts'
@@ -96,7 +95,7 @@ function keysFor(legacy: LegacyContractingEntities, found: LegacyRecord): readon
 
   if (keys === undefined) {
     throw new UnmappedContractingEntityError(
-      `Record ${found.id} (${found.type}) holds the contracting entity "${found.value}", which legacyContractingEntities in src/instance/server/settings.ts does not name. Add it to the map, then run make seed again. Nothing was converted.`,
+      `Record ${found.id} (${found.type}) holds the contracting entity "${found.value}", which legacyContractingEntities in the instance's settings does not name. Add it to the map, then run make seed again. Nothing was converted.`,
     )
   }
 
@@ -203,7 +202,7 @@ async function checkKeysExist(db: DatabaseExecutor, planned: readonly { readonly
 /** Converts every Vendor and Page still in the old form. Safe to repeat. Throws `UnmappedContractingEntityError` or `MissingContractingEntityError` before writing anything. */
 export async function convertLegacyContractingEntities(
   db: Database,
-  legacy: LegacyContractingEntities = serverInstance.legacyContractingEntities,
+  legacy: LegacyContractingEntities,
 ): Promise<ContractingEntityConversionOutcome> {
   const found = await findLegacyRecords(db)
   const planned = found.map((candidate) => ({ candidate, keys: keysFor(legacy, candidate) }))

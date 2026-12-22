@@ -1,11 +1,11 @@
 import { act, screen } from '@testing-library/react'
 import { describe, expect, it } from 'vitest'
 
-import { brand } from '../../instance/brand.ts'
 
 // The server's list, imported here so the two cannot drift apart. The file
 // is pure TypeScript with no Node imports, so it loads in jsdom.
 import { SIGN_IN_REFUSALS } from '../../server/auth/signInPolicy.ts'
+import { testBrand } from '../testing/brand.ts'
 import { fakeSessionSource, renderApp } from '../testing/renderApp.tsx'
 import { KNOWN_SIGN_IN_ERROR_CODES, signInErrorMessage } from './signInErrors.ts'
 
@@ -13,7 +13,7 @@ describe('the sign-in page', () => {
   it('shows when nobody is signed in, whatever path was opened', async () => {
     renderApp(fakeSessionSource({ signedOut: true }), '/w/alpha/handbook')
 
-    expect(await screen.findByRole('heading', { name: `Sign in to ${brand.name}` })).toBeInTheDocument()
+    expect(await screen.findByRole('heading', { name: `Sign in to ${testBrand.name}` })).toBeInTheDocument()
     expect(screen.queryByRole('navigation')).not.toBeInTheDocument()
     expect(screen.queryByRole('alert')).not.toBeInTheDocument()
   })

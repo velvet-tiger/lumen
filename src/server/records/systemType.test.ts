@@ -1,10 +1,10 @@
 import { describe, expect, it } from 'vitest'
 
 import { fieldControls } from '../../web/records/fieldControls.ts'
+import { FIXTURE_RECORD_TYPES } from '../testing/fixtureInstance/instance.ts'
 import { PERSON_PICKER_KEYWORD } from './fieldWidgets.ts'
 import { checkFields, envelopeRefusal } from './recordRules.ts'
 import { describeRecordType } from './recordTypes.ts'
-import { RECORD_TYPES } from './registry.ts'
 import { SYSTEM_LOCATIONS_MAX, SYSTEM_STACK_MAX, SYSTEM_TYPE } from './systemType.ts'
 
 function issuesOf(fields: unknown): readonly string[] | 'valid' | 'too_large' {
@@ -86,7 +86,7 @@ describe('the System type', () => {
   })
 
   it('lists by last update, can sort on the restore test date, shows the kind and hides retired systems', () => {
-    expect(describeRecordType(RECORD_TYPES, 'system')).toMatchObject({
+    expect(describeRecordType(FIXTURE_RECORD_TYPES, 'system')).toMatchObject({
       sortableDateFields: ['lastRestoreTestedOn'],
       defaultSort: 'updated',
       listColumns: ['kind'],
@@ -109,7 +109,7 @@ describe('the System type', () => {
   })
 
   it('describes every field in a shape the generic form can show, with a Person picker for the access grantor', () => {
-    const described = describeRecordType(RECORD_TYPES, 'system')
+    const described = describeRecordType(FIXTURE_RECORD_TYPES, 'system')
 
     if (described === null) {
       throw new Error('The production registry has no system type')

@@ -1,6 +1,6 @@
 import { Hono } from 'hono'
 
-import type { InstanceSections } from '../../instance/server/sections.ts'
+import type { InstanceSections } from '../instance/sections.ts'
 import { describeSections } from '../services/sections.ts'
 import { requireCaller } from './requireSession.ts'
 import type { SessionCheckDependencies, SessionVariables } from './requireSession.ts'
@@ -18,7 +18,7 @@ import { noStore, requireSameOriginForCookies } from './requestRules.ts'
 export const SECTIONS_PATH = '/v1/sections'
 
 export interface SectionRouteDependencies extends SessionCheckDependencies {
-  /** The instance's rail, from `src/instance/server/sections.ts`. */
+  /** The instance's rail. */
   readonly sections: InstanceSections
   /** The public origin. Changes made with a session cookie must come from it. */
   readonly publicOrigin: string

@@ -7,7 +7,7 @@ import { webAddressSchema } from './webAddress.ts'
 
 /**
  * System: something we build and deploy for a Project (plan §5.3), such as
- * `ravana-server`, the Literad back office, the Adva connector or Lumen. The
+ * an API server, a back office, a connector or Lumen. The
  * name is the record's title, so it is not a field. What data the system
  * holds is the record's classification, on the shared scale (plan §5.6).
  * An owner is required: the systems list is the ISO 27001 A.5.9 asset

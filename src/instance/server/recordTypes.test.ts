@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest'
 
-import { RECORD_TYPES } from '../../server/records/registry.ts'
-import { describeRecordType, listRecordTypes } from '../../server/records/recordTypes.ts'
+import { checkServerInstance, describeRecordType, listRecordTypes } from '../../server/index.ts'
+import { instance } from './instance.ts'
 import {
   CONTRACT_LAYOUT,
   CONTROL_LAYOUT,
@@ -15,9 +15,11 @@ import {
   VENDOR_LAYOUT,
 } from './layouts.ts'
 
+const { recordTypes } = checkServerInstance(instance)
+
 /** The instance's external references (VEL-557, ADR-0026): the real registry, not the fixture. */
 describe('the instance’s external references', () => {
-  const declared = (type: string) => (RECORD_TYPES.find(type)?.externalRefs ?? []).map((ref) => `${ref.provider}:${ref.objectType}`)
+  const declared = (type: string) => (recordTypes.find(type)?.externalRefs ?? []).map((ref) => `${ref.provider}:${ref.objectType}`)
 
   it('gives Vendors Kelpie companies and Projects Kelpie deals, opportunities and partnerships', () => {
     expect(declared('vendor')).toEqual(['kelpie:company'])
@@ -25,7 +27,7 @@ describe('the instance’s external references', () => {
   })
 
   it('gives no other type a reference, and no type a Kelpie person', () => {
-    for (const type of RECORD_TYPES.types.filter((candidate) => !['vendor', 'project'].includes(candidate.name))) {
+    for (const type of recordTypes.types.filter((candidate) => !['vendor', 'project'].includes(candidate.name))) {
       expect(declared(type.name)).toEqual([])
     }
   })
@@ -47,11 +49,11 @@ describe('the instance’s record layouts', () => {
   }
 
   it('covers every type the instance registers', () => {
-    expect(listRecordTypes(RECORD_TYPES).map((type) => type.name).toSorted()).toEqual(Object.keys(declared).toSorted())
+    expect(listRecordTypes(recordTypes).map((type) => type.name).toSorted()).toEqual(Object.keys(declared).toSorted())
   })
 
   it.each(Object.entries(declared))('serves the %s type its declared layout', (name, layout) => {
-    expect(listRecordTypes(RECORD_TYPES).find((type) => type.name === name)?.layout).toBe(layout)
-    expect(describeRecordType(RECORD_TYPES, name)?.layout).toBe(layout)
+    expect(listRecordTypes(recordTypes).find((type) => type.name === name)?.layout).toBe(layout)
+    expect(describeRecordType(recordTypes, name)?.layout).toBe(layout)
   })
 })

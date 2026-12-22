@@ -1,14 +1,10 @@
 import type { ComponentType } from 'react'
 import { z } from 'zod'
 
-import { BrandMark } from './BrandMark.tsx'
-
 /**
  * The part of an instance that a person sees first: its name, its mark and
- * its main colours. Core web code reads this and never names Literad.
- *
- * This is the web's slice of the instance contract (ADR-0020). The server's
- * slice is in `src/instance/server/`, and `instance.ts` gathers it.
+ * its main colours. This is the web's half of the instance contract
+ * (ADR-0032). `mountLumen` takes it, and screens read it with `useBrand`.
  */
 export type Brand = {
   /** Shown in the shell and used as the page title. */
@@ -42,8 +38,8 @@ const brandSchema = z.object({
 })
 
 /**
- * Checks an instance's brand and returns it typed. Fails with the file and
- * every bad field named, so a bad edit stops the app at start-up.
+ * Checks an instance's brand and returns it typed. Fails with every bad field
+ * named, so a bad edit stops the app at start-up.
  */
 export function parseBrand(input: unknown): Brand {
   const result = brandSchema.safeParse(input)
@@ -51,19 +47,8 @@ export function parseBrand(input: unknown): Brand {
   if (!result.success) {
     const problems = result.error.issues.map((issue) => `${issue.path.join('.')} ${issue.message}`)
 
-    throw new Error(`The brand in src/instance/brand.ts is invalid: ${problems.join('; ')}.`)
+    throw new Error(`The instance's brand is invalid: ${problems.join('; ')}.`)
   }
 
   return result.data
 }
-
-/** Literad's instance: Lumen, its mark and its teal. The values match the defaults in `src/web/styles.css`. */
-export const brand: Brand = parseBrand({
-  name: 'Lumen',
-  colours: {
-    accent: '#0f766e',
-    accentHover: '#115e59',
-    accentFg: '#ffffff',
-  },
-  Mark: BrandMark,
-})

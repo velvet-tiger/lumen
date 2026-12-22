@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 
-import { parseInstanceSections } from '../../instance/server/sections.ts'
+import { parseInstanceSections } from '../instance/sections.ts'
 import { describeSections } from './sections.ts'
 import type { RailEntryView, SectionView } from './sections.ts'
 

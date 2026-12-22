@@ -9,9 +9,11 @@ import { vi } from 'vitest'
 import type { Mock } from 'vitest'
 
 import type { SectionsSource } from '../api/sectionsApi.ts'
+import type { Brand } from '../brand/brand.ts'
 import { LumenApp } from '../LumenApp.tsx'
 import { createRoutes } from '../routes.tsx'
 import type { Session, SessionLookup, SessionSource } from '../session/session.ts'
+import { testBrand } from './brand.ts'
 import { fakeSectionsSource, testRail } from './sections.ts'
 
 /** A session source for tests, with spies on every method. */
@@ -57,19 +59,21 @@ export type RenderedApp = RenderResult & {
  * location state the page is reached with, as a link would send it. Wrapped in
  * StrictMode like the browser entry point, so effects run twice on mount here
  * too. Assert what the screen shows, not how often a source was called.
- * `sections` serves the rail; by default `testRail`.
+ * `sections` serves the rail; by default `testRail`. `brand` is the
+ * instance's brand; by default the neutral `testBrand`.
  */
 export function renderApp(
   source: SessionSource,
   path: string,
   state?: unknown,
   sections: SectionsSource = fakeSectionsSource({ rail: testRail }),
+  brand: Brand = testBrand,
 ): RenderedApp {
   const router = createMemoryRouter(createRoutes(), { initialEntries: [state === undefined ? path : { pathname: path, state }] })
   const user = userEvent.setup()
   const result = render(
     <StrictMode>
-      <LumenApp sessionSource={source} sectionsSource={sections} router={router} />
+      <LumenApp brand={brand} sessionSource={source} sectionsSource={sections} router={router} />
     </StrictMode>,
   )
 

@@ -1,12 +1,11 @@
 import { z } from 'zod'
 
+import { InvalidInstanceError } from './invalidInstance.ts'
 import { firstRepeated, notSet, slugSchema, visibleName } from './schemaRules.ts'
 
 /**
  * The shape of an instance's rail and its check (plan §7.1, ADR-0020). An
- * instance supplies its rail in `src/instance/server/sections.ts`. The parser
- * stays in core so a test can parse another rail without loading the adopter's
- * file.
+ * instance passes its rail in (ADR-0032).
  *
  * The rail holds entries in rail order. An entry is a section, or a group of
  * records sections. A group is one rail item with no icon and no page of its
@@ -83,8 +82,6 @@ export function sectionsOf(entries: readonly InstanceRailEntry[]): readonly Inst
   return entries.flatMap((entry): readonly InstanceSection[] => (isInstanceGroup(entry) ? entry.sections : [entry]))
 }
 
-/** The file an instance writes its rail in, named in every refusal. */
-const FILE = 'src/instance/server/sections.ts'
 const LABEL_MAX_CHARACTERS = 40
 /** A slug is a URL segment, so it keeps the route limit that workspace slugs use. */
 const SLUG_MAX_CHARACTERS = 100
@@ -243,8 +240,7 @@ function sectionsSchemaFor(recordTypeNames: readonly string[]) {
 
 /**
  * Checks an instance's rail against the record types it registers and returns
- * it typed. Fails with the file and every bad field named, so a bad edit stops
- * the server at start-up.
+ * it typed. Throws `InvalidInstanceError` with every bad field named.
  */
 export function parseInstanceSections(input: unknown, context: { readonly recordTypeNames: readonly string[] }): InstanceSections {
   const result = sectionsSchemaFor(context.recordTypeNames).safeParse(input)
@@ -252,7 +248,7 @@ export function parseInstanceSections(input: unknown, context: { readonly record
   if (!result.success) {
     const problems = result.error.issues.map((issue) => `${issue.path.join('.')} ${issue.message}`)
 
-    throw new Error(`The rail sections in ${FILE} are invalid: ${problems.join('; ')}.`)
+    throw new InvalidInstanceError(`The instance's sections are invalid: ${problems.join('; ')}.`)
   }
 
   return result.data

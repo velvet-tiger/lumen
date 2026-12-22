@@ -10,8 +10,8 @@ import type { RecordTypeDefinition } from '../../records/recordTypes.ts'
 import { SYSTEM_TYPE } from '../../records/systemType.ts'
 import { VENDOR_TYPE } from '../../records/vendorType.ts'
 
-/** The fixture instance registers every core type. Core tests read it in place of `src/instance/server/recordTypes.ts`. */
-export const instanceRecordTypes: readonly RecordTypeDefinition[] = [
+/** The fixture instance registers every core type. */
+export const fixtureRecordTypes: readonly RecordTypeDefinition[] = [
   PROJECT_TYPE,
   PERSON_TYPE,
   VENDOR_TYPE,

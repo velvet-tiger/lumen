@@ -2,6 +2,7 @@ import { z } from 'zod'
 
 import { CONTRACTING_ENTITY_KEY_MAX_CHARACTERS, CONTRACTING_ENTITY_KEY_PATTERN, CONTRACTING_ENTITY_NAME_MAX_CHARACTERS } from '../db/schema/contractingEntities.ts'
 import { TAG_NAME_MAX_CHARACTERS } from '../db/schema/tags.ts'
+import { InvalidInstanceError } from './invalidInstance.ts'
 import { firstRepeated, notSet, slugSchema, visibleName } from './schemaRules.ts'
 
 /**
@@ -9,12 +10,8 @@ import { firstRepeated, notSet, slugSchema, visibleName } from './schemaRules.ts
  * `make seed` creates, the starter tags, the
  * starter contracting entities and how `make seed` converts the values
  * records held before contracting entities became data (ADR-0025). Core owns
- * the shape and the parser. An instance
- * supplies the values in `src/instance/server/settings.ts`, and core server
- * code reads them from there and never names them itself.
- *
- * The parser stays here so a test can parse another instance's values without
- * loading the adopter's file.
+ * the shape and the parser. An instance passes the values in (ADR-0032), and
+ * core never names them itself.
  */
 export type ServerInstanceSettings = {
   /** Created by `make seed` when missing, matched by slug. */
@@ -42,8 +39,6 @@ export type StarterContractingEntity = {
   readonly name: string
 }
 
-/** The file an instance writes its values in, named in every refusal. */
-const FILE = 'src/instance/server/settings.ts'
 const NAME_MAX_CHARACTERS = 100
 /** The routes refuse a longer slug, so a longer seeded one could never be reached. */
 const SLUG_MAX_CHARACTERS = 100
@@ -126,9 +121,9 @@ function checkContractingEntities(input: ParsedInput, context: z.RefinementCtx):
 }
 
 /**
- * Checks an instance's server settings and returns them typed. Fails with the
- * file and every bad field named, so a bad edit stops the server, `make seed`
- * and `make member` at start-up. Other commands and the worker never load it.
+ * Checks an instance's settings and returns them typed. Throws
+ * `InvalidInstanceError` with every bad field named. `checkServerInstance`
+ * runs it for every entry point.
  */
 export function parseServerInstanceSettings(input: unknown): ServerInstanceSettings {
   const result = inputSchema.safeParse(input)
@@ -136,7 +131,7 @@ export function parseServerInstanceSettings(input: unknown): ServerInstanceSetti
   if (!result.success) {
     const problems = result.error.issues.map((issue) => `${issue.path.join('.')} ${issue.message}`)
 
-    throw new Error(`The server settings in ${FILE} are invalid: ${problems.join('; ')}.`)
+    throw new InvalidInstanceError(`The instance's settings are invalid: ${problems.join('; ')}.`)
   }
 
   return result.data

@@ -30,8 +30,7 @@ import { MCP_PATH } from '../mcpRoutes.ts'
  * Core tests run with the fixture instance (ADR-0020), so the Vendor type
  * they would otherwise reach does not declare Kelpie. The test type below
  * declares the same Kelpie company kind with a limit of one, as a Vendor does
- * in the instance. The instance's own declaration is checked in
- * `src/instance/server/recordTypes.test.ts`.
+ * in an instance. An instance's own tests check its own declaration.
  */
 
 const REFERENCE_TYPES = createRecordTypeRegistry(

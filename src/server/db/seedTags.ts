@@ -2,7 +2,6 @@ import { randomUUID } from 'node:crypto'
 
 import { eq } from 'drizzle-orm'
 
-import { serverInstance } from '../../instance/server/settings.ts'
 import { recordAuditEntry } from '../audit/record.ts'
 import { drizzleAuditWriter } from './auditWrites.ts'
 import type { Database } from './connection.ts'
@@ -10,8 +9,7 @@ import { tag, workspace } from './schema/index.ts'
 
 /**
  * The starter tags every seeded workspace gets, for `make seed`, after the
- * workspaces exist. They are declared in `src/instance/server/settings.ts`
- * (ADR-0020).
+ * workspaces exist. An instance declares them in its settings (ADR-0020).
  *
  * A starter tag is matched by name, ignoring case. One that exists, archived
  * or not, is left exactly as it is, and records nothing. Known limit: a
@@ -28,15 +26,15 @@ export interface TagSeedOutcome {
 }
 
 /**
- * Creates any starter tag missing from each workspace in `slugs`. Safe to
+ * Creates any of `names` missing from each workspace in `slugs`. Safe to
  * repeat. Each workspace's new tags commit with their audit entries, actor
  * operator, surface cli. The workspace row is locked for share first, so a
  * workspace deleted at the same time is skipped, not half-seeded.
  */
 export async function seedTags(
   db: Database,
-  slugs: readonly string[] = serverInstance.seedWorkspaces.map((seed) => seed.slug),
-  names: readonly string[] = serverInstance.starterTags,
+  slugs: readonly string[],
+  names: readonly string[],
 ): Promise<readonly TagSeedOutcome[]> {
   const outcomes: TagSeedOutcome[] = []
 

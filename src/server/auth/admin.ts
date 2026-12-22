@@ -1,16 +1,17 @@
-import { ConfigError, parseDatabaseConfig } from '../config.ts'
+import type { LumenCommand } from '../command.ts'
+import { parseDatabaseConfig } from '../config.ts'
 import { connectDatabase } from '../db/connection.ts'
 import { describeMakeAdminOutcome, makePlatformAdmin } from './makeAdmin.ts'
 
 /**
- * Entry point for `npm run admin -- <email>` and `make admin EMAIL=<email>`.
+ * The command behind `npm run admin -- <email>` and `make admin EMAIL=<email>`.
  * Exits 0 when the account is a platform admin, including when it already
  * was, and 1 when there is no such account.
  */
 
 const USAGE = 'Usage: npm run admin -- person@example.com   (or: make admin EMAIL=person@example.com)'
 
-async function main(argv: readonly string[]): Promise<number> {
+export const adminCommand: LumenCommand = async ({ argv }) => {
   const [email, ...extra] = argv
 
   if (email === undefined || email.length === 0 || extra.length > 0) {
@@ -31,15 +32,4 @@ async function main(argv: readonly string[]): Promise<number> {
   } finally {
     await connection.close()
   }
-}
-
-try {
-  process.exitCode = await main(process.argv.slice(2))
-} catch (error: unknown) {
-  if (error instanceof ConfigError) {
-    process.stderr.write(`${error.message}\n`)
-    process.exit(1)
-  }
-
-  throw error
 }

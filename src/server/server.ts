@@ -1,21 +1,20 @@
 import { existsSync } from 'node:fs'
-import { fileURLToPath } from 'node:url'
 
 import { serve } from '@hono/node-server'
 
-// A bad instance throws on import, so the server never reaches listen.
-import { serverInstanceContract } from '../instance/server/instance.ts'
 import { createApp } from './app.ts'
 import { createAuth } from './auth/createAuth.ts'
 import { mcpResourceOf } from './auth/oauthProviderPlugin.ts'
 import { createInvitationLookup } from './auth/invitations.ts'
-import { ConfigError, parseServerConfig } from './config.ts'
+import { parseServerConfig } from './config.ts'
 import { connectDatabase } from './db/connection.ts'
 import { createDatabaseProbe } from './db/probe.ts'
+import { exitOnExpectedError } from './expectedErrors.ts'
+import { checkServerInstance } from './instance/serverInstance.ts'
+import type { CheckedServerInstance, ServerInstance } from './instance/serverInstance.ts'
 import { createLogger, stdoutSink } from './logger.ts'
 import { CREDENTIAL_RATE_LIMITS, createCredentialLimiter } from './rateLimit/credentialLimiter.ts'
 import { databaseRateLimitRecorder } from './rateLimit/rateLimitRefusal.ts'
-import { RECORD_TYPES } from './records/registry.ts'
 import { createActivityService } from './services/activity.ts'
 import { createApiKeyService } from './services/apiKeys.ts'
 import { createAttachmentService } from './services/attachments.ts'
@@ -37,7 +36,7 @@ import { createKelpieConnectionService } from './services/kelpieConnections.ts'
 import { createKelpieWebhookService } from './services/kelpieWebhooks.ts'
 import { pgBossJobSender } from './jobs/jobSender.ts'
 import { KELPIE_WEBHOOK_REFRESH_JOB, KELPIE_WEBHOOK_REFRESH_QUEUE } from './jobs/kelpieWebhookRefresh.ts'
-import { ensureQueue, JobQueueStartError, startJobQueue } from './jobs/queue.ts'
+import { ensureQueue, startJobQueue } from './jobs/queue.ts'
 import { createKelpieMemberService, createKelpieMembersCache } from './services/kelpieMembers.ts'
 import { createKelpieClient, KELPIE_CHECK_TIMEOUT_MS } from './kelpie/kelpieClient.ts'
 import { createSearchBudget, KELPIE_SEARCHES_PER_CALLER_PER_MINUTE, KELPIE_SEARCHES_PER_MINUTE } from './kelpie/searchBudget.ts'
@@ -45,26 +44,36 @@ import { createSecretCipher } from './crypto/secretCipher.ts'
 import { createWorkspaceService } from './services/workspaces.ts'
 import { onShutdown } from './shutdown.ts'
 import { createS3ObjectStore } from './storage/s3ObjectStore.ts'
-import { WebBundleError } from './webBundle.ts'
 
-/** Where `npm run build` puts the UI. */
-const WEB_BUILD_DIRECTORY = fileURLToPath(new URL('../../dist/web', import.meta.url))
+export type LumenServerOptions = {
+  readonly instance: ServerInstance
+  /** Where the consumer's build puts the UI. When nothing is there, the server serves the API only. */
+  readonly webDirectory: string
+}
 
-/** Entry point for the web service: REST, the health check, and the built UI when there is one. */
-async function main(): Promise<void> {
+/**
+ * Starts the web service for an instance: REST, MCP, the health check, and the
+ * built UI when there is one. Checks the instance first. A bad instance or
+ * setting prints one line and exits 1, before anything is opened.
+ */
+export async function startLumenServer({ instance, webDirectory }: LumenServerOptions): Promise<void> {
+  await exitOnExpectedError(() => serveInstance(checkServerInstance(instance), webDirectory))
+}
+
+async function serveInstance(instance: CheckedServerInstance, webDirectory: string): Promise<void> {
   const config = parseServerConfig(process.env)
   const logger = createLogger(config.logLevel, stdoutSink)
   logger.info('instance loaded', {
-    sections: serverInstanceContract.sections.sections.length,
-    recordTypes: serverInstanceContract.recordTypes.length,
+    sections: instance.sections.sections.length,
+    recordTypes: instance.recordTypes.types.length,
   })
   const connection = connectDatabase(config.databaseUrl)
 
-  const hasBuild = existsSync(WEB_BUILD_DIRECTORY)
+  const hasBuild = existsSync(webDirectory)
 
   if (!hasBuild) {
     logger.warn('no UI build found; serving the API only. Under `make dev`, Vite serves the UI. To serve it from here, run `make build`', {
-      directory: WEB_BUILD_DIRECTORY,
+      directory: webDirectory,
     })
   }
 
@@ -72,7 +81,7 @@ async function main(): Promise<void> {
   const now = () => new Date()
   const auth = createAuth({ config: config.auth, db: connection.db, logger, invitations, now })
   const sessionAccess = { allowedDomains: config.auth.allowedDomains, isInvited: invitations.isInvited }
-  const records = createRecordService({ db: connection.db, registry: RECORD_TYPES, logger, now })
+  const records = createRecordService({ db: connection.db, registry: instance.recordTypes, logger, now })
   const cipher = createSecretCipher(config.secretEncryptionKey)
   const kelpieClient = createKelpieClient({ fetch, timeoutMs: KELPIE_CHECK_TIMEOUT_MS })
   // A monotonic clock, as for the request limits below.
@@ -95,7 +104,7 @@ async function main(): Promise<void> {
       allowedDomains: config.auth.allowedDomains,
       now,
     }),
-    activity: createActivityService({ db: connection.db, registry: RECORD_TYPES, now }),
+    activity: createActivityService({ db: connection.db, registry: instance.recordTypes, now }),
     audit: createAuditService({ db: connection.db }),
     admin: createPlatformAdminService({
       db: connection.db,
@@ -106,11 +115,11 @@ async function main(): Promise<void> {
     }),
     contractingEntities: createContractingEntityService({ db: connection.db, logger, now }),
     records,
-    recordTypes: RECORD_TYPES,
-    search: createSearchService({ db: connection.db, registry: RECORD_TYPES, index: postgresSearchIndex(connection.db), records }),
-    links: createLinkService({ db: connection.db, registry: RECORD_TYPES, logger, now }),
-    coverage: createCoverageService({ db: connection.db, registry: RECORD_TYPES, now, limits: COVERAGE_LIMITS }),
-    externalRefs: createExternalRefService({ db: connection.db, registry: RECORD_TYPES, providers, records, logger, now }),
+    recordTypes: instance.recordTypes,
+    search: createSearchService({ db: connection.db, registry: instance.recordTypes, index: postgresSearchIndex(connection.db), records }),
+    links: createLinkService({ db: connection.db, registry: instance.recordTypes, logger, now }),
+    coverage: createCoverageService({ db: connection.db, registry: instance.recordTypes, now, limits: COVERAGE_LIMITS }),
+    externalRefs: createExternalRefService({ db: connection.db, registry: instance.recordTypes, providers, records, logger, now }),
     apiKeys: createApiKeyService({ db: connection.db, auth, access: sessionAccess, now }),
     oauthConnections: createOAuthConnectionService({
       db: connection.db,
@@ -122,14 +131,14 @@ async function main(): Promise<void> {
     }),
     attachments: createAttachmentService({
       db: connection.db,
-      registry: RECORD_TYPES,
+      registry: instance.recordTypes,
       store: createS3ObjectStore(config.storage),
       maxBytes: config.attachments.maxBytes,
       logger,
       now,
     }),
     attachmentMaxBytes: config.attachments.maxBytes,
-    tags: createTagService({ db: connection.db, registry: RECORD_TYPES, logger, now }),
+    tags: createTagService({ db: connection.db, registry: instance.recordTypes, logger, now }),
     kelpie: createKelpieConnectionService({
       db: connection.db,
       cipher,
@@ -141,22 +150,22 @@ async function main(): Promise<void> {
     kelpieWebhooks: createKelpieWebhookService({ db: connection.db, cipher, jobs: pgBossJobSender(boss), logger, now }),
     kelpieMembers: createKelpieMemberService({
       db: connection.db,
-      registry: RECORD_TYPES,
+      registry: instance.recordTypes,
       cipher,
       client: kelpieClient,
       logger,
       // Members are held in memory only, on the same monotonic clock as the contacts cache.
       membersCache: createKelpieMembersCache(() => performance.timeOrigin + performance.now()),
     }),
-    handbook: createHandbookService({ db: connection.db, registry: RECORD_TYPES, logger, now }),
-    sections: serverInstanceContract.sections,
+    handbook: createHandbookService({ db: connection.db, registry: instance.recordTypes, logger, now }),
+    sections: instance.sections,
     rateLimits: {
       // A monotonic clock: a wall-clock jump forward, later corrected, cannot hold credentials in a future window.
       limiter: createCredentialLimiter({ limits: CREDENTIAL_RATE_LIMITS, now: () => performance.timeOrigin + performance.now() }),
       recordExceeded: databaseRateLimitRecorder(connection.db),
     },
     publicOrigin: config.auth.url,
-    webDirectory: hasBuild ? WEB_BUILD_DIRECTORY : null,
+    webDirectory: hasBuild ? webDirectory : null,
   })
 
   const server = serve({ fetch: app.fetch, port: config.port }, (info) => {
@@ -168,15 +177,4 @@ async function main(): Promise<void> {
     await boss.stop({ graceful: true, close: true })
     await connection.close()
   })
-}
-
-try {
-  await main()
-} catch (error: unknown) {
-  if (error instanceof ConfigError || error instanceof WebBundleError || error instanceof JobQueueStartError) {
-    process.stderr.write(`${error.message}\n`)
-    process.exit(1)
-  }
-
-  throw error
 }

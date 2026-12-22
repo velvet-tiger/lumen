@@ -2,13 +2,13 @@
 title: Customise workspaces, tags, entities, record types and tables
 description: How to change the seeded workspaces, the starter tags, the contracting entities, the record types and their layouts, and the instance's own tables of a Lumen instance.
 status: active
-updated: 2026-12-15
+updated: 2026-12-22
 type: Guide
 ---
 
 # Customise workspaces, tags, entities, record types and tables
 
-The server reads these choices from `src/instance/server/`. Each change is made there, except the rail, which the web also reads. See [Change the rail](#change-the-rail).
+These choices are in `src/instance/server/`, and each change is made there. `instance.ts` gathers them, and the entry files beside it pass them to core.
 
 ## Where each value lives
 
@@ -20,8 +20,9 @@ The server reads these choices from `src/instance/server/`. Each change is made 
 | The keys each old contracting entity value becomes when `make seed` converts records | `src/instance/server/settings.ts` | `legacyContractingEntities` |
 | The record types the server registers, in order | `src/instance/server/recordTypes.ts` | `instanceRecordTypes` |
 | The rail: its sections and groups in order, and the landing section | `src/instance/server/sections.ts` | `instanceSections` (`sections` and `landingSection`) |
+| Where the instance's own migrations are | `src/instance/server/instance.ts` | `migrationsFolder` (an absolute path) |
 
-`settings.ts` also holds `parseServerInstanceSettings`, the check that runs when the server, `make seed` or `make member` loads it. Leave it as it is.
+The files hold plain values. Core checks them all with `checkServerInstance` when the server, the worker or any command starts.
 
 ## The rules the check applies
 
@@ -34,7 +35,7 @@ The server reads these choices from `src/instance/server/`. Each change is made 
 - A seeded workspace name is a visible name: at most 100 characters, with at least one visible character, and no control, zero-width or text-direction characters. Runs of spaces become one, and the ends are trimmed.
 - No setting is missing, and no unknown setting is present, at any level.
 
-The rail's check, `parseInstanceSections`, applies these rules to `instanceSections`:
+The check applies these rules to `instanceSections`:
 
 - A section's slug is a workspace slug of at most 100 characters. It is not `new`, which is reserved. No slug appears twice, whether it names a section or a group.
 - A section's label is a visible name of at most 40 characters.
@@ -46,12 +47,12 @@ The rail's check, `parseInstanceSections`, applies these rules to `instanceSecti
 - A group holds one or more `records` sections. It holds no `search`, `settings` or `activity` section, and no other group.
 - `landingSection` is the slug of one of the sections, not of a group.
 
-A bad setting stops the server, `make seed` and `make member` with the file and every bad field named. A bad rail stops the server when it starts, with the file and every bad field named.
+A bad value stops the server, the worker and every command before they open the database. The message names each part of the instance that is wrong and its bad fields. For the record types it names the first problem of each bad type.
 
 ## Change a value
 
 1. Open `src/instance/server/settings.ts`.
-2. Change the values passed to `parseServerInstanceSettings` at the bottom of the file.
+2. Change the values in `instanceSettings`.
 3. Run `make seed` to create any new workspace, starter tag or starter contracting entity. It changes no workspace, tag or contracting entity that already exists. It does rewrite any Vendor or policy Page that still holds one contracting entity value from before ADR-0025: each becomes a list of keys through `legacyContractingEntities`, with a new revision by the operator. It stops, converting nothing, if a record holds a value the map does not name, or the map names a key with no entry.
 
 `make seed` never renames or removes a workspace, a tag or a contracting entity. Rename one in the app, on `/admin` or in the workspace's Settings. A platform admin adds, renames, archives and restores contracting entities on `/admin` (ADR-0025), so a new company needs no change here.
@@ -59,7 +60,7 @@ A bad setting stops the server, `make seed` and `make member` with the file and 
 ## Change the record types
 
 1. Open `src/instance/server/recordTypes.ts`.
-2. Add or remove a type in `instanceRecordTypes`. The core types are in `src/server/records/`. Put an instance's own type in `src/instance/server/` too.
+2. Add or remove a type in `instanceRecordTypes`. Import the core types from `src/server/index.ts`. Put an instance's own type in `src/instance/server/` too.
 3. Keep the Person type. Owners are always Persons.
 
 The registry checks every definition when the server starts (ADR-0006). A new type needs no migration.
@@ -141,6 +142,6 @@ make test
 
 `make test` starts Postgres, so Docker must be running.
 
-`src/instance/server/settings.test.ts` shows how a test parses another instance's settings.
+`src/server/instance/serverInstance.test.ts` shows how a test checks another instance's values.
 
 The tests under `src/instance/server/` run in the `instance` Vitest project, against your files. Core tests run against the neutral fixture in `src/server/testing/fixtureInstance/`, so they pass whatever your instance holds.

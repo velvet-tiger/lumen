@@ -7,7 +7,8 @@ import { defineConfig, loadEnv } from 'vite'
 const repositoryRoot = fileURLToPath(new URL('./', import.meta.url))
 
 /**
- * Builds and serves the UI in `src/web`.
+ * Builds and serves the instance's web entry in `src/instance/web`, which mounts
+ * core's UI from `src/web`.
  *
  * The dev server proxies the API instead of pointing the browser at a second
  * origin, so the UI calls same-origin paths in development exactly as it does
@@ -27,7 +28,7 @@ export default defineConfig(({ command, mode }) => {
   const proxied = ['/v1', '/mcp', '/healthz', '/.well-known/', '/oauth/']
 
   return {
-    root: fileURLToPath(new URL('./src/web', import.meta.url)),
+    root: fileURLToPath(new URL('./src/instance/web', import.meta.url)),
     envDir: repositoryRoot,
     plugins: [react(), tailwindcss()],
     build: {

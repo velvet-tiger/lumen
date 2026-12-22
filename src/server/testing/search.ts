@@ -1,7 +1,6 @@
 import { randomInt, randomUUID } from 'node:crypto'
 
 import type { Database } from '../db/connection.ts'
-import { RECORD_TYPES } from '../records/registry.ts'
 import { postgresSearchIndex } from '../search/postgresSearchIndex.ts'
 import { createRecordService } from '../services/records.ts'
 import type { CreateRecordInput, RecordService, RecordView } from '../services/records.ts'
@@ -14,6 +13,7 @@ import { ensureTestContractingEntity, okValue, recordCaller, TEST_CONTRACTING_EN
 import type { AccountRecordCaller } from './records.ts'
 import { addMembership, createTestWorkspace } from './workspaces.ts'
 import type { TestWorkspace } from './workspaces.ts'
+import { FIXTURE_RECORD_TYPES } from './fixtureInstance/instance.ts'
 
 /**
  * Records and callers for search tests, with the production types (VEL-538).
@@ -31,11 +31,11 @@ export function uniqueWord(): string {
 }
 
 export function searchRecords(db: Database): RecordService {
-  return createRecordService({ db, registry: RECORD_TYPES, logger: silentLogger, now: () => new Date() })
+  return createRecordService({ db, registry: FIXTURE_RECORD_TYPES, logger: silentLogger, now: () => new Date() })
 }
 
 export function searchService(db: Database): SearchService {
-  return createSearchService({ db, registry: RECORD_TYPES, index: postgresSearchIndex(db), records: searchRecords(db) })
+  return createSearchService({ db, registry: FIXTURE_RECORD_TYPES, index: postgresSearchIndex(db), records: searchRecords(db) })
 }
 
 /**

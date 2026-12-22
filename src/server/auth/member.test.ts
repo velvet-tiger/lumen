@@ -8,12 +8,11 @@ import { user } from '../db/schema/index.ts'
 import { testAuthConfig, uniqueEmail } from '../testing/auth.ts'
 import { connectTestDatabase } from '../testing/database.ts'
 import type { TestDatabase } from '../testing/database.ts'
-import { FIXTURE_INSTANCE_NODE_ARGUMENTS } from '../testing/fixtureInstance/nodeArguments.ts'
 import { createTestWorkspace } from '../testing/workspaces.ts'
 
-/** Runs the real `member.ts` entry point in its own process, as `npm run member` would. */
+/** Runs the real member command in its own process, as `npm run member` would. */
 
-const SCRIPT = fileURLToPath(new URL('./member.ts', import.meta.url))
+const SCRIPT = fileURLToPath(new URL('../testing/fixtureInstance/command.ts', import.meta.url))
 
 let database: TestDatabase
 
@@ -37,7 +36,7 @@ function runMember(args: readonly string[]): Promise<{ readonly code: number | n
   }
 
   return new Promise((resolve, reject) => {
-    const child = spawn(process.execPath, [...FIXTURE_INSTANCE_NODE_ARGUMENTS, SCRIPT, ...args], { env })
+    const child = spawn(process.execPath, [SCRIPT, 'member', ...args], { env })
     let stdout = ''
     let stderr = ''
     child.stdout.on('data', (chunk: Buffer) => (stdout += chunk.toString()))

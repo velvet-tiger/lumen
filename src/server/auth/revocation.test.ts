@@ -9,7 +9,6 @@ import { session, user } from '../db/schema/index.ts'
 import { FROM_COMMAND_LINE, testAuthConfig, uniqueEmail } from '../testing/auth.ts'
 import { connectTestDatabase } from '../testing/database.ts'
 import type { TestDatabase } from '../testing/database.ts'
-import { FIXTURE_INSTANCE_NODE_ARGUMENTS } from '../testing/fixtureInstance/nodeArguments.ts'
 import { createInvitation, createInvitationLookup, deleteUnusedInvitation, findInvitation } from './invitations.ts'
 import { inviteAddress } from './inviteAddress.ts'
 import { reinstateAccess, revokeAccess } from './revocation.ts'
@@ -40,11 +39,11 @@ async function sessionCount(accountId: string): Promise<number> {
   return (await database.db.select().from(session).where(eq(session.userId, accountId))).length
 }
 
-function run(script: string, args: readonly string[]): Promise<{ readonly code: number | null; readonly stdout: string; readonly stderr: string }> {
-  const path = fileURLToPath(new URL(script, import.meta.url))
+function run(command: string, args: readonly string[]): Promise<{ readonly code: number | null; readonly stdout: string; readonly stderr: string }> {
+  const path = fileURLToPath(new URL('../testing/fixtureInstance/command.ts', import.meta.url))
 
   return new Promise((resolve, reject) => {
-    const child = spawn(process.execPath, [...FIXTURE_INSTANCE_NODE_ARGUMENTS, path, ...args], { env: { DATABASE_URL: database.url, LOG_LEVEL: 'error', AUTH_ALLOWED_DOMAINS: testAuthConfig.allowedDomains.join(',') } })
+    const child = spawn(process.execPath, [path, command, ...args], { env: { DATABASE_URL: database.url, LOG_LEVEL: 'error', AUTH_ALLOWED_DOMAINS: testAuthConfig.allowedDomains.join(',') } })
     let stdout = ''
     let stderr = ''
     child.stdout.on('data', (chunk: Buffer) => (stdout += chunk.toString()))
@@ -99,22 +98,22 @@ describe('npm run revoke and npm run reinstate', () => {
   it('revoke and reinstate an address, and exit 0 on a repeat', async () => {
     const { email, accountId } = await invitedWithSession()
 
-    const revoked = await run('./revoke.ts', [email])
+    const revoked = await run('revoke', [email])
     expect(revoked).toMatchObject({ code: 0, stderr: '' })
     expect(revoked.stdout).toContain(`Revoked ${email}. Ended 1 session(s).`)
     expect(await sessionCount(accountId)).toBe(0)
-    expect((await run('./revoke.ts', [email])).code).toBe(0)
+    expect((await run('revoke', [email])).code).toBe(0)
 
-    const reinstated = await run('./reinstate.ts', [email])
+    const reinstated = await run('reinstate', [email])
     expect(reinstated).toMatchObject({ code: 0, stderr: '' })
     expect(reinstated.stdout).toContain(`Reinstated ${email}.`)
-    expect((await run('./reinstate.ts', [email])).stdout).toContain('Nothing changed.')
+    expect((await run('reinstate', [email])).stdout).toContain('Nothing changed.')
   })
 
   it('exit 1 for an address with no invitation', async () => {
     const email = uniqueEmail('cli-none')
 
-    expect((await run('./revoke.ts', [email])).code).toBe(1)
-    expect((await run('./reinstate.ts', [email])).code).toBe(1)
+    expect((await run('revoke', [email])).code).toBe(1)
+    expect((await run('reinstate', [email])).code).toBe(1)
   })
 })

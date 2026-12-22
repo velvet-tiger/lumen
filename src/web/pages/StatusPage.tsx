@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react'
 import { Link, useLocation } from 'react-router'
 
-import { brand } from '../../instance/brand.ts'
+import { useBrand } from '../brand/brandContext.ts'
 import { buttonVariants } from '../components/ui/button-variants.ts'
 import { fetchHealth } from '../health.ts'
 import type { HealthReport } from '../health.ts'
@@ -30,6 +30,7 @@ function describe(state: HealthState): string {
  * menu, so it is there when something looks wrong but out of the way.
  */
 export function StatusPage() {
+  const brand = useBrand()
   const [health, setHealth] = useState<HealthState>({ kind: 'loading' })
   const returnPath = returnPathFrom(useLocation().state)
 

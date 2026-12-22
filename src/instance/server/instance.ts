@@ -1,27 +1,17 @@
-import type { RecordTypeDefinition } from '../../server/records/recordTypes.ts'
-import { instanceRecordTypes } from './recordTypes.ts'
-import { serverInstance } from './settings.ts'
-import type { ServerInstanceSettings } from './settings.ts'
-import { instanceSections } from './sections.ts'
-import type { InstanceSections } from './sections.ts'
+import { fileURLToPath } from 'node:url'
 
-/** The three parts of the server's instance contract (ADR-0020). */
-export type ServerInstanceContract = {
-  readonly settings: ServerInstanceSettings
-  readonly recordTypes: readonly RecordTypeDefinition[]
-  readonly sections: InstanceSections
-}
+import type { ServerInstance } from '../../server/index.ts'
+import { instanceRecordTypes } from './recordTypes.ts'
+import { instanceSections } from './sections.ts'
+import { instanceSettings } from './settings.ts'
 
 /**
- * The server's whole instance contract (ADR-0020), gathered here so the server
- * checks every part at start-up. Loading this module checks the settings and
- * the sections. The registry in `src/server/records/registry.ts` checks the
- * record types when it builds from them, which the server also does on import.
- *
- * Core server code still imports `settings.ts` and `recordTypes.ts` directly.
+ * Literad's instance, as the entry files beside this one pass it to core
+ * (ADR-0032). Core checks every part at start-up, so nothing here does.
  */
-export const serverInstanceContract: ServerInstanceContract = {
-  settings: serverInstance,
+export const instance: ServerInstance = {
+  settings: instanceSettings,
   recordTypes: instanceRecordTypes,
   sections: instanceSections,
+  migrationsFolder: fileURLToPath(new URL('./db/migrations', import.meta.url)),
 }

@@ -635,16 +635,48 @@ function checkDefinition(definition: RecordTypeDefinition, providers: readonly E
  * hidden far ends included, so a refusal there could tell a viewer that a
  * record hidden from them exists (ADR-0011).
  */
-function checkSingleLinkTargets(definitions: readonly RecordTypeDefinition[], byName: ReadonlyMap<string, RecordTypeDefinition>): void {
+function singleLinkProblems(definitions: readonly RecordTypeDefinition[], byName: ReadonlyMap<string, RecordTypeDefinition>): readonly InvalidRecordTypeError[] {
+  return definitions.flatMap((definition) =>
+    definition.links
+      .filter((link) => link.single === true && (byName.get(link.targetType)?.editorOnlyStatuses ?? []).length > 0)
+      .map(
+        (link) =>
+          new InvalidRecordTypeError(
+            `Record type "${definition.name}": the link "${link.kind}" to "${link.targetType}" is single, but "${link.targetType}" has statuses only editors see`,
+          ),
+      ),
+  )
+}
+
+/** The first problem of each definition, then the problems between definitions. */
+function findProblems(definitions: readonly RecordTypeDefinition[], providers: readonly ExternalRefProviderDeclaration[]): readonly InvalidRecordTypeError[] {
+  const problems: InvalidRecordTypeError[] = []
+  const byName = new Map<string, RecordTypeDefinition>()
+
   for (const definition of definitions) {
-    for (const link of definition.links) {
-      if (link.single === true && (byName.get(link.targetType)?.editorOnlyStatuses ?? []).length > 0) {
-        throw new InvalidRecordTypeError(
-          `Record type "${definition.name}": the link "${link.kind}" to "${link.targetType}" is single, but "${link.targetType}" has statuses only editors see`,
-        )
+    try {
+      checkDefinition(definition, providers)
+    } catch (error: unknown) {
+      if (!(error instanceof InvalidRecordTypeError)) {
+        throw error
       }
+
+      problems.push(error)
     }
+
+    if (byName.has(definition.name)) {
+      problems.push(new InvalidRecordTypeError(`Record type "${definition.name}" is declared twice`))
+    }
+
+    byName.set(definition.name, definition)
   }
+
+  return [...problems, ...singleLinkProblems(definitions, byName)]
+}
+
+/** What is wrong with a list of definitions, one message per bad definition. Empty when a registry can be built from it. */
+export function recordTypeProblems(definitions: readonly RecordTypeDefinition[], providers: readonly ExternalRefProviderDeclaration[]): readonly string[] {
+  return findProblems(definitions, providers).map((problem) => problem.message)
 }
 
 /**
@@ -656,19 +688,13 @@ export function createRecordTypeRegistry(
   definitions: readonly RecordTypeDefinition[],
   providers: readonly ExternalRefProviderDeclaration[] = [],
 ): RecordTypeRegistry {
-  const byName = new Map<string, RecordTypeDefinition>()
+  const [problem] = findProblems(definitions, providers)
 
-  for (const definition of definitions) {
-    checkDefinition(definition, providers)
-
-    if (byName.has(definition.name)) {
-      throw new InvalidRecordTypeError(`Record type "${definition.name}" is declared twice`)
-    }
-
-    byName.set(definition.name, definition)
+  if (problem !== undefined) {
+    throw problem
   }
 
-  checkSingleLinkTargets(definitions, byName)
+  const byName = new Map(definitions.map((definition) => [definition.name, definition]))
 
   return { types: [...definitions], find: (name) => byName.get(name) ?? null, providers: [...providers] }
 }

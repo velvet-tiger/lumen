@@ -18,8 +18,8 @@ Lumen is an internal tool. It is not part of the Literad product, and Literad's 
 - **Audit in the same transaction.** Every security event writes an audit entry in the same transaction as its change (ADR-0004). The registry is `src/server/audit/events.ts`. Entries and logs carry ids, never email addresses.
 - **Records.** One generic `record` table with a type registry in `src/server/records/` (ADR-0006). Every write makes one revision (ADR-0013) and uses optimistic concurrency (`If-Match`). An MCP write must carry a change summary and sources.
 - **Activity feed.** `GET /v1/workspaces/:slug/activity` and the `activity` section kind (`src/web/activity/`) show a workspace's changes from its revisions, not the audit log (VEL-551). Only a person's session reaches it, and a viewer never sees a change made while its record was a draft.
-- **Core and instance.** Core never names a brand, workspace, entity or tag. This instance's choices live in `src/instance/` (ADR-0020).
-- **Tests.** Core tests in the `server` Vitest project run against a neutral fixture instance in `src/server/testing/fixtureInstance/`. Imports of `src/instance/server/` are redirected there. Scripts a test starts get the same redirect through `FIXTURE_INSTANCE_NODE_ARGUMENTS`. The `instance` project tests the real instance files.
+- **Core and instance.** Core never names a brand, workspace, entity or tag, and never imports `src/instance/`. This instance's choices live there as plain values. Its entry files pass them to core (ADR-0032). They import core only through `src/server/index.ts` and `src/web/index.ts`. Core checks the whole instance at start-up (`checkServerInstance`, `mountLumen`).
+- **Tests.** Core tests in the `server` Vitest project pass in a neutral fixture instance from `src/server/testing/fixtureInstance/`. A test that spawns a command runs `command.ts` there. Web tests use the brand in `src/web/testing/brand.ts`. The `instance` project tests the real instance files.
 
 ## Rules that never bend
 
@@ -126,8 +126,10 @@ lumen/
 │   ├── server/
 │   │   ├── config.ts      # Parses the environment. The only reader of process.env
 │   │   ├── app.ts         # createApp(deps): the Hono app
-│   │   ├── server.ts      # Web service entry point
-│   │   ├── worker.ts      # Job worker entry point
+│   │   ├── index.ts       # What an instance may import from the server
+│   │   ├── server.ts      # startLumenServer(): the web service
+│   │   ├── worker.ts      # startLumenWorker(): the job worker
+│   │   ├── runLumenCommand.ts # Runs migrate, seed and the account commands
 │   │   ├── services/      # Behaviour. Knows nothing about HTTP
 │   │   ├── routes/        # Thin HTTP adapters over services/
 │   │   ├── mcp/           # The /mcp endpoint, auth and tools/ (thin adapters over services/)
@@ -143,9 +145,9 @@ lumen/
 │   │   ├── compliance/    # Pure coverage rules for a Framework
 │   │   ├── crypto/        # Sealing secrets with AES-256-GCM
 │   │   ├── rateLimit/     # Per-credential request and write limits (ADR-0017)
-│   │   ├── instance/      # The instance contract: types and parsers
+│   │   ├── instance/      # The instance contract: types, parsers and the start-up check
 │   │   └── testing/       # Test helpers and `fixtureInstance/`
-│   ├── instance/          # This instance's choices: brand, record types, layouts, sections, settings (ADR-0020)
+│   ├── instance/          # This instance's choices and entry files. `server/` holds settings, record types, layouts and sections; `web/` holds the brand and index.html (ADR-0032)
 │   └── web/               # React UI. `records/` holds the generic record screens, drawn from each type's layout
 └── docs/
     ├── context/       # What Lumen is, and its domain terms

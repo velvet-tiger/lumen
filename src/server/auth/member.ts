@@ -1,6 +1,7 @@
 import { z } from 'zod'
 
-import { ConfigError, parseMemberToolConfig } from '../config.ts'
+import type { LumenCommand } from '../command.ts'
+import { parseMemberToolConfig } from '../config.ts'
 import { connectDatabase } from '../db/connection.ts'
 import { createLogger, stdoutSink } from '../logger.ts'
 import { createWorkspaceService, describeGrantRoleOutcome } from '../services/workspaces.ts'
@@ -9,7 +10,7 @@ import { createAuth } from './createAuth.ts'
 import { createInvitationLookup } from './invitations.ts'
 
 /**
- * Entry point for `npm run member -- <email> <workspace> <role>` and
+ * The command behind `npm run member -- <email> <workspace> <role>` and
  * `make member EMAIL=... WORKSPACE=... ROLE=...`, the command-line form of
  * setting a role on the admin screens. Adds an existing account to a workspace through the
  * organization plugin, or changes an existing role with --change-role.
@@ -33,7 +34,7 @@ const argumentsSchema = z.union([
   z.tuple([z.string().min(1), z.string().min(1), workspaceRoleSchema, z.literal(CHANGE_ROLE_FLAG)]),
 ])
 
-async function main(argv: readonly string[]): Promise<number> {
+export const memberCommand: LumenCommand = async ({ instance, argv }) => {
   const parsed = argumentsSchema.safeParse(argv)
 
   if (!parsed.success) {
@@ -61,20 +62,9 @@ async function main(argv: readonly string[]): Promise<number> {
     const ok = outcome.kind === 'added' || outcome.kind === 'unchanged' || outcome.kind === 'changed'
     const stream = ok ? process.stdout : process.stderr
 
-    stream.write(`${describeGrantRoleOutcome(outcome)}\n`)
+    stream.write(`${describeGrantRoleOutcome(outcome, instance.settings.seedWorkspaces)}\n`)
     return ok ? 0 : 1
   } finally {
     await connection.close()
   }
-}
-
-try {
-  process.exitCode = await main(process.argv.slice(2))
-} catch (error: unknown) {
-  if (error instanceof ConfigError) {
-    process.stderr.write(`${error.message}\n`)
-    process.exit(1)
-  }
-
-  throw error
 }

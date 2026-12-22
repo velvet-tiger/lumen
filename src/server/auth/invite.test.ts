@@ -6,16 +6,15 @@ import { afterAll, beforeAll, describe, expect, it } from 'vitest'
 import { uniqueEmail } from '../testing/auth.ts'
 import { connectTestDatabase } from '../testing/database.ts'
 import type { TestDatabase } from '../testing/database.ts'
-import { FIXTURE_INSTANCE_NODE_ARGUMENTS } from '../testing/fixtureInstance/nodeArguments.ts'
 import { findInvitation } from './invitations.ts'
 
 /**
- * Runs the real `invite.ts` entry point as `npm run invite` would, in its own
+ * Runs the real invite command as `npm run invite` would, in its own
  * process, against the test database. The environment is spelled out, so no
  * `.env` file is read.
  */
 
-const SCRIPT = fileURLToPath(new URL('./invite.ts', import.meta.url))
+const SCRIPT = fileURLToPath(new URL('../testing/fixtureInstance/command.ts', import.meta.url))
 
 let database: TestDatabase
 
@@ -35,7 +34,7 @@ interface RunResult {
 
 function runInvite(args: readonly string[], environment: Readonly<Record<string, string>>): Promise<RunResult> {
   return new Promise((resolve, reject) => {
-    const child = spawn(process.execPath, [...FIXTURE_INSTANCE_NODE_ARGUMENTS, SCRIPT, ...args], { env: environment })
+    const child = spawn(process.execPath, [SCRIPT, 'invite', ...args], { env: environment })
     let stdout = ''
     let stderr = ''
     child.stdout.on('data', (chunk: Buffer) => (stdout += chunk.toString()))

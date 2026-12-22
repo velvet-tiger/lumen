@@ -15,8 +15,8 @@ import { codeWasIssued, createOAuthConnectionService } from '../services/oauthCo
 import type { OAuthAuthority } from '../auth/createAuth.ts'
 import type { Database } from '../db/connection.ts'
 import type { Logger } from '../logger.ts'
-import { RECORD_TYPES } from '../records/registry.ts'
 import { createRecordService } from '../services/records.ts'
+import { FIXTURE_RECORD_TYPES } from '../testing/fixtureInstance/instance.ts'
 import { createRecordingLogger } from '../testing/logger.ts'
 import {
   CookieJar,
@@ -1200,7 +1200,7 @@ describe('fix round 2 (VEL-550)', () => {
     await addMembership(database.db, workspace.id, workspaceOwner.actor.account.id, 'owner')
 
     return okValue(
-      await createRecordService({ db: database.db, registry: RECORD_TYPES, logger: silentLogger, now: () => new Date() }).create(workspaceOwner, workspace.slug, {
+      await createRecordService({ db: database.db, registry: FIXTURE_RECORD_TYPES, logger: silentLogger, now: () => new Date() }).create(workspaceOwner, workspace.slug, {
         type: 'person',
         title: `Owner ${label}`,
         slug: `person-${randomUUID()}`,
@@ -1860,7 +1860,7 @@ describe('search with an OAuth token (VEL-538)', () => {
     await addMembership(database.db, workspace.id, workspaceOwner.actor.account.id, 'owner')
 
     return okValue(
-      await createRecordService({ db: database.db, registry: RECORD_TYPES, logger: silentLogger, now: () => new Date() }).create(workspaceOwner, workspace.slug, {
+      await createRecordService({ db: database.db, registry: FIXTURE_RECORD_TYPES, logger: silentLogger, now: () => new Date() }).create(workspaceOwner, workspace.slug, {
         type: 'person',
         title: `Owner ${label}`,
         slug: `person-${randomUUID()}`,

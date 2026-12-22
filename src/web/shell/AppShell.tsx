@@ -2,7 +2,7 @@ import { MenuIcon } from 'lucide-react'
 import { useCallback, useEffect, useRef, useState } from 'react'
 import type { ReactNode } from 'react'
 
-import { brand } from '../../instance/brand.ts'
+import { useBrand } from '../brand/brandContext.ts'
 import { Button } from '../components/ui/button.tsx'
 import { Sheet, SheetContent, SheetTrigger } from '../components/ui/sheet.tsx'
 import { SearchBox } from '../search/SearchBox.tsx'
@@ -71,6 +71,7 @@ function useCloseWhenRailFixed(close: () => void): void {
  * opens all of that in a drawer, so the content gets the full width of a phone.
  */
 export function AppShell({ workspace, section, sidebar, children }: AppShellProps) {
+  const brand = useBrand()
   const { session, signOut } = useSignedInSession()
   const { search } = useRail()
   const [drawerOpen, setDrawerOpen] = useState(false)

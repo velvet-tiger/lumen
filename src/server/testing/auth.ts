@@ -4,8 +4,7 @@ import type { Hono } from 'hono'
 import { vi } from 'vitest'
 import { z } from 'zod'
 
-import { serverInstanceContract } from '../../instance/server/instance.ts'
-import type { InstanceSections } from '../../instance/server/sections.ts'
+import type { InstanceSections } from '../instance/sections.ts'
 import { createApp } from '../app.ts'
 import { createAuth } from '../auth/createAuth.ts'
 import type { Authenticator } from '../auth/createAuth.ts'
@@ -22,7 +21,6 @@ import { databaseRateLimitRecorder } from '../rateLimit/rateLimitRefusal.ts'
 import type { RateLimiting } from '../rateLimit/rateLimitRefusal.ts'
 import { createRecordTypeRegistry } from '../records/recordTypes.ts'
 import type { RecordTypeRegistry } from '../records/recordTypes.ts'
-import { RECORD_TYPES } from '../records/registry.ts'
 import { createActivityService } from '../services/activity.ts'
 import type { ActivityService } from '../services/activity.ts'
 import { createApiKeyService } from '../services/apiKeys.ts'
@@ -65,6 +63,7 @@ import type { ObjectStore } from '../storage/objectStore.ts'
 import type { KelpieClient } from '../kelpie/kelpieClient.ts'
 import { refusingKelpieClient, TEST_SECRET_ENCRYPTION_KEY, testExternalRefService, testKelpieMemberService, testKelpieService } from './kelpie.ts'
 import { silentLogger } from './logger.ts'
+import { FIXTURE_RECORD_TYPES, fixtureInstance } from './fixtureInstance/instance.ts'
 
 /**
  * Sign-in for tests, with no network.
@@ -257,7 +256,7 @@ export function createTestApp(
   db: Database,
   logger: Logger,
   config: AuthConfig = testAuthConfig,
-  recordTypes: RecordTypeRegistry = RECORD_TYPES,
+  recordTypes: RecordTypeRegistry = FIXTURE_RECORD_TYPES,
   rateLimits: RateLimiting = noRateLimits,
   /** The link service's clock, for a test of the order of link changes. */
   linkClock: () => Date = () => new Date(),
@@ -623,7 +622,7 @@ export const noHandbook: HandbookService = {
  * does. Spread into `createApp`'s dependencies.
  */
 export const instanceRail: { readonly sections: InstanceSections } = {
-  sections: serverInstanceContract.sections,
+  sections: fixtureInstance.sections,
 }
 
 /** A registry with no types, for tests that never reach a record. */

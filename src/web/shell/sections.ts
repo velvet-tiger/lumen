@@ -6,9 +6,9 @@ import { SECTION_ICONS } from './sectionIcons.ts'
 
 /**
  * The areas of a workspace, in rail order (plan §7.1). The server serves them
- * from the instance's `src/instance/server/sections.ts` (VEL-586); the web
- * keeps no list of its own. A section's slug is the URL segment after the
- * workspace: `/w/:workspaceSlug/:section`.
+ * from the instance's rail (VEL-586); the web keeps no list of its own. A
+ * section's slug is the URL segment after the workspace:
+ * `/w/:workspaceSlug/:section`.
  */
 export type Section = {
   readonly slug: string

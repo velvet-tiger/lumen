@@ -1,16 +1,15 @@
 import { randomUUID } from 'node:crypto'
 
-import { serverInstance } from '../../instance/server/settings.ts'
-import type { StarterContractingEntity } from '../../instance/server/settings.ts'
 import { recordAuditEntry } from '../audit/record.ts'
+import type { StarterContractingEntity } from '../instance/settings.ts'
 import { drizzleAuditWriter } from './auditWrites.ts'
 import type { Database } from './connection.ts'
 import { classifyContractingEntityConstraint } from './contractingEntityConstraints.ts'
 import { insertContractingEntityUnlessKeyTaken } from './contractingEntityWrites.ts'
 
 /**
- * The starter contracting entities, for `make seed` (ADR-0025). They are
- * declared in `src/instance/server/settings.ts`.
+ * The starter contracting entities, for `make seed` (ADR-0025). An
+ * instance declares them in its settings.
  *
  * A starter is matched by key. One that exists, archived or not, is left
  * exactly as it is, even when a platform admin renamed it, and records
@@ -28,7 +27,7 @@ export interface ContractingEntitySeedOutcome {
 /** Creates any starter missing by key. Safe to repeat. Each new entry commits with its audit entry, actor operator, surface cli. */
 export async function seedContractingEntities(
   db: Database,
-  starters: readonly StarterContractingEntity[] = serverInstance.starterContractingEntities,
+  starters: readonly StarterContractingEntity[],
 ): Promise<ContractingEntitySeedOutcome> {
   const created: string[] = []
   const nameTaken: string[] = []
