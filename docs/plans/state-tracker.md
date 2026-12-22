@@ -131,9 +131,9 @@ These issues have nothing left blocking them:
 
 ## L5: Starter kit
 
-The packages work follows ADR-0032. Its parent issue is VEL-766. None of it is started.
+The packages work follows ADR-0032. Its parent issue is VEL-766.
 
-- [ ] VEL-757 Confirm the `@velvet-tiger` npm scope and add the MIT licence (step 1)
+- [x] VEL-757 Confirm the `@velvet-tiger` npm scope and add the MIT licence (step 1). The npm organisation `velvet-tiger` exists, and the owner confirmed on 2026-12-22 that it is ours. `LICENSE` names Velvet Tiger, and `package.json` names MIT
 - [ ] VEL-758 Pass the instance into core instead of importing it (step 2)
 - [ ] VEL-759 Move the code into `packages/` and `apps/literad/` as npm workspaces (step 3)
 - [ ] VEL-760 Build the packages to `dist/` and add the `lumen` command (step 4)

@@ -655,7 +655,7 @@ L1 and L2 can overlap: an early read-only MCP server helps seed content.
 | 182 | **Lumen's packages and Literad's own app live in this repository as npm workspaces**, and Literad's app is the first consumer (ADR-0032, decided 2026-12-22) |
 | 183 | **The packages are public on npm** (ADR-0032, decided 2026-12-22) |
 | 184 | **The licence is MIT** (ADR-0032, decided 2026-12-22) |
-| 185 | **The npm scope is `@velvet-tiger`.** Whether it is free on npm is not yet checked (ADR-0032, decided 2026-12-22) |
+| 185 | **The npm scope is `@velvet-tiger`.** The owner confirmed on 2026-12-22 that the npm organisation is ours. Packages there carry the copyright holder Velvet Tiger (ADR-0032, decided 2026-12-22) |
 | 186 | **The patched Better Auth OAuth provider ships as a published fork** under the same scope, and Lumen depends on the fork. Consumers patch nothing (ADR-0019 decision 22, ADR-0032, decided 2026-12-22) |
 | 187 | **Version 1.0 includes three extension points: web screens, external reference providers, and MCP tools with REST routes.** Nothing is published as 1.0 until all three are built (ADR-0032, decided 2026-12-22) |
 | 188 | **ADR-0032's design and order of work are accepted**, including the new top-level folders `packages/` and `apps/`. The work is VEL-757 to VEL-765, with VEL-590 and VEL-591 (ADR-0032, decided 2026-12-22) |

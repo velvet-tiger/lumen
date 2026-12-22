@@ -18,7 +18,7 @@ related:
 
 ## Status
 
-Accepted. The owner chose the direction and seven of its terms on 2026-12-22 (decisions 181 to 187 in the plan's §12, listed under "Decided" below). The owner accepted the design and the order of work the same day (decision 188). The work is VEL-766, with one sub-issue for each step below. None of it is built yet.
+Accepted. The owner chose the direction and seven of its terms on 2026-12-22 (decisions 181 to 187 in the plan's §12, listed under "Decided" below). The owner accepted the design and the order of work the same day (decision 188). The work is VEL-766, with one sub-issue for each step below. What is built is in the [state tracker](../plans/state-tracker.md).
 
 This ADR supersedes ADR-0020's update path. ADR-0020's instance contract carries over as the package's extension surface, as ADR-0020 foresaw under "Core as npm packages".
 
@@ -52,7 +52,7 @@ The owner decided these on 2026-12-22:
 2. **One repository, as npm workspaces.** Lumen's packages and Literad's own app live in this repository, and Literad's app is the first consumer. (Decision 182)
 3. **The packages are public on npm.** (Decision 183)
 4. **The licence is MIT.** (Decision 184)
-5. **The npm scope is `@velvet-tiger`.** Whether the scope is free on npm is not yet checked. (Decision 185)
+5. **The npm scope is `@velvet-tiger`.** The npm organisation `velvet-tiger` exists, and the owner confirmed on 2026-12-22 that it is ours. (Decision 185)
 6. **The Better Auth OAuth provider patch ships as a published fork** under the same scope, and Lumen depends on the fork. Consumers do not patch anything. (Decision 186)
 7. **Version 1.0 includes three extension points:** web screens, external reference providers, and MCP tools with REST routes. Nothing is published as 1.0 until all three are built. (Decision 187)
 

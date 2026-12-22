@@ -81,3 +81,7 @@ Lumen checks the invitation on every request that uses a session: `GET /v1/sessi
 - Agents: read [`AGENTS.md`](AGENTS.md) first.
 
 Work is tracked in Linear, project Lumen (`P-VEL-8`).
+
+## Licence
+
+MIT. See [`LICENSE`](LICENSE).
