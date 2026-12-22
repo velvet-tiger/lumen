@@ -1,14 +1,18 @@
 import { existsSync, readdirSync, readFileSync } from 'node:fs'
+import { isBuiltin } from 'node:module'
 import { dirname, extname, join, relative, resolve, sep } from 'node:path'
 import { fileURLToPath } from 'node:url'
 
+import { parseSync } from 'vite'
 import { describe, expect, it } from 'vitest'
 import { z } from 'zod'
 
 /**
  * The packages never reach into an app: the instance is passed in (ADR-0032).
  * An app, its tests included, reaches the packages only by the entries their
- * `package.json` exports. The two packages do not import each other.
+ * `package.json` exports. The two packages do not import each other. Each
+ * workspace declares every package it imports, which npm's hoisting would
+ * otherwise hide until it ran outside this repository.
  *
  * A test and not oxlint's `no-restricted-imports`, which matches the text of
  * an import and not the file it names.
@@ -22,7 +26,7 @@ const LITERAD = join(APPS, 'literad')
 const SERVER = join(REPOSITORY, 'packages/server')
 const WEB = join(REPOSITORY, 'packages/web')
 const SCOPE = '@velvet-tiger/'
-const SCANNED = new Set(['.ts', '.tsx', '.css', '.html'])
+const SCANNED = new Set(['.ts', '.tsx', '.js', '.css', '.html'])
 const NOT_SOURCE = new Set(['node_modules', 'dist'])
 
 const manifestSchema = z.object({ name: z.string(), exports: z.record(z.string(), z.object({ 'lumen-source': z.string(), types: z.string().optional(), default: z.string() })) })
@@ -42,13 +46,40 @@ function publicEntries(folder: string): readonly PublicEntry[] {
 const PUBLIC_ENTRIES = [SERVER, WEB].flatMap(publicEntries)
 const PUBLIC_SPECIFIERS = new Set(PUBLIC_ENTRIES.map((entry) => entry.specifier))
 
-/** Every quoted string: imports, `import()`, `vi.mock`, `new URL` and CSS `@import` or `@source` alike. */
-const QUOTED = /(['"`])([^'"`\n]+)\1/gu
+const nameSchema = z.object({ name: z.string() })
 
-function quotedPaths(source: string): { readonly relative: readonly string[]; readonly scoped: readonly string[] } {
-  const quoted = [...source.matchAll(QUOTED)].map((match) => match[2] ?? '')
+/** The apps' own names. npm links each one into `node_modules`, so an import by name would resolve. */
+const APP_NAMES = readdirSync(APPS, { withFileTypes: true })
+  .filter((entry) => entry.isDirectory())
+  .map((entry) => nameSchema.parse(JSON.parse(readFileSync(join(APPS, entry.name, 'package.json'), 'utf8'))).name)
 
-  return { relative: quoted.filter((path) => /^\.\.?\//u.test(path)), scoped: quoted.filter((path) => path.startsWith(SCOPE)) }
+/**
+ * Whatever follows an opening quote, or the bracket of a CSS `url(`: imports,
+ * `import()`, `vi.mock`, `new URL`, CSS `@import` and `@source` alike. It does
+ * not pair quotes, because an apostrophe earlier on the line would then hide a
+ * path. A path starts at every quote, so each one is looked at.
+ */
+const QUOTED = /(?:['"`]|url\(\s*)(?=([^'"`)\s]+))/gu
+
+interface QuotedPaths {
+  readonly relative: readonly string[]
+  readonly scoped: readonly string[]
+  readonly apps: readonly string[]
+}
+
+function quotedPaths(source: string): QuotedPaths {
+  const quoted = [...source.matchAll(QUOTED)].map((match) => match[1] ?? '')
+
+  return {
+    relative: quoted.filter((path) => /^\.\.?\//u.test(path)),
+    scoped: quoted.filter((path) => path.startsWith(SCOPE)),
+    apps: quoted.filter((path) => APP_NAMES.some((name) => path.startsWith(`${name}/`))),
+  }
+}
+
+/** Through `node_modules` a path can reach any file of a package while it looks like it stays inside the workspace. */
+function goesThroughNodeModules(path: string): boolean {
+  return path.split('/').includes('node_modules')
 }
 
 function isInside(folder: string, target: string): boolean {
@@ -59,9 +90,17 @@ function isTest(file: string): boolean {
   return /\.test\.tsx?$/u.test(file)
 }
 
-/** The paths in a package's file that name a file in an app. */
+/**
+ * The paths in a package's file that name a file in an app, by path or by the
+ * app's name. The name alone counts only where it is imported, because
+ * `literad` is also a value in test data.
+ */
 function reachesApp(file: string, source: string): readonly string[] {
-  return quotedPaths(source).relative.filter((path) => isInside(APPS, resolve(dirname(file), path)))
+  const { relative: paths, apps } = quotedPaths(source)
+
+  const byName = importedModules(file, source).filter((specifier) => APP_NAMES.includes(specifier))
+
+  return [...paths.filter((path) => isInside(APPS, resolve(dirname(file), path))), ...apps, ...byName]
 }
 
 /**
@@ -78,7 +117,7 @@ function leavesPackage(folder: string, file: string, source: string): readonly s
     ...paths.filter((path) => {
       const target = resolve(dirname(file), path)
 
-      return !isInside(folder, target) && !(isTest(file) && isInside(other, target))
+      return goesThroughNodeModules(path) || (!isInside(folder, target) && !(isTest(file) && isInside(other, target)))
     }),
     ...scoped.filter((name) => name !== own && !name.startsWith(`${own}/`)),
   ]
@@ -88,7 +127,80 @@ function leavesPackage(folder: string, file: string, source: string): readonly s
 function reachesPastEntries(file: string, source: string): readonly string[] {
   const { relative: paths, scoped } = quotedPaths(source)
 
-  return [...paths.filter((path) => !isInside(LITERAD, resolve(dirname(file), path))), ...scoped.filter((name) => !PUBLIC_SPECIFIERS.has(name))]
+  return [...paths.filter((path) => goesThroughNodeModules(path) || !isInside(LITERAD, resolve(dirname(file), path))), ...scoped.filter((name) => !PUBLIC_SPECIFIERS.has(name))]
+}
+
+const dependenciesSchema = z.record(z.string(), z.string()).default({})
+const workspaceSchema = z.object({ name: z.string(), dependencies: dependenciesSchema, peerDependencies: dependenciesSchema, devDependencies: dependenciesSchema })
+
+interface Workspace {
+  readonly folder: string
+  readonly name: string
+  /** What a consumer's install brings: `dependencies` and `peerDependencies`. */
+  readonly installed: ReadonlySet<string>
+  readonly development: ReadonlySet<string>
+}
+
+function readWorkspace(folder: string): Workspace {
+  const manifest = workspaceSchema.parse(JSON.parse(readFileSync(join(folder, 'package.json'), 'utf8')))
+
+  return {
+    folder,
+    name: manifest.name,
+    installed: new Set([...Object.keys(manifest.dependencies), ...Object.keys(manifest.peerDependencies)]),
+    development: new Set(Object.keys(manifest.devDependencies)),
+  }
+}
+
+const ROOT_WORKSPACE = readWorkspace(REPOSITORY)
+
+/** What a file imports, as the parser reads it, so text inside a comment or a string is not mistaken for an import. */
+function importedModules(file: string, source: string): readonly string[] {
+  if (file.endsWith('.css')) {
+    return [...source.matchAll(/@import\s+(?:url\(\s*)?['"]?([^'")\s;]+)/gu)].map((match) => match[1] ?? '')
+  }
+
+  if (!/\.[jt]sx?$/u.test(file)) {
+    return []
+  }
+
+  const { module, errors } = parseSync(file, source)
+
+  if (errors.length > 0) {
+    throw new Error(`Could not parse ${file}: ${errors.map((error) => error.message).join(', ')}`)
+  }
+
+  return [
+    ...module.staticImports.map((entry) => entry.moduleRequest.value),
+    ...module.staticExports.flatMap((statement) => statement.entries.flatMap((entry) => (entry.moduleRequest === null ? [] : [entry.moduleRequest.value]))),
+    ...module.dynamicImports.flatMap((entry) => /^(['"`])([^'"`$]+)\1$/u.exec(source.slice(entry.moduleRequest.start, entry.moduleRequest.end))?.[2] ?? []),
+  ]
+}
+
+/** `better-auth/api` is in the package `better-auth`, and `@scope/name/path` in `@scope/name`. */
+function packageOf(specifier: string): string {
+  return specifier.split('/', specifier.startsWith('@') ? 2 : 1).join('/')
+}
+
+/**
+ * The packages a file imports that its workspace does not declare. Code in
+ * `src/` ships, so a development dependency is not enough for it. A test or a
+ * test helper may also use the root's development dependencies.
+ */
+function undeclaredImports(workspace: Workspace, file: string, source: string): readonly string[] {
+  const path = relative(workspace.folder, file).split(sep)
+  const forTests = isTest(file) || (path[0] === 'src' && path[1] === 'testing')
+  const ships = path[0] === 'src' && !forTests
+
+  return importedModules(file, source).filter((specifier) => {
+    if (/^[./#]/u.test(specifier) || isBuiltin(specifier)) {
+      return false
+    }
+
+    const name = packageOf(specifier)
+
+    return !(name === workspace.name || workspace.installed.has(name) || (!ships && workspace.development.has(name)) || (forTests && ROOT_WORKSPACE.development.has(name)))
+  })
 }
 
 function filesIn(folder: string): readonly string[] {
@@ -109,7 +221,7 @@ function offendersIn(files: readonly string[], offences: (file: string, source: 
 
 describe('core and the instance', () => {
   it('imports nothing from the instance in any core file', () => {
-    const files = [SERVER, WEB].flatMap(filesIn)
+    const files = [SERVER, WEB].flatMap(filesIn).filter((file) => file !== THIS_FILE)
 
     expect(files.length).toBeGreaterThan(100)
     expect(offendersIn(files, reachesApp)).toEqual([])
@@ -130,6 +242,23 @@ describe('core and the instance', () => {
 
     expect(files.length).toBeGreaterThan(10)
     expect(offendersIn(files, reachesPastEntries)).toEqual([])
+  })
+
+  it.each([
+    ['server', SERVER],
+    ['web', WEB],
+    ['literad', LITERAD],
+  ])('declares every package it imports in the package.json of %s', (_name, folder) => {
+    const workspace = readWorkspace(folder)
+
+    expect(offendersIn(filesIn(folder), (file, source) => undeclaredImports(workspace, file, source))).toEqual([])
+  })
+
+  it('declares every package the scripts at the repository root import', () => {
+    const files = readdirSync(REPOSITORY).filter((name) => SCANNED.has(extname(name))).map((name) => join(REPOSITORY, name))
+
+    expect(files.length).toBeGreaterThan(1)
+    expect(offendersIn(files, (file, source) => undeclaredImports(ROOT_WORKSPACE, file, source))).toEqual([])
   })
 
   it('names only entries that exist', () => {
@@ -174,5 +303,57 @@ describe('core and the instance', () => {
     expect(leavesPackage(WEB, join(WEB, 'src/api/x.ts'), `import { a } from '${up}/${up}/${up}/server/src/index.ts'`)).toHaveLength(1)
     expect(leavesPackage(WEB, join(WEB, 'src/api/x.test.ts'), `import { a } from '${up}/${up}/${up}/${up}/apps/literad/src/web/brand.ts'`)).toHaveLength(1)
     expect(leavesPackage(WEB, join(WEB, 'src/api/x.ts'), `import { a } from '${SCOPE}lumen-server'`)).toHaveLength(1)
+  })
+
+  it('refuses an app by its package name', () => {
+    const file = join(SERVER, 'src/app.ts')
+
+    expect(APP_NAMES).toContain('literad')
+    expect(reachesApp(file, "import x from 'literad/src/server/instance.ts'")).toHaveLength(1)
+    expect(reachesApp(file, "await import('literad')")).toHaveLength(1)
+    expect(reachesApp(file, "import x from 'literadical'; const entity = 'literad'")).toEqual([])
+  })
+
+  it('finds an import after an apostrophe on the same line', () => {
+    const up = '..'
+
+    expect(leavesPackage(SERVER, join(SERVER, 'src/app.ts'), `/* core's */ import x from '${up}/${up}/web/src/index.ts'`)).toHaveLength(1)
+    expect(reachesPastEntries(join(LITERAD, 'src/server/server.ts'), `/* core's */ import x from '${SCOPE}lumen-server/src/app.ts'`)).toHaveLength(1)
+  })
+
+  it('refuses a path through node_modules', () => {
+    const inside = `node_modules/${SCOPE}lumen-server/src/app.ts`
+
+    expect(reachesPastEntries(join(LITERAD, 'src/server/server.ts'), `import x from '../../${inside}'`)).toHaveLength(1)
+    expect(leavesPackage(WEB, join(WEB, 'src/index.ts'), `import x from '../${inside}'`)).toHaveLength(1)
+  })
+
+  it('scans JavaScript files and unquoted CSS addresses', () => {
+    const up = '..'
+    const css = `@import url(${up}/${up}/server/src/x.css);`
+
+    expect(filesIn(WEB)).toContain(join(WEB, 'src/design/data.js'))
+    expect(filesIn(SERVER)).toContain(join(SERVER, 'bin/lumen.js'))
+    expect(leavesPackage(WEB, join(WEB, 'src/styles.css'), css)).toHaveLength(1)
+    expect(leavesPackage(WEB, join(WEB, 'src/styles.css'), 'src: url(./fonts/a.ttf)')).toEqual([])
+  })
+
+  it('tells a declared package from one that hoisting lets through', () => {
+    const app = readWorkspace(LITERAD)
+    const server = readWorkspace(SERVER)
+    const web = readWorkspace(WEB)
+    const undeclared = "import { z } from 'zod'"
+
+    expect(undeclaredImports(app, join(LITERAD, 'src/server/settings.ts'), undeclared)).toEqual(['zod'])
+    expect(undeclaredImports(app, join(LITERAD, 'src/server/settings.ts'), "export * from 'zod/mini'; await import('hono')")).toEqual(['zod/mini', 'hono'])
+    expect(undeclaredImports(web, join(WEB, 'src/other.css'), '@import "missing/a.css"; @import "tailwindcss";')).toEqual(['missing/a.css'])
+    expect(undeclaredImports(server, join(SERVER, 'src/app.ts'), `${undeclared}; import 'node:fs'; import './config.ts'; import '#cli'; import '${SCOPE}lumen-server'`)).toEqual([])
+    expect(undeclaredImports(server, join(SERVER, 'src/app.ts'), "// import a from 'missing'")).toEqual([])
+
+    // `vitest` is a development dependency, and `jsdom` is only the root's.
+    const testing = "import 'vitest'; import 'jsdom'"
+    expect(undeclaredImports(server, join(SERVER, 'src/app.ts'), testing)).toEqual(['vitest', 'jsdom'])
+    expect(undeclaredImports(server, join(SERVER, 'src/app.test.ts'), testing)).toEqual([])
+    expect(undeclaredImports(server, join(SERVER, 'drizzle.config.ts'), testing)).toEqual(['jsdom'])
   })
 })

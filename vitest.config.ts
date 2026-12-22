@@ -3,7 +3,7 @@ import { fileURLToPath } from 'node:url'
 
 import react from '@vitejs/plugin-react'
 import { defaultClientConditions, defaultServerConditions } from 'vite'
-import { defineConfig } from 'vitest/config'
+import { configDefaults, defineConfig } from 'vitest/config'
 
 /**
  * Integration tests need TEST_DATABASE_URL. Locally it comes from the app's `.env`, with
@@ -67,7 +67,8 @@ export default defineConfig({
         plugins: [react()],
         test: {
           name: 'web',
-          include: ['packages/web/src/**/*.test.ts', 'packages/web/src/**/*.test.tsx', 'apps/literad/src/web/**/*.test.ts', 'apps/literad/src/web/**/*.test.tsx'],
+          include: ['packages/web/src/**/*.test.ts', 'packages/web/src/**/*.test.tsx', 'apps/literad/src/**/*.test.ts', 'apps/literad/src/**/*.test.tsx'],
+          exclude: [...configDefaults.exclude, 'apps/literad/src/server/**'],
           environment: 'jsdom',
           setupFiles: ['packages/web/src/testing/setup.ts'],
         },

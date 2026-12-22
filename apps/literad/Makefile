@@ -60,7 +60,9 @@ help:
 
 # SECRET_ENCRYPTION_KEY is in .env, and a new key cannot open what the old one
 # sealed. So a .env left at the repository root is moved here before anything
-# reads or creates one. Every target that reads .env needs this one first.
+# reads or creates one. Every target that reads .env needs this one first, and
+# so does every target that runs Compose: Compose reads .env too, and a
+# COMPOSE_PROJECT_NAME in it decides whose data `make reset` deletes.
 #
 # `-e` is false for a symbolic link whose target is missing, so `-L` is checked
 # too. A link is not moved: a relative one would point nowhere from here.
@@ -136,10 +138,10 @@ up: adopt-env ## Start Postgres and object storage, and write apps/literad/.env.
 	echo "db   $(DB_HOST):$$port (written to apps/literad/$(LOCAL_ENV_FILE))"; \
 	echo "s3   $(DB_HOST):$$s3port (written to apps/literad/$(LOCAL_ENV_FILE))"
 
-down: ## Stop Postgres and object storage, keeping their data
+down: adopt-env ## Stop Postgres and object storage, keeping their data
 	docker compose down
 
-reset: ## Delete the local database and stored files, and start empty ones
+reset: adopt-env ## Delete the local database and stored files, and start empty ones
 	@printf 'This deletes the local database and every stored file. Type "yes" to continue: '; \
 	read reply; \
 	[ "$$reply" = yes ] || { echo "cancelled"; exit 1; }
@@ -231,5 +233,5 @@ db-generate-instance: ## Generate an instance migration from apps/literad/src/se
 psql: up ## Open a psql shell on the development database
 	docker compose exec $(DB_SERVICE) psql --username $(DB_USER) --dbname $(DB_NAME)
 
-status: ## Show the database and object storage containers
+status: adopt-env ## Show the database and object storage containers
 	docker compose ps

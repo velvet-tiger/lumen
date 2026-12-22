@@ -21,7 +21,7 @@ export default defineConfig(({ command, mode }) => {
   const apiPort = environment.API_PORT
 
   if (command === 'serve' && (apiPort === undefined || apiPort.length === 0)) {
-    throw new Error('API_PORT is not set. Run `make setup`, or copy .env.example to .env in apps/literad.')
+    throw new Error('API_PORT is not set. Run `make setup`, or copy apps/literad/.env.example to apps/literad/.env.')
   }
 
   const apiOrigin = `http://localhost:${apiPort}`

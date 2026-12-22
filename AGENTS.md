@@ -25,7 +25,7 @@ Lumen is an internal tool. It is not part of the Literad product, and Literad's 
 
 - **Lumen never holds patient data, secrets, credentials or HR data.** Not in records, seed data, test fixtures, docs or commits. HR data lives in Xero. A record may say *where* a secret lives ("in the hosting dashboard for service X"), never the secret. An API key's secret is never stored, only its hash (ADR-0014).
   - One exception: a secret Lumen must send again is stored sealed with AES-256-GCM, only where an ADR names it. Today that is the Kelpie Cloud workspace key (ADR-0024) and each Kelpie webhook's signing secret (ADR-0028). The value never goes into a log, an answer or a fixture.
-- **Don't read or print `.env` files.** Use `.env.example` for reference.
+- **Don't read or print `.env` files.** Use `apps/literad/.env.example` for reference.
 - **The UI and agents use the same API.** No UI-only endpoints and no MCP-only behaviour.
 - **Every workspace-owned row carries a workspace id.** A record in a workspace the caller can't reach answers "not found".
 - **Don't invent a vendor's behaviour.** For Better Auth, Kelpie Cloud, the hosting provider and every other outside system, say what you verified, what you read in their docs, and what you assumed. Mark each.
@@ -86,7 +86,7 @@ Run `make help` for the full list. Docker must be running.
 
 | Command | Does |
 |---|---|
-| `make setup` | First run after cloning. Installs dependencies, creates `apps/literad/.env` from `.env.example`, generates `SECRET_ENCRYPTION_KEY`, starts the containers and migrates |
+| `make setup` | First run after cloning. Installs dependencies, creates `apps/literad/.env` from the `.env.example` beside it, generates `SECRET_ENCRYPTION_KEY`, starts the containers and migrates |
 | `make dev` | Starts the containers, migrates, runs the API and the Vite dev server. Open the address Vite prints |
 | `make test` | Starts the containers and runs Vitest. Fails rather than skips without a test database or bucket |
 | `make typecheck` | `tsc` for the packages and the app |
