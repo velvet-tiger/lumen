@@ -1,3 +1,7 @@
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
+
 import { describe, expect, it } from 'vitest'
 
 import { PERSON_TYPE } from '../records/personType.ts'
@@ -64,6 +68,37 @@ describe('checkServerInstance', () => {
     expect(refusalOf({ recordTypes: [undescribed] })).toContain('0.description is not set')
   })
 
+  it.each([
+    ['a link with no kind', { links: [{ targetType: 'vendor', label: 'For', inverseLabel: 'Has' }] }, '0.links.0.kind is not set'],
+    ['a layout with no sections', { layout: {} }, '0.layout.sections is not set'],
+    ['a layout section with no columns', { layout: { sections: [{}] } }, '0.layout.sections.0.columns is not set'],
+    ['editor-only statuses that are not a list', { editorOnlyStatuses: 7 }, '0.editorOnlyStatuses has the wrong type'],
+    ['hidden statuses that are not a list', { hiddenStatuses: 'ended' }, '0.hiddenStatuses has the wrong type'],
+    ['sortable date fields that are not a list', { sortableDateFields: {} }, '0.sortableDateFields has the wrong type'],
+    ['list columns that are not a list', { listColumns: {} }, '0.listColumns has the wrong type'],
+    ['a default sort that is not text', { defaultSort: 7 }, '0.defaultSort has the wrong type'],
+    ['an external reference with no label', { externalRefs: [{ provider: 'kelpie', objectType: 'company' }] }, '0.externalRefs.0.label is not set'],
+    ['no fields schema', { fields: undefined }, 'Record type "person": its fields schema cannot be described as JSON Schema'],
+  ])('names the field for %s', (_case, parts, message) => {
+    expect(refusalOf({ recordTypes: [Object.assign({}, PERSON_TYPE, parts)] })).toContain(message)
+  })
+
+  it('refuses an instance that does not register Person', () => {
+    expect(refusalOf({ recordTypes: fixtureInstance.recordTypes.filter((type) => type.name !== 'person') })).toContain(
+      `The instance's record types are invalid: "person" is not registered, and every owner is a Person.`,
+    )
+  })
+
+  it.each([
+    ['is not set', undefined],
+    ['has the wrong type', null],
+    ['has the wrong type', 'instance'],
+  ])('says the instance %s when given %s', (message, declared) => {
+    const check: (value: unknown) => unknown = (value) => Reflect.apply(checkServerInstance, undefined, [value])
+
+    expect(() => check(declared)).toThrow(new InvalidInstanceError(`The instance is invalid: it ${message}.`))
+  })
+
   it('refuses record types that are not set', () => {
     expect(refusalOf({ recordTypes: undefined })).toContain("The instance's record types are invalid: is not set.")
   })
@@ -76,6 +111,26 @@ describe('checkServerInstance', () => {
 
   it.each([['a relative path', 'db/migrations'], ['no path', undefined]])('refuses %s as the migrations folder', (_case, migrationsFolder) => {
     expect(refusalOf({ migrationsFolder })).toBe("The instance's migrationsFolder is invalid: it must be an absolute path.")
+  })
+
+  it.each([
+    ['does not exist', null],
+    ['has a journal that is not JSON', 'not json'],
+    ['has a journal of another shape', '{"entries":"none"}'],
+  ])('refuses a migrations folder that %s, and names the journal', (_case, journal) => {
+    const folder = mkdtempSync(join(tmpdir(), 'lumen-journal-'))
+    const migrationsFolder = join(folder, 'migrations')
+
+    try {
+      if (journal !== null) {
+        mkdirSync(join(migrationsFolder, 'meta'), { recursive: true })
+        writeFileSync(join(migrationsFolder, 'meta', '_journal.json'), journal)
+      }
+
+      expect(refusalOf({ migrationsFolder })).toBe(`The instance's migrationsFolder is invalid: it has no readable journal at ${join(migrationsFolder, 'meta', '_journal.json')}.`)
+    } finally {
+      rmSync(folder, { recursive: true, force: true })
+    }
   })
 
   it('names every part that is wrong at once, and no file, because core does not know where an instance keeps its values', () => {

@@ -89,4 +89,4 @@ make dev
 
 Open the address Vite prints. Check the shell header, the tab title, the mark's colour and the sign-in page.
 
-`src/web/shell/adopterBrand.test.tsx` shows how a test passes in another brand. Copy it when you need a test of your own brand.
+`src/instance/web/brand.test.ts` runs `parseBrand` on your brand, so a bad colour fails `make test` before it can leave the page blank.

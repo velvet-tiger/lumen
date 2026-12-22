@@ -134,5 +134,6 @@ describe('grantRole, for `make member`', () => {
     expect(describeGrantRoleOutcome({ kind: 'no_workspace', workspace: 'no-such-workspace' }, fixtureInstance.settings.seedWorkspaces)).toBe(
       `No workspace "no-such-workspace". Run \`make seed\` to create ${names}.`,
     )
+    expect(names).toBe('Head office, North and South')
   })
 })

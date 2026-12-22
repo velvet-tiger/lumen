@@ -20,6 +20,11 @@ beforeAll(() => {
   mkdirSync(join(bundle, 'assets'))
   writeFileSync(join(bundle, 'index.html'), '<!doctype html><title>Lumen shell</title>')
   writeFileSync(join(bundle, 'assets', 'app.js'), 'console.log("app")')
+  // What a directory that is an app's root, not its build, would hold.
+  writeFileSync(join(bundle, '.env'), 'HIDDEN=1')
+  mkdirSync(join(bundle, '.git'))
+  writeFileSync(join(bundle, '.git', 'config'), 'hidden')
+  writeFileSync(join(bundle, 'assets', '.hidden'), 'hidden')
 })
 
 afterAll(() => {
@@ -58,6 +63,19 @@ describe('serving the built UI', () => {
 
       expect(response.status, path).toBe(404)
       expect(await response.json(), path).toEqual({ error: 'not_found' })
+    }
+  })
+
+  it.each(['/.env', '/%2eenv', '/.git/config', '/assets/.hidden', '/assets%2F.hidden', '/assets%5C.hidden', '/.nothing'])('answers a JSON 404 for the hidden path %s', async (path) => {
+    const response = await app().request(path)
+
+    expect(response.status).toBe(404)
+    expect(await response.json()).toEqual({ error: 'not_found' })
+  })
+
+  it('still serves the app shell for a path with a dot inside a segment, or with malformed encoding', async () => {
+    for (const path of ['/handbook/v1.2', '/handbook/%E0%A4%A']) {
+      expect((await app().request(path)).status, path).toBe(200)
     }
   })
 

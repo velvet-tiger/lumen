@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 
-import { checkServerInstance, describeRecordType, listRecordTypes } from '../../server/index.ts'
+import { checkServerInstance } from '../../server/index.ts'
 import { instance } from './instance.ts'
 import {
   CONTRACT_LAYOUT,
@@ -33,7 +33,7 @@ describe('the instance’s external references', () => {
   })
 })
 
-/** The instance's layouts (VEL-649, ADR-0029): the real registry serves each type the layout declared for it, not the default. */
+/** The instance's layouts (VEL-649, ADR-0029): the real registry holds each type with the layout declared for it. */
 describe('the instance’s record layouts', () => {
   const declared = {
     project: PROJECT_LAYOUT,
@@ -49,11 +49,10 @@ describe('the instance’s record layouts', () => {
   }
 
   it('covers every type the instance registers', () => {
-    expect(listRecordTypes(recordTypes).map((type) => type.name).toSorted()).toEqual(Object.keys(declared).toSorted())
+    expect(recordTypes.types.map((type) => type.name).toSorted()).toEqual(Object.keys(declared).toSorted())
   })
 
-  it.each(Object.entries(declared))('serves the %s type its declared layout', (name, layout) => {
-    expect(listRecordTypes(recordTypes).find((type) => type.name === name)?.layout).toBe(layout)
-    expect(describeRecordType(recordTypes, name)?.layout).toBe(layout)
+  it.each(Object.entries(declared))('gives the %s type its declared layout', (name, layout) => {
+    expect(recordTypes.find(name)?.layout).toBe(layout)
   })
 })

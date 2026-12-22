@@ -1,6 +1,9 @@
 /**
- * What an instance uses from the server (ADR-0032). This is the public
- * surface: an instance's files import from here and from nowhere else in core.
+ * What an instance uses from the server (ADR-0032). This is public API: every
+ * export stays stable, so add one only when an instance needs it.
+ *
+ * An instance's server files import from here, its tables from `schema.ts`,
+ * its tests from `testing/index.ts`, and from nowhere else in core.
  */
 
 export { startLumenServer } from './server.ts'
@@ -26,7 +29,14 @@ export { PERSON_TYPE } from './records/personType.ts'
 export { PROJECT_TYPE } from './records/projectType.ts'
 export { SYSTEM_TYPE } from './records/systemType.ts'
 export { VENDOR_TYPE } from './records/vendorType.ts'
-export { describeRecordType, listRecordTypes } from './records/recordTypes.ts'
-export type { RecordTypeDefinition, RecordTypeRegistry } from './records/recordTypes.ts'
+
+// What an instance's own record type is made of.
+export type { RecordExternalRefDefinition, RecordLinkDefinition, RecordTypeDefinition, RecordUnderCheck } from './records/recordTypes.ts'
+export type { RecordIssue } from './records/recordRules.ts'
 export type { RecordLayout } from './records/recordLayout.ts'
+export { MULTILINE, PERSON_PICKER } from './records/fieldWidgets.ts'
+export { multilineText, storableDateSchema, visibleText } from './records/textRules.ts'
+export { webAddressSchema } from './records/webAddress.ts'
+export { contractingEntityKeyField, contractingEntityKeysSchema } from './records/contractingEntityKeys.ts'
+export { fieldSort } from './records/recordSorts.ts'
 export { KELPIE_PROVIDER_NAME } from './externalRefs/kelpieProvider.ts'

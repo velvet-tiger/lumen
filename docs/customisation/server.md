@@ -34,6 +34,8 @@ The files hold plain values. Core checks them all with `checkServerInstance` whe
 - Every key in `legacyContractingEntities` is a starter key, and no old value lists a key twice.
 - A seeded workspace name is a visible name: at most 100 characters, with at least one visible character, and no control, zero-width or text-direction characters. Runs of spaces become one, and the ends are trimmed.
 - No setting is missing, and no unknown setting is present, at any level.
+- The Person type is registered.
+- `migrationsFolder` is an absolute path to a folder with a readable `meta/_journal.json`.
 
 The check applies these rules to `instanceSections`:
 
@@ -61,9 +63,30 @@ A bad value stops the server, the worker and every command before they open the 
 
 1. Open `src/instance/server/recordTypes.ts`.
 2. Add or remove a type in `instanceRecordTypes`. Import the core types from `src/server/index.ts`. Put an instance's own type in `src/instance/server/` too.
-3. Keep the Person type. Owners are always Persons.
+3. Keep the Person type. Owners are always Persons, and core refuses to start without it.
 
 The registry checks every definition when the server starts (ADR-0006). A new type needs no migration.
+
+### Write a record type
+
+A type is a `RecordTypeDefinition`. Its `fields` are a Zod object, so import `z` from `zod`. Import the rest from `src/server/index.ts`:
+
+| Export | Use it for |
+|---|---|
+| `RecordTypeDefinition` | The type itself |
+| `RecordLinkDefinition` | A link in `links` |
+| `RecordExternalRefDefinition`, `KELPIE_PROVIDER_NAME` | An outside item in `externalRefs`, and Kelpie's provider name |
+| `RecordLayout` | The `layout` |
+| `RecordUnderCheck`, `RecordIssue` | What a `checkRecord` rule takes and returns |
+| `visibleText(schema)`, `multilineText(schema)` | A one-line or multiline text field with no hidden characters |
+| `MULTILINE` | Showing a text field as several lines: `.meta({ title, ...MULTILINE })` |
+| `PERSON_PICKER` | A top-level text field that holds a Person's id: `.meta({ title, ...PERSON_PICKER })` |
+| `storableDateSchema` | A date field |
+| `webAddressSchema(maxCharacters)` | A web address with no sign-in details |
+| `contractingEntityKeyField(meta)`, `contractingEntityKeysSchema(meta)` | One contracting entity, or a list of them |
+| `fieldSort(key)` | A `defaultSort` on one of the `sortableDateFields` |
+
+`src/server/instance/ownRecordType.test.ts` defines a type that uses every one of these.
 
 ## Lay out a record type's page and form
 
@@ -111,8 +134,8 @@ A new icon name needs a core change in three places: `SECTION_ICON_NAMES` in `sr
 Instances add record types, not tables. A new type needs no migration, because one `record` table holds every type (ADR-0006). Add a table only when the instance truly needs one that a record type cannot hold.
 
 1. Write the table in `src/instance/server/db/schema.ts` with Drizzle's `pgTable`. Start its name with your instance's name, such as `acme_contract`. A later core release could add a table with an unprefixed name, and the two would clash.
-2. To reference a core table, import it from `src/server/db/schema/`. Never re-export a core table from this file. drizzle-kit generates every table the file exports, so a re-exported core table would be created twice.
-3. If the table holds rows that belong to a workspace, give it a `workspace_id` column that references `workspace`. Read and write it only through `src/server/db/workspaceScope.ts`, like core's workspace-owned tables.
+2. To reference a core table, import it from `src/server/schema.ts`. It exports `workspace`, `record` and `user`. `record` is unique on its id and workspace id together, so a foreign key on both keeps a row in its record's workspace. Never re-export a core table from this file. drizzle-kit generates every table the file exports, so a re-exported core table would be created twice.
+3. If the table holds rows that belong to a workspace, give it a `workspace_id` column that references `workspace`. Core has no public way to read or write such a table yet. The scoped data-access helpers are core's own until the extension point for MCP tools and REST routes gives them to an instance's services (VEL-762). Until then, do not query it from instance code: nothing would keep one workspace's rows from another.
 4. Run `make db-generate-instance`. It writes a numbered SQL file and a snapshot into `src/instance/server/db/migrations/`. It never touches core's folder, `src/server/db/migrations/`.
 5. Read the SQL file. Check it creates or changes only your tables. Instance migrations run as the application role, and nothing stops them changing core. They must never alter or drop a core table, column, constraint or trigger. Core's guards depend on them: the append-only audit log, the revisions that cannot change, and the trigger that keeps a workspace owner.
 6. Run `make migrate`.
@@ -142,6 +165,12 @@ make test
 
 `make test` starts Postgres, so Docker must be running.
 
-`src/server/instance/serverInstance.test.ts` shows how a test checks another instance's values.
+### Test the instance
+
+Tests in `src/instance/` import core only through the public entries.
+
+- `checkServerInstance(instance)` from `src/server/index.ts` runs the start-up check. Its answer holds the registered types: `checkServerInstance(instance).recordTypes.find('vendor')`.
+- `parseBrand(brand)` from `src/web/index.ts` runs the check the page makes when it loads.
+- `migrateScratchDatabase(instance)` from `src/server/testing/index.ts` applies core's migrations and then the instance's to a new database, and removes it. It answers with the migrations `declared` and `applied`.
 
 The tests under `src/instance/server/` run in the `instance` Vitest project, against your files. Core tests run against the neutral fixture in `src/server/testing/fixtureInstance/`, so they pass whatever your instance holds.

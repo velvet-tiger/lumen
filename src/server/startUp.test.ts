@@ -115,6 +115,15 @@ describe('the entry functions', () => {
     expect(connections).toBeGreaterThan(0)
   })
 
+  it('startLumenServer refuses a relative webDirectory before it opens the database', async () => {
+    expect(await run("await lumen.startLumenServer({ instance, webDirectory: 'dist/web' })")).toEqual({
+      code: 1,
+      stdout: '',
+      stderr: 'webDirectory is invalid: it must be an absolute path.\n',
+    })
+    expect(connections).toBe(0)
+  })
+
   it('refuses a bad instance for a command that would only print its usage', async () => {
     expect((await run(`${BAD_INSTANCE} await lumen.runLumenCommand({ instance: bad, argv: ['invite'] })`)).stderr).toContain('seedWorkspaces is empty')
   })

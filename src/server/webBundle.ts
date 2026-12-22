@@ -1,5 +1,5 @@
 import { existsSync, readFileSync } from 'node:fs'
-import { join } from 'node:path'
+import { isAbsolute, join } from 'node:path'
 
 import { serveStatic } from '@hono/node-server/serve-static'
 import type { Hono } from 'hono'
@@ -19,7 +19,7 @@ import type { Hono } from 'hono'
  */
 export const API_PREFIXES: readonly string[] = ['/v1', '/mcp', '/healthz', '/.well-known', '/oauth']
 
-/** The bundle directory does not hold a build. Thrown at boot, never per request. */
+/** The bundle directory is not a path Lumen can serve, or does not hold a build. Thrown at boot, never per request. */
 export class WebBundleError extends Error {
   constructor(message: string) {
     super(message)
@@ -29,6 +29,42 @@ export class WebBundleError extends Error {
 
 function isApiPath(path: string): boolean {
   return API_PREFIXES.some((prefix) => path === prefix || path.startsWith(`${prefix}/`))
+}
+
+/**
+ * Refuses a relative directory. It would follow the folder the process was
+ * started in, which could hold an app's source and settings.
+ */
+export function checkWebDirectory(directory: string): string {
+  if (typeof directory !== 'string' || !isAbsolute(directory)) {
+    throw new WebBundleError('webDirectory is invalid: it must be an absolute path.')
+  }
+
+  return directory
+}
+
+/**
+ * True when a segment of the path starts with a dot, percent-encoded or not.
+ * A build holds no such file, so one that is there, such as `.env`, was never
+ * meant to be served.
+ */
+function hasDotSegment(path: string): boolean {
+  return decodeSegments(path).some((segment) => segment.startsWith('.'))
+}
+
+function decodeSegments(path: string): readonly string[] {
+  return path.split('/').flatMap((segment) => {
+    try {
+      return decodeURIComponent(segment).split(/[/\\]/u)
+    } catch (error: unknown) {
+      // Malformed encoding names no file, so the raw segment is all there is to check.
+      if (error instanceof URIError) {
+        return [segment]
+      }
+
+      throw error
+    }
+  })
 }
 
 /** Reads `index.html` once at boot, so a missing build fails loudly at start-up. */
@@ -47,7 +83,7 @@ export function serveWebBundle(app: Hono, directory: string): void {
   const indexHtml = readIndexHtml(directory)
 
   app.notFound((c) => {
-    if (c.req.method === 'GET' && !isApiPath(c.req.path)) {
+    if (c.req.method === 'GET' && !isApiPath(c.req.path) && !hasDotSegment(c.req.path)) {
       // No page may be framed by another site. The consent page (VEL-550)
       // above all: a framed Allow button could be clicked by trickery.
       c.header('X-Frame-Options', 'DENY')
@@ -59,7 +95,7 @@ export function serveWebBundle(app: Hono, directory: string): void {
   })
 
   app.use('*', async (c, next) => {
-    if (isApiPath(c.req.path)) {
+    if (isApiPath(c.req.path) || hasDotSegment(c.req.path)) {
       return next()
     }
 

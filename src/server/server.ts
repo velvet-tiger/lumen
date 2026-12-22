@@ -43,11 +43,12 @@ import { createSearchBudget, KELPIE_SEARCHES_PER_CALLER_PER_MINUTE, KELPIE_SEARC
 import { createSecretCipher } from './crypto/secretCipher.ts'
 import { createWorkspaceService } from './services/workspaces.ts'
 import { onShutdown } from './shutdown.ts'
+import { checkWebDirectory } from './webBundle.ts'
 import { createS3ObjectStore } from './storage/s3ObjectStore.ts'
 
 export type LumenServerOptions = {
   readonly instance: ServerInstance
-  /** Where the consumer's build puts the UI. When nothing is there, the server serves the API only. */
+  /** The absolute path where the consumer's build puts the UI. Every file in it is public. When nothing is there, the server serves the API only. */
   readonly webDirectory: string
 }
 
@@ -57,7 +58,7 @@ export type LumenServerOptions = {
  * setting prints one line and exits 1, before anything is opened.
  */
 export async function startLumenServer({ instance, webDirectory }: LumenServerOptions): Promise<void> {
-  await exitOnExpectedError(() => serveInstance(checkServerInstance(instance), webDirectory))
+  await exitOnExpectedError(() => serveInstance(checkServerInstance(instance), checkWebDirectory(webDirectory)))
 }
 
 async function serveInstance(instance: CheckedServerInstance, webDirectory: string): Promise<void> {

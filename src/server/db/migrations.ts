@@ -74,16 +74,44 @@ export function findSkippedMigrations(entries: readonly JournalEntry[], recorded
   return entries.filter((entry) => entry.when <= newest && !applied.has(entry.when)).map((entry) => entry.tag)
 }
 
-/** Reads a migrations folder's journal. Throws when it is missing or malformed, as Drizzle would. */
-export async function readJournal(folder: string): Promise<JournalEntry[]> {
-  const path = join(folder, 'meta', '_journal.json')
-  const parsed = journalSchema.safeParse(JSON.parse(await readFile(path, 'utf8')))
+/** A migrations journal that is not the JSON drizzle-kit writes. */
+export class InvalidJournalError extends Error {
+  override readonly name = 'InvalidJournalError'
+}
+
+/** Where drizzle-kit keeps a migrations folder's journal. */
+export function journalPath(folder: string): string {
+  return join(folder, 'meta', '_journal.json')
+}
+
+function parseJson(path: string, text: string): unknown {
+  try {
+    return JSON.parse(text)
+  } catch (error: unknown) {
+    if (error instanceof SyntaxError) {
+      throw new InvalidJournalError(`The migrations journal ${path} is not JSON`, { cause: error })
+    }
+
+    throw error
+  }
+}
+
+/** The entries of the journal at `path`, given its text. Throws `InvalidJournalError` when it is malformed. Pure. */
+export function parseJournal(path: string, text: string): JournalEntry[] {
+  const parsed = journalSchema.safeParse(parseJson(path, text))
 
   if (!parsed.success) {
-    throw new Error(`The migrations journal ${path} is not valid: ${parsed.error.message}`)
+    throw new InvalidJournalError(`The migrations journal ${path} is not valid`, { cause: parsed.error })
   }
 
   return parsed.data.entries.map((entry) => ({ tag: entry.tag, when: entry.when }))
+}
+
+/** Reads a migrations folder's journal. Throws when it is missing or malformed, as Drizzle would. */
+export async function readJournal(folder: string): Promise<JournalEntry[]> {
+  const path = journalPath(folder)
+
+  return parseJournal(path, await readFile(path, 'utf8'))
 }
 
 /** The `created_at` of every migration a tracking table records. None when the table does not exist yet. */

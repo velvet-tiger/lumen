@@ -1,9 +1,11 @@
+import { readFileSync } from 'node:fs'
 import { isAbsolute } from 'node:path'
 
 import { z } from 'zod'
 
+import { InvalidJournalError, journalPath, parseJournal } from '../db/migrations.ts'
 import { EXTERNAL_REF_PROVIDER_DECLARATIONS } from '../externalRefs/providers.ts'
-import { createRecordTypeRegistry, recordTypeProblems } from '../records/recordTypes.ts'
+import { createRecordTypeRegistry, PERSON_RECORD_TYPE, recordTypeProblems } from '../records/recordTypes.ts'
 import type { RecordTypeDefinition, RecordTypeRegistry } from '../records/recordTypes.ts'
 import { InvalidInstanceError } from './invalidInstance.ts'
 import { notSet } from './schemaRules.ts'
@@ -19,7 +21,7 @@ import type { ServerInstanceSettings } from './settings.ts'
 export type ServerInstance = {
   /** What `make seed` creates and converts. */
   readonly settings: ServerInstanceSettings
-  /** The record types to register, in the order the types API lists them. Keep Person: owners are always Persons. */
+  /** The record types to register, in the order the types API lists them. Person must be one: owners are always Persons. */
   readonly recordTypes: readonly RecordTypeDefinition[]
   /** The rail. */
   readonly sections: InstanceSections
@@ -35,28 +37,60 @@ export type CheckedServerInstance = {
   readonly migrationsFolder: string
 }
 
+const textValue = z.string({ error: notSet })
+const textList = z.array(textValue, { error: notSet })
+
+const layoutShape = z.looseObject(
+  {
+    sections: z.array(
+      z.looseObject(
+        {
+          heading: textValue.optional(),
+          columns: z.array(textList, { error: notSet }),
+          widths: z.array(z.number({ error: notSet }), { error: notSet }).optional(),
+        },
+        { error: notSet },
+      ),
+      { error: notSet },
+    ),
+  },
+  { error: notSet },
+)
+
 /**
  * The parts of a type the registry's own checks read without looking first.
- * A type that lacks one would otherwise stop start-up with a stack that names
- * no field.
+ * A type that gets one wrong would otherwise stop start-up with a stack that
+ * names no field.
  */
 const recordTypesShape = z.array(
   z.looseObject(
     {
-      name: z.string({ error: notSet }),
-      description: z.string({ error: notSet }),
-      statuses: z.array(z.string({ error: notSet }), { error: notSet }),
-      links: z.array(z.looseObject({}, { error: notSet }), { error: notSet }),
+      name: textValue,
+      description: textValue,
+      statuses: textList,
+      links: z.array(z.looseObject({ kind: textValue, targetType: textValue, label: textValue, inverseLabel: textValue }, { error: notSet }), { error: notSet }),
+      sortableDateFields: textList.optional(),
+      defaultSort: textValue.optional(),
+      listColumns: textList.optional(),
+      hiddenStatuses: textList.optional(),
+      editorOnlyStatuses: textList.optional(),
+      externalRefs: z.array(z.looseObject({ provider: textValue, objectType: textValue, label: textValue }, { error: notSet }), { error: notSet }).optional(),
+      layout: layoutShape.optional(),
     },
     { error: notSet },
   ),
   { error: notSet },
 )
 
+/** Owners are always Persons, so an instance without the type could hold no owned record. */
+function personProblems(declared: readonly RecordTypeDefinition[]): readonly string[] {
+  return declared.some((type) => type.name === PERSON_RECORD_TYPE) ? [] : [`"${PERSON_RECORD_TYPE}" is not registered, and every owner is a Person`]
+}
+
 function checkRecordTypes(declared: readonly RecordTypeDefinition[]): RecordTypeRegistry {
   const shape = recordTypesShape.safeParse(declared)
   const problems = shape.success
-    ? recordTypeProblems(declared, EXTERNAL_REF_PROVIDER_DECLARATIONS)
+    ? [...recordTypeProblems(declared, EXTERNAL_REF_PROVIDER_DECLARATIONS), ...personProblems(declared)]
     : shape.error.issues.map((issue) => [issue.path.join('.'), issue.message].filter((part) => part !== '').join(' '))
 
   if (problems.length > 0) {
@@ -66,9 +100,30 @@ function checkRecordTypes(declared: readonly RecordTypeDefinition[]): RecordType
   return createRecordTypeRegistry(declared, EXTERNAL_REF_PROVIDER_DECLARATIONS)
 }
 
+/** True for a file that is missing, not readable or a folder: Node gives each of those a `code`. */
+function isFileSystemError(error: unknown): error is Error {
+  return error instanceof Error && 'code' in error
+}
+
+/**
+ * Reads the journal at start-up, so a wrong path stops the server too and not
+ * only the next `migrate`.
+ */
 function checkMigrationsFolder(declared: unknown): string {
   if (typeof declared !== 'string' || !isAbsolute(declared)) {
     throw new InvalidInstanceError("The instance's migrationsFolder is invalid: it must be an absolute path.")
+  }
+
+  const path = journalPath(declared)
+
+  try {
+    parseJournal(path, readFileSync(path, 'utf8'))
+  } catch (error: unknown) {
+    if (error instanceof InvalidJournalError || isFileSystemError(error)) {
+      throw new InvalidInstanceError(`The instance's migrationsFolder is invalid: it has no readable journal at ${path}.`, { cause: error })
+    }
+
+    throw error
   }
 
   return declared
@@ -88,6 +143,12 @@ function declaredTypeNames(declared: unknown): readonly string[] {
  * anything else, so a consumer cannot skip it.
  */
 export function checkServerInstance(declared: ServerInstance): CheckedServerInstance {
+  const shape = z.looseObject({}, { error: notSet }).safeParse(declared)
+
+  if (!shape.success) {
+    throw new InvalidInstanceError(`The instance is invalid: it ${shape.error.issues.map((issue) => issue.message).join('; ')}.`)
+  }
+
   const problems: string[] = []
   const collect = <Part>(check: () => Part): Part | undefined => {
     try {

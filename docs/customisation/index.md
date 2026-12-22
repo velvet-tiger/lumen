@@ -23,18 +23,27 @@ These entry files are thin. Each one passes the instance to a core function.
 | `src/instance/server/command.ts` | `runLumenCommand({ instance, argv })` | `make migrate`, `make seed` and the account commands |
 | `src/instance/web/main.tsx` | `mountLumen({ brand })` | The browser |
 
-`src/instance/server/instance.ts` gathers the server's values. Import from core only through `src/server/index.ts` and `src/web/index.ts`. A table that references a core table is the one exception: see [Add a table](server.md#add-a-table-of-the-instances-own).
+`src/instance/server/instance.ts` gathers the server's values. `webDirectory` is an absolute path to the UI build. Every file in it is public, so never point it at another folder.
+
+Core has four public entries. An instance's files, its tests included, import these and nothing else from core. `src/server/instance/coreImports.test.ts` checks that.
+
+| Entry | For |
+|---|---|
+| `src/server/index.ts` | The entry functions, the core record types, and what [an instance's own record type](server.md#write-a-record-type) needs |
+| `src/server/schema.ts` | The core tables [an instance's table](server.md#add-a-table-of-the-instances-own) may reference |
+| `src/server/testing/index.ts` | [An instance's tests](server.md#test-the-instance) |
+| `src/web/index.ts` | `mountLumen`, `parseBrand` and the `Brand` type |
 
 ## Guides
 
 | I want to change | Guide | State |
 |---|---|---|
 | The product name, the mark and the main colours | [`brand.md`](brand.md) | Built (VEL-587) |
-| The seeded workspaces, the workspace that holds every Person, the starter tags, the contracting entities, the record types, the rail and the instance's own tables | [`server.md`](server.md) | Built (VEL-584, VEL-585, VEL-586, VEL-589) |
+| The seeded workspaces, the starter tags, the contracting entities, the record types, the rail and the instance's own tables | [`server.md`](server.md) | Built (VEL-584, VEL-585, VEL-586, VEL-589) |
 
 ## Not yet in `src/instance/`
 
-None at present. The web reads the rail and the People home from the server since VEL-586. [`server.md`](server.md) lists what is not yet configurable.
+None at present. The web reads the rail from the server since VEL-586. [`server.md`](server.md) lists what is not yet configurable.
 
 VEL-584 defines the whole contract. Its brand slice is in [`brand.md`](brand.md), and its server slice in [`server.md`](server.md).
 

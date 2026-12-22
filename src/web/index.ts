@@ -5,4 +5,5 @@
 
 export { mountLumen } from './mountLumen.tsx'
 export type { MountLumenOptions } from './mountLumen.tsx'
+export { parseBrand } from './brand/brand.ts'
 export type { Brand } from './brand/brand.ts'
