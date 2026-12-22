@@ -45,6 +45,8 @@ const showsSchema = z.discriminatedUnion('kind', [
   z.object({ kind: z.literal('search') }).strict(),
   z.object({ kind: z.literal('settings') }).strict(),
   z.object({ kind: z.literal('activity') }).strict(),
+  // A screen of the instance's own, by its key (ADR-0034).
+  z.object({ kind: z.literal('screen'), screen: slugSchema }).strict(),
 ])
 
 const sectionFields = {
@@ -94,6 +96,8 @@ const sectionsSchema = z
     landingSection: slugSchema,
     /** The names of the outside systems the instance can point at, such as `kelpie` (VEL-763). Left out: none. */
     externalRefProviders: z.array(z.string().min(1)).readonly().optional(),
+    /** The keys of the instance's own panels that a type's layout places (ADR-0034). Left out: none. */
+    panels: z.array(slugSchema).readonly().optional(),
   })
   .strict()
   .superRefine((answer, context) => {

@@ -362,6 +362,8 @@ An **extension** gives your table a REST API and MCP tools. You declare operatio
 
 An MCP client of `/mcp` now has the tools `ext_rota_list` and `ext_rota_add`. Lumen adds `workspace_id` to both. It also adds `change_summary` and `sources` to `ext_rota_add`, and requires them.
 
+To give the rota a page of its own, or show it on a record, see "Add a screen" in the README of `@velvet-tiger/lumen-web`.
+
 ### An operation's fields
 
 | Field | Holds |

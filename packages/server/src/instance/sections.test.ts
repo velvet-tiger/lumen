@@ -44,6 +44,14 @@ describe('parseInstanceSections', () => {
     expect(parse(rail)).toEqual(rail)
   })
 
+  it('accepts screens of the instance’s own, and lands on one', () => {
+    const map = { slug: 'map', label: 'Map', icon: 'boxes', shows: { kind: 'screen', screen: 'site-map' } }
+    const rota = { slug: 'rota', label: 'Rota', icon: 'boxes', shows: { kind: 'screen', screen: 'rota' } }
+    const rail = { sections: [guides, map, rota, find, settings], landingSection: 'map' }
+
+    expect(parse(rail)).toEqual(rail)
+  })
+
   it.each([
     ['no sections', { ...valid, sections: [] }, 'sections is empty'],
     ['no sections field', { landingSection: 'guides' }, 'sections is not set'],
@@ -59,7 +67,19 @@ describe('parseInstanceSections', () => {
     ['an icon the web does not map', sectionsWith({ ...guides, icon: 'home' }, suppliers, find, settings), 'sections.0.icon must be one of book-open, boxes'],
     ['no icon', sectionsWith({ slug: 'guides', label: 'Guides', shows: guides.shows }, suppliers, find, settings), 'sections.0.icon is not set'],
     ['no shows', sectionsWith({ slug: 'guides', label: 'Guides', icon: 'book-open' }, suppliers, find, settings), 'sections.0.shows is not set'],
-    ['a kind of section the web does not know', sectionsWith({ ...guides, shows: { kind: 'map' } }, suppliers, find, settings), 'sections.0.shows.kind must be one of the kinds records, search, settings or activity'],
+    ['a kind of section the web does not know', sectionsWith({ ...guides, shows: { kind: 'map' } }, suppliers, find, settings), 'sections.0.shows.kind must be one of the kinds records, search, settings, activity or screen'],
+    ['a screen section with no key', sectionsWith({ ...guides, shows: { kind: 'screen' } }, suppliers, find, settings), 'sections.0.shows.screen is not set'],
+    ['a screen key with capitals', sectionsWith({ ...guides, shows: { kind: 'screen', screen: 'siteMap' } }, suppliers, find, settings), 'sections.0.shows.screen must be lower-case'],
+    [
+      'a screen in two sections',
+      sectionsWith({ ...guides, shows: { kind: 'screen', screen: 'map' } }, { ...suppliers, shows: { kind: 'screen', screen: 'map' } }, find, settings),
+      'sections shows the screen "map" in two sections',
+    ],
+    [
+      'a screen section inside a group',
+      sectionsWith({ slug: 'library', label: 'Library', sections: [{ ...guides, shows: { kind: 'screen', screen: 'map' } }] }, find, settings),
+      'sections.0.sections.0.shows.kind must be records',
+    ],
     ['a records section with no record type', sectionsWith({ ...guides, shows: { kind: 'records' } }, suppliers, find, settings), 'sections.0.shows.recordType is not set'],
     [
       'a record type the instance does not register',

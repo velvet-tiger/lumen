@@ -1,4 +1,4 @@
-import { useState } from 'react'
+import { useCallback, useState } from 'react'
 import type { ReactNode } from 'react'
 import { Link } from 'react-router'
 
@@ -15,6 +15,7 @@ import { ReadStatus } from '../components/ReadStatus.tsx'
 import { Badge } from '../components/ui/badge.tsx'
 import { Button } from '../components/ui/button.tsx'
 import { buttonVariants } from '../components/ui/button-variants.ts'
+import { InstancePanel } from '../instance/InstancePanel.tsx'
 import type { Workspace } from '../session/session.ts'
 import type { Section } from '../shell/sections.ts'
 import { AttachmentsPanel } from './AttachmentsPanel.tsx'
@@ -26,7 +27,7 @@ import { FarEnd, LinksPanel } from './LinksPanel.tsx'
 import { fetchRecord, fetchRecordLinks, moveRecord } from './recordApi.ts'
 import type { LumenRecord, OwnerCandidate, ReadRecord, RecordLinks, RecordTag } from './recordApi.ts'
 import { classificationLabel, formatCalendarDate, formatTime, HIDDEN_OWNER_LABEL, statusLabel } from './recordLabels.ts'
-import { fieldItemId, isFieldLikeItem } from './recordLayout.ts'
+import { fieldItemId, isFieldLikeItem, panelKeyOf } from './recordLayout.ts'
 import { RecordLayoutView } from './RecordLayoutView.tsx'
 import type { LayoutItemContext } from './RecordLayoutView.tsx'
 import { PanelHeadingLevel } from './panelHeadings.tsx'
@@ -57,10 +58,13 @@ export function RecordDetailPage({ workspace, section, typeName, recordId }: Det
   const record = useApiRead((signal) => fetchRecord(workspace.slug, recordId, signal), `${workspace.slug}:${recordId}`)
   const handbook = useHandbookChanges()
   // A page's title, status or archive state shows in the handbook's sidebar tree too.
-  const onChanged = (): void => {
-    record.reload()
-    handbook?.changed()
-  }
+  // The same function on each render, because an instance's own panel may depend on it in an effect.
+  const { reload } = record
+  const handbookChanged = handbook?.changed
+  const onChanged = useCallback((): void => {
+    reload()
+    handbookChanged?.()
+  }, [reload, handbookChanged])
   const [notice, setNotice] = useState<NoticeValue | null>(null)
 
   // A record of another type has no screen in this section: the same answer as a missing one.
@@ -280,6 +284,12 @@ function RecordDetail({
   }
 
   const panel = (id: string): ReactNode | null => {
+    const panelKey = panelKeyOf(id)
+
+    if (panelKey !== null) {
+      return <InstancePanel key={`${workspace.slug}:${record.id}:${panelKey}`} workspace={workspace} panel={panelKey} record={record} reloadRecord={onChanged} />
+    }
+
     switch (id) {
       case 'body':
         return (

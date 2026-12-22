@@ -31,6 +31,9 @@ export class ApiRequestError extends Error {
   override readonly name = 'ApiRequestError'
 }
 
+type Refused = Extract<ApiResult<never>, { readonly kind: 'refused' }>
+type Answered = { readonly kind: 'answered'; readonly response: Response }
+
 const refusalSchema = z.object({ error: z.string().min(1).max(100) })
 
 async function readJson(response: Response): Promise<unknown> {
@@ -46,11 +49,8 @@ async function readJson(response: Response): Promise<unknown> {
   }
 }
 
-/**
- * Sends one request. `schema` checks a successful body; pass null for a
- * route that answers 204 with none.
- */
-export async function callApi<Value>(request: ApiRequest, schema: z.ZodType<Value> | null): Promise<ApiResult<Value | null>> {
+/** Sends one request, and gives back a refusal or a successful answer whose body is not read yet. */
+async function send(request: ApiRequest): Promise<Refused | Answered> {
   if (request.body !== undefined && request.form !== undefined) {
     throw new ApiRequestError(`${request.method} ${request.url}: a request takes a JSON body or a form, not both.`)
   }
@@ -83,6 +83,26 @@ export async function callApi<Value>(request: ApiRequest, schema: z.ZodType<Valu
     return { kind: 'refused', status: response.status, error: refusal.data.error, body }
   }
 
+  return { kind: 'answered', response }
+}
+
+function unexpectedBody(request: ApiRequest, cause?: unknown): ApiRequestError {
+  return new ApiRequestError(`${request.method} ${request.url} returned an unexpected body.`, { cause })
+}
+
+/**
+ * Sends one request. `schema` checks a successful body; pass null for a
+ * route that answers 204 with none.
+ */
+export async function callApi<Value>(request: ApiRequest, schema: z.ZodType<Value> | null): Promise<ApiResult<Value | null>> {
+  const sent = await send(request)
+
+  if (sent.kind === 'refused') {
+    return sent
+  }
+
+  const { response } = sent
+
   if (schema === null) {
     return { kind: 'ok', status: response.status, value: null }
   }
@@ -90,10 +110,32 @@ export async function callApi<Value>(request: ApiRequest, schema: z.ZodType<Valu
   const parsed = schema.safeParse(await readJson(response))
 
   if (!parsed.success) {
-    throw new ApiRequestError(`${request.method} ${request.url} returned an unexpected body.`)
+    throw unexpectedBody(request, parsed.error)
   }
 
   return { kind: 'ok', status: response.status, value: parsed.data }
+}
+
+/**
+ * Like `callApi`, with a function in place of a schema, for the calls an
+ * instance's own components make (ADR-0034). `read` gets null for an answer
+ * with no JSON body, and may give any value.
+ */
+export async function readApi<Value>(request: ApiRequest, read: (answer: unknown) => Value): Promise<ApiResult<Value>> {
+  const sent = await send(request)
+
+  if (sent.kind === 'refused') {
+    return sent
+  }
+
+  const answer = await readJson(sent.response)
+
+  try {
+    return { kind: 'ok', status: sent.response.status, value: read(answer) }
+  } catch (error: unknown) {
+    // `read` is the instance's, so whatever it throws means the body is not what it expects.
+    throw unexpectedBody(request, error)
+  }
 }
 
 /** Like `callApi`, for a route that always answers with a body. */

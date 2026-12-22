@@ -14,7 +14,7 @@ export type Section = {
   readonly slug: string
   readonly label: string
   readonly icon: LucideIcon
-  /** What the section shows: a record type, search, or settings. */
+  /** What the section shows: a record type, search, settings, the activity feed, or a screen of the instance's own. */
   readonly shows: SectionShows
 }
 
@@ -46,6 +46,8 @@ export type Rail = {
   readonly search: Section | null
   /** The names of the outside systems the instance can point at now (VEL-763). A stored reference may name one it no longer has. */
   readonly externalRefProviders: readonly string[]
+  /** The keys of the instance's own panels that some type's layout places (ADR-0034). */
+  readonly panels: readonly string[]
 }
 
 /** Thrown when a rail lacks a section the screens need. The API answer's checks make this a bug. */
@@ -86,6 +88,7 @@ export function railFrom(served: ServedSections): Rail {
     settings,
     search: sections.find((section) => section.shows.kind === 'search') ?? null,
     externalRefProviders: served.externalRefProviders ?? [],
+    panels: served.panels ?? [],
   }
 }
 

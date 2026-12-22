@@ -34,6 +34,16 @@ describe('mountLumen', () => {
     expect(document.getElementById('root')).toBeEmptyDOMElement()
   })
 
+  it('refuses a bad screen or panel, naming it, and shows nothing', () => {
+    const Rota = () => null
+
+    expect(() => mountLumen({ brand: testBrand, screens: { siteMap: Rota }, panels: { 'on call': Rota } })).toThrow(/screens has the key "siteMap".*panels has the key "on call"/u)
+    // @ts-expect-error text is not a component
+    expect(() => mountLumen({ brand: testBrand, screens: { rota: 'Rota' } })).toThrow('screens "rota" is not a component')
+    expect(document.title).toBe('Not started')
+    expect(document.getElementById('root')).toBeEmptyDOMElement()
+  })
+
   it('says so when the page has no #root element', () => {
     document.body.innerHTML = ''
 
