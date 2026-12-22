@@ -6,12 +6,13 @@ The web UI of Lumen, a context layer that people and agents share, as a React li
 
 ## Set up
 
-You build the UI with your own Vite and Tailwind. Start with steps 1 to 4 in the README of `@velvet-tiger/lumen-server`. They make the app these files go in, and pack the packages into its folder. The packages are not on npm yet.
+You build the UI with your own Vite and Tailwind. Start with steps 1 to 3 in the README of `@velvet-tiger/lumen-server`. They make the app these files go in.
 
 ### 1. Install
 
 ```bash
-npm install ./velvet-tiger-lumen-web-0.0.0.tgz react react-dom
+npm install --save-exact @velvet-tiger/lumen-web
+npm install react react-dom
 npm install --save-dev vite @vitejs/plugin-react @tailwindcss/vite @types/react @types/react-dom
 ```
 
@@ -114,7 +115,7 @@ npx --no-install tsc --project tsconfig.web.json
 npx --no-install vite build
 ```
 
-Then go on with step 6 of the server's README.
+Then go on with step 5 of the server's README.
 
 While you work on the UI, run the dev server beside the Lumen server. Open the address it prints, which is `http://localhost:5173`. Sign-in works there once `BETTER_AUTH_URL` is that address and the Google client has its redirect URI.
 

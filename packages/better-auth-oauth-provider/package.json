@@ -1,7 +1,6 @@
 {
   "name": "@velvet-tiger/better-auth-oauth-provider",
   "version": "1.7.2801",
-  "private": true,
   "description": "Better Auth's OAuth provider with one change for Lumen: reusing a refresh token ends only that token's connection.",
   "type": "module",
   "license": "MIT",

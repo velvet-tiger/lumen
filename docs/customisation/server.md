@@ -8,7 +8,7 @@ type: Guide
 
 # Customise workspaces, tags, entities, record types, tables, routes, tools and outside systems
 
-These choices are fields of the `instance` object, which your entry files and the `lumen` command pass to Lumen. The [server package's README](../../packages/server/README.md#3-write-the-instance) has a complete small one in `src/server/instance.ts`. As yours grows, split it into files beside that one. This guide calls them `settings.ts`, `recordTypes.ts`, `layouts.ts` and `sections.ts`, as Literad's app does. The names are yours to choose.
+These choices are fields of the `instance` object, which your entry files and the `lumen` command pass to Lumen. The [server package's README](../../packages/server/README.md#2-write-the-instance) has a complete small one in `src/server/instance.ts`. As yours grows, split it into files beside that one. This guide calls them `settings.ts`, `recordTypes.ts`, `layouts.ts` and `sections.ts`, as Literad's app does. The names are yours to choose.
 
 Paths start from your app's folder. Commands run there too.
 

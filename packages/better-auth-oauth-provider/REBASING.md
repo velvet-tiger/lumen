@@ -43,7 +43,7 @@ The steps use 1.7.29 as the example. Run them from the repository root.
    (cd "$work" && git diff --no-index --no-prefix a b) > lumen.patch
    ```
 
-4. Bring `package.json` in line with the one in the tarball. Keep the fork's name, version, `private` and description, which names no version. Leave out `homepage`, `repository`, `keywords`, `scripts` and `devDependencies`. The version is `1.7.2901`. A second release on the same upstream version adds one: `1.7.2902`.
+4. Bring `package.json` in line with the one in the tarball. Keep the fork's name, version and description, which names no version. Leave out `homepage`, `repository`, `keywords`, `scripts` and `devDependencies`. The version is `1.7.2901`. A second release on the same upstream version adds one: `1.7.2902`.
 
 5. In `README.md`, change the versions, the name of the patched file, the tarball's address and the integrity. This prints the new one:
 

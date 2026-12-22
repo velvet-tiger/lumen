@@ -40,7 +40,7 @@ import {
 import type { AppFiles, Installs } from './verify-packages-app.ts'
 
 /**
- * Proves the packages work installed from a tarball, outside this repository.
+ * Proves the packages work once installed, outside this repository.
  *
  * Inside it they always work, and that proves nothing: npm links each package
  * to its folder, and everything here asks for the source and not `dist/`.
@@ -51,10 +51,10 @@ import type { AppFiles, Installs } from './verify-packages-app.ts'
  * no tables, up to the sign-in screen, then the same app with a table, a
  * route, a tool, a type and a screen of its own.
  *
- * The fork is not on npm yet, so that app installs it from its tarball, as the
- * README says. A second app has the server package alone, and finds the fork by
- * its alias in a registry this script runs. That proves the alias resolves once
- * the fork is published. It cannot prove what npm will then hold.
+ * The READMEs install the packages from npm. Here a registry this script runs
+ * stands in for it and serves the tarballs, so the app gets what is about to be
+ * published and not what already is. A second app has the server package alone.
+ * This cannot prove what npm will then hold.
  *
  * Needs the Postgres and object store `make up` starts. It makes a database of
  * its own and drops it, and stops only what it started. Set
@@ -547,7 +547,7 @@ async function checkReadmeApp(app: App): Promise<void> {
   const options = { cwd: app.folder, env: app.env }
   const lumen = (...args: readonly string[]) => mustRun('npx', ['--no-install', 'lumen', ...args], options)
   install(app)
-  report('the app the READMEs describe installs the tarballs, with one copy of each Better Auth package, and typechecks')
+  report('the app the READMEs describe installs the packed packages by name, with one copy of each Better Auth package, and typechecks')
 
   buildUi(app)
   lumen('migrate')
@@ -577,20 +577,17 @@ function checkRefused(what: string, folder: string, problem: string, body: () =>
 }
 
 /**
- * Installs the server package alone, as an app will once the fork is on npm:
+ * Installs the server package alone:
  * nothing but the server's alias names the fork. Then adds what would leave two
  * copies, and sees both this script and Lumen itself refuse each.
  */
-async function checkAlias(scratch: string, server: Packed, fork: Packed, readme: AppFiles): Promise<void> {
+function checkAlias(scratch: string, server: Packed, fork: Packed, readme: AppFiles): void {
   const env = toolEnvironment()
-  const port = await freePort()
-  const registry = start([join(REPOSITORY, 'verify-packages-registry.ts'), String(port), join(fork.folder, 'package.json'), fork.tarball], { cwd: scratch, env })
-  await waitFor('The stand-in registry', registry, () => answers(`http://127.0.0.1:${port}/`))
 
   const installApp = (name: string, fields: Readonly<Record<string, Readonly<Record<string, string>>>>, flags: readonly string[] = []) => {
     const folder = join(scratch, name)
-    const manifest = { ...JSON.parse(readme['package.json'] ?? ''), ...fields, dependencies: { ...fields.dependencies, [server.name]: `file:${server.tarball}` } }
-    writeApp(folder, { ...readme, 'package.json': `${JSON.stringify(manifest)}\n`, '.npmrc': `${fork.name.split('/')[0]}:registry=http://127.0.0.1:${port}/\n` })
+    const manifest = { ...JSON.parse(readme['package.json'] ?? ''), ...fields, dependencies: { ...fields.dependencies, [server.name]: readManifest(server.folder).version } }
+    writeApp(folder, { ...readme, 'package.json': `${JSON.stringify(manifest)}\n` })
     mustRun('npm', ['install', '--no-audit', '--no-fund', ...flags], { cwd: folder, env })
 
     return folder
@@ -618,7 +615,6 @@ async function checkAlias(scratch: string, server: Packed, fork: Packed, readme:
     report(`with ${what}, this script, the server, the worker and lumen member each refuse`)
   })
 
-  await stop(registry)
 }
 
 /** Runs `check` with drizzle-kit out of the way, as in an app that never installed it. */
@@ -867,12 +863,22 @@ function appSettings(settings: Environment, database: ScratchDatabase, port: num
   }
 }
 
+/** Starts the registry that stands in for npm, and answers with the `.npmrc` that points the packages' scope at it. `cleanUp` stops it. */
+async function startRegistry(scratch: string, packed: readonly Packed[]): Promise<string> {
+  const port = await freePort()
+  const files = packed.flatMap(({ folder, tarball }) => [join(folder, 'package.json'), tarball])
+  const registry = start([join(REPOSITORY, 'verify-packages-registry.ts'), String(port), ...files], { cwd: scratch, env: toolEnvironment() })
+  await waitFor('The stand-in registry', registry, () => answers(`http://127.0.0.1:${port}/`))
+
+  return `${[...new Set(packed.map(({ name }) => name.split('/')[0]))].map((scope) => `${scope}:registry=http://127.0.0.1:${port}/`).join('\n')}\n`
+}
+
 /** Every version this repository names, so the app shares one copy of `zod`, `drizzle-orm` and React with the packages. */
 function repositoryVersions(): Readonly<Record<string, string>> {
   return Object.assign({}, ...['.', 'apps/literad', ...PACKAGES].map((folder) => readManifest(join(REPOSITORY, folder))).flatMap((manifest) => [manifest.devDependencies, manifest.dependencies]))
 }
 
-/** Reads an `npm install` name: a tarball beside the app, as a README packs it, alone or as `name@file:`, a package at the version it names, which must be this repository's, or a package at this repository's version. */
+/** Reads an `npm install` name: one of the packed packages, a package at the version it names, which must be this repository's, or a package at this repository's version. */
 function versionReader(packed: readonly Packed[]): (name: string) => readonly [string, string] {
   const versions = repositoryVersions()
 
@@ -885,12 +891,11 @@ function versionReader(packed: readonly Packed[]): (name: string) => readonly [s
       return [pinned, exact]
     }
 
-    const [name = '', path = name] = argument.split('@file:')
-    const own = packed.find(({ tarball }) => path === `./${basename(tarball)}`)
-    const version = own === undefined ? versions[name] : `file:${own.tarball}`
-    check(version !== undefined, `A README installs ${name}, which is neither a packed package nor in a package.json here.`)
+    const own = packed.find(({ name }) => name === argument)
+    const version = own === undefined ? versions[argument] : readManifest(own.folder).version
+    check(version !== undefined, `A README installs ${argument}, which is neither a packed package nor in a package.json here.`)
 
-    return [name === path ? (own?.name ?? name) : name, version]
+    return [argument, version]
   }
 }
 
@@ -919,13 +924,14 @@ async function verify(scratch: string, settings: Environment, database: ScratchD
   const { setUp, table, extension, provider } = splitReadme(server.readme)
   const webSteps = splitWebReadme(web.readme)
   const files = substitute({ ...readmeFiles(setUp), ...readmeFiles(webSteps.setUp) }, [portSubstitution(port)])
-  await checkAlias(scratch, server, fork, readmeFiles(setUp))
-  const versionOf = versionReader([...packed, fork])
-  const withManifest = (app: AppFiles, installs: Installs): AppFiles => ({ ...app, 'package.json': withInstalls(app['package.json'] ?? '', installs, versionOf) })
+  const npmrc = await startRegistry(scratch, [...packed, fork])
+  checkAlias(scratch, server, fork, { ...readmeFiles(setUp), '.npmrc': npmrc })
+  const readVersion = versionReader([...packed, fork])
+  const withManifest = (app: AppFiles, installs: Installs): AppFiles => ({ ...app, 'package.json': withInstalls(app['package.json'] ?? '', installs, readVersion) })
 
   const app: App = { folder: join(scratch, 'app'), server, fork, env: toolEnvironment(), database, origin: `http://127.0.0.1:${port}`, readme: server.readme }
   // Nothing listens on port 1, so whatever reads `.env` last fails.
-  writeApp(app.folder, { '.env': environmentFile({ DATABASE_URL: 'postgres://localhost:1/wrong' }), '.env.local': environmentFile(environment) })
+  writeApp(app.folder, { '.npmrc': npmrc, '.env': environmentFile({ DATABASE_URL: 'postgres://localhost:1/wrong' }), '.env.local': environmentFile(environment) })
   const installs = readmeInstalls(`${setUp}\n${webSteps.setUp}`)
   writeApp(app.folder, withManifest(files, installs))
   await checkReadmeApp(app)
