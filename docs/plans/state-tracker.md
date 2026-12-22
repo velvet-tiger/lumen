@@ -131,7 +131,7 @@ These issues have nothing left blocking them:
 
 ## L5: Starter kit
 
-The packages work follows ADR-0032. None of it is started.
+The packages work follows ADR-0032. Its parent issue is VEL-766. None of it is started.
 
 - [ ] VEL-757 Confirm the `@velvet-tiger` npm scope and add the MIT licence (step 1)
 - [ ] VEL-758 Pass the instance into core instead of importing it (step 2)
