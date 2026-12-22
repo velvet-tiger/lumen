@@ -1,7 +1,7 @@
 import type { StandardSchemaWithJSON } from '@modelcontextprotocol/server'
 import { z } from 'zod'
 
-import type { ExtensionOutcome } from '../../extensions/extension.ts'
+import type { AnyOutcome } from '../../extensions/extension.ts'
 import type { CheckedOperation } from '../../extensions/extensionChecks.ts'
 import type { OperationRequest, RunningExtension } from '../../extensions/runExtension.ts'
 import type { CoreRefusal } from '../../extensions/refusals.ts'
@@ -50,7 +50,8 @@ function toolSchema({ operation: { declared } }: CheckedOperation): StandardSche
   }
 }
 
-const CORE_REFUSAL_WORDS: Readonly<Record<CoreRefusal, string>> = {
+/** Words for the codes an operation answers of itself. A code passed on from one of core's services goes as it is, with its issues. */
+const CORE_REFUSAL_WORDS: Readonly<Partial<Record<CoreRefusal, string>>> = {
   not_found: 'Nothing with that id is available to this credential in this workspace.',
   forbidden: 'This credential may not do that in this workspace. Writing needs an editor key, used by a person who is an editor or owner there.',
   invalid_input: 'The arguments are not valid.',
@@ -62,7 +63,7 @@ const CORE_REFUSAL_WORDS: Readonly<Record<CoreRefusal, string>> = {
 const WORDS: ReadonlyMap<string, string> = new Map(Object.entries(CORE_REFUSAL_WORDS))
 
 /** The tool error for a refusal: the code, core's sentence for its own codes, then each issue. Pure. */
-function refusalText({ refusal, issues = [] }: Extract<ExtensionOutcome<unknown>, { readonly kind: 'refused' }>): string {
+function refusalText({ refusal, issues = [] }: Extract<AnyOutcome, { readonly kind: 'refused' }>): string {
   const words = WORDS.get(refusal)
   const listed = issues.map(({ path, message }) => {
     const name = path === 'summary' ? 'change_summary' : path
@@ -73,7 +74,7 @@ function refusalText({ refusal, issues = [] }: Extract<ExtensionOutcome<unknown>
   return [words === undefined ? refusal : `${refusal}: ${words}`, listed.join('; ')].filter((part) => part !== '').join(' ')
 }
 
-function toolOutcome(outcome: ExtensionOutcome<unknown>): McpToolOutcome<unknown> {
+function toolOutcome(outcome: AnyOutcome): McpToolOutcome<unknown> {
   return outcome.kind === 'ok' ? { kind: 'ok', value: outcome.value ?? null } : { kind: 'refused', message: refusalText(outcome) }
 }
 

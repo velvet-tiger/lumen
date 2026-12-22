@@ -8,11 +8,13 @@ import { checkServerInstance } from '../instance/serverInstance.ts'
 import { FIXTURE_RECORD_TYPES, fixtureInstance, fixtureInstanceWithoutTables } from '../testing/fixtureInstance/instance.ts'
 import { fixtureBooking } from '../testing/fixtureInstance/schema.ts'
 import { noContractingEntities, noCoverage, noExternalRefs, noLinks, noRecords, noSearch, noAttachments, noWorkspaces } from '../testing/auth.ts'
+import { LINK_REFUSAL_STATUSES, RECORD_REFUSAL_STATUSES, SEARCH_REFUSAL_STATUSES } from '../routes/refusalStatuses.ts'
 import { shippedMcpTools } from '../mcp/tools/shippedTools.ts'
 import { record, workspace } from '../schema.ts'
 import { defineExtension, defineOperation } from './extension.ts'
 import type { Extension, ExtensionOperation, ExtensionSpec, ReadOperationSpec, WriteOperationSpec } from './extension.ts'
 import { createExtensionCoreHandle } from './extensionCore.ts'
+import { CORE_REFUSAL_STATUSES } from './refusals.ts'
 
 /** What start-up refuses in an instance's extensions (VEL-762). Nothing here opens a database. */
 
@@ -104,6 +106,13 @@ describe('start-up refuses an extension with (VEL-762)', () => {
     expect(refusalOf(extension({ tables: [untyped(sql`acme_shift`)] }))).toBe(only('tables holds a value that is not a Drizzle table'))
   })
 
+  it('a table with two columns of one name in the database, which would let an update move a row', () => {
+    const twice = pgTable('acme_e', { id: text().primaryKey(), workspaceId: text().notNull().references(() => workspace.id), movedTo: text('workspace_id') })
+    const byCase = pgTable('acme_f', { id: text().primaryKey(), workspaceId: text('workspace_id').notNull().references(() => workspace.id), workspace_id: text() })
+
+    expect(refusalOf(extension({ tables: [twice, byCase] }))).toBe(only('table "acme_e" has two columns named "workspace_id"; extension "rota": table "acme_f" has two columns named "workspace_id"'))
+  })
+
   it('a table of core’s, even one declared again under its name', () => {
     const again = pgTable('record', { id: text().primaryKey(), workspaceId: text().notNull().references(() => workspace.id) })
 
@@ -143,9 +152,9 @@ describe('start-up refuses an operation with (VEL-762)', () => {
   })
 
   it('a value defineOperation did not make', () => {
-    expect(refusalOf(withOperations(untyped({ name: 'list' })))).toBe(only('operation 1: prepare is not a function; extension "rota": operation 1: declared is not set'))
+    expect(refusalOf(withOperations(untyped({ name: 'list' })))).toBe(only('operation 1: was not made with defineOperation'))
     expect(refusalOf(extension({ operations: () => untyped('list') }))).toBe(only('createServices or operations failed: operations did not return a list'))
-    expect(refusalOf(untyped({ namespace: 'rota' }))).toBe("The instance's extensions are invalid: extension 1: tables is not set; extension 1: build is not a function.")
+    expect(refusalOf(untyped({ namespace: 'rota' }))).toBe("The instance's extensions are invalid: extension 1: was not made with defineExtension.")
     expect(() => checkServerInstance({ ...fixtureInstance, extensions: untyped({}) })).toThrow('they must be a list')
   })
 
@@ -199,11 +208,18 @@ describe('start-up refuses an operation with (VEL-762)', () => {
       expect(refusalOf(withOperations(write({ refusals: { shift_full: status } })))).toBe(inAdd('refusal "shift_full" needs a status from 400 to 499'))
     }
 
-    for (const code of ['not_found', 'forbidden', 'invalid_input', 'conflict', 'provenance_required', 'cancelled', 'internal_error', 'rate_limited']) {
+    for (const code of ['not_found', 'forbidden', 'invalid_input', 'conflict', 'provenance_required', 'cancelled', 'internal_error', 'rate_limited', 'too_large', 'slug_taken', 'link_exists', 'invalid_cursor']) {
       expect(refusalOf(withOperations(write({ refusals: { [code]: 409 } })))).toBe(inAdd(`refusal "${code}" is core's`))
     }
 
     expect(refusalOf(withOperations(write({ refusals: { 'Shift full': 409 } })))).toBe(inAdd('refusal "Shift full" must be lower-case letters, digits and underscores'))
+  })
+
+  it('the role owner and a tool, which no key or connected app could ever use', () => {
+    const tool = { title: 'List', description: 'Lists shifts.' }
+
+    expect(refusalOf(withOperations(read({ role: 'owner', tool })))).toBe(inList("role 'owner' does not go with a tool, because an API key or a connected app is never an owner"))
+    expect(checkServerInstance({ ...fixtureInstance, extensions: [withOperations(read({ role: 'owner' }))] }).extensions).toHaveLength(1)
   })
 
   it('a tool name over 64 characters', () => {
@@ -216,6 +232,12 @@ describe('start-up refuses an operation with (VEL-762)', () => {
   it.each(['', 'List', 'list-all', '1st', 'list all'])('the name "%s"', (name) => {
     expect(refusalOf(withOperations(read({ name })))).toContain('name must be lower-case letters, digits and underscores')
   })
+})
+
+it('gives each code of core’s services one status, whichever service answers it', () => {
+  for (const statuses of [RECORD_REFUSAL_STATUSES, LINK_REFUSAL_STATUSES, SEARCH_REFUSAL_STATUSES]) {
+    expect(CORE_REFUSAL_STATUSES).toMatchObject(statuses)
+  }
 })
 
 it('names every problem at once, with those of the rest of the instance', () => {

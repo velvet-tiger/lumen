@@ -1,25 +1,36 @@
 import { randomUUID } from 'node:crypto'
 
 import { eq } from 'drizzle-orm'
-import type { Hono } from 'hono'
 import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from 'vitest'
 import { z } from 'zod'
 
-import type { Caller } from '../actor.ts'
 import { workspaceMember } from '../db/schema/index.ts'
-import type { RecordView } from '../services/records.ts'
 import { auditEntriesIn, failAuditEntries } from '../testing/audit.ts'
-import { createTestApp, testApiKeyService } from '../testing/auth.ts'
+import { testApiKeyService } from '../testing/auth.ts'
 import { addBooking, bookingsIn } from '../testing/bookings.ts'
 import { connectTestDatabase } from '../testing/database.ts'
 import type { TestDatabase } from '../testing/database.ts'
+import {
+  bearer,
+  BOOKINGS_PATH,
+  bookingsPath,
+  callerOf,
+  clientFor,
+  CREDENTIALS,
+  EXTENSION_PROVENANCE,
+  extensionWorld,
+  keyOf,
+  mcpClient,
+  restAnswer,
+  toolAnswer,
+} from '../testing/extensions.ts'
+import type { Answer, Args } from '../testing/extensions.ts'
 import { fixtureBooking } from '../testing/fixtureInstance/schema.ts'
-import { createRecordingLogger, silentLogger } from '../testing/logger.ts'
+import { createRecordingLogger } from '../testing/logger.ts'
 import { callTool, connectClient, mcpBearer } from '../testing/oauth.ts'
-import { createRecordTeam, okValue } from '../testing/records.ts'
-import { addMembership, as, signInPerson } from '../testing/workspaces.ts'
-import type { SignedInPerson, TestWorkspace } from '../testing/workspaces.ts'
-import type { WorkspaceRole } from '../workspaceRole.ts'
+import { okValue } from '../testing/records.ts'
+import { addMembership, as } from '../testing/workspaces.ts'
+import type { TestWorkspace } from '../testing/workspaces.ts'
 import { defineExtension, defineOperation } from './extension.ts'
 import type { Extension } from './extension.ts'
 
@@ -44,134 +55,14 @@ afterEach(() => {
   vi.unstubAllGlobals()
 })
 
-type Args = Readonly<Record<string, unknown>>
-
-interface Answer {
-  /** 'ok', or the refusal's code. */
-  readonly outcome: string
-  readonly value: unknown
-}
-
-/** One credential calling the bookings extension, whichever surface it uses. */
-interface Client {
-  readonly call: (operation: 'list' | 'add' | 'change' | 'remove', workspace: TestWorkspace, args?: Args) => Promise<Answer>
-}
-
-const CREDENTIALS = ['a session cookie', 'an API key on REST', 'an API key on MCP', 'an OAuth connection'] as const
-type Credential = (typeof CREDENTIALS)[number]
-
-const BOOKINGS = '/v1/ext/bookings/workspaces'
-const PROVENANCE = { change_summary: 'Booked as asked', sources: ['TICKET-1'] }
-const errorSchema = z.object({ error: z.string() })
-
-function bookingsPath(workspace: TestWorkspace): string {
-  return `${BOOKINGS}/${workspace.slug}/bookings`
-}
-
-async function restAnswer(response: Response): Promise<Answer> {
-  const value: unknown = await response.json()
-
-  return { outcome: response.ok ? 'ok' : errorSchema.parse(value).error, value }
-}
-
-const METHODS = { list: 'GET', add: 'POST', change: 'PATCH', remove: 'DELETE' } as const
-
-function restClient(app: Hono, send: (method: string, body: Args | undefined) => RequestInit): Client {
-  return {
-    call: async (operation, workspace, args = {}) => {
-      const { id, ...body } = args
-      const path = id === undefined ? bookingsPath(workspace) : `${bookingsPath(workspace)}/${String(id)}`
-
-      return restAnswer(await app.request(path, send(METHODS[operation], operation === 'list' ? undefined : body)))
-    },
-  }
-}
-
-const toolResultSchema = z.object({ result: z.object({ content: z.tuple([z.object({ text: z.string() })]), isError: z.boolean().optional() }) })
-
-/** What an MCP tool said. A tool error's text starts with its code. */
-async function toolAnswer(response: Response): Promise<Answer> {
-  if (!response.ok) {
-    return { outcome: errorSchema.parse(await response.json()).error, value: null }
-  }
-
-  const { result } = toolResultSchema.parse(await response.json())
-  const text = result.content[0].text
-
-  if (result.isError !== true) {
-    return { outcome: 'ok', value: JSON.parse(text) }
-  }
-
-  // The one answer for a workspace out of reach, on every tool.
-  return { outcome: text.startsWith('No workspace with that id') ? 'not_found' : (/^[a-z_]+/u.exec(text)?.[0] ?? text), value: text }
-}
-
-function mcpClient(app: Hono, token: string): Client {
-  return {
-    call: async (operation, workspace, args = {}) =>
-      toolAnswer(await callTool(app, token, `ext_bookings_${operation}`, { workspace_id: workspace.id, ...(operation === 'list' ? {} : PROVENANCE), ...args })),
-  }
-}
-
-function bearer(secret: string): Record<string, string> {
-  return { authorization: `Bearer ${secret}`, 'content-type': 'application/json' }
-}
-
-function callerOf(person: SignedInPerson): Caller {
-  return { actor: { kind: 'account', account: { id: person.accountId, name: 'Test Person', email: person.email } }, surface: 'ui' }
-}
-
-async function keyOf(person: SignedInPerson, role: 'editor' | 'viewer' = 'editor'): Promise<{ readonly id: string; readonly secret: string }> {
-  const { key, secret } = okValue(await testApiKeyService(database.db).createMine(callerOf(person), { name: 'Bookings', role }))
-
-  return { id: key.id, secret }
-}
-
-async function clientFor(app: Hono, credential: Credential, person: SignedInPerson, workspaces: readonly TestWorkspace[]): Promise<Client> {
-  switch (credential) {
-    case 'a session cookie':
-      return restClient(app, (method, body) => as(person, { method, ...(body === undefined ? {} : { body }) }))
-    case 'an API key on REST': {
-      const { secret } = await keyOf(person)
-
-      return restClient(app, (method, body) => ({ method, headers: bearer(secret), ...(body === undefined ? {} : { body: JSON.stringify(body) }) }))
-    }
-    case 'an API key on MCP':
-      return mcpClient(app, (await keyOf(person)).secret)
-    case 'an OAuth connection':
-      return mcpClient(app, (await connectClient(app, person, { workspaceIds: workspaces.map(({ id }) => id), access: 'write' })).tokens.access_token)
-  }
-}
-
-interface World {
-  readonly app: Hono
-  readonly person: SignedInPerson
-  readonly home: TestWorkspace
-  /** A record in each workspace. */
-  readonly homeRecord: RecordView
-  readonly other: TestWorkspace
-  readonly otherRecord: RecordView
-}
-
-/** A signed-in person with `role` in `home` and nothing in `other`. */
-async function world(label: string, role: WorkspaceRole = 'editor', extensions?: readonly Extension[], logger = silentLogger): Promise<World> {
-  const app = createTestApp(database.db, logger, undefined, undefined, undefined, undefined, undefined, undefined, undefined, undefined, extensions)
-  const person = await signInPerson(database.db, app, label)
-  const { workspace: home, person: homeRecord } = await createRecordTeam(database.db, label)
-  const { workspace: other, person: otherRecord } = await createRecordTeam(database.db, `${label}-other`)
-  await addMembership(database.db, home.id, person.accountId, role)
-
-  return { app, person, home, homeRecord, other, otherRecord }
-}
-
 const listSchema = z.object({ bookings: z.array(z.object({ id: z.string(), label: z.string() })), total: z.number() })
 
 describe.each(CREDENTIALS)('an extension called with %s (VEL-762)', (credential) => {
   it('reads and changes only the workspace it names, by list, count and id', async () => {
-    const { app, person, home, other } = await world('ext-iso')
+    const { app, person, home, other } = await extensionWorld(database.db, 'ext-iso')
     const mine = await addBooking(database.db, home.id, 'Mine')
     const theirs = await addBooking(database.db, other.id, 'Theirs')
-    const client = await clientFor(app, credential, person, [home])
+    const client = await clientFor(database.db, app, credential, person, [home])
 
     expect(listSchema.parse((await client.call('list', home)).value)).toEqual({ bookings: [{ id: mine.id, label: 'Mine' }], total: 1 })
     expect(await client.call('list', other)).toMatchObject({ outcome: 'not_found' })
@@ -184,11 +75,11 @@ describe.each(CREDENTIALS)('an extension called with %s (VEL-762)', (credential)
   })
 
   it('keeps two workspaces the person is in apart', async () => {
-    const { app, person, home, other } = await world('ext-both')
+    const { app, person, home, other } = await extensionWorld(database.db, 'ext-both')
     await addMembership(database.db, other.id, person.accountId, 'editor')
     const mine = await addBooking(database.db, home.id, 'Home')
     const theirs = await addBooking(database.db, other.id, 'Other')
-    const client = await clientFor(app, credential, person, [home, other])
+    const client = await clientFor(database.db, app, credential, person, [home, other])
 
     expect(listSchema.parse((await client.call('list', home)).value).bookings).toEqual([{ id: mine.id, label: 'Home' }])
     expect(listSchema.parse((await client.call('list', other)).value).bookings).toEqual([{ id: theirs.id, label: 'Other' }])
@@ -197,8 +88,8 @@ describe.each(CREDENTIALS)('an extension called with %s (VEL-762)', (credential)
   })
 
   it('adds, changes and removes a booking, each with an audit entry by the caller', async () => {
-    const { app, person, home } = await world('ext-write')
-    const client = await clientFor(app, credential, person, [home])
+    const { app, person, home } = await extensionWorld(database.db, 'ext-write')
+    const client = await clientFor(database.db, app, credential, person, [home])
     const before = (await auditEntriesIn(database.db, home.id)).length
     const added = z.object({ id: z.string() }).parse((await client.call('add', home, { label: 'Room 1', places: 2 })).value)
 
@@ -217,9 +108,9 @@ describe.each(CREDENTIALS)('an extension called with %s (VEL-762)', (credential)
   })
 
   it('lets a viewer read and refuses their every write', async () => {
-    const { app, person, home } = await world('ext-viewer', 'viewer')
+    const { app, person, home } = await extensionWorld(database.db, 'ext-viewer', 'viewer')
     const kept = await addBooking(database.db, home.id, 'Kept')
-    const client = await clientFor(app, credential, person, [home])
+    const client = await clientFor(database.db, app, credential, person, [home])
 
     expect(await client.call('list', home)).toMatchObject({ outcome: 'ok' })
     expect(await client.call('add', home, { label: 'New', places: 1 })).toMatchObject({ outcome: 'forbidden' })
@@ -229,8 +120,8 @@ describe.each(CREDENTIALS)('an extension called with %s (VEL-762)', (credential)
   })
 
   it('undoes the change when its audit entry fails', async () => {
-    const { app, person, home } = await world('ext-auditfail')
-    const client = await clientFor(app, credential, person, [home])
+    const { app, person, home } = await extensionWorld(database.db, 'ext-auditfail')
+    const client = await clientFor(database.db, app, credential, person, [home])
     const restore = await failAuditEntries(database.db, { workspaceId: home.id, action: 'extension.changed' })
 
     try {
@@ -243,9 +134,9 @@ describe.each(CREDENTIALS)('an extension called with %s (VEL-762)', (credential)
   })
 
   it('answers with the extension’s own refusals, and lets a booking name only a record of its workspace', async () => {
-    const { app, person, home, homeRecord: mine, other, otherRecord: theirs } = await world('ext-refusals')
+    const { app, person, home, homeRecord: mine, other, otherRecord: theirs } = await extensionWorld(database.db, 'ext-refusals')
     await addMembership(database.db, other.id, person.accountId, 'editor')
-    const client = await clientFor(app, credential, person, [home, other])
+    const client = await clientFor(database.db, app, credential, person, [home, other])
 
     expect(await client.call('add', home, { label: 'For mine', places: 1, record_id: mine.id })).toMatchObject({ outcome: 'ok', value: { record_id: mine.id } })
     expect(await client.call('add', home, { label: 'For mine', places: 1 })).toMatchObject({ outcome: 'label_taken' })
@@ -254,10 +145,10 @@ describe.each(CREDENTIALS)('an extension called with %s (VEL-762)', (credential)
   })
 
   it('refuses input the operation does not take, the same way on both surfaces', async () => {
-    const { app, person, home } = await world('ext-input')
-    const client = await clientFor(app, credential, person, [home])
+    const { app, person, home } = await extensionWorld(database.db, 'ext-input')
+    const client = await clientFor(database.db, app, credential, person, [home])
 
-    for (const args of [{ label: 'Nul \u0000', places: 1 }, { label: 'None', places: 0 }, { label: 'Text', places: '2' }, { label: 'Extra', places: 1, workspaceId: 'elsewhere' }, { places: 1 }]) {
+    for (const args of [{ label: 'Nul \u0000', places: 1 }, { label: 'None', places: 0 }, { label: 'Half \ud800', places: 1 }, { label: 'Too many', places: 3_000_000_000 }, { label: 'Text', places: '2' }, { label: 'Extra', places: 1, workspaceId: 'elsewhere' }, { places: 1 }]) {
       expect(await client.call('add', home, args), JSON.stringify(args)).toMatchObject({ outcome: 'invalid_input' })
     }
 
@@ -301,7 +192,7 @@ describe('a role lowered while an operation runs', () => {
     const lower = async () => {
       await database.db.update(workspaceMember).set({ role: 'viewer' }).where(eq(workspaceMember.userId, accountId))
     }
-    const { app, person, home } = await world('ext-lowered', 'editor', [pausingExtension({ before: lower })])
+    const { app, person, home } = await extensionWorld(database.db, 'ext-lowered', 'editor', [pausingExtension({ before: lower })])
     accountId = person.accountId
     const body = { label: 'Too late' }
     const send = async (): Promise<Answer> => {
@@ -309,13 +200,13 @@ describe('a role lowered while an operation runs', () => {
         case 'a session cookie':
           return restAnswer(await app.request(pausingPath(home), as(person, { method: 'POST', body })))
         case 'an API key on REST':
-          return restAnswer(await app.request(pausingPath(home), { method: 'POST', headers: bearer((await keyOf(person)).secret), body: JSON.stringify(body) }))
+          return restAnswer(await app.request(pausingPath(home), { method: 'POST', headers: bearer((await keyOf(database.db, person)).secret), body: JSON.stringify(body) }))
         case 'an API key on MCP':
-          return toolAnswer(await callTool(app, (await keyOf(person)).secret, 'ext_pausing_add', { workspace_id: home.id, ...PROVENANCE, ...body }))
+          return toolAnswer(await callTool(app, (await keyOf(database.db, person)).secret, 'ext_pausing_add', { workspace_id: home.id, ...EXTENSION_PROVENANCE, ...body }))
         case 'an OAuth connection': {
           const { tokens } = await connectClient(app, person, { workspaceIds: [home.id], access: 'write' })
 
-          return toolAnswer(await callTool(app, tokens.access_token, 'ext_pausing_add', { workspace_id: home.id, ...PROVENANCE, ...body }))
+          return toolAnswer(await callTool(app, tokens.access_token, 'ext_pausing_add', { workspace_id: home.id, ...EXTENSION_PROVENANCE, ...body }))
         }
       }
     }
@@ -328,7 +219,7 @@ describe('a role lowered while an operation runs', () => {
 describe('a request cancelled before its write commits', () => {
   it('leaves nothing behind on REST', async () => {
     const controller = new AbortController()
-    const { app, person, home } = await world('ext-abort-rest', 'editor', [pausingExtension({ during: () => controller.abort() })])
+    const { app, person, home } = await extensionWorld(database.db, 'ext-abort-rest', 'editor', [pausingExtension({ during: () => controller.abort() })])
     const response = await app.request(pausingPath(home), { ...as(person, { method: 'POST', body: { label: 'Gone' } }), signal: controller.signal })
 
     expect(response.status).toBe(408)
@@ -340,9 +231,9 @@ describe('a request cancelled before its write commits', () => {
   it('leaves nothing behind on MCP', async () => {
     const controller = new AbortController()
     const { logger, lines } = createRecordingLogger()
-    const { app, person, home } = await world('ext-abort-mcp', 'editor', [pausingExtension({ during: () => controller.abort() })], logger)
-    const { secret } = await keyOf(person)
-    const call = { jsonrpc: '2.0', id: 1, method: 'tools/call', params: { name: 'ext_pausing_add', arguments: { workspace_id: home.id, ...PROVENANCE, label: 'Gone' } } }
+    const { app, person, home } = await extensionWorld(database.db, 'ext-abort-mcp', 'editor', [pausingExtension({ during: () => controller.abort() })], logger)
+    const { secret } = await keyOf(database.db, person)
+    const call = { jsonrpc: '2.0', id: 1, method: 'tools/call', params: { name: 'ext_pausing_add', arguments: { workspace_id: home.id, ...EXTENSION_PROVENANCE, label: 'Gone' } } }
 
     await app.request('/mcp', { method: 'POST', headers: mcpBearer(secret), body: JSON.stringify(call), signal: controller.signal })
     // The client is answered first, so wait for the call's own log line.
@@ -354,9 +245,40 @@ describe('a request cancelled before its write commits', () => {
 })
 
 describe('the routes of an extension', () => {
+  it('read one booking by id in its own workspace only, for a session and for a key', async () => {
+    const { app, person, home, other } = await extensionWorld(database.db, 'ext-by-id')
+    const mine = await addBooking(database.db, home.id, 'Mine')
+    const theirs = await addBooking(database.db, other.id, 'Theirs')
+    const { secret } = await keyOf(database.db, person)
+    const read = (workspace: TestWorkspace, id: string) =>
+      Promise.all([as(person), { headers: bearer(secret) }].map(async (init) => restAnswer(await app.request(`${bookingsPath(workspace)}/${id}`, init))))
+    const notFound = { outcome: 'not_found', value: { error: 'not_found' } }
+
+    expect(await read(home, mine.id)).toMatchObject([{ value: { label: 'Mine' } }, { value: { label: 'Mine' } }])
+    expect(await read(home, theirs.id)).toEqual([notFound, notFound])
+    expect(await read(other, theirs.id)).toEqual([notFound, notFound])
+
+    // In both workspaces now, and still one at a time.
+    await addMembership(database.db, other.id, person.accountId, 'viewer')
+    expect(await read(other, theirs.id)).toMatchObject([{ value: { label: 'Theirs' } }, { value: { label: 'Theirs' } }])
+    expect(await read(home, theirs.id)).toEqual([notFound, notFound])
+  })
+
+  it('and tools refuse a write with a viewer key, though its person is an editor', async () => {
+    const { app, person, home } = await extensionWorld(database.db, 'ext-viewer-key')
+    const { secret } = await keyOf(database.db, person, 'viewer')
+    const body = { label: 'By a viewer key', places: 1 }
+
+    expect((await app.request(bookingsPath(home), { headers: bearer(secret) })).status).toBe(200)
+    expect(await restAnswer(await app.request(bookingsPath(home), { method: 'POST', headers: bearer(secret), body: JSON.stringify(body) }))).toMatchObject({ outcome: 'forbidden' })
+    expect(await mcpClient(app, secret).call('list', home)).toMatchObject({ outcome: 'ok' })
+    expect(await mcpClient(app, secret).call('add', home, body)).toMatchObject({ outcome: 'forbidden' })
+    expect(await bookingsIn(database.db, home.id)).toEqual([])
+  })
+
   it('need a session or a key, and refuse a revoked key', async () => {
-    const { app, person, home } = await world('ext-401')
-    const { id, secret } = await keyOf(person)
+    const { app, person, home } = await extensionWorld(database.db, 'ext-401')
+    const { id, secret } = await keyOf(database.db, person)
 
     expect((await app.request(bookingsPath(home))).status).toBe(401)
     expect((await app.request(bookingsPath(home), { headers: bearer(secret) })).status).toBe(200)
@@ -367,8 +289,8 @@ describe('the routes of an extension', () => {
   })
 
   it('refuse a cookie change from another origin, and let a key through without one', async () => {
-    const { app, person, home } = await world('ext-origin')
-    const { secret } = await keyOf(person)
+    const { app, person, home } = await extensionWorld(database.db, 'ext-origin')
+    const { secret } = await keyOf(database.db, person)
     const body = JSON.stringify({ label: 'From elsewhere', places: 1 })
 
     for (const origin of [{}, { origin: 'https://elsewhere.example' }, { origin: 'null' }]) {
@@ -383,14 +305,14 @@ describe('the routes of an extension', () => {
   })
 
   it('are never cached', async () => {
-    const { app, person, home } = await world('ext-cache')
+    const { app, person, home } = await extensionWorld(database.db, 'ext-cache')
 
     expect((await app.request(bookingsPath(home), as(person))).headers.get('cache-control')).toBe('no-store')
-    expect((await app.request(`${BOOKINGS}/no-such-workspace/bookings`, as(person))).headers.get('cache-control')).toBe('no-store')
+    expect((await app.request(`${BOOKINGS_PATH}/no-such-workspace/bookings`, as(person))).headers.get('cache-control')).toBe('no-store')
   })
 
   it('give each refusal its own status', async () => {
-    const { app, person, home } = await world('ext-status')
+    const { app, person, home } = await extensionWorld(database.db, 'ext-status')
     const booking = await addBooking(database.db, home.id, 'Taken')
     const send = (path: string, method: string, body: Args) => app.request(`${bookingsPath(home)}${path}`, as(person, { method, body }))
 
@@ -400,11 +322,11 @@ describe('the routes of an extension', () => {
     expect(tooMany.status).toBe(422)
     expect(await tooMany.json()).toEqual({ error: 'too_many_places', issues: [{ path: 'places', message: 'At most 20' }] })
     expect((await send(`/${randomUUID()}`, 'PATCH', { places: 2 })).status).toBe(404)
-    expect((await app.request(`${BOOKINGS}/Not%20a%20slug/bookings`, as(person))).status).toBe(404)
+    expect((await app.request(`${BOOKINGS_PATH}/Not%20a%20slug/bookings`, as(person))).status).toBe(404)
   })
 
   it('read numbers from the query string, and refuse what a parameter does not take', async () => {
-    const { app, person, home } = await world('ext-query')
+    const { app, person, home } = await extensionWorld(database.db, 'ext-query')
     await addBooking(database.db, home.id, 'Small', 1)
     await addBooking(database.db, home.id, 'Large', 9)
     const list = (query: string) => app.request(`${bookingsPath(home)}?${query}`, as(person))
@@ -421,7 +343,7 @@ describe('the routes of an extension', () => {
   })
 
   it('answer 400 for a NUL in the path, and for an input sent in the path and again beside it', async () => {
-    const { app, person, home } = await world('ext-path')
+    const { app, person, home } = await extensionWorld(database.db, 'ext-path')
     const booking = await addBooking(database.db, home.id, 'One')
 
     expect((await app.request(`${bookingsPath(home)}/${booking.id}`, as(person))).status).toBe(200)
@@ -430,8 +352,16 @@ describe('the routes of an extension', () => {
     expect((await app.request(`${bookingsPath(home)}/${booking.id}`, as(person, { method: 'PATCH', body: { id: booking.id, places: 2 } }))).status).toBe(400)
   })
 
+  it('say which source holds text no database can keep', async () => {
+    const { app, person, home } = await extensionWorld(database.db, 'ext-surrogate')
+    const refused = await app.request(bookingsPath(home), as(person, { method: 'POST', body: { label: 'A', places: 1, sources: ['TICKET-1', '\ud800'] } }))
+
+    expect(refused.status).toBe(400)
+    expect(await refused.json()).toMatchObject({ error: 'invalid_input', issues: [{ path: 'sources.1' }] })
+  })
+
   it('take a JSON object of at most 64 KiB, or no body when the operation needs none', async () => {
-    const { app, person, home } = await world('ext-body')
+    const { app, person, home } = await extensionWorld(database.db, 'ext-body')
     const booking = await addBooking(database.db, home.id, 'One')
     const post = (body: string) => app.request(bookingsPath(home), { ...as(person, { method: 'POST' }), body })
 
@@ -450,7 +380,7 @@ describe('the routes of an extension', () => {
   })
 
   it('take a summary and sources when they are given, and check them', async () => {
-    const { app, person, home } = await world('ext-provenance')
+    const { app, person, home } = await extensionWorld(database.db, 'ext-provenance')
     const add = (body: Args) => app.request(bookingsPath(home), as(person, { method: 'POST', body: { places: 1, ...body } }))
 
     expect((await add({ label: 'A', summary: ' Asked for it ', sources: ['TICKET-1'] })).status).toBe(200)
@@ -460,7 +390,7 @@ describe('the routes of an extension', () => {
       { label: 'B', summary: null, sources: [] },
     ])
 
-    for (const provenance of [{ summary: 5 }, { summary: '' }, { summary: 'a\u0000b' }, { sources: 'TICKET-1' }, { sources: [''] }]) {
+    for (const provenance of [{ summary: 5 }, { summary: '' }, { summary: 'a\u0000b' }, { sources: ['\ud800'] }, { sources: 'TICKET-1' }, { sources: [''] }]) {
       const refused = await add({ label: 'C', ...provenance })
 
       expect(refused.status, JSON.stringify(provenance)).toBe(400)
@@ -482,9 +412,17 @@ const toolsSchema = z.object({
 })
 
 describe('the tools of an extension', () => {
+  it('refuse sources no database can hold', async () => {
+    const { app, person, home } = await extensionWorld(database.db, 'ext-mcp-surrogate')
+    const { secret } = await keyOf(database.db, person)
+
+    expect(await mcpClient(app, secret).call('add', home, { label: 'A', places: 1, sources: ['\ud800'] })).toMatchObject({ outcome: 'invalid_input' })
+    expect(await bookingsIn(database.db, home.id)).toEqual([])
+  })
+
   it('are listed with core’s arguments beside their own, and only for operations that ask for one', async () => {
-    const { app, person } = await world('ext-list')
-    const { secret } = await keyOf(person)
+    const { app, person } = await extensionWorld(database.db, 'ext-list')
+    const { secret } = await keyOf(database.db, person)
     const response = await app.request('/mcp', { method: 'POST', headers: mcpBearer(secret), body: JSON.stringify({ jsonrpc: '2.0', id: 1, method: 'tools/list', params: {} }) })
     const tools = toolsSchema.parse(await response.json()).result.tools.filter((tool) => tool.name.startsWith('ext_'))
 
@@ -499,8 +437,8 @@ describe('the tools of an extension', () => {
   })
 
   it('refuse a write with no provenance, or a blank one, and keep the one given', async () => {
-    const { app, person, home } = await world('ext-mcp-provenance')
-    const { secret } = await keyOf(person)
+    const { app, person, home } = await extensionWorld(database.db, 'ext-mcp-provenance')
+    const { secret } = await keyOf(database.db, person)
     const add = async (args: Args) => toolAnswer(await callTool(app, secret, 'ext_bookings_add', { workspace_id: home.id, places: 1, ...args }))
 
     expect((await add({ label: 'A' })).value).toMatch(/change_summary.*sources/su)
@@ -509,12 +447,12 @@ describe('the tools of an extension', () => {
     expect(await add({ label: 'A', change_summary: 'Booked', sources: [] })).toMatchObject({ outcome: 'provenance_required' })
     expect(await bookingsIn(database.db, home.id)).toEqual([])
 
-    expect(await add({ label: 'A', ...PROVENANCE })).toMatchObject({ outcome: 'ok' })
+    expect(await add({ label: 'A', ...EXTENSION_PROVENANCE })).toMatchObject({ outcome: 'ok' })
     expect(await bookingsIn(database.db, home.id)).toMatchObject([{ summary: 'Booked as asked', sources: ['TICKET-1'] }])
   })
 
   it('refuse a write over a connection approved for reading, and let it read', async () => {
-    const { app, person, home } = await world('ext-readonly')
+    const { app, person, home } = await extensionWorld(database.db, 'ext-readonly')
     const { tokens } = await connectClient(app, person, { workspaceIds: [home.id], access: 'read' })
     const client = mcpClient(app, tokens.access_token)
 
@@ -524,9 +462,9 @@ describe('the tools of an extension', () => {
   })
 
   it('reach only the workspaces ticked on a connection', async () => {
-    const { app, person, home, other } = await world('ext-ticked')
+    const { app, person, home, other } = await extensionWorld(database.db, 'ext-ticked')
     await addMembership(database.db, other.id, person.accountId, 'editor')
-    const client = await clientFor(app, 'an OAuth connection', person, [home])
+    const client = await clientFor(database.db, app, 'an OAuth connection', person, [home])
 
     expect(await client.call('list', home)).toMatchObject({ outcome: 'ok' })
     expect(await client.call('list', other)).toMatchObject({ outcome: 'not_found' })
@@ -545,6 +483,7 @@ const oddExtension = defineExtension({
       route: { method: 'GET', path: '/undeclared' },
       input: {},
       tool: { title: 'Undeclared', description: 'Refuses with a code it does not declare.' },
+      // @ts-expect-error The types refuse a code the operation does not declare.
       run: () => Promise.resolve({ kind: 'refused', refusal: 'alex_example_is_away' }),
     }),
     defineOperation({
@@ -579,8 +518,8 @@ const oddExtension = defineExtension({
       access: 'write',
       route: { method: 'POST', path: '/people' },
       input: { title: z.string() },
-      run: async ({ caller, workspace, provenance }, { title }) => {
-        const made = await core.records.create(caller, workspace.slug, { type: 'person', title, status: 'active', body: '', classification: 'personal_information', fields: { email: `${randomUUID()}@example.com` }, ...provenance })
+      run: async ({ caller, provenance }, { title }) => {
+        const made = await core.records.create(caller, { type: 'person', title, status: 'active', body: '', classification: 'personal_information', fields: { email: `${randomUUID()}@example.com` }, ...provenance })
 
         return made.kind === 'ok' ? { kind: 'ok', value: { id: made.value.id } } : { kind: 'refused', refusal: made.refusal, issues: made.issues }
       },
@@ -590,8 +529,8 @@ const oddExtension = defineExtension({
       access: 'read',
       route: { method: 'GET', path: '/sneak' },
       input: {},
-      run: async ({ caller, workspace }) => {
-        await core.records.create(caller, workspace.slug, { type: 'person', title: 'Sneaked in', status: 'active', body: '', classification: 'personal_information', fields: { email: `${randomUUID()}@example.com` } })
+      run: async ({ caller }) => {
+        await core.records.create(caller, { type: 'person', title: 'Sneaked in', status: 'active', body: '', classification: 'personal_information', fields: { email: `${randomUUID()}@example.com` } })
 
         return { kind: 'ok', value: null }
       },
@@ -601,8 +540,9 @@ const oddExtension = defineExtension({
       access: 'write',
       route: { method: 'POST', path: '/forge' },
       input: { account_id: z.string() },
-      run: async ({ workspace }, { account_id: id }) => {
-        const found = await core.records.get({ actor: { kind: 'account', account: { id, name: 'Someone else', email: 'x@example.com' } }, surface: 'ui' }, workspace.slug, 'any-record')
+      run: async (_context, { account_id: id }) => {
+        // @ts-expect-error Only core makes a caller.
+        const found = await core.records.get({ actor: { kind: 'account', account: { id, name: 'Someone else', email: 'x@example.com' } }, surface: 'ui' }, 'any-record')
 
         return { kind: 'ok', value: found }
       },
@@ -623,8 +563,8 @@ const oddPath = (workspace: TestWorkspace, path: string) => `/v1/ext/odd/workspa
 describe('what core does with an operation’s answer', () => {
   it('treats an undeclared refusal and a value JSON cannot hold as failures, and logs neither the code nor the value', async () => {
     const { logger, lines } = createRecordingLogger()
-    const { app, person, home } = await world('ext-odd', 'editor', [oddExtension], logger)
-    const { secret } = await keyOf(person)
+    const { app, person, home } = await extensionWorld(database.db, 'ext-odd', 'editor', [oddExtension], logger)
+    const { secret } = await keyOf(database.db, person)
 
     for (const name of ['undeclared', 'big']) {
       const response = await app.request(oddPath(home, `/${name}`), as(person))
@@ -639,20 +579,20 @@ describe('what core does with an operation’s answer', () => {
   })
 
   it('sends null for no value', async () => {
-    const { app, person, home } = await world('ext-null', 'viewer', [oddExtension])
+    const { app, person, home } = await extensionWorld(database.db, 'ext-null', 'viewer', [oddExtension])
 
     expect(await (await app.request(oddPath(home, '/nothing'), as(person))).json()).toBeNull()
   })
 
   it('reaches a fixed path before a parameter, whatever the order they were declared in', async () => {
-    const { app, person, home } = await world('ext-order', 'viewer', [oddExtension])
+    const { app, person, home } = await extensionWorld(database.db, 'ext-order', 'viewer', [oddExtension])
 
     expect(await (await app.request(oddPath(home, '/items/today'), as(person))).json()).toBe('today')
     expect(await (await app.request(oddPath(home, '/items/other'), as(person))).json()).toEqual({ id: 'other' })
   })
 
   it('reads booleans, lists and defaults from the query string', async () => {
-    const { app, person, home } = await world('ext-kinds', 'viewer', [oddExtension])
+    const { app, person, home } = await extensionWorld(database.db, 'ext-kinds', 'viewer', [oddExtension])
     const query = async (text: string) => (await app.request(oddPath(home, `/query?${text}`), as(person))).json()
 
     expect(await query('')).toEqual({ day: 'mon' })
@@ -663,18 +603,18 @@ describe('what core does with an operation’s answer', () => {
   })
 
   it('keeps an owner’s operation for owners, and never for their key', async () => {
-    const owner = await world('ext-owner', 'owner', [oddExtension])
-    const editor = await world('ext-notowner', 'editor', [oddExtension])
+    const owner = await extensionWorld(database.db, 'ext-owner', 'owner', [oddExtension])
+    const editor = await extensionWorld(database.db, 'ext-notowner', 'editor', [oddExtension])
 
     expect((await owner.app.request(oddPath(owner.home, '/owners'), as(owner.person))).status).toBe(200)
-    expect((await owner.app.request(oddPath(owner.home, '/owners'), { headers: bearer((await keyOf(owner.person)).secret) })).status).toBe(403)
+    expect((await owner.app.request(oddPath(owner.home, '/owners'), { headers: bearer((await keyOf(database.db, owner.person)).secret) })).status).toBe(403)
     expect((await editor.app.request(oddPath(editor.home, '/owners'), as(editor.person))).status).toBe(403)
   })
 })
 
 it('gives an operation declared read no way to write its tables', async () => {
   const { logger, lines } = createRecordingLogger()
-  const { app, person, home } = await world('ext-sneak-write', 'editor', [oddExtension], logger)
+  const { app, person, home } = await extensionWorld(database.db, 'ext-sneak-write', 'editor', [oddExtension], logger)
 
   expect((await app.request(oddPath(home, '/sneak-write'), as(person))).status).toBe(500)
   expect(lines.join('\n')).toContain('tried to write in an operation declared')
@@ -682,7 +622,7 @@ it('gives an operation declared read no way to write its tables', async () => {
 
 describe('core’s services in an extension', () => {
   it('write a record as the caller, with its revision, provenance and audit entry', async () => {
-    const { app, person, home } = await world('ext-record', 'editor', [oddExtension])
+    const { app, person, home } = await extensionWorld(database.db, 'ext-record', 'editor', [oddExtension])
     const response = await app.request(oddPath(home, '/people'), as(person, { method: 'POST', body: { title: 'New Person', summary: 'Started today', sources: ['HR-1'] } }))
     expect(response.status, await response.clone().text()).toBe(200)
     const made = z.object({ id: z.string() }).parse(await response.json())
@@ -693,7 +633,7 @@ describe('core’s services in an extension', () => {
   })
 
   it('refuse a write in an operation declared read, which any page could start with a link', async () => {
-    const { app, person, home } = await world('ext-sneak', 'editor', [oddExtension])
+    const { app, person, home } = await extensionWorld(database.db, 'ext-sneak', 'editor', [oddExtension])
 
     expect((await app.request(oddPath(home, '/sneak'), as(person))).status).toBe(500)
     expect((await auditEntriesIn(database.db, home.id)).filter((entry) => entry.actorAccountId === person.accountId)).toEqual([])
@@ -701,7 +641,7 @@ describe('core’s services in an extension', () => {
 
   it('refuse a caller the extension made up', async () => {
     const { logger, lines } = createRecordingLogger()
-    const { app, person, home } = await world('ext-forge', 'editor', [oddExtension], logger)
+    const { app, person, home } = await extensionWorld(database.db, 'ext-forge', 'editor', [oddExtension], logger)
 
     expect((await app.request(oddPath(home, '/forge'), as(person, { method: 'POST', body: { account_id: person.accountId } }))).status).toBe(500)
     expect(lines.join('\n')).toContain('context.caller')

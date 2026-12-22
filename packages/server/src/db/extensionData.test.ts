@@ -4,6 +4,8 @@ import { eq, gt, sql } from 'drizzle-orm'
 import type { SQL } from 'drizzle-orm'
 import { afterAll, beforeAll, describe, expect, it } from 'vitest'
 
+import { startOperation } from '../extensions/operationLife.ts'
+import type { OperationFacts } from '../extensions/operationLife.ts'
 import type { ExtensionInsert, ExtensionTransaction, ExtensionWrites } from '../extensions/extension.ts'
 import { auditEntriesIn, failAuditEntries } from '../testing/audit.ts'
 import { addBooking, bookingsIn } from '../testing/bookings.ts'
@@ -16,7 +18,6 @@ import type { RecordTeam } from '../testing/records.ts'
 import type { WorkspaceRole } from '../workspaceRole.ts'
 import type { Database } from './connection.ts'
 import { createExtensionData, EXTENSION_SELECT_DEFAULT, EXTENSION_SELECT_MAX } from './extensionData.ts'
-import type { ExtensionDataBinding } from './extensionData.ts'
 import { record, workspaceMember } from './schema/index.ts'
 
 /** The scoped helpers an extension reads and writes its own tables with, against real Postgres (VEL-762). */
@@ -33,17 +34,16 @@ afterAll(async () => {
 
 const canWrite = (role: WorkspaceRole): boolean => role !== 'viewer'
 
-function dataFor(team: RecordTeam, overrides: Partial<ExtensionDataBinding> = {}, db: Database = database.db): ExtensionWrites {
+function dataFor(team: RecordTeam, overrides: Partial<OperationFacts> = {}, db: Database = database.db): ExtensionWrites {
+  const { life } = startOperation({ caller: team.editor, workspace: { ...team.workspace, role: 'editor' }, access: 'write', signal: new AbortController().signal, ...overrides })
+
   return createExtensionData(
     { db, logger: silentLogger },
     {
       namespace: 'bookings',
       tables: [fixtureBooking],
-      caller: team.editor,
-      workspace: { ...team.workspace, role: 'editor' },
+      life,
       allows: canWrite,
-      writes: { signal: new AbortController().signal },
-      ...overrides,
     },
   )
 }
@@ -135,6 +135,35 @@ describe('extension data stays in its workspace (VEL-762)', () => {
     await expect(data.write(CHANGE, async (tx) => (await tx.update(fixtureBooking, values, sql`true`), done))).rejects.toThrow('may not set workspaceId')
     expect(await bookingsIn(database.db, home.workspace.id)).toHaveLength(1)
     expect(await bookingsIn(database.db, other.workspace.id)).toHaveLength(1)
+  })
+
+  // Request text in raw SQL can close the parentheses core adds. The rows it reaches are refused, and a write is undone.
+  it('refuses rows of another workspace that an unbalanced raw condition reaches', async () => {
+    const { mine, theirs, home, other } = await twoWorkspaces('ext-escape')
+    const where = sql.raw('true) or (true')
+    const inWrite = (work: (tx: ExtensionTransaction) => Promise<unknown>) => dataFor(home).write(CHANGE, async (tx) => (await work(tx), done))
+    const refusal = 'reached a row of another workspace'
+
+    await expect(dataFor(home).select(fixtureBooking, { where, limit: EXTENSION_SELECT_MAX })).rejects.toThrow(refusal)
+    await expect(inWrite((tx) => tx.select(fixtureBooking, { where, limit: EXTENSION_SELECT_MAX }))).rejects.toThrow(refusal)
+    await expect(inWrite((tx) => tx.selectForUpdate(fixtureBooking, { where: sql.raw(`true) or (id = '${theirs.id}'`) }))).rejects.toThrow(refusal)
+    await expect(inWrite((tx) => tx.update(fixtureBooking, { places: 9 }, sql.raw(`true) or (id = '${theirs.id}'`)))).rejects.toThrow(refusal)
+    await expect(inWrite((tx) => tx.delete(fixtureBooking, sql.raw(`true) or (id = '${theirs.id}'`)))).rejects.toThrow(refusal)
+    expect(await bookingsIn(database.db, home.workspace.id)).toEqual([mine])
+    expect(await bookingsIn(database.db, other.workspace.id)).toEqual([theirs])
+  })
+
+  it('refuses SQL as a value, which could copy another workspace’s rows', async () => {
+    const { mine, home, data } = await twoWorkspaces('ext-sql-value')
+    const label = sql`(select string_agg(label, ',') from fixture_booking)`
+
+    // @ts-expect-error A value is not SQL.
+    await expect(data.write(CHANGE, async (tx) => (await tx.update(fixtureBooking, { label }, sql`true`), done))).rejects.toThrow('may not set a column to SQL')
+    // @ts-expect-error A value is not SQL.
+    await expect(dataFor(home).write(CHANGE, async (tx) => (await tx.insert(fixtureBooking, { ...newBooking('Copy'), label }), done))).rejects.toThrow('may not set a column to SQL')
+    // @ts-expect-error A column is not a value either.
+    await expect(dataFor(home).write(CHANGE, async (tx) => (await tx.update(fixtureBooking, { label: fixtureBooking.id }, sql`true`), done))).rejects.toThrow('may not set a column to SQL')
+    expect(await bookingsIn(database.db, home.workspace.id)).toEqual([mine])
   })
 
   it('refuses a table the extension does not list, core’s above all', async () => {
@@ -267,7 +296,7 @@ describe('extension writes', () => {
     const team = await createRecordTeam(database.db, 'ext-cancelled')
     const before = await auditEntriesIn(database.db, team.workspace.id)
     const controller = new AbortController()
-    const cancelled = await dataFor(team, { writes: { signal: controller.signal } }).write(CHANGE, async (tx) => {
+    const cancelled = await dataFor(team, { signal: controller.signal }).write(CHANGE, async (tx) => {
       await tx.insert(fixtureBooking, newBooking('Cancelled'))
       controller.abort()
 
@@ -324,7 +353,7 @@ describe('extension writes', () => {
   it('refuses to write in an operation declared read', async () => {
     const team = await createRecordTeam(database.db, 'ext-readonly')
 
-    await expect(dataFor(team, { writes: null }).write(CHANGE, async (tx) => (await tx.insert(fixtureBooking, newBooking('Read')), done))).rejects.toThrow("declared 'read'")
+    await expect(dataFor(team, { access: 'read' }).write(CHANGE, async (tx) => (await tx.insert(fixtureBooking, newBooking('Read')), done))).rejects.toThrow("declared 'read'")
     expect(await bookingsIn(database.db, team.workspace.id)).toEqual([])
   })
 

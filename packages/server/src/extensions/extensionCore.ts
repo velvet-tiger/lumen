@@ -1,33 +1,47 @@
-import type { Caller } from '../actor.ts'
 import { InvalidInstanceError } from '../instance/invalidInstance.ts'
 import type { Logger } from '../logger.ts'
-import type { CreateLinkInput, LinkOutcome, LinkService, LinkView, RemoveLinkInput } from '../services/links.ts'
-import type { CreateRecordInput, RecordOutcome, RecordService, RecordView, RecordWriteOutcome, RevisionInput, UpdateRecordInput } from '../services/records.ts'
-import type { SearchService } from '../services/search.ts'
-import type { WriteOptions } from '../services/writeCancellation.ts'
+import type { CreateLinkInput, LinkOutcome, LinkService, LinkView, RecordLinks, RemoveLinkInput } from '../services/links.ts'
+import type {
+  CreateRecordInput,
+  ListRecordsInput,
+  RecordOutcome,
+  RecordPage,
+  RecordService,
+  RecordView,
+  RecordWriteOutcome,
+  RevisionInput,
+  UpdateRecordInput,
+} from '../services/records.ts'
+import type { SearchInput, SearchOutcome, SearchPage, SearchService } from '../services/search.ts'
+import { ExtensionCaller, handled } from './operationLife.ts'
+import type { OperationLife } from './operationLife.ts'
 
 /**
  * The part of core an extension's services may call (VEL-762, ADR-0033). The
  * services are the ones core's own routes use, so records keep their scope,
  * roles, revisions and audit entries.
  *
- * Each write also stops when its request is cancelled. Core passes the signal,
- * so an extension cannot forget it.
+ * Every call works in the operation's own workspace. `caller` is the
+ * operation's `context.caller`, and nothing else is accepted. A write also
+ * stops when its request is cancelled.
  */
 export interface ExtensionCore {
   readonly records: {
-    readonly get: RecordService['get']
-    readonly list: RecordService['list']
-    readonly create: (caller: Caller, workspaceSlug: string, input: CreateRecordInput) => Promise<RecordOutcome<RecordView>>
-    readonly update: (caller: Caller, workspaceSlug: string, recordId: string, input: UpdateRecordInput) => Promise<RecordWriteOutcome<RecordView>>
-    readonly archive: (caller: Caller, workspaceSlug: string, recordId: string, input: RevisionInput) => Promise<RecordWriteOutcome<RecordView>>
+    readonly get: (caller: ExtensionCaller, recordId: string) => Promise<RecordOutcome<RecordView>>
+    readonly list: (caller: ExtensionCaller, input: ListRecordsInput) => Promise<RecordOutcome<RecordPage>>
+    readonly create: (caller: ExtensionCaller, input: CreateRecordInput) => Promise<RecordOutcome<RecordView>>
+    readonly update: (caller: ExtensionCaller, recordId: string, input: UpdateRecordInput) => Promise<RecordWriteOutcome<RecordView>>
+    readonly archive: (caller: ExtensionCaller, recordId: string, input: RevisionInput) => Promise<RecordWriteOutcome<RecordView>>
   }
   readonly links: {
-    readonly listForRecord: LinkService['listForRecord']
-    readonly create: (caller: Caller, workspaceSlug: string, sourceId: string, input: CreateLinkInput) => Promise<LinkOutcome<LinkView>>
-    readonly remove: (caller: Caller, workspaceSlug: string, sourceId: string, linkId: string, input?: RemoveLinkInput) => Promise<LinkOutcome<null>>
+    readonly listForRecord: (caller: ExtensionCaller, recordId: string) => Promise<LinkOutcome<RecordLinks>>
+    /** The target may be in any workspace the caller reaches, as in core. */
+    readonly create: (caller: ExtensionCaller, sourceId: string, input: CreateLinkInput) => Promise<LinkOutcome<LinkView>>
+    readonly remove: (caller: ExtensionCaller, sourceId: string, linkId: string, input?: RemoveLinkInput) => Promise<LinkOutcome<null>>
   }
-  readonly search: Pick<SearchService, 'search'>
+  readonly search: {
+    readonly search: (caller: ExtensionCaller, input: Omit<SearchInput, 'workspace'>) => Promise<SearchOutcome<SearchPage>>
+  }
   /** Log ids only, never names or text. */
   readonly logger: Logger
   readonly now: () => Date
@@ -42,67 +56,48 @@ export interface ExtensionCoreServices {
   readonly now: () => Date
 }
 
-export interface CallerPermit {
-  readonly access: 'read' | 'write'
-  readonly signal: AbortSignal
-}
-
 export interface ExtensionCoreHandle {
   readonly core: ExtensionCore
   /** Connects the services. Once per handle. */
   readonly start: (services: ExtensionCoreServices) => void
-  /**
-   * Runs `work` with a caller the core services accept until it ends. They
-   * refuse any other, so an extension cannot make one up, and an operation
-   * declared `read`, whose GET skips the Origin check, cannot write a record.
-   */
-  readonly permit: <Value>(caller: Caller, permit: CallerPermit, work: (caller: Caller) => Promise<Value>) => Promise<Value>
 }
 
-interface ServiceAccess {
-  readonly services: () => ExtensionCoreServices
-  /** The services, for a read by a permitted caller. */
-  readonly reads: (caller: Caller) => ExtensionCoreServices
-  /** The services, for a write by a permitted caller, with the options every write takes. */
-  readonly writes: (caller: Caller) => ExtensionCoreServices & { readonly options: WriteOptions }
+/** One call on core's services, as the operation behind `caller` may make it. */
+function callAs<Value>(caller: ExtensionCaller, access: 'read' | 'write', work: (life: OperationLife) => Promise<Value>): Promise<Value> {
+  const life = ExtensionCaller.lifeOf(caller)
+
+  return life === null
+    ? handled(Promise.reject(new Error("An extension called a core service with a caller that is not its operation's context.caller")))
+    : life.call(access, () => work(life))
 }
 
-function coreOver({ services, reads, writes }: ServiceAccess): ExtensionCore {
-  // Each method is async, so a refused caller rejects like any other failure of the call.
+/** Refuses a workspace the types already leave out, so an extension without types is told rather than ignored. */
+function withoutWorkspace(input: Omit<SearchInput, 'workspace'>): Omit<SearchInput, 'workspace'> {
+  if ('workspace' in input) {
+    throw new Error("An extension's search is always in its operation's workspace. Leave workspace out")
+  }
+
+  return input
+}
+
+function coreOver(services: () => ExtensionCoreServices): ExtensionCore {
   return {
     records: {
-      get: async (caller, ...rest) => reads(caller).records.get(caller, ...rest),
-      list: async (caller, ...rest) => reads(caller).records.list(caller, ...rest),
-      create: async (caller, slug, input) => {
-        const { records, options } = writes(caller)
-
-        return records.create(caller, slug, input, options)
-      },
-      update: async (caller, slug, recordId, input) => {
-        const { records, options } = writes(caller)
-
-        return records.update(caller, slug, recordId, input, options)
-      },
-      archive: async (caller, slug, recordId, input) => {
-        const { records, options } = writes(caller)
-
-        return records.archive(caller, slug, recordId, input, options)
-      },
+      get: (as, recordId) => callAs(as, 'read', ({ caller, workspace }) => services().records.get(caller, workspace.slug, recordId)),
+      list: (as, input) => callAs(as, 'read', ({ caller, workspace }) => services().records.list(caller, workspace.slug, input)),
+      create: (as, input) => callAs(as, 'write', ({ caller, workspace, signal }) => services().records.create(caller, workspace.slug, input, { signal })),
+      update: (as, recordId, input) => callAs(as, 'write', ({ caller, workspace, signal }) => services().records.update(caller, workspace.slug, recordId, input, { signal })),
+      archive: (as, recordId, input) => callAs(as, 'write', ({ caller, workspace, signal }) => services().records.archive(caller, workspace.slug, recordId, input, { signal })),
     },
     links: {
-      listForRecord: async (caller, ...rest) => reads(caller).links.listForRecord(caller, ...rest),
-      create: async (caller, slug, sourceId, input) => {
-        const { links, options } = writes(caller)
-
-        return links.create(caller, slug, sourceId, input, options)
-      },
-      remove: async (caller, slug, sourceId, linkId, input) => {
-        const { links, options } = writes(caller)
-
-        return links.remove(caller, slug, sourceId, linkId, input, options)
-      },
+      listForRecord: (as, recordId) => callAs(as, 'read', ({ caller, workspace }) => services().links.listForRecord(caller, workspace.slug, recordId)),
+      create: (as, sourceId, input) => callAs(as, 'write', ({ caller, workspace, signal }) => services().links.create(caller, workspace.slug, sourceId, input, { signal })),
+      remove: (as, sourceId, linkId, input) =>
+        callAs(as, 'write', ({ caller, workspace, signal }) => services().links.remove(caller, workspace.slug, sourceId, linkId, input, { signal })),
     },
-    search: { search: async (caller, input) => reads(caller).search.search(caller, input) },
+    search: {
+      search: (as, input) => callAs(as, 'read', async ({ caller, workspace }) => services().search.search(caller, { ...withoutWorkspace(input), workspace: workspace.slug })),
+    },
     logger: {
       debug: (message, fields) => services().logger.debug(message, fields),
       info: (message, fields) => services().logger.info(message, fields),
@@ -120,7 +115,6 @@ function coreOver({ services, reads, writes }: ServiceAccess): ExtensionCore {
  */
 export function createExtensionCoreHandle(): ExtensionCoreHandle {
   let started: ExtensionCoreServices | null = null
-  const permits = new WeakMap<Caller, CallerPermit>()
 
   const services = (): ExtensionCoreServices => {
     if (started === null) {
@@ -130,53 +124,14 @@ export function createExtensionCoreHandle(): ExtensionCoreHandle {
     return started
   }
 
-  const permitFor = (caller: Caller, access: CallerPermit['access']): CallerPermit => {
-    const permit = permits.get(caller)
-
-    if (permit === undefined) {
-      throw new Error("An extension called a core service with a caller that is not its operation's context.caller")
-    }
-
-    if (access === 'write' && permit.access !== 'write') {
-      throw new Error("An extension called a core service that writes in an operation declared 'read'")
-    }
-
-    return permit
-  }
-
-  const reads = (caller: Caller): ExtensionCoreServices => {
-    permitFor(caller, 'read')
-
-    return services()
-  }
-
-  const writes = (caller: Caller): ExtensionCoreServices & { readonly options: WriteOptions } => {
-    const { signal } = permitFor(caller, 'write')
-
-    return { ...services(), options: { signal } }
-  }
-
-  const core = coreOver({ services, reads, writes })
-
   return {
-    core,
+    core: coreOver(services),
     start: (given) => {
       if (started !== null) {
         throw new Error('This extension has already started')
       }
 
       started = given
-    },
-    permit: async (caller, permit, work) => {
-      // A copy, so the permit covers this one operation and not the request's own caller.
-      const permitted: Caller = { actor: caller.actor, surface: caller.surface }
-      permits.set(permitted, permit)
-
-      try {
-        return await work(permitted)
-      } finally {
-        permits.delete(permitted)
-      }
     },
   }
 }

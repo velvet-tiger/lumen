@@ -17,6 +17,7 @@ import { REVISION_CURSOR_MAX_CHARACTERS } from '../services/revisionHistory.ts'
 import type { RevisionSummaryView, RevisionView } from '../services/revisionHistory.ts'
 import { isAttachmentPath } from './attachments.ts'
 import { externalRefJson, refusal as externalRefRefusal } from './externalRefs.ts'
+import { RECORD_REFUSAL_STATUSES } from './refusalStatuses.ts'
 import { requireCaller, requireSession, surfaceOf } from './requireSession.ts'
 import type { SessionCheckDependencies, SessionVariables } from './requireSession.ts'
 import { idSchema, invalidRequest, noStore, readBody, requireSameOriginForCookies, slugSchema } from './requestRules.ts'
@@ -93,54 +94,6 @@ type Env = { Variables: SessionVariables }
  * on top.
  */
 export const RECORD_REQUEST_MAX_BYTES = 8 * 1024 * 1024
-
-/** The HTTP status for each refusal. Exported so a test can check the UI has a message for each. */
-export const RECORD_REFUSAL_STATUSES = {
-  not_found: 404,
-  forbidden: 403,
-  invalid_input: 400,
-  unknown_type: 422,
-  invalid_title: 400,
-  invalid_slug: 400,
-  slug_required: 422,
-  slug_taken: 409,
-  invalid_status: 422,
-  classification_required: 422,
-  classification_not_allowed: 422,
-  owner_required: 422,
-  invalid_classification: 400,
-  invalid_owner: 422,
-  // Hard delete only, which has no route here.
-  owner_in_use: 409,
-  email_taken: 409,
-  manager_invalid: 422,
-  manager_cycle: 422,
-  // Hard delete only, which has no route here.
-  manager_in_use: 409,
-  // Hard delete only, which has no route here.
-  person_field_in_use: 409,
-  classification_fixed: 422,
-  too_large: 413,
-  invalid_fields: 422,
-  invalid_review_by: 400,
-  tag_invalid: 422,
-  archived: 409,
-  already_archived: 409,
-  not_archived: 409,
-  invalid_cursor: 400,
-  body_required: 422,
-  invalid_parent: 422,
-  // Hard delete only, which has no route here.
-  page_has_children: 409,
-  provenance_required: 422,
-  no_change: 409,
-  // A revert to a revision whose content a platform admin removed (VEL-578, ADR-0021).
-  revision_redacted: 409,
-  // Only a write given an abort signal can be cancelled. The routes pass none yet, so this is unused here.
-  cancelled: 408,
-  // Only a create with an idempotency key, which the routes do not take yet (VEL-531).
-  idempotency_key_reused: 422,
-} as const satisfies Record<RecordRefusal, number>
 
 /** Codes the record routes answer with besides the service's refusals. Exported for the UI messages test. */
 export const RECORD_ROUTE_ERRORS = ['stale', 'if_match_required', 'invalid_if_match', 'invalid_request'] as const

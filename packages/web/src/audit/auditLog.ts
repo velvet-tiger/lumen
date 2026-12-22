@@ -92,9 +92,13 @@ export function describeActor(entry: AuditLogEntry): string {
   }
 }
 
-/** The details as `key: value` pairs, in the order the server sent them. */
+/**
+ * The details as `key: value` pairs, in the order the server sent them. An
+ * extension's change ends with the item's id: the action alone does not say
+ * which item, and core has no screen to link to for one.
+ */
 export function describeDetails(entry: AuditLogEntry): string {
-  return Object.entries(entry.details)
-    .map(([key, value]) => `${key}: ${value === null ? '–' : String(value)}`)
-    .join(', ')
+  const item = entry.action === 'extension.changed' && entry.target !== null ? [['item', entry.target.id] as const] : []
+
+  return [...Object.entries(entry.details), ...item].map(([key, value]) => `${key}: ${value === null ? '–' : String(value)}`).join(', ')
 }

@@ -17,10 +17,11 @@
  *
  * Start each table's name with the instance's name, so a later core table
  * cannot clash with it. A table of workspace-owned rows carries a
- * `workspace_id`. Core has no public way to read or write one yet: that comes
- * with the extension point for services (VEL-762). Instance migrations run as the
- * application role with no guard, so they must never alter or drop a core
- * table, column, constraint or trigger: core's append-only audit log,
- * immutable revisions and owner trigger depend on them.
+ * `workspace_id`, and is read and written only through an extension, which
+ * keeps one workspace's rows from another. See "Add routes and tools of the
+ * instance's own" in the guide. Instance migrations run as the application role
+ * with no guard, so they must never alter or drop a core table, column,
+ * constraint or trigger: core's append-only audit log, immutable revisions and
+ * owner trigger depend on them.
  */
 export {}

@@ -43,5 +43,17 @@ export { KELPIE_PROVIDER_NAME } from './externalRefs/kelpieProvider.ts'
 
 // What an instance's own routes and tools are made of (ADR-0033).
 export { defineExtension, defineOperation } from './extensions/extension.ts'
-export type { Extension, ExtensionContext, ExtensionOutcome, ExtensionRow, ExtensionWriteContext } from './extensions/extension.ts'
+export type {
+  Extension,
+  ExtensionContext,
+  ExtensionInsert,
+  ExtensionOperation,
+  ExtensionOutcome,
+  ExtensionReads,
+  ExtensionRow,
+  ExtensionTransaction,
+  ExtensionUpdate,
+  ExtensionWriteContext,
+} from './extensions/extension.ts'
 export type { ExtensionCore } from './extensions/extensionCore.ts'
+export type { ExtensionCaller } from './extensions/operationLife.ts'

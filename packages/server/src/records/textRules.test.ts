@@ -23,6 +23,15 @@ describe('text Postgres would refuse', () => {
     expect(findTextProblem({ title: 'fine', count: 3, none: null, flags: [true] })).toBeNull()
   })
 
+  it('finds half of a surrogate pair, and lets a whole one through', () => {
+    const message = 'Text may not contain half of a surrogate pair (U+D800 to U+DFFF)'
+
+    expect(findTextProblem({ sources: ['ok', 'high \ud83d'] })).toEqual({ path: 'sources.1', message })
+    expect(findTextProblem({ title: '\udc00 low' })).toEqual({ path: 'title', message })
+    expect(findTextProblem({ fields: { '\ud800': 1 } })?.message).toBe(message)
+    expect(findTextProblem({ title: 'A whole pair \u{1f4c5}' })).toBeNull()
+  })
+
   it('refuses nesting past the limit without overflowing the stack, however deep', () => {
     expect(findTextProblem(nestedTo(INPUT_MAX_DEPTH))).toBeNull()
     expect(findTextProblem(nestedTo(INPUT_MAX_DEPTH + 1))?.message).toBe(`Nested more than ${INPUT_MAX_DEPTH} levels deep`)

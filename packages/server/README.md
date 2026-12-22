@@ -199,10 +199,10 @@ node --env-file=.env --env-file-if-exists=.env.local src/server/worker.ts
 
 Most apps add record types and need no table. Skip this section until you need one.
 
-1. Install Drizzle's generator, and `drizzle-orm` at the version `npm ls drizzle-orm` shows:
+1. Install Drizzle's generator, and `drizzle-orm` at the version Lumen uses. Two copies do not work together.
 
    ```bash
-   npm install drizzle-orm
+   npm install drizzle-orm@0.45.4
    npm install --save-dev drizzle-kit
    ```
 
@@ -228,14 +228,20 @@ Most apps add record types and need no table. Skip this section until you need o
 
    ```ts
    import { workspace } from '@velvet-tiger/lumen-server/schema'
-   import { pgTable, text } from 'drizzle-orm/pg-core'
+   import { pgTable, text, unique } from 'drizzle-orm/pg-core'
 
-   export const acmeRota = pgTable('acme_rota', {
-     id: text().primaryKey(),
-     workspaceId: text().notNull().references(() => workspace.id),
-     title: text().notNull(),
-   })
+   export const acmeRota = pgTable(
+     'acme_rota',
+     {
+       id: text().primaryKey(),
+       workspaceId: text().notNull().references(() => workspace.id),
+       title: text().notNull(),
+     },
+     (table) => [unique('acme_rota_title_unique').on(table.workspaceId, table.title)],
+   )
    ```
+
+   Put `workspaceId` in every unique constraint. Without it, one workspace learns that another holds a value.
 
 5. Generate the migration, read its SQL, then apply it. Commit the migrations folder.
 
@@ -250,10 +256,10 @@ Once the instance names a migrations folder, the server, the worker and every ot
 
 An **extension** gives your table a REST API and MCP tools. You declare operations. Each one has a route and may have a tool, and Lumen builds both. Lumen checks who is calling and their role, reads and writes only the workspace in the address, and writes the audit entry.
 
-1. Install `zod`, at the version `npm ls zod` shows:
+1. Install `zod` at the version Lumen uses. Two copies do not work together.
 
    ```bash
-   npm install zod
+   npm install zod@4.6.7
    ```
 
 2. Write the extension. Create `src/server/rotaExtension.ts`:
@@ -261,47 +267,71 @@ An **extension** gives your table a REST API and MCP tools. You declare operatio
    ```ts
    import { randomUUID } from 'node:crypto'
    import { defineExtension, defineOperation, visibleText } from '@velvet-tiger/lumen-server'
-   import type { ExtensionContext, ExtensionRow, ExtensionWriteContext } from '@velvet-tiger/lumen-server'
+   import type { ExtensionContext, ExtensionOutcome, ExtensionRow, ExtensionWriteContext } from '@velvet-tiger/lumen-server'
+   import { eq } from 'drizzle-orm'
    import { z } from 'zod'
    import { acmeRota } from './db/schema.ts'
 
    type Rota = ExtensionRow<typeof acmeRota>
 
+   function oneRota([rota]: readonly Rota[]): ExtensionOutcome<Rota> {
+     return rota === undefined ? { kind: 'refused', refusal: 'not_found' } : { kind: 'ok', value: rota }
+   }
+
    const services = {
-     list: async ({ data }: ExtensionContext) => ({ kind: 'ok' as const, value: { rotas: await data.select(acmeRota, { orderBy: acmeRota.title }) } }),
+     // A select gives at most 100 rows unless it sets a limit, so say how many there are.
+     list: async ({ data }: ExtensionContext, { offset }: { readonly offset: number }) => ({
+       kind: 'ok' as const,
+       value: { rotas: await data.select(acmeRota, { orderBy: acmeRota.title, offset }), total: await data.count(acmeRota) },
+     }),
+
+     get: async ({ data }: ExtensionContext, { id }: { readonly id: string }) => oneRota(await data.select(acmeRota, { where: eq(acmeRota.id, id) })),
 
      add: ({ data }: ExtensionWriteContext, { title }: { readonly title: string }) =>
-       data.write({ action: 'rota_added', targetId: (rota: Rota) => rota.id }, async (tx) => {
-         const [rota] = await tx.insert(acmeRota, { id: randomUUID(), title })
+       data.write(
+         { action: 'rota_added', targetId: (rota: Rota) => rota.id, constraints: { acme_rota_title_unique: 'title_taken' } },
+         async (tx) => oneRota(await tx.insert(acmeRota, { id: randomUUID(), title })),
+       ),
 
-         if (rota === undefined) {
-           throw new Error('The insert gave back no rota.')
-         }
-
-         return { kind: 'ok', value: rota }
-       }),
+     rename: ({ data }: ExtensionWriteContext, { id, title }: { readonly id: string; readonly title: string }) =>
+       data.write({ action: 'rota_renamed', targetId: id, constraints: { acme_rota_title_unique: 'title_taken' } }, async (tx) =>
+         oneRota(await tx.update(acmeRota, { title }, eq(acmeRota.id, id))),
+       ),
    }
+
+   const id = z.string().min(1).max(200)
+   const title = visibleText(z.string().trim().min(1).max(100))
 
    export const rotaExtension = defineExtension({
      namespace: 'rota',
      tables: [acmeRota],
      createServices: () => services,
-     operations: ({ list, add }) => [
+     operations: ({ list, get, add, rename }) => [
        defineOperation({
          name: 'list',
          access: 'read',
          route: { method: 'GET', path: '/rotas' },
-         input: {},
-         tool: { title: 'List rotas', description: 'Lists a workspace’s rotas by title.' },
+         input: { offset: z.number().int().min(0).default(0) },
+         tool: { title: 'List rotas', description: 'Lists 100 of a workspace’s rotas by title, from offset, and how many there are.' },
          run: list,
        }),
+       defineOperation({ name: 'get', access: 'read', route: { method: 'GET', path: '/rotas/:id' }, input: { id }, run: get }),
        defineOperation({
          name: 'add',
          access: 'write',
          route: { method: 'POST', path: '/rotas' },
-         input: { title: visibleText(z.string().trim().min(1).max(100)) },
+         input: { title },
+         refusals: { title_taken: 409 },
          tool: { title: 'Add a rota', description: 'Adds a rota to a workspace.' },
          run: add,
+       }),
+       defineOperation({
+         name: 'rename',
+         access: 'write',
+         route: { method: 'PATCH', path: '/rotas/:id' },
+         input: { id, title },
+         refusals: { title_taken: 409 },
+         run: rename,
        }),
      ],
    })
@@ -313,7 +343,13 @@ An **extension** gives your table a REST API and MCP tools. You declare operatio
    extensions: [rotaExtension],
    ```
 
-4. Start the server again. Make an API key at `/account/api-keys`, with the editor role, and call the routes:
+4. Start the server again. Make an API key at `/account/api-keys`, with the editor role, and put it in your shell in place of `your-key`:
+
+   ```bash
+   export LUMEN_API_KEY='your-key'
+   ```
+
+5. Call the routes:
 
    ```bash
    curl http://localhost:3000/v1/ext/rota/workspaces/head-office/rotas \
@@ -321,9 +357,51 @@ An **extension** gives your table a REST API and MCP tools. You declare operatio
    curl http://localhost:3000/v1/ext/rota/workspaces/head-office/rotas -H "Authorization: Bearer $LUMEN_API_KEY"
    ```
 
+   The first answers with the new rota. Run it again and it answers 409, `{"error":"title_taken"}`. Put the rota's `id` at the end of the second address to read that one.
+
 An MCP client of `/mcp` now has the tools `ext_rota_list` and `ext_rota_add`. Lumen adds `workspace_id` to both. It also adds `change_summary` and `sources` to `ext_rota_add`, and requires them.
 
-Lumen can only keep workspaces apart in the statements it runs. Use `data` for every read and write, and never open a database connection of your own.
+### An operation's fields
+
+| Field | Holds |
+|---|---|
+| `name` | Snake case. The tool is `ext_<namespace>_<name>` |
+| `access` | `read`, or `write`, which needs an editor or owner |
+| `role` | `'owner'` narrows it to owners. An API key or a connected app is never an owner, so such an operation has no `tool` |
+| `route` | The method and path, under `/v1/ext/<namespace>/workspaces/:slug`. `GET` goes with `read`, any other method with `write` |
+| `input` | Zod fields. One named in the path, such as `:id`, must be text. A `GET` reads the rest from the query string, and any other method from a JSON body |
+| `refusals` | Your own refusal codes, each with a status from 400 to 499 |
+| `tool` | A title and description, for an MCP tool. Leave it out for a route only |
+| `run` | Gets the context and the input. Answers `{ kind: 'ok', value }` or `{ kind: 'refused', refusal, issues }`. `issues` is optional: a list of `{ path, message }` |
+
+Use `not_found`, `forbidden`, `invalid_input` and `conflict` without declaring them. A refusal from one of Lumen's own services goes through with its own code and status. TypeScript refuses any other code you did not declare, and at run time it answers 500.
+
+### An operation's context
+
+| Field | Holds |
+|---|---|
+| `workspace` | Its `id`, `slug` and `name`, and the caller's `role` |
+| `accountId`, `surface` | The person it acts for, and `ui`, `api` or `mcp` |
+| `caller` | Nothing you can read. Pass it to Lumen's services |
+| `provenance` | The `summary` and `sources` a write was sent. The audit log does not keep them |
+| `signal` | Aborts when nobody waits for the answer. Pass it to anything slow |
+| `data` | `select`, `count` and, in a write, `write` |
+
+- `select` gives at most 100 rows. Set `limit` for up to 1,000, and `offset` for the rest.
+- `write` runs in one transaction with its audit entry. A refusal or an error undoes it. `constraints` names the unique and foreign key constraints that are refusals. Any other broken one answers 500.
+- `insert` and `update` take values, never SQL. To count up, read the row with `tx.selectForUpdate`, then set the new value.
+- Inside `write`, use only its `tx`. The rest of `data` and Lumen's services throw there.
+- Await every call. An operation that answers before its calls finish fails, and the context stops working once it has answered.
+
+To work with Lumen's records, take `core` in `createServices(core)` and keep it. Inside an operation, `core.records`, `core.links` and `core.search` take `context.caller` first and work in that operation's workspace: `core.records.get(caller, id)`.
+
+### What you must check yourself
+
+An extension is your own code in the server. Lumen can only keep workspaces apart in the statements it runs.
+
+- Never open a database connection of your own. Use `data` for every read and write.
+- Never put text from a request into `sql.raw`. `eq(table.column, value)` and a value in `` sql`…` `` are safe.
+- A subquery in a `where` or an `orderBy` can read every workspace. Review each one.
 
 ## The `lumen` command
 

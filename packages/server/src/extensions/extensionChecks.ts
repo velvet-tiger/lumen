@@ -1,5 +1,7 @@
 import { is } from 'drizzle-orm'
+import { toSnakeCase } from 'drizzle-orm/casing'
 import { getTableConfig, PgTable } from 'drizzle-orm/pg-core'
+import type { PgColumn } from 'drizzle-orm/pg-core'
 import { z } from 'zod'
 
 import * as coreSchema from '../db/schema/index.ts'
@@ -8,8 +10,8 @@ import { InvalidInstanceError } from '../instance/invalidInstance.ts'
 import { firstRepeated, notSet } from '../instance/schemaRules.ts'
 import { WORKSPACE_ID_ARGUMENT } from '../mcp/workspaceArgument.ts'
 import { safeErrorMessage } from '../safeErrorMessage.ts'
-import { WRITE_METHODS } from './extension.ts'
-import type { Extension, ExtensionOperation } from './extension.ts'
+import { Extension, ExtensionOperation, WRITE_METHODS } from './extension.ts'
+import type { ExtensionParts, OperationParts } from './extension.ts'
 import { createExtensionCoreHandle } from './extensionCore.ts'
 import type { ExtensionCoreHandle } from './extensionCore.ts'
 import { queryFieldOf } from './queryFields.ts'
@@ -23,7 +25,7 @@ import { isCoreRefusal, ROUTE_ERROR_CODES } from './refusals.ts'
  */
 
 export interface CheckedOperation {
-  readonly operation: ExtensionOperation
+  readonly operation: OperationParts
   readonly toolName: string
   /** How to read each input a query string or the path can hold. */
   readonly queryFields: ReadonlyMap<string, QueryField>
@@ -47,14 +49,12 @@ export const TOOL_NAME_MAX_CHARACTERS = 64
 const RESERVED_INPUTS: ReadonlySet<string> = new Set([WORKSPACE_ID_ARGUMENT, 'change_summary', 'summary', 'sources'])
 
 const textValue = z.string({ error: notSet })
-const functionValue = z.custom<unknown>((value) => typeof value === 'function', 'is not a function')
 
 /** What an extension's own checks read. A value that is not one gets a message rather than a stack. */
-const extensionShape = z.looseObject({ namespace: textValue, tables: z.array(z.unknown(), { error: notSet }), build: functionValue }, { error: notSet })
+const extensionShape = z.looseObject({ namespace: textValue, tables: z.array(z.unknown(), { error: notSet }) })
 
 const operationShape = z.looseObject(
   {
-    prepare: functionValue,
     declared: z.strictObject(
       {
         name: textValue.regex(SNAKE_CASE, 'must be lower-case letters, digits and underscores'),
@@ -68,7 +68,6 @@ const operationShape = z.looseObject(
       { error: notSet },
     ),
   },
-  { error: notSet },
 )
 
 function shapeProblems(error: z.ZodError): readonly string[] {
@@ -78,6 +77,11 @@ function shapeProblems(error: z.ZodError): readonly string[] {
 const CORE_TABLE_NAMES: ReadonlySet<string> = new Set(
   Object.values(coreSchema).flatMap((value) => (is(value, PgTable) ? [getTableConfig(value).name] : [])),
 )
+
+/** The column's name in the database. Core's connection writes one with no name of its own in snake case. */
+function databaseName({ keyAsName, name }: PgColumn): string {
+  return keyAsName ? toSnakeCase(name) : name
+}
 
 /** What is wrong with one table. A table fit for use has its own rows, each in one workspace that exists. */
 function tableProblems(table: unknown): readonly string[] {
@@ -98,7 +102,13 @@ function tableProblems(table: unknown): readonly string[] {
     return from.length === 1 && from[0] === column && foreignTable === coreSchema.workspace && foreignColumns[0] === coreSchema.workspace.id
   })
 
-  return column?.notNull === true && referencesWorkspace ? [] : [`table "${name}" needs a NOT NULL workspaceId column that references workspace`]
+  // A second property on workspace_id would let an update move a row to another workspace.
+  const repeated = firstRepeated(columns.map(databaseName))
+
+  return [
+    ...(column?.notNull === true && referencesWorkspace ? [] : [`table "${name}" needs a NOT NULL workspaceId column that references workspace`]),
+    ...(repeated === undefined ? [] : [`table "${name}" has two columns named "${repeated}"`]),
+  ]
 }
 
 function pathParameters(path: string): readonly string[] {
@@ -139,7 +149,7 @@ function readInputs(input: z.ZodRawShape): InputReading {
   return { fields, problems }
 }
 
-function pathProblems({ route: { path }, input }: ExtensionOperation['declared'], { fields }: InputReading): readonly string[] {
+function pathProblems({ route: { path }, input }: OperationParts['declared'], { fields }: InputReading): readonly string[] {
   const names = pathParameters(path)
   const repeated = firstRepeated(names)
   const problems = names.flatMap((name) => {
@@ -156,7 +166,7 @@ function pathProblems({ route: { path }, input }: ExtensionOperation['declared']
   return repeated === undefined ? problems : [...problems, `path parameter "${repeated}" is repeated`]
 }
 
-function routeProblems(declared: ExtensionOperation['declared'], reading: InputReading): readonly string[] {
+function routeProblems(declared: OperationParts['declared'], reading: InputReading): readonly string[] {
   const { access, route, input } = declared
   const isGet = route.method === 'GET'
   const mismatch = isGet === (access === 'read') ? [] : [`access '${access}' does not go with ${route.method}`]
@@ -179,7 +189,11 @@ function refusalProblems(refusals: Readonly<Record<string, number>> = {}): reado
 
 type OperationCheck = { readonly checked: CheckedOperation | null; readonly problems: readonly string[] }
 
-function checkOperation(namespace: string, operation: ExtensionOperation): OperationCheck {
+function checkOperation(namespace: string, operation: OperationParts | null): OperationCheck {
+  if (operation === null) {
+    return { checked: null, problems: ['was not made with defineOperation'] }
+  }
+
   const shape = operationShape.safeParse(operation)
 
   if (!shape.success) {
@@ -193,6 +207,7 @@ function checkOperation(namespace: string, operation: ExtensionOperation): Opera
     ...reading.problems,
     ...routeProblems(declared, reading),
     ...refusalProblems(declared.refusals),
+    ...(declared.role === 'owner' && declared.tool !== undefined ? ["role 'owner' does not go with a tool, because an API key or a connected app is never an owner"] : []),
     ...(toolName.length > TOOL_NAME_MAX_CHARACTERS ? [`the tool name ${toolName} is longer than ${TOOL_NAME_MAX_CHARACTERS} characters`] : []),
   ]
 
@@ -218,7 +233,7 @@ function repeatedProblems(operations: readonly CheckedOperation[]): readonly str
 }
 
 /** The extension's operations. Its own code runs here, so anything it throws becomes a message that names it. */
-function buildOperations(extension: Extension, handle: ExtensionCoreHandle): readonly ExtensionOperation[] {
+function buildOperations(extension: ExtensionParts, handle: ExtensionCoreHandle): readonly ExtensionOperation[] {
   try {
     const built = extension.build(handle.core)
 
@@ -235,7 +250,7 @@ function buildOperations(extension: Extension, handle: ExtensionCoreHandle): rea
 
 type ExtensionCheck = { readonly checked: CheckedExtension | null; readonly problems: readonly string[] }
 
-function checkOperations(extension: Extension): ExtensionCheck {
+function checkOperations(extension: ExtensionParts): ExtensionCheck {
   const handle = createExtensionCoreHandle()
   let operations: readonly ExtensionOperation[]
 
@@ -249,14 +264,24 @@ function checkOperations(extension: Extension): ExtensionCheck {
     return { checked: null, problems: [error.message] }
   }
 
-  const checks = operations.map((operation, index) => ({ label: operationLabel(operation, index), ...checkOperation(extension.namespace, operation) }))
+  const checks = operations.map((operation, index) => {
+    const parts = ExtensionOperation.partsOf(operation)
+
+    return { label: operationLabel(parts, index), ...checkOperation(extension.namespace, parts) }
+  })
   const checked = checks.flatMap((check) => (check.checked === null ? [] : [check.checked]))
   const problems = [...checks.flatMap((check) => check.problems.map((problem) => `${check.label}: ${problem}`)), ...repeatedProblems(checked)]
 
   return { checked: { namespace: extension.namespace, tables: extension.tables, operations: checked, handle }, problems }
 }
 
-function checkExtension(extension: Extension, index: number, hasMigrations: boolean): ExtensionCheck {
+function checkExtension(declared: Extension, index: number, hasMigrations: boolean): ExtensionCheck {
+  const extension = Extension.partsOf(declared)
+
+  if (extension === null) {
+    return { checked: null, problems: [`extension ${index + 1}: was not made with defineExtension`] }
+  }
+
   const shape = extensionShape.safeParse(extension)
 
   if (!shape.success) {

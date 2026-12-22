@@ -3,7 +3,7 @@ import { Hono } from 'hono'
 import { bodyLimit } from 'hono/body-limit'
 import { z } from 'zod'
 
-import type { ExtensionOutcome } from '../extensions/extension.ts'
+import type { AnyOutcome } from '../extensions/extension.ts'
 import type { CheckedOperation } from '../extensions/extensionChecks.ts'
 import { readQueryValues } from '../extensions/queryFields.ts'
 import { CORE_REFUSAL_STATUSES, isCoreRefusal } from '../extensions/refusals.ts'
@@ -105,7 +105,7 @@ function pathInput(c: Context<Env>): Readonly<Record<string, string>> {
   return path
 }
 
-function respond({ operation }: CheckedOperation, outcome: ExtensionOutcome<unknown>): Response {
+function respond({ operation }: CheckedOperation, outcome: AnyOutcome): Response {
   if (outcome.kind === 'ok') {
     return Response.json(outcome.value ?? null)
   }

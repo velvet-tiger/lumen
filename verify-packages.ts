@@ -681,12 +681,30 @@ async function makeApiKey({ database }: App): Promise<string> {
   return made.value.secret
 }
 
-/** Calls the route and the tool the README's app adds, as its own API key's holder would. */
+type Call = (path: string, body?: unknown, sent?: Readonly<Record<string, string>>, method?: string) => Promise<{ readonly status: number; readonly text: string }>
+
+/** The README's operations on one rota, and the refusals it says they give. "Front desk" and "Night desk" exist. */
+async function checkOneRota(rotas: string, id: string, call: Call): Promise<void> {
+  const answers: readonly (readonly [string, Awaited<ReturnType<Call>>, number, string])[] = [
+    ['a rota by id', await call(`${rotas}/${id}`), 200, 'Front desk'],
+    ['a rota that is not there', await call(`${rotas}/nothing`), 404, 'not_found'],
+    ['a taken title', await call(rotas, { title: 'Front desk' }), 409, 'title_taken'],
+    ['a rename to a taken title', await call(`${rotas}/${id}`, { title: 'Night desk' }, undefined, 'PATCH'), 409, 'title_taken'],
+    ['a rename', await call(`${rotas}/${id}`, { title: 'Reception' }, undefined, 'PATCH'), 200, 'Reception'],
+    ['a later page', await call(`${rotas}?offset=1`), 200, '"total":2'],
+  ]
+
+  for (const [what, { status, text }, expected, holds] of answers) {
+    check(status === expected && text.includes(holds), `The extension answered ${status} for ${what}: ${text}`)
+  }
+}
+
+/** Calls the routes and the tools the README's app adds, as its own API key's holder would. */
 async function checkExtension(app: App): Promise<void> {
   const key = await makeApiKey(app)
   const headers = { authorization: `Bearer ${key}`, 'content-type': 'application/json', accept: 'application/json, text/event-stream' }
-  const call = async (path: string, body?: unknown, sent: Readonly<Record<string, string>> = headers) => {
-    const response = await fetch(`${app.origin}${path}`, { method: body === undefined ? 'GET' : 'POST', headers: sent, ...(body === undefined ? {} : { body: JSON.stringify(body) }) })
+  const call = async (path: string, body?: unknown, sent: Readonly<Record<string, string>> = headers, method = body === undefined ? 'GET' : 'POST') => {
+    const response = await fetch(`${app.origin}${path}`, { method, headers: sent, ...(body === undefined ? {} : { body: JSON.stringify(body) }) })
 
     return { status: response.status, text: await response.text() }
   }
@@ -703,9 +721,11 @@ async function checkExtension(app: App): Promise<void> {
     check(status === 200 && text.includes('Front desk') && text.includes('Night desk'), `The extension's ${what} answered ${status}: ${text}`)
   }
 
+  const [frontDesk] = await app.database.db.execute<{ id: string }>("select id from acme_rota where title = 'Front desk'")
+  await checkOneRota(rotas, frontDesk?.id ?? 'missing', call)
   check((await call(rotas, undefined, {})).status === 401, 'The extension’s route answers a request with no credential.')
-  check((await countRows(app.database, "audit_entry where action = 'extension.changed'")) === 2, 'The extension’s two writes did not leave two audit entries.')
-  report('the app’s own route and tool each add and list a row with an API key, and the audit log has both writes')
+  check((await countRows(app.database, "audit_entry where action = 'extension.changed'")) === 3, 'The extension’s three writes did not leave three audit entries.')
+  report('the app’s own routes and tools read, add and rename rows with an API key, and the audit log has every write')
 }
 
 async function checkRunningApp(app: App): Promise<void> {
@@ -767,7 +787,7 @@ function versionReader(packed: readonly Packed[]): (name: string) => readonly [s
     const [, pinned, exact] = /^(@?[^@]+)@(\d[^/]*)$/u.exec(argument) ?? []
 
     if (pinned !== undefined && exact !== undefined) {
-      check(versions[pinned] === exact, `A README installs ${pinned} ${exact}, and this repository has ${versions[pinned]}.`)
+      check(versions[pinned]?.replace(/^\^/u, '') === exact, `A README installs ${pinned} ${exact}, and this repository has ${versions[pinned]}.`)
 
       return [pinned, exact]
     }
