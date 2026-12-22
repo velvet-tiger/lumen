@@ -1,6 +1,6 @@
 ---
 title: "ADR-0033: An instance's REST routes and MCP tools, declared as operations"
-status: proposed
+status: accepted
 date: 2026-12-22
 type: ADR
 supersedes: ~
@@ -17,7 +17,7 @@ related:
 
 ## Status
 
-Proposed. The code is built and tested (VEL-762). The owner still has to confirm the interface, because it becomes public API when the packages are published.
+Accepted. The owner confirmed the interface on 2026-12-22 (plan §12, decision 194). The code is built and tested (VEL-762). The interface becomes public API when the packages are published.
 
 ## Context
 

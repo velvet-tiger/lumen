@@ -44,7 +44,7 @@ Write an ADR for a decision that shapes the architecture and would be costly to 
 | [0030](0030-first-platform-admin-through-a-pending-grant-on-the-invitation.md) | The first platform admin, through a pending grant on the invitation | Accepted | 2026-12-09 |
 | [0031](0031-person-is-an-ordinary-workspace-scoped-type.md) | Person is an ordinary workspace-scoped type | Accepted | 2026-12-15 |
 | [0032](0032-lumen-as-npm-packages.md) | Lumen as npm packages, with the instance passed in | Accepted | 2026-12-22 |
-| [0033](0033-instance-extensions-as-operations.md) | An instance's REST routes and MCP tools, declared as operations | Proposed | 2026-12-22 |
+| [0033](0033-instance-extensions-as-operations.md) | An instance's REST routes and MCP tools, declared as operations | Accepted | 2026-12-22 |
 
 ## Expected next
 
