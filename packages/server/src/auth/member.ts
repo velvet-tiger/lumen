@@ -6,6 +6,7 @@ import { connectDatabase } from '../db/connection.ts'
 import { createLogger, stdoutSink } from '../logger.ts'
 import { createWorkspaceService, describeGrantRoleOutcome } from '../services/workspaces.ts'
 import { workspaceRoleSchema } from '../workspaceRole.ts'
+import { checkBetterAuthInstall } from './betterAuthInstall.ts'
 import { createAuth } from './createAuth.ts'
 import { createInvitationLookup } from './invitations.ts'
 
@@ -34,6 +35,7 @@ const argumentsSchema = z.union([
 ])
 
 export const memberCommand: LumenCommand = async ({ instance, argv }) => {
+  checkBetterAuthInstall()
   const parsed = argumentsSchema.safeParse(argv)
 
   if (!parsed.success) {

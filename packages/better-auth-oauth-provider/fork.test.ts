@@ -1,5 +1,5 @@
 import { spawnSync } from 'node:child_process'
-import { appendFileSync, cpSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from 'node:fs'
+import { appendFileSync, cpSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from 'node:fs'
 import { createRequire } from 'node:module'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
@@ -7,6 +7,8 @@ import { fileURLToPath } from 'node:url'
 
 import { afterEach, beforeEach, describe, expect, it } from 'vitest'
 import { z } from 'zod'
+
+import { readUpstreamVersion, UPSTREAM_NAME } from './upstream.ts'
 
 const FORK = realpathSync(fileURLToPath(new URL('.', import.meta.url)))
 const SERVER = join(FORK, '../server')
@@ -18,11 +20,10 @@ function readManifest(folder: string) {
 }
 
 const VERSION = readManifest(FORK).version
-/** The fork's version is upstream's with two more digits. */
-const UPSTREAM = VERSION.slice(0, -2)
+const UPSTREAM = readUpstreamVersion()
 
-function checkFork(folder: string): { readonly code: number | null; readonly output: string } {
-  const { status, stdout, stderr } = spawnSync(process.execPath, [join(FORK, 'check-fork.ts')], { cwd: folder, encoding: 'utf8' })
+function checkFork(folder: string, environment: Readonly<Record<string, string>> = {}): { readonly code: number | null; readonly output: string } {
+  const { status, stdout, stderr } = spawnSync(process.execPath, [join(FORK, 'check-fork.ts')], { cwd: folder, encoding: 'utf8', env: { ...process.env, ...environment } })
 
   return { code: status, output: `${stdout}${stderr}` }
 }
@@ -40,7 +41,32 @@ describe('check-fork', () => {
   })
 
   it('finds this fork to be upstream plus the patch', () => {
-    expect(checkFork(FORK)).toEqual({ code: 0, output: `@velvet-tiger/better-auth-oauth-provider@${VERSION} is @better-auth/oauth-provider@${UPSTREAM} plus lumen.patch, and nothing else.\n` })
+    const { code, output } = checkFork(FORK)
+
+    expect(output).toContain(`@velvet-tiger/better-auth-oauth-provider@${VERSION} is ${UPSTREAM_NAME}@${UPSTREAM} plus lumen.patch, and nothing else.\nThe tarball is sha512-`)
+    expect(output).toContain('This has not been compared with npm.\n')
+    expect(code).toBe(0)
+  })
+
+  // There `git apply` skips every file and exits 0, unless it is told not to look for the repository.
+  it('gives the same answers when the temporary folder is inside a git repository', () => {
+    const temporary = join(copy, '../repository/tmp')
+    mkdirSync(temporary, { recursive: true })
+    expect(spawnSync('git', ['init', '--quiet', '..'], { cwd: temporary }).status).toBe(0)
+
+    expect(checkFork(copy, { TMPDIR: temporary }).code).toBe(0)
+
+    rmSync(join(copy, 'dist'), { recursive: true })
+    expect(spawnSync('tar', ['-xzf', `upstream/better-auth-oauth-provider-${UPSTREAM}.tgz`, '--strip-components', '1', 'package/dist'], { cwd: copy }).status).toBe(0)
+    const unpatched = checkFork(copy, { TMPDIR: temporary })
+    expect(unpatched.output).toContain('not upstream plus lumen.patch')
+    expect(unpatched.code).toBe(1)
+  })
+
+  it('refuses a patch that changes nothing', () => {
+    writeFileSync(join(copy, 'lumen.patch'), 'diff --git a/dist/client.mjs b/dist/client.mjs\nold mode 100644\nnew mode 100755\n')
+
+    expect(checkFork(copy)).toEqual({ code: 1, output: 'git applied lumen.patch without an error, but changed nothing.\n' })
   })
 
   it.each<readonly [string, (folder: string) => void, string]>([
@@ -85,7 +111,14 @@ describe('the fork in this repository', () => {
     }
   })
 
-  // A second copy would let cimd run upstream's code beside the server's.
+  // npm takes a peer's newest version when nothing holds it, and then the plugins run on another copy than the server.
+  it('is on the version the root package.json holds better-auth and its core to', () => {
+    const { overrides } = z.object({ overrides: z.record(z.string(), z.string()) }).parse(JSON.parse(readFileSync(join(FORK, '../../package.json'), 'utf8')))
+
+    expect(overrides).toMatchObject({ 'better-auth': UPSTREAM, '@better-auth/core': UPSTREAM })
+  })
+
+  // A second copy would let cimd run upstream's code beside the server's. The server's own start-up check is tested in betterAuthInstall.test.ts.
   it.each(['@better-auth/oauth-provider', '@better-auth/oauth-provider/internal'])('is what the server and cimd load as %s', (specifier) => {
     const fromServer = createRequire(join(SERVER, 'package.json'))
     const fromCimd = createRequire(fromServer.resolve('@better-auth/cimd'))

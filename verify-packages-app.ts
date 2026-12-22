@@ -68,7 +68,7 @@ export function readmeInstalls(readme: string): Installs {
   const lines = shellLines(readme, 'npm install ')
   const isDevelopment = (line: readonly string[]) => line[0] === '--save-dev'
 
-  return { dependencies: lines.filter((line) => !isDevelopment(line)).flat(), devDependencies: lines.filter(isDevelopment).flatMap((line) => line.slice(1)) }
+  return { dependencies: lines.filter((line) => !isDevelopment(line)).flatMap((line) => line.filter((name) => name !== '--save-exact')), devDependencies: lines.filter(isDevelopment).flatMap((line) => line.slice(1)) }
 }
 
 /** The arguments a README gives `node` to run `file`. */

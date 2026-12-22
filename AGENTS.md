@@ -78,7 +78,11 @@ The stack is still a proposal in the plan's §12, not a recorded decision.
 | Hosting | Pending the region decision (VEL-511) | Not built |
 | Secrets | AES-256-GCM through `node:crypto`, under `SECRET_ENCRYPTION_KEY` (ADR-0024) | Built |
 
-**`@better-auth/oauth-provider` is an alias for Lumen's fork**, in `packages/better-auth-oauth-provider/`. Its `dist/` is upstream's build plus `lumen.patch`, and is committed. Never edit it by hand. `node check-fork.ts` in that folder proves what it holds. A Better Auth upgrade follows `REBASING.md` there, and needs one `npm install --force`. `npm audit` does not report advisories against the original name.
+**`@better-auth/oauth-provider` is an alias for Lumen's fork**, in `packages/better-auth-oauth-provider/`. Its `dist/` is upstream's build plus `lumen.patch`, and is committed. Never edit it by hand. `node check-fork.ts` in that folder proves what it holds. A Better Auth upgrade follows `REBASING.md` there, and needs one `npm install --force`.
+
+**There must be one copy each of `better-auth`, `@better-auth/core` and the OAuth provider.** The root `overrides` hold the first two to the server's version. The server, the worker and `lumen member` refuse to start on a second copy, through `packages/server/src/auth/betterAuthInstall.ts`. `npm ls` does not show the problem.
+
+**Audit with `make audit`, never `npm audit` alone.** `npm audit` asks about the fork's name, which has no advisories. Run `make audit` with the other checks after any change to a dependency, and before every release.
 
 ## Commands
 
@@ -91,6 +95,7 @@ Run `make help` for the full list. Docker must be running.
 | `make test` | Starts the containers and runs Vitest. Fails rather than skips without a test database or bucket |
 | `make typecheck` | `tsc` for the packages and the app |
 | `make lint` | oxlint |
+| `make audit` | `npm audit`, then asks npm for advisories against the upstream version of the OAuth provider that the fork holds. Fails on one, and when npm cannot be asked. Needs the network |
 | `make worker` | Runs the background job worker. Its jobs are defined in `packages/server/src/jobs/`. Needs `SECRET_ENCRYPTION_KEY` |
 | `make migrate` | Applies core's migrations, then the instance's, then pg-boss's schema. Safe to re-run |
 | `make seed` | Creates the instance's workspaces, starter tags and contracting entities if missing. Safe to re-run |
@@ -103,7 +108,7 @@ Run `make help` for the full list. Docker must be running.
 | `make db-generate` | Generates a core migration from `packages/server/src/db/schema/` |
 | `make db-generate-instance` | Generates an instance migration. For an empty one, run `npm run db:generate:instance -- --custom --name <name>`. Most instances never need it (docs/customisation/server.md) |
 | `make build` | Builds the UI into `apps/literad/dist/web`, which the server serves |
-| `make verify-packages` | Builds and packs both packages and the OAuth provider fork, checks what is in them, then installs and runs them in a new app in a temporary folder. The app's files are the code blocks in the packages' READMEs. Fails if the app has an unpatched OAuth provider or two copies. Needs the network. Run it after a change to a manifest, a public entry, a build file, a migration, a package README or the `lumen` command |
+| `make verify-packages` | Builds and packs both packages and the OAuth provider fork, checks what is in them, then installs and runs them in a new app in a temporary folder. The app's files are the code blocks in the packages' READMEs. Fails if the app has an unpatched OAuth provider or two copies of a Better Auth package. Needs the network. Run it after a change to a manifest, a public entry, a build file, a migration, a package README or the `lumen` command |
 
 The migrate, seed, account and `db-generate-instance` targets wrap the server package's `lumen` command, which is what an adopter runs: `lumen migrate`, `lumen invite <email>`. Core's messages name `lumen`, never `make`. It reads the instance and schema paths from the `lumen` key in `apps/literad/package.json`, then `.env.local`, then `.env`. The environment wins. Run it through `make` or `npm run`, which ask for the source and not `dist/`.
 

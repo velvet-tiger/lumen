@@ -153,7 +153,7 @@ Each step is its own issue and has its own plan.
 - **Extensions weaken isolation.** An extension's code runs inside Lumen with the database. The scoped helpers lower the risk, but nothing stops an extension that imports Drizzle directly. Code review is the guard.
 - **Instance migrations against core tables.** An instance table that references a core table can break on a core release. Upgrade notes must name every change to a core table.
 - **Test-only tarballs until step 5.** The Better Auth patch is applied by this repository's `postinstall`, which a consumer does not run. So until VEL-761, a consumer gets the unpatched OAuth provider. Each package's README says so. The READMEs also name the sign-in rate limit problem behind a proxy (VEL-511), which outlasts the patch. Nothing is published before then. *Update, 2026-12-22 (VEL-761):* the packages install the fork, and the READMEs no longer give the first reason. The rate limit problem remains.
-- **Advisories do not reach the fork** (added 2026-12-22, VEL-761). `npm audit` looks up the fork's own name. An advisory against `@better-auth/oauth-provider` is not reported here or in an adopter's app. The release process (VEL-591) needs a step for it.
+- **Advisories do not reach the fork** (added 2026-12-22, VEL-761). `npm audit` looks up the fork's own name. An advisory against `@better-auth/oauth-provider` is not reported in an adopter's app. Here, `make audit` also asks npm about the upstream version the fork holds, and fails on an advisory or a failed lookup. The release process (VEL-591) must run it.
 
 ### Questions step 4 settled
 
@@ -192,7 +192,7 @@ The app's files and its `npm install` lines are read from the two packages' READ
 
 ### Questions step 5 settled
 
-Checked on 2026-12-22 by experiment (VEL-761), with npm 11.20.0 and Node 26.12.1. The packed server and fork were installed in empty apps outside the repository. A server on this machine stood in for npm, because the fork is not published. `make verify-packages` repeats the first check on each run, and fails on a second or unpatched copy.
+Checked on 2026-12-22 by experiment (VEL-761), with npm 11.20.0 and Node 26.12.1. The packed server and fork were installed in empty apps outside the repository. A server on this machine stood in for npm, because the fork is not published. `make verify-packages` repeats the first and third checks on each run, and fails on a second or unpatched copy.
 
 **Does cimd load the fork?** Yes, through an npm alias. `@better-auth/cimd` imports `@better-auth/oauth-provider` by name. The server package depends on `"@better-auth/oauth-provider": "npm:@velvet-tiger/better-auth-oauth-provider@1.7.2801"`. A default and a strict install each have one copy, the fork, and the server and cimd both load it.
 
@@ -210,9 +210,15 @@ Checked on 2026-12-22 by experiment (VEL-761), with npm 11.20.0 and Node 26.12.1
 | A package that depends on exactly `1.7.28` | That package gets its own original. The server and cimd load the fork |
 | A package with a peer dependency on `^1.7.28`, or the app's own dependency on the original | The server loads the fork. cimd loads the original |
 
-In the last case refresh token reuse is still handled by the fork, because only the server's copy runs the token endpoints. Read in 1.7.28: cimd takes its registration and validation functions from its own copy, and none of them calls the patched code. The two copies can still be different versions, which nobody has tested. The same alias in the app's own `package.json` brings it back to one copy. The fork's README and the server's say so.
+In the last case the server, the worker and `lumen member` refuse to start. The check is `packages/server/src/auth/betterAuthInstall.ts`.
 
-**Does the alias work as a workspace?** Not alone. npm does not match an alias to a workspace, and asks the registry. So the root `package.json` also has the fork's folder as a development dependency, under the original name. npm then links the folder for everything here. `npm ci` and `npm install` need no flag. Working out a new tree, as a Better Auth upgrade does, needs `npm install --force` until that version of the fork is on npm. An `overrides` entry was tried and left links that go nowhere.
+**What about `better-auth` itself?** The fork, cimd and api-key have it and `@better-auth/core` as peers, at `^1.7.28`. An app that installs the server alone gets one copy of each, at the server's version. An app that names the fork itself does not. npm then puts the newest `better-auth` at the app's root, and the plugins load that beside the server's 1.7.28. `npm ls` reports nothing.
+
+- So an app that must name the fork also names `better-auth` and `@better-auth/core` at the server's exact versions. That applies to the tarball install today, and to an app whose other packages want the original. An app that installs the published server alone needs none of it.
+- The start-up check compares all three packages, as the server and each plugin load them. Its message gives both folders and the `npm install` line that fixes it.
+- In this repository the root `overrides` hold both packages to the server's version. Without them, a rebase to 1.7.29 left the plugins on 1.7.31. With them, the same rebase kept one copy, and the typecheck and the OAuth tests passed.
+
+**Does the alias work as a workspace?** Not alone. npm does not match an alias to a workspace, and asks the registry. So the root `package.json` also has the fork's folder as a development dependency, under the original name. npm then links the folder for everything here. `npm ci` and `npm install` need no flag. Working out a new tree, as a Better Auth upgrade does, needs `npm install --force` until that version of the fork is on npm. An `overrides` entry for the fork was tried and left links that go nowhere.
 
 ## Alternatives considered
 

@@ -3,6 +3,7 @@ import { existsSync } from 'node:fs'
 import { serve } from '@hono/node-server'
 
 import { createApp } from './app.ts'
+import { checkBetterAuthInstall } from './auth/betterAuthInstall.ts'
 import { createAuth } from './auth/createAuth.ts'
 import { mcpResourceOf } from './auth/oauthProviderPlugin.ts'
 import { createInvitationLookup } from './auth/invitations.ts'
@@ -54,11 +55,15 @@ export type LumenServerOptions = {
 
 /**
  * Starts the web service for an instance: REST, MCP, the health check, and the
- * built UI when there is one. Checks the instance first. A bad instance or
- * setting prints one line and exits 1, before anything is opened.
+ * built UI when there is one. Checks the installed Better Auth packages and
+ * the instance first. A bad install, instance or setting prints one line and exits 1, before anything is opened.
  */
 export async function startLumenServer({ instance, webDirectory }: LumenServerOptions): Promise<void> {
-  await exitOnExpectedError(() => serveInstance(checkServerInstance(instance), checkWebDirectory(webDirectory)))
+  await exitOnExpectedError(() => {
+    checkBetterAuthInstall()
+
+    return serveInstance(checkServerInstance(instance), checkWebDirectory(webDirectory))
+  })
 }
 
 async function serveInstance(instance: CheckedServerInstance, webDirectory: string): Promise<void> {

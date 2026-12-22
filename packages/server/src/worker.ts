@@ -1,3 +1,4 @@
+import { checkBetterAuthInstall } from './auth/betterAuthInstall.ts'
 import { parseWorkerConfig } from './config.ts'
 import { createSecretCipher } from './crypto/secretCipher.ts'
 import { connectDatabase } from './db/connection.ts'
@@ -25,10 +26,15 @@ export type LumenWorkerOptions = {
 
 /**
  * Starts the background worker for an instance. Processes every job in
- * `jobs/definitions.ts`. Checks the instance first, as `startLumenServer` does.
+ * `jobs/definitions.ts`. Checks the install and the instance first, as `startLumenServer` does.
  */
 export async function startLumenWorker({ instance }: LumenWorkerOptions): Promise<void> {
-  await exitOnExpectedError(() => runWorker(checkServerInstance(instance)))
+  await exitOnExpectedError(() => {
+    // The worker signs nobody in, but the package's entry loads Better Auth in its process too.
+    checkBetterAuthInstall()
+
+    return runWorker(checkServerInstance(instance))
+  })
 }
 
 async function runWorker(instance: CheckedServerInstance): Promise<void> {

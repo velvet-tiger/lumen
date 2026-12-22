@@ -8,7 +8,7 @@ A fork of [`@better-auth/oauth-provider`](https://www.npmjs.com/package/@better-
 
 The fork gives `invalidateRefreshFamily` the reused token's `authorizationCodeId`, and its deletes match that too. The same applies to revoking a token that is already rotated or revoked. A token with no `authorizationCodeId` gets upstream's behaviour.
 
-Better Auth reported this as [#12154](https://github.com/better-auth/better-auth/issues/12154) and fixed it another way for 1.8, in [#12754](https://github.com/better-auth/better-auth/pull/12754). This fork ends when Lumen moves to 1.8.
+This was reported to Better Auth as [#12154](https://github.com/better-auth/better-auth/issues/12154) and Better Auth fixed it another way for 1.8, in [#12754](https://github.com/better-auth/better-auth/pull/12754). This fork ends when Lumen moves to 1.8.
 
 **The change is to the built files, not to source.** Upstream's package holds only `dist/`, and `lumen.patch` in Lumen's repository edits one file there, `dist/authorize-QdQa8Sf6.mjs`. The type declarations are upstream's.
 
@@ -16,15 +16,19 @@ In `package.json`, the name, version and description are the fork's. It leaves o
 
 ## Install it as an alias
 
-`@better-auth/cimd` imports `@better-auth/oauth-provider` by that name. So install the fork under it, at an exact version:
+`@better-auth/cimd` imports `@better-auth/oauth-provider` by that name. So install the fork under it, at an exact version. `@velvet-tiger/lumen-server` does this for you, and an app that needs only the server adds nothing.
+
+Your app needs its own lines when it, or another package's peer dependency, asks for the original. Otherwise npm installs the original beside the fork, and `@better-auth/cimd` loads it. Name all three, because npm gives the fork the newest `better-auth` when your app does not:
 
 ```json
-"@better-auth/oauth-provider": "npm:@velvet-tiger/better-auth-oauth-provider@1.7.2801"
+"@better-auth/oauth-provider": "npm:@velvet-tiger/better-auth-oauth-provider@1.7.2801",
+"@better-auth/core": "1.7.28",
+"better-auth": "1.7.28"
 ```
 
-`@velvet-tiger/lumen-server` does this for you. Put the same line in your own `package.json` if your app, or another package's peer dependency, asks for the original. Otherwise npm installs the original beside the fork. Lumen's server still loads the fork, but `@better-auth/cimd` loads the original. `npm ls @better-auth/oauth-provider` must show only the fork.
+Lumen's server refuses to start when there are two copies of any of them.
 
-`npm audit` looks up the fork's own name. It does not report an advisory against `@better-auth/oauth-provider`, so watch Better Auth's advisories yourself.
+`npm audit` looks up the fork's own name, so in your app it does not report an advisory against `@better-auth/oauth-provider`. Lumen's repository checks the upstream version with `make audit`, and a new release of the fork is how you get a fix. To know of an advisory before that release, watch Better Auth's own.
 
 ## Versions
 
@@ -41,7 +45,7 @@ The version is upstream's, with two more digits for the fork's release. `1.7.280
 | Tarball | `https://registry.npmjs.org/@better-auth/oauth-provider/-/oauth-provider-1.7.28.tgz` |
 | Integrity | `sha512-kED0jIJSs1sjm4cVkPVzSIYIqJXDYsfPaqMpKyVQgG+A85tCpMucBkhjvgjs2xtn5KBycF+nw34OZO4sahNBeg==` |
 
-Lumen's repository keeps that tarball. In the fork's folder there, `node check-fork.ts` applies the patch to it and compares every file. It needs no network. To check the sha512 against npm:
+Lumen's repository keeps that tarball. In the fork's folder there, `node check-fork.ts` applies the patch to it and compares every file. It needs no network, so it takes the sha512 from this README. `make verify-packages` compares the tarball with the one npm serves. To do it by hand:
 
 ```bash
 npm view @better-auth/oauth-provider@1.7.28 dist.integrity

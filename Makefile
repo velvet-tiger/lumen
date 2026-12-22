@@ -8,7 +8,7 @@ APP := apps/literad
 APP_TARGETS := up down reset migrate dev worker invite seed admin bootstrap member revoke reinstate build db-generate-instance psql status
 
 .DEFAULT_GOAL := help
-.PHONY: help setup test typecheck lint verify-packages db-generate $(APP_TARGETS)
+.PHONY: help setup test typecheck lint audit verify-packages db-generate $(APP_TARGETS)
 
 help: ## Show this help
 	@grep -hE '^[a-zA-Z_-]+:.*?## ' Makefile $(APP)/Makefile \
@@ -32,6 +32,10 @@ typecheck: ## Typecheck the packages and the app
 
 lint: ## Run oxlint
 	npm run lint
+
+# Needs the network. `npm audit` alone misses the OAuth provider fork.
+audit: ## Look for security advisories against every package, and against the upstream version of the OAuth provider fork
+	npm run audit
 
 # Needs the network: the new app installs from npm.
 verify-packages: up ## Build and pack the packages, then install and run them in a new app outside this repository

@@ -54,11 +54,13 @@ dist/
 Install the server and the fork together:
 
 ```bash
-npm install ./velvet-tiger-lumen-server-0.0.0.tgz @better-auth/oauth-provider@file:./velvet-tiger-better-auth-oauth-provider-1.7.2801.tgz
+npm install --save-exact ./velvet-tiger-lumen-server-0.0.0.tgz @better-auth/oauth-provider@file:./velvet-tiger-better-auth-oauth-provider-1.7.2801.tgz better-auth@1.7.28 @better-auth/core@1.7.28
 npm install --save-dev typescript @types/node
 ```
 
-The server names the fork as an npm alias for `@better-auth/oauth-provider`. The fork is not on npm yet, so your app names its tarball. Do not use `--strict-peer-deps` here: npm then looks for the fork on npm and fails. Keep one copy of `@better-auth/oauth-provider` in your app. `npm ls @better-auth/oauth-provider` must show only the fork. A second copy can appear when your app, or another package's peer dependency, asks for the original. The tarball line above prevents it.
+The last three names are for the tarball stage only. The server names the fork as an npm alias for `@better-auth/oauth-provider`, but the fork is not on npm yet, so your app names its tarball. Once your app does that, npm gives the fork the newest `better-auth` unless your app names the server's version too. When the packages are on npm, install the server alone. Do not use `--strict-peer-deps` here: npm then looks for the fork on npm and fails.
+
+Your app must have one copy each of `better-auth`, `@better-auth/core` and `@better-auth/oauth-provider`. A second copy can appear when your app, or another package, asks for another version. Then the server, the worker and `lumen member` refuse to start, and name both copies and the line that fixes it.
 
 Node runs your server files directly. So write them in erasable TypeScript: no enums, namespaces or parameter properties. Name the file in every relative import, such as `./instance.ts`. `skipLibCheck` is needed because Drizzle's own types name database drivers you do not have. Create `tsconfig.json`:
 

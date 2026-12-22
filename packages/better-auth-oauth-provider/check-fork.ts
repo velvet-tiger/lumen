@@ -1,6 +1,6 @@
 import { spawnSync } from 'node:child_process'
 import { createHash } from 'node:crypto'
-import { mkdtempSync, readdirSync, readFileSync, rmSync } from 'node:fs'
+import { mkdtempSync, readdirSync, readFileSync, realpathSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { isDeepStrictEqual } from 'node:util'
@@ -10,8 +10,8 @@ import { isDeepStrictEqual } from 'node:util'
  * `lumen.patch`, and nothing else. It needs no network.
  *
  * It checks the npm tarball in `upstream/` against the sha512 the README
- * records, unpacks it, applies the patch, and compares every file. That the
- * sha512 is the one npm serves is for the reviewer: the README says how.
+ * records, unpacks it, applies the patch, and compares every file. It cannot
+ * know that npm serves that sha512, and says so. `make verify-packages` asks.
  */
 
 /** A difference from upstream. Reported as a message rather than a stack. */
@@ -36,8 +36,8 @@ function readManifest(folder: string): Manifest {
   return JSON.parse(readFileSync(join(folder, 'package.json'), 'utf8'))
 }
 
-function run(command: string, args: readonly string[], cwd: string): void {
-  const { status, stderr, error } = spawnSync(command, args, { cwd, encoding: 'utf8' })
+function run(command: string, args: readonly string[], cwd: string, environment: Readonly<Record<string, string>> = {}): void {
+  const { status, stderr, error } = spawnSync(command, args, { cwd, encoding: 'utf8', env: { ...process.env, ...environment } })
   check(error === undefined, `Could not run ${command}: ${error?.message}`)
   check(status === 0, `${command} ${args.join(' ')} exited ${status}.\n${stderr}`)
 }
@@ -49,8 +49,15 @@ function filesUnder(folder: string): readonly string[] {
     .sort()
 }
 
+/** One hash over every file's name and bytes. */
+function contentsOf(folder: string): string {
+  return filesUnder(folder)
+    .reduce((hash, file) => hash.update(`${file}\0`).update(readFileSync(join(folder, file))), createHash('sha512'))
+    .digest('hex')
+}
+
 /** The one tarball in `upstream/`, once its sha512 is the one in the README. */
-function checkedTarball(fork: string): string {
+function checkedTarball(fork: string): { readonly tarball: string; readonly integrity: string } {
   const [name, ...others] = readdirSync(join(fork, 'upstream'))
   check(name !== undefined && others.length === 0, 'upstream/ must hold one file, the upstream tarball.')
   const [recorded, ...more] = readFileSync(join(fork, 'README.md'), 'utf8').match(/sha512-[A-Za-z0-9+/]{86}==/gu) ?? []
@@ -60,7 +67,7 @@ function checkedTarball(fork: string): string {
   const actual = `sha512-${createHash('sha512').update(readFileSync(tarball)).digest('base64')}`
   check(actual === recorded, `upstream/${name} is ${actual}, and README.md records ${recorded}.`)
 
-  return tarball
+  return { tarball, integrity: actual }
 }
 
 function checkDist(fork: string, patched: string): void {
@@ -90,20 +97,23 @@ function checkManifest(own: Manifest, upstream: Manifest): void {
 }
 
 function checkFork(fork: string): string {
-  const tarball = checkedTarball(fork)
-  const scratch = mkdtempSync(join(tmpdir(), 'lumen-fork-'))
+  const { tarball, integrity } = checkedTarball(fork)
+  const scratch = realpathSync(mkdtempSync(join(tmpdir(), 'lumen-fork-')))
 
   try {
     run('tar', ['-xzf', tarball, '-C', scratch], fork)
     const upstream = join(scratch, 'package')
-    run('git', ['apply', '-p1', join(fork, 'lumen.patch')], upstream)
+    const before = contentsOf(join(upstream, 'dist'))
+    // Inside another repository, `git apply` skips every file and exits 0. The ceiling hides one above the scratch folder.
+    run('git', ['apply', '-p1', join(fork, 'lumen.patch')], upstream, { GIT_CEILING_DIRECTORIES: scratch })
+    check(contentsOf(join(upstream, 'dist')) !== before, 'git applied lumen.patch without an error, but changed nothing.')
     checkDist(fork, upstream)
     check(readFileSync(join(fork, 'LICENSE.md')).equals(readFileSync(join(upstream, 'LICENSE.md'))), 'LICENSE.md is not upstream’s.')
     const own = readManifest(fork)
     const original = readManifest(upstream)
     checkManifest(own, original)
 
-    return `${own.name}@${own.version} is ${original.name}@${original.version} plus lumen.patch, and nothing else.`
+    return `${own.name}@${own.version} is ${original.name}@${original.version} plus lumen.patch, and nothing else.\nThe tarball is ${integrity}. This has not been compared with npm.`
   } finally {
     rmSync(scratch, { recursive: true, force: true })
   }
