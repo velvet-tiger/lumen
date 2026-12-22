@@ -2,6 +2,7 @@ import { execFileSync, spawn, spawnSync } from 'node:child_process'
 import type { ChildProcess } from 'node:child_process'
 import { randomBytes } from 'node:crypto'
 import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, renameSync, rmSync, writeFileSync } from 'node:fs'
+import { createRequire } from 'node:module'
 import { createServer } from 'node:net'
 import { homedir, tmpdir } from 'node:os'
 import { basename, dirname, join } from 'node:path'
@@ -38,11 +39,16 @@ import type { AppFiles, Installs } from './verify-packages-app.ts'
  * Inside it they always work, and that proves nothing: npm links each package
  * to its folder, and everything here asks for the source and not `dist/`.
  *
- * It builds and packs both packages, checks what is in them, and installs them
- * into a new app in a temporary folder. The app's files and its dependencies
+ * It builds and packs both packages and the OAuth provider fork, checks what is
+ * in them, and installs them into a new app in a temporary folder. The app's files and its dependencies
  * come from the packed READMEs. It follows them twice over: first an app with
  * no tables, up to the sign-in screen, then the same app with a table, a type
  * and a screen of its own.
+ *
+ * The fork is not on npm yet, so that app installs it from its tarball, as the
+ * README says. A second app has the server package alone, and finds the fork by
+ * its alias in a registry this script runs. That proves the alias resolves once
+ * the fork is published. It cannot prove what npm will then hold.
  *
  * Needs the Postgres and object store `make up` starts. It makes a database of
  * its own and drops it, and stops only what it started. Set
@@ -51,6 +57,9 @@ import type { AppFiles, Installs } from './verify-packages-app.ts'
 
 const REPOSITORY = fileURLToPath(new URL('.', import.meta.url))
 const PACKAGES = ['packages/server', 'packages/web'] as const
+const FORK = 'packages/better-auth-oauth-provider'
+/** The name the fork is installed under, which cimd imports. */
+const PROVIDER = '@better-auth/oauth-provider'
 const START_TIMEOUT_MS = 120_000
 const STOP_TIMEOUT_MS = 15_000
 
@@ -59,6 +68,7 @@ const CORE_CLASSES = ['bg-surface-sunken', 'text-ink-faint', 'bg-success-soft'] 
 
 /** What a package may hold at its top level. */
 const PACKED_ROOTS = new Set(['bin', 'dist', 'LICENSE', 'README.md', 'package.json'])
+const FORK_ROOTS = new Set(['dist', 'LICENSE.md', 'README.md', 'package.json'])
 
 const NOT_FOR_RELEASE = [/\.test\./u, /fixture/iu, /(^|\/)design\//u, /_snapshot\.json$/u, /(^|\/)\.env/u, /\.map$/u, /(?<!\.d)\.tsx?$/u]
 
@@ -157,7 +167,7 @@ type Packed = { readonly name: string; readonly tarball: string; readonly folder
 function buildAndPack(source: string, scratch: string): Packed {
   const { name, version } = readManifest(join(REPOSITORY, source))
   const env = toolEnvironment()
-  mustRun('npm', ['run', 'build', '--workspace', source], { cwd: REPOSITORY, env })
+  mustRun('npm', ['run', 'build', '--if-present', '--workspace', source], { cwd: REPOSITORY, env })
   mustRun('npm', ['pack', '--workspace', source, '--pack-destination', scratch], { cwd: REPOSITORY, env })
 
   const tarball = join(scratch, `${name.replace('@', '').replace('/', '-')}-${version}.tgz`)
@@ -170,22 +180,72 @@ function buildAndPack(source: string, scratch: string): Packed {
   return { name, tarball, folder, readme: readFileSync(join(folder, 'README.md'), 'utf8') }
 }
 
-function checkPacked({ name, tarball, folder }: Packed): void {
+function checkFiles({ name, tarball, folder }: Packed, roots: ReadonlySet<string>): void {
   const files = filesUnder(folder)
   const bytes = files.reduce((total, file) => total + readFileSync(join(folder, file)).length, 0)
   const problems = files.flatMap((file) => {
     const text = readFileSync(join(folder, file), 'utf8')
 
     return [
-      ...(PACKED_ROOTS.has(file.split('/')[0] ?? '') ? [] : [`${file} is not dist/, bin/, the licence, the README or package.json`]),
+      ...(roots.has(file.split('/')[0] ?? '') ? [] : [`${file} is not one of ${[...roots].join(', ')}`]),
       ...NOT_FOR_RELEASE.filter((pattern) => pattern.test(file)).map((pattern) => `${file} matches ${pattern}`),
       ...FORBIDDEN_TEXT.filter(([, pattern]) => pattern.test(text)).map(([what]) => `${file} holds ${what}`),
     ]
   })
 
   check(problems.length === 0, `${name} packs files it must not:\n  ${problems.join('\n  ')}`)
-  check(readFileSync(join(folder, 'LICENSE'), 'utf8') === readFileSync(join(REPOSITORY, 'LICENSE'), 'utf8'), `${name}'s LICENSE is not the repository's.`)
   report(`packed ${name}: ${files.length} files, ${readFileSync(tarball).length} bytes packed, ${bytes} bytes unpacked`)
+}
+
+function checkPacked(packed: Packed): void {
+  checkFiles(packed, PACKED_ROOTS)
+  check(readFileSync(join(packed.folder, 'LICENSE'), 'utf8') === readFileSync(join(REPOSITORY, 'LICENSE'), 'utf8'), `${packed.name}'s LICENSE is not the repository's.`)
+}
+
+/** The first file of `wanted` that `folder` lacks or holds with other bytes. */
+function firstDifference(folder: string, wanted: string): string | undefined {
+  const files = new Set([...filesUnder(folder), ...filesUnder(wanted)])
+
+  return [...files].find((file) => !existsSync(join(folder, file)) || !existsSync(join(wanted, file)) || !readFileSync(join(folder, file)).equals(readFileSync(join(wanted, file))))
+}
+
+/** The fork in the repository is upstream plus the patch, and the tarball holds that. */
+function checkForkPacked(fork: Packed): void {
+  const source = join(REPOSITORY, FORK)
+  report(mustRun(process.execPath, ['check-fork.ts'], { cwd: source, env: toolEnvironment() }).trim())
+  checkFiles(fork, FORK_ROOTS)
+  const different = firstDifference(join(fork.folder, 'dist'), join(source, 'dist'))
+  check(different === undefined, `The packed fork's dist/${different} is not the repository's.`)
+}
+
+/** Every folder of an installed app that holds the provider, by its folder's name or its package's. */
+function installedProviders(app: string, fork: Packed): readonly string[] {
+  return readdirSync(app, { recursive: true, encoding: 'utf8' })
+    .filter((path) => /(?:^|\/)node_modules\/(?:@[^/]+\/)?[^/]+\/package\.json$/u.test(path))
+    .map(dirname)
+    .filter((folder) => folder.endsWith(`node_modules/${PROVIDER}`) || [PROVIDER, fork.name].includes(readManifest(join(app, folder)).name))
+}
+
+/**
+ * The app has one copy of the OAuth provider, it is the fork, and both the
+ * server and cimd load it. npm gives cimd a second, unpatched copy without a
+ * word when the fork's version does not fit what cimd asks for.
+ */
+function checkProvider(app: string, server: Packed, fork: Packed): void {
+  const copies = installedProviders(app, fork)
+  const [only] = copies
+  check(only !== undefined && copies.length === 1, `The app must have one copy of ${PROVIDER}. It has ${copies.length}:\n  ${copies.join('\n  ')}`)
+  const different = firstDifference(join(app, only, 'dist'), join(fork.folder, 'dist'))
+  check(different === undefined, `The app's ${PROVIDER} is not the fork: dist/${different} differs. It is ${readManifest(join(app, only)).name}@${readManifest(join(app, only)).version}.`)
+
+  const fromServer = createRequire(join(app, 'node_modules', server.name, 'package.json'))
+  const fromCimd = createRequire(fromServer.resolve('@better-auth/cimd'))
+
+  for (const [who, load] of [['The server', fromServer], ['cimd', fromCimd]] as const) {
+    for (const specifier of [PROVIDER, `${PROVIDER}/internal`]) {
+      check(load.resolve(specifier).startsWith(join(app, only, 'dist')), `${who} loads ${specifier} from ${load.resolve(specifier)}, not from the fork.`)
+    }
+  }
 }
 
 /**
@@ -372,6 +432,8 @@ async function checkDevServer(origin: string): Promise<void> {
 
 type App = {
   readonly folder: string
+  readonly server: Packed
+  readonly fork: Packed
   readonly env: Environment
   readonly database: ScratchDatabase
   /** Where the app's settings put the server. */
@@ -381,10 +443,11 @@ type App = {
 }
 
 /** Installs what the app's package.json names, and checks its types. */
-function install({ folder, env }: App): void {
+function install({ folder, env, server, fork }: App): void {
   const options = { cwd: folder, env }
   mustRun('npm', ['install', '--no-audit', '--no-fund'], options)
   check(!existsSync(join(folder, 'node_modules/vitest')), 'Installing the packages also installed Vitest.')
+  checkProvider(folder, server, fork)
 
   for (const config of ['tsconfig.json', 'tsconfig.web.json']) {
     mustRun(join(folder, 'node_modules/.bin/tsc'), ['--project', config], options)
@@ -415,7 +478,7 @@ async function checkReadmeApp(app: App): Promise<void> {
   const options = { cwd: app.folder, env: app.env }
   const lumen = (...args: readonly string[]) => mustRun('npx', ['--no-install', 'lumen', ...args], options)
   install(app)
-  report('the app the READMEs describe installs the tarballs and typechecks')
+  report('the app the READMEs describe installs the tarballs, with one copy of the OAuth provider, the fork, and typechecks')
 
   buildUi(app)
   lumen('migrate')
@@ -427,6 +490,30 @@ async function checkReadmeApp(app: App): Promise<void> {
   await checkSignInScreen(app)
   check((await stop(server)) === 0, `The server did not stop cleanly.\n${server.output()}`)
   report('with no migrations folder, it migrates, seeds, builds, starts and shows the sign-in screen')
+}
+
+/**
+ * Installs the server package alone, as an app will once the fork is on npm:
+ * nothing but the server's alias names the fork.
+ */
+async function checkAlias(scratch: string, server: Packed, fork: Packed): Promise<void> {
+  const env = toolEnvironment()
+  const port = await freePort()
+  const registry = start([join(REPOSITORY, 'verify-packages-registry.ts'), String(port), join(fork.folder, 'package.json'), fork.tarball], { cwd: scratch, env })
+  await waitFor('The stand-in registry', registry, () => answers(`http://127.0.0.1:${port}/`))
+
+  for (const flags of [[], ['--strict-peer-deps']]) {
+    const folder = join(scratch, `alias${flags.join('')}`)
+    writeApp(folder, {
+      'package.json': `${JSON.stringify({ name: 'alias', private: true, dependencies: { [server.name]: `file:${server.tarball}` } })}\n`,
+      '.npmrc': `${fork.name.split('/')[0]}:registry=http://127.0.0.1:${port}/\n`,
+    })
+    mustRun('npm', ['install', '--no-audit', '--no-fund', ...flags], { cwd: folder, env })
+    checkProvider(folder, server, fork)
+  }
+
+  await stop(registry)
+  report('the server’s alias finds the fork in a registry, with one copy, in a default and a strict install')
 }
 
 /** Runs `check` with drizzle-kit out of the way, as in an app that never installed it. */
@@ -560,16 +647,17 @@ function repositoryVersions(): Readonly<Record<string, string>> {
   return Object.assign({}, ...['.', 'apps/literad', ...PACKAGES].map((folder) => readManifest(join(REPOSITORY, folder))).flatMap((manifest) => [manifest.devDependencies, manifest.dependencies]))
 }
 
-/** Reads an `npm install` name: a tarball beside the app, as a README packs it, or a package at this repository's version. */
+/** Reads an `npm install` name: a tarball beside the app, as a README packs it, alone or as `name@file:`, or a package at this repository's version. */
 function versionReader(packed: readonly Packed[]): (name: string) => readonly [string, string] {
   const versions = repositoryVersions()
 
-  return (name) => {
-    const own = packed.find(({ tarball }) => name === `./${basename(tarball)}`)
+  return (argument) => {
+    const [name = '', path = name] = argument.split('@file:')
+    const own = packed.find(({ tarball }) => path === `./${basename(tarball)}`)
     const version = own === undefined ? versions[name] : `file:${own.tarball}`
     check(version !== undefined, `A README installs ${name}, which is neither a packed package nor in a package.json here.`)
 
-    return [own?.name ?? name, version]
+    return [name === path ? (own?.name ?? name) : name, version]
   }
 }
 
@@ -586,19 +674,22 @@ async function verify(scratch: string, settings: Environment, database: ScratchD
   check(server !== undefined && web !== undefined, 'Both packages must be packed.')
   packed.forEach(checkPacked)
   packed.forEach(checkImportsDeclared)
+  const fork = buildAndPack(FORK, scratch)
+  checkForkPacked(fork)
   checkFonts(web)
   checkMigrationsPacked(server)
   checkAppClassesAreNew(web)
+  await checkAlias(scratch, server, fork)
 
   const port = await freePort()
   const environment = appSettings(settings, database, port)
   checkSettingsDocumented(server.readme, environment)
   const { setUp, table } = splitAtTable(server.readme)
   const files = substitute({ ...readmeFiles(setUp), ...readmeFiles(web.readme) }, [portSubstitution(port)])
-  const versionOf = versionReader(packed)
+  const versionOf = versionReader([...packed, fork])
   const withManifest = (app: AppFiles, installs: Installs): AppFiles => ({ ...app, 'package.json': withInstalls(app['package.json'] ?? '', installs, versionOf) })
 
-  const app: App = { folder: join(scratch, 'app'), env: toolEnvironment(), database, origin: `http://127.0.0.1:${port}`, readme: server.readme }
+  const app: App = { folder: join(scratch, 'app'), server, fork, env: toolEnvironment(), database, origin: `http://127.0.0.1:${port}`, readme: server.readme }
   // Nothing listens on port 1, so whatever reads `.env` last fails.
   writeApp(app.folder, { '.env': environmentFile({ DATABASE_URL: 'postgres://localhost:1/wrong' }), '.env.local': environmentFile(environment) })
   const installs = readmeInstalls(`${setUp}\n${web.readme}`)

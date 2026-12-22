@@ -1,6 +1,7 @@
 # Dependencies and builds
 node_modules/
 dist/
+!/packages/better-auth-oauth-provider/dist/
 build/
 coverage/
 

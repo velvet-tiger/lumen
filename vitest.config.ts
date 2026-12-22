@@ -27,7 +27,7 @@ if (existsSync(environmentFile)) {
 /**
  * Three projects. `server` runs core server tests in Node against real
  * Postgres, with the fixture instance they pass in, and the tests of the
- * scripts at the repository root. `instance` runs the
+ * scripts at the repository root and of the OAuth provider fork. `instance` runs the
  * adopter's own tests against the real instance files. `web` renders the UI in
  * jsdom and touches no database or network.
  *
@@ -45,7 +45,7 @@ export default defineConfig({
         extends: true,
         test: {
           name: 'server',
-          include: ['*.test.ts', 'packages/server/src/**/*.test.ts'],
+          include: ['*.test.ts', 'packages/better-auth-oauth-provider/*.test.ts', 'packages/server/src/**/*.test.ts'],
           environment: 'node',
           // Tests make real round trips to Postgres in Docker. The first file in a
           // worker also creates and migrates a database, which takes a few seconds.

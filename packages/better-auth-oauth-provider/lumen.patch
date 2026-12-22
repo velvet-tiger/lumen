@@ -1,7 +1,7 @@
-diff --git a/node_modules/@better-auth/oauth-provider/dist/authorize-QdQa8Sf6.mjs b/node_modules/@better-auth/oauth-provider/dist/authorize-QdQa8Sf6.mjs
+diff --git a/dist/authorize-QdQa8Sf6.mjs b/dist/authorize-QdQa8Sf6.mjs
 index 6da8281..2bad67a 100644
---- a/node_modules/@better-auth/oauth-provider/dist/authorize-QdQa8Sf6.mjs
-+++ b/node_modules/@better-auth/oauth-provider/dist/authorize-QdQa8Sf6.mjs
+--- a/dist/authorize-QdQa8Sf6.mjs
++++ b/dist/authorize-QdQa8Sf6.mjs
 @@ -1781,6 +1781,10 @@ function grantRevokedDuringIssuance() {
  * Access tokens are deleted first so the parent rows' foreign-key children
  * do not block the refresh-row delete.

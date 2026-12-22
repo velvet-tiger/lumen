@@ -1434,7 +1434,7 @@ describe('after the owner decisions, review fixes (VEL-550)', () => {
   }
 
   // VEL-582: the plugin's family wipe is scoped to the reused token's connection by the patch in
-  // patches/@better-auth+oauth-provider+1.7.28.patch. Without it these tests fail on connection B.
+  // packages/better-auth-oauth-provider/lumen.patch. Without it these tests fail on connection B.
   it('reusing a rotated refresh token after the window ends only that connection: another connection to the same client keeps working', async () => {
     const { person, first, second } = await personInTwo('oauth-family-wipe', ['editor', 'editor'])
     const a = await connectClient(app, person, { workspaceIds: [first.id], access: 'read' })

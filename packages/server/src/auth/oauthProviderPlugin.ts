@@ -9,8 +9,8 @@ import { z } from 'zod'
 
 /**
  * OAuth 2.1 for MCP clients (VEL-550, ADR-0019) on Better Auth's OAuth provider
- * plugin and its Client ID Metadata Document plugin, both pinned at 1.7.28
- * with `better-auth`.
+ * plugin and its Client ID Metadata Document plugin, both at 1.7.28 with
+ * `better-auth`.
  *
  * Lumen is its own authorisation server. Its issuer is `<public URL>/v1/auth`,
  * where Better Auth is mounted. It issues opaque access tokens for one
@@ -246,7 +246,8 @@ export function oauthProviderPlugins(publicUrl: URL) {
     // new tokens (owner decision, 2026-12-01). Used again after that, or with
     // other scopes or resources, it is refused; after the window the plugin
     // also ends every refresh-linked token of that token's connection, through
-    // the patch in patches/ (VEL-582, ADR-0019).
+    // Lumen's fork of the plugin (VEL-582, ADR-0019), which the name
+    // `@better-auth/oauth-provider` is an alias for.
     refreshTokenReuseInterval: OAUTH_REFRESH_REPLAY_SECONDS,
     allowDynamicClientRegistration: true,
     allowUnauthenticatedClientRegistration: true,

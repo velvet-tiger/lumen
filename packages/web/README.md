@@ -2,11 +2,11 @@
 
 The web UI of Lumen, a context layer that people and agents share, as a React library. `@velvet-tiger/lumen-server` serves it and holds the API it calls.
 
-> **For testing only.** Do not run a real service on this version. The README of `@velvet-tiger/lumen-server` gives the two reasons: an unpatched `@better-auth/oauth-provider`, and sign-in rate limits that do not work behind a proxy.
+> **For testing only.** Do not run a real service on this version. The README of `@velvet-tiger/lumen-server` gives the reason: sign-in rate limits that do not work behind a proxy.
 
 ## Set up
 
-You build the UI with your own Vite and Tailwind. Start with steps 1 to 4 in the README of `@velvet-tiger/lumen-server`. They make the app these files go in, and pack both packages into its folder. The packages are not on npm yet.
+You build the UI with your own Vite and Tailwind. Start with steps 1 to 4 in the README of `@velvet-tiger/lumen-server`. They make the app these files go in, and pack the packages into its folder. The packages are not on npm yet.
 
 ### 1. Install
 
