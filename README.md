@@ -4,7 +4,7 @@ A **context layer** for an organisation: its handbook, vendors, contracts, proje
 
 Lumen comes as npm packages. You build your own app on them, with your own workspaces, record types, name and colours. You can add routes, tools and screens too.
 
-> **For testing only.** The packages are not on npm yet. Do not run a real service on this version. The [server's README](packages/server/README.md) says why.
+> **For testing only.** Do not run a real service on this version. The [server's README](packages/server/README.md) says why.
 
 ## Build an app on Lumen
 

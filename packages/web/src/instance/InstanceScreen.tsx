@@ -41,7 +41,7 @@ export function InstanceScreen({ workspace, section, screen }: { readonly worksp
           <>
             <ScreenHeading>{section.label}</ScreenHeading>
             <p role="alert" className="mt-4 rounded-md bg-danger-soft p-3 text-sm text-danger">
-              The screen "{screen}" stopped working. Open it again, or reload the page.
+              The screen "{screen}" stopped working. Reload the page.
             </p>
           </>
         }

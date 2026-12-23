@@ -124,7 +124,7 @@ The migrate, seed, account and `db-generate-instance` targets wrap the server pa
 - Run Compose through `make`. The Makefile names the project after the repository's folder, so each checkout and worktree keeps its own data. `docker compose` alone refuses to run.
 - Each package exports its TypeScript source under the `lumen-source` condition and `dist/` by default. Everything here asks for the source: `node --conditions=lumen-source`, Vite, Vitest, `tsc` and the `lumen` command. So nothing here needs a build, and a stale `dist/` changes nothing. `npm run build --workspace packages/server` writes one, through `build-package.ts`.
 - Tailwind's own `@import` ignores that condition, so `apps/literad/src/web/main.tsx` imports `@velvet-tiger/lumen-web/styles.css` from the script and not from a stylesheet (ADR-0032).
-- No package is published yet. The process is [`docs/releasing.md`](docs/releasing.md). Only the owner runs `npm publish`, never an agent. They are for testing only, until Lumen can be told which proxy header holds a client's IP address (VEL-511).
+- The first release, 0.1.0, is prepared. It is not on npm until the owner publishes it. The process is [`docs/releasing.md`](docs/releasing.md). Only the owner runs `npm publish`, never an agent. The packages are for testing only, until Lumen can be told which proxy header holds a client's IP address (VEL-511).
 - The API and the worker refuse to start without a valid `SECRET_ENCRYPTION_KEY` (32 random bytes, base64) when the instance lists Kelpie, as Literad does. Without Kelpie it may be left out, and is still checked when set. The API also refuses to start with `BOOTSTRAP_ADMIN_EMAIL` outside `AUTH_ALLOWED_DOMAINS`.
 - The API also refuses to start when `BETTER_AUTH_SECRETS`, `BETTER_AUTH_TRUSTED_ORIGINS`, `BETTER_AUTH_TELEMETRY` or `BETTER_AUTH_TELEMETRY_ENDPOINT` is set. Better Auth reads these itself, and they would override Lumen's settings.
 
@@ -138,7 +138,7 @@ lumen/
 ├── package.json       # The npm workspaces, and the scripts `make` runs
 ├── build-package.ts   # Builds one package into its `dist/`. Each package's `build` script runs it
 ├── release-version.test.ts # Fails when a release misses a file that holds the version (docs/releasing.md)
-├── verify-packages.ts # `make verify-packages`. verify-packages-app.ts reads the app it installs into from the packages' READMEs, verify-packages-page.ts runs the built page in jsdom, and verify-packages-registry.ts stands in for npm until the fork is published
+├── verify-packages.ts # `make verify-packages`. verify-packages-app.ts reads the app it installs into from the packages' READMEs, verify-packages-page.ts runs the built page in jsdom, and verify-packages-registry.ts stands in for npm, so the app gets what was just packed
 ├── vitest.config.ts   # One config for every test, as three projects: `server`, `instance` and `web`
 ├── packages/
 │   ├── better-auth-oauth-provider/ # `@velvet-tiger/better-auth-oauth-provider`, the fork of Better Auth's OAuth provider. `upstream/` holds the npm tarball it comes from

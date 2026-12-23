@@ -6,7 +6,7 @@ Versions follow [Semantic Versioning](https://semver.org). Before 1.0, a minor v
 
 **Read "When you update" for every version between yours and the new one.** A release without that part needs only the steps in "Update Lumen" in the server's README.
 
-## Unreleased
+## 0.1.0 (2026-12-23)
 
 The first release.
 
@@ -23,4 +23,4 @@ The first release.
 
 ### Known problems
 
-- Do not run a real service on this version. You cannot tell Lumen which proxy header holds a client's IP address, so sign-in rate limits do not work behind a proxy.
+- Do not run a real service on this version. You cannot tell Lumen which proxy header holds a client's IP address. A client can choose its own sign-in rate limit. Behind a proxy that appends to `X-Forwarded-For`, one client can lock everyone out of sign-in.

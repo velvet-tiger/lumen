@@ -1,7 +1,6 @@
 {
   "name": "@velvet-tiger/lumen-web",
-  "version": "0.0.0",
-  "private": true,
+  "version": "0.1.0",
   "description": "The Lumen web UI as a React library.",
   "license": "MIT",
   "type": "module",

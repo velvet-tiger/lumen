@@ -30,8 +30,8 @@
     "typecheck": "tsc --project tsconfig.server.json && tsc --project tsconfig.web.json"
   },
   "dependencies": {
-    "@velvet-tiger/lumen-server": "0.0.0",
-    "@velvet-tiger/lumen-web": "0.0.0",
+    "@velvet-tiger/lumen-server": "0.1.0",
+    "@velvet-tiger/lumen-web": "0.1.0",
     "react": "^19.3.1",
     "react-dom": "^19.3.1"
   },

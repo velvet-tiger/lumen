@@ -67,7 +67,7 @@ and the systems an instance's providers read, such as Kelpie Cloud
 | Tables | Its own migrations, which run after core's | ADR-0032 |
 | REST routes and MCP tools | Operations in an extension | ADR-0033 |
 | Outside systems records point at | External reference providers | ADR-0026 |
-| Pages and parts of a record's page | Screens and panels | ADR-0034, proposed |
+| Pages and parts of a record's page | Screens and panels | ADR-0034 |
 
 The guides are in [`../customisation/`](../customisation/index.md).
 

@@ -15,21 +15,9 @@ The server half of Lumen, a context layer that people and agents share. It holds
 
 These steps go from an empty folder to a signed-in page.
 
-### 1. Pack the packages
+### 1. Start the app
 
-The packages are not on npm yet. Pack them from a clone of Lumen's repository, into your app's folder:
-
-```bash
-npm ci
-npm run build
-npm pack --workspace packages/server --workspace packages/web --workspace packages/better-auth-oauth-provider --pack-destination /path/to/your-app
-```
-
-The third package is Lumen's fork of Better Auth's OAuth provider. Its README says what differs.
-
-### 2. Start the app
-
-Work in your app's folder from here. `"type": "module"` is required. `lumen.instance` says where your instance is. Create `package.json`:
+Work in your app's folder. `"type": "module"` is required. `lumen.instance` says where your instance is. Create `package.json`:
 
 ```json
 {
@@ -51,14 +39,14 @@ dist/
 .env.local
 ```
 
-Install the server and the fork together:
+Install the server:
 
 ```bash
-npm install --save-exact ./velvet-tiger-lumen-server-0.0.0.tgz @better-auth/oauth-provider@file:./velvet-tiger-better-auth-oauth-provider-1.7.2801.tgz better-auth@1.7.28 @better-auth/core@1.7.28
+npm install --save-exact @velvet-tiger/lumen-server
 npm install --save-dev typescript @types/node
 ```
 
-The last three names are for the tarball stage only. The server names the fork as an npm alias for `@better-auth/oauth-provider`, but the fork is not on npm yet, so your app names its tarball. Once your app does that, npm gives the fork the newest `better-auth` unless your app names the server's version too. When the packages are on npm, install the server alone. Do not use `--strict-peer-deps` here: npm then looks for the fork on npm and fails.
+It brings `@velvet-tiger/better-auth-oauth-provider`, Lumen's fork of Better Auth's OAuth provider, under the name `@better-auth/oauth-provider`. The fork's README says what differs.
 
 Your app must have one copy each of `better-auth`, `@better-auth/core` and `@better-auth/oauth-provider`. A second copy can appear when your app, or another package, asks for another version. Then the server, the worker and `lumen member` refuse to start, and name both copies and the line that fixes it.
 
@@ -82,7 +70,7 @@ Node runs your server files directly. So write them in erasable TypeScript: no e
 }
 ```
 
-### 3. Write the instance
+### 2. Write the instance
 
 It holds your workspaces, record types and menu. Create `src/server/instance.ts`:
 
@@ -109,7 +97,7 @@ export const instance: ServerInstance = {
 }
 ```
 
-### 4. Write the server and the worker
+### 3. Write the server and the worker
 
 `webDirectory` is where your Vite build puts the UI. Every file in it is public. Create `src/server/server.ts`:
 
@@ -130,11 +118,11 @@ import { instance } from './instance.ts'
 await startLumenWorker({ instance })
 ```
 
-### 5. Build the UI
+### 4. Build the UI
 
 Follow the README of `@velvet-tiger/lumen-web`. It ends with a build in `dist/web`. Without one, the server answers the API and has no page.
 
-### 6. Create the Google client
+### 5. Create the Google client
 
 In the Google Cloud console, create an OAuth client of the type **Web application**. Add this authorised redirect URI, with your own `BETTER_AUTH_URL` in front:
 
@@ -144,7 +132,7 @@ http://localhost:3000/v1/auth/callback/google
 
 `BETTER_AUTH_URL` is the address the browser opens. In these steps the server serves the built UI, so it is `http://localhost:3000`. With the Vite dev server it is `http://localhost:5173`, and the client needs that redirect URI too.
 
-### 7. Write the settings
+### 6. Write the settings
 
 Put these in `.env`, one `NAME=value` on each line. Never commit it. A missing or wrong setting stops the server and is named.
 
@@ -164,7 +152,7 @@ Put these in `.env`, one `NAME=value` on each line. Never commit it. A missing o
 
 An app that turns on Kelpie needs one more setting. See [Kelpie](#kelpie).
 
-### 8. Migrate, seed and start
+### 7. Migrate, seed and start
 
 Use an address in one of your allowed domains.
 
@@ -185,7 +173,7 @@ Run the worker in a second terminal:
 node --env-file=.env --env-file-if-exists=.env.local src/server/worker.ts
 ```
 
-### 9. Sign in
+### 8. Sign in
 
 1. Open `http://localhost:3000` and sign in with the address you gave `bootstrap`. You are now a platform admin, but you are in no workspace yet.
 2. Give yourself a role in the workspace that `seed` created. Use `/admin`, or run this:

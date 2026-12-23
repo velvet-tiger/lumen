@@ -13,7 +13,7 @@ related:
 
 Publishing is public and cannot be undone. npm never accepts the same version twice. So the owner approves each first publish: the fork, the first 0.x release and 1.0. **An agent never runs `npm publish`.** The owner runs it, from their own npm account. Never put an npm token in this repository.
 
-Nothing is published yet.
+0.1.0 is prepared: steps 1 to 3 of "Publish" are done. Nothing is on npm yet.
 
 ## The packages
 
@@ -58,23 +58,8 @@ git diff v0.1.0 -- packages/server/src/db/migrations packages/server/src/routes/
 | A new version of the fork | Say what it changes in sign-in or OAuth |
 | A new screen or panel key, or any API change the UI relies on | The server and the UI must be released together |
 
-## Before the first publish
-
-These are open. Each needs the owner.
-
-1. **Confirm ADR-0034** (screens and panels). It is proposed, and its interface is part of the public API.
-2. **Approve publishing the fork**, then the first 0.x release.
-
-Then, once:
-
-1. In `packages/server/README.md`, take out "Pack the packages". Change the install in "Start the app" to `npm install --save-exact @velvet-tiger/lumen-server`, and delete the two paragraphs about tarballs. In `packages/web/README.md`, install `@velvet-tiger/lumen-web` by name, and take out "not on npm yet". Change the same words in `README.md` and `AGENTS.md`.
-2. `verify-packages.ts` reads the install lines in those READMEs and looks for tarballs. Make it accept a package by its name, and still install the tarball it packed. It must test what is about to be published.
-3. Take `"private": true` out of the three `package.json` files in `packages/`. Leave it in the root's and the app's.
-
 ## Before 1.0
 
-- Settle the two findings in VEL-768 that touch the public API.
-- The three extension points are built (decision 187).
 - A new project outside this repository installs from npm, and uses each extension point (VEL-765).
 
 The server's README tells people not to run a real service on it, until an app can say which proxy header holds a client's IP address (VEL-511). Settle that before 1.0, or ask the owner whether 1.0 may go out with the warning.
@@ -100,7 +85,7 @@ The example is 0.1.0. Run each step from the repository root, on `main`, with no
 
    `release-version.test.ts` fails if one of these is missed.
 
-2. Write the changelog, as above.
+2. Write the changelog, as above. Its date is the day you publish.
 
 3. Run every check. Each must exit with 0:
 
@@ -114,23 +99,29 @@ The example is 0.1.0. Run each step from the repository root, on `main`, with no
    make verify-packages
    ```
 
-   `make audit` is needed because `npm audit` alone never reports an advisory against the fork. `make verify-packages` fails if a packed file names an app, a path on this machine or a secret. If the fork changed, `node packages/better-auth-oauth-provider/check-fork.ts` proves what it holds.
+   `make audit` is needed because `npm audit` alone never reports an advisory against the fork. `make verify-packages` fails if a packed file names an app, a path on this machine or a secret. If the fork changed, `make verify-packages` also proves what it holds, and compares it with npm.
 
-4. Commit as `VEL-n: Release 0.1.0`, and merge to `main`.
+4. Check that the date in the changelog is today's. Commit as `VEL-n: Release 0.1.0`, and merge to `main`.
 
-5. Pack from that commit, into an empty folder. Leave out the fork if it did not change:
+5. On `main`, make the files to publish. The first command must print nothing. The second prints the commit: keep it for step 8.
 
    ```bash
-   release=$(mktemp -d)
-   npm run build
-   npm pack --pack-destination "$release" --workspace packages/better-auth-oauth-provider --workspace packages/server --workspace packages/web
+   git status --porcelain -- packages verify-packages.ts build-package.ts package-lock.json
+   git rev-parse HEAD
+   npm ci
+   KEEP_VERIFY_FOLDER=1 make verify-packages
    ```
 
-6. Look at what goes out. This publishes nothing:
+   It must end with `verify-packages passed`, then `kept` and a folder. The tarballs in that folder are the ones it tested. **Publish those, and never pack again**: a new build has been tested by nothing. Put the folder in your shell:
 
    ```bash
-   tar -tzf "$release"/velvet-tiger-lumen-server-0.1.0.tgz
-   npm publish --dry-run "$release"/velvet-tiger-lumen-server-0.1.0.tgz
+   release=/the/folder/it/printed
+   ```
+
+6. Look at what goes out. This publishes nothing. Leave the fork out here and in step 7 if it did not change:
+
+   ```bash
+   for file in "$release"/velvet-tiger-*.tgz; do npm publish --dry-run "$file"; done
    ```
 
 7. **The owner publishes**, in this order. The server cannot be installed before the fork it names is on npm:
@@ -142,14 +133,14 @@ The example is 0.1.0. Run each step from the repository root, on `main`, with no
    npm publish "$release"/velvet-tiger-lumen-web-0.1.0.tgz
    ```
 
-8. Tag the commit:
+8. Tag the commit from step 5, by its hash. `main` may have moved since:
 
    ```bash
-   git tag v0.1.0
+   git tag v0.1.0 <commit>
    git push origin v0.1.0
    ```
 
-9. Follow the two packages' READMEs in an empty folder, installing from npm. This is the only test of what people get.
+9. Follow the two packages' READMEs in an empty folder, installing from npm. This is the only test of what people get. `make verify-packages` installs what it packed, from a registry of its own, and never asks npm for these packages.
 
 10. Add an empty "Unreleased" section to the changelog. Update [the state tracker](../apps/literad/docs/plans/state-tracker.md).
 

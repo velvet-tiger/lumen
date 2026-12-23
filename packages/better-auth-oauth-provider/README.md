@@ -10,7 +10,7 @@ The fork gives `invalidateRefreshFamily` the reused token's `authorizationCodeId
 
 This was reported to Better Auth as [#12154](https://github.com/better-auth/better-auth/issues/12154) and Better Auth fixed it another way for 1.8, in [#12754](https://github.com/better-auth/better-auth/pull/12754). This fork ends when Lumen moves to 1.8.
 
-**The change is to the built files, not to source.** Upstream's package holds only `dist/`, and `lumen.patch` in Lumen's repository edits one file there, `dist/authorize-QdQa8Sf6.mjs`. The type declarations are upstream's.
+**The change is to the built files, not to source.** Upstream's package holds only `dist/`, and `lumen.patch` in Lumen's repository edits one file there, `dist/authorize-QdQa8Sf6.mjs`. That repository is not public at present. The type declarations are upstream's.
 
 In `package.json`, the name, version and description are the fork's. It leaves out upstream's links, keywords, scripts and development dependencies. The dependencies, peer dependencies and exports are upstream's.
 

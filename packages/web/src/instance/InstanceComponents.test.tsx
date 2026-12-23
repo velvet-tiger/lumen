@@ -355,7 +355,7 @@ describe('an instance’s own screen', () => {
     api()
     render('/w/alpha/desk', withScreen(lazy(() => Promise.reject(new Error('Failed to fetch')))))
 
-    expect(await screen.findByRole('alert')).toHaveTextContent('The screen "bookings" stopped working. Open it again, or reload the page.')
+    expect(await screen.findByRole('alert')).toHaveTextContent('The screen "bookings" stopped working. Reload the page.')
     expect(screen.getByRole('navigation', { name: 'Main menu' })).toBeInTheDocument()
   })
 })
@@ -398,6 +398,13 @@ describe('an instance’s own panel', () => {
     // StrictMode runs an effect twice on mount, with the same values.
     expect(new Set(seen.map(({ record }) => record)).size).toBe(1)
     expect(new Set(seen.map(({ reloadRecord }) => reloadRecord)).size).toBe(1)
+
+    // The answer is the same, in new objects.
+    const reads = fake.sent('GET', '/v1/workspaces/alpha/records/p-1').length
+    await user.click(screen.getByRole('button', { name: 'Reload revision 3' }))
+    await waitFor(() => expect(fake.sent('GET', '/v1/workspaces/alpha/records/p-1').length).toBeGreaterThan(reads))
+    await act(() => new Promise((resolve) => setTimeout(resolve, 50)))
+    expect(new Set(seen.map(({ record }) => record)).size).toBe(1)
 
     fake.on('GET', '/v1/workspaces/alpha/records/p-1', () => Response.json({ record: project('p-1', { revision: 4, archivedAt: '2026-12-01T00:00:00.000Z' }) }))
     await user.click(screen.getByRole('button', { name: 'Reload revision 3' }))

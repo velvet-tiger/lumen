@@ -32,7 +32,7 @@ import { WORKSPACE_ID_ARGUMENT, resolveWorkspaceArgument, workspaceArgumentShape
  * request.
  */
 
-export const MCP_SERVER_INFO = { name: 'lumen', version: '0.0.0' } as const
+export const MCP_SERVER_INFO = { name: 'lumen', version: '0.1.0' } as const
 
 const MCP_INSTRUCTIONS =
   'Lumen holds what the company knows about itself. Every workspace-scoped tool takes a workspace_id. Call workspaces_list first to see the workspaces this credential reaches.'

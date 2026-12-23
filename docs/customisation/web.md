@@ -8,7 +8,7 @@ type: Guide
 
 # Add screens and record panels
 
-A **screen** is a page of your own, shown by a section of the rail. The rail is the app's menu. A **panel** is a part of your own on a record's page. Both are React components your app passes to `mountLumen`. The design is in [ADR-0034](../adr/0034-instance-screens-and-record-panels.md), which is proposed.
+A **screen** is a page of your own, shown by a section of the rail. The rail is the app's menu. A **panel** is a part of your own on a record's page. Both are React components your app passes to `mountLumen`. The design is in [ADR-0034](../adr/0034-instance-screens-and-record-panels.md).
 
 The [web package's README](../../packages/web/README.md#add-a-screen) has a complete screen and a complete panel, what each is given, and what they may import. This page has the short steps, the rules and what a review must catch. Paths start from your app's folder.
 
