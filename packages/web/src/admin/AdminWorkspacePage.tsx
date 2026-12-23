@@ -344,7 +344,7 @@ function revisionNumberFrom(text: string): number | null {
 }
 
 /**
- * Removes one revision's content (VEL-578, ADR-0021). The admin names the
+ * Removes one revision's content (ADR-0021). The admin names the
  * record and the revision. The page shows no content, and the answer names
  * only the revision.
  */

@@ -2,7 +2,7 @@ import { createContext, useContext } from 'react'
 import type { ComponentProps, ReactNode } from 'react'
 
 /**
- * The heading level of a record page's panels (VEL-649). A panel is an `h2`,
+ * The heading level of a record page's panels. A panel is an `h2`,
  * unless the layout places it in a section with its own heading, which is
  * the `h2`; then the panel is an `h3`. A panel's own subheadings sit one
  * level below the panel.

@@ -4,7 +4,7 @@ import type { DatabaseExecutor } from './connection.ts'
 import { kelpieWebhookDelivery } from './schema/index.ts'
 
 /**
- * Writes to `kelpie_webhook_delivery` (VEL-562, ADR-0028). The webhook path
+ * Writes to `kelpie_webhook_delivery` (ADR-0028). The webhook path
  * has no caller: Kelpie's signature named the workspace, so each write names
  * it, and none reads another workspace's rows.
  */

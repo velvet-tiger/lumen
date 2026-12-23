@@ -10,14 +10,14 @@ import type { SessionCheckDependencies, SessionVariables } from './requireSessio
 import { noStore, requireSameOriginForCookies } from './requestRules.ts'
 
 /**
- * Section routes: a thin adapter over `services/sections.ts` (VEL-586).
+ * Section routes: a thin adapter over `services/sections.ts`.
  *
  *   GET   /v1/sections      the instance's rail sections in rail order, the landing section, the names
  *                           of its external reference providers, and the keys of its own panels
  *
  * Like the type list: a live session or an API key, and no caching. The rail
  * is the same for every caller. The provider names tell the UI whether to offer
- * Kelpie's settings, and which references can be refreshed (VEL-763). The panel
+ * Kelpie's settings, and which references can be refreshed. The panel
  * keys are here so the web can check at sign-in that it has a component for
  * each one, and not when someone opens a record that needs it (ADR-0034).
  */

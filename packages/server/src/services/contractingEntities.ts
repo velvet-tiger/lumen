@@ -23,7 +23,7 @@ import { findTextProblem, visibleNameSchema } from '../records/textRules.ts'
 import type { PlatformAdminCaller } from './platformAdmin.ts'
 
 /**
- * The organisation's contracting entities (VEL-601, ADR-0025): the legal
+ * The organisation's contracting entities (ADR-0025): the legal
  * entities a Vendor's contract or a policy Page names. Knows nothing about
  * HTTP: the REST routes, the MCP tool and the admin screens call it.
  *

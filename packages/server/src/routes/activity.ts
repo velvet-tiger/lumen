@@ -11,7 +11,7 @@ import { WORKSPACES_PATH } from './workspaces.ts'
 
 /**
  * GET /v1/workspaces/:slug/activity: a workspace's changes in a time window,
- * newest first (VEL-551). A thin adapter over `services/activity.ts`.
+ * newest first. A thin adapter over `services/activity.ts`.
  *
  * Query: `type` (a record type's name), `surface` (ui, api, mcp, cli), `actor`
  * (an account id, not with `agents`), `agents=true` (API keys and MCP clients

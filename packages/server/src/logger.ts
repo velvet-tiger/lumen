@@ -5,7 +5,7 @@ import type { LogLevel } from './config.ts'
  *
  * It takes its output stream as an argument so tests can capture or silence
  * it. A real logging library can replace it once there is a hosting decision
- * (VEL-511) and a log destination to target.
+ * and a log destination to target.
  */
 
 export type LogFields = Readonly<Record<string, string | number | boolean | null>>

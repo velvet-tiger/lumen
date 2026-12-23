@@ -26,8 +26,8 @@ export interface ExternalRefPickerProps {
 }
 
 /**
- * Finds an item in an outside system by name, and adds it as a reference
- * (VEL-558). A combobox with a listbox (WAI-ARIA combobox pattern), like the
+ * Finds an item in an outside system by name, and adds it as a reference.
+ * A combobox with a listbox (WAI-ARIA combobox pattern), like the
  * record picker; `useExternalRefPicker.ts` holds the behaviour. The list sits
  * in the page, not over it, so the link to create a missing item stays
  * reachable under it. An item the record already points at is shown,

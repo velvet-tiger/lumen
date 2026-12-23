@@ -8,7 +8,7 @@ import { noStore } from './requestRules.ts'
 
 /**
  * The Kelpie webhook route: a thin adapter over `services/kelpieWebhooks.ts`
- * (VEL-562, ADR-0028).
+ * (ADR-0028).
  *
  *   POST /v1/kelpie/webhooks/:workspaceId   one delivery from Kelpie.
  *

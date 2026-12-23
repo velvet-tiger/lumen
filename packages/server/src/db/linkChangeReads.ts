@@ -7,7 +7,7 @@ import { linkChangeFarEndShown, linkChangesTouching } from './workspaceScope.ts'
 import type { VisibleRecord, WorkspaceScope } from './workspaceScope.ts'
 
 /**
- * Reads of the link changes touching a record (VEL-581, ADR-0018), under the
+ * Reads of the link changes touching a record (ADR-0018), under the
  * scope module's `linkChangesTouching` exception. Each row comes with the
  * record at its far end, if it still exists: its id, type and workspace only,
  * as for a link (`linkReads.ts`). Never its title. The actor's name and the

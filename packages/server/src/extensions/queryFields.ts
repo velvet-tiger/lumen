@@ -2,7 +2,7 @@ import { z } from 'zod'
 
 /**
  * How core reads an operation's inputs from a query string or a path, where
- * everything is text (VEL-762, ADR-0033). The JSON Schema of the field says
+ * everything is text (ADR-0033). The JSON Schema of the field says
  * what a caller sends, whatever Zod wraps around it.
  */
 export interface QueryField {

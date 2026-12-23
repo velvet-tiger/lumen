@@ -3,7 +3,7 @@ import { createHmac, timingSafeEqual } from 'node:crypto'
 import { z } from 'zod'
 
 /**
- * Reading a Kelpie webhook delivery (VEL-562, ADR-0028). Pure: the clock is
+ * Reading a Kelpie webhook delivery (ADR-0028). Pure: the clock is
  * passed in, and nothing here logs, stores or calls out.
  *
  * Kelpie signs the raw body with HMAC-SHA256 under the webhook's secret and

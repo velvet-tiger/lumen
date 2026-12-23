@@ -32,13 +32,13 @@ export function createRoutes(): RouteObject[] {
       path: '/',
       element: <SessionRoot />,
       children: [
-        // Where an MCP client sends a person to approve it (VEL-550). A signed-out person signs in here first.
+        // Where an MCP client sends a person to approve it. A signed-out person signs in here first.
         // It has no rail, so it does not wait for the sections.
         { path: CONNECT_PAGE_PATH.slice(1), element: <ConnectPage /> },
         // The API keys page moved under /account. The old address still works, for bookmarks.
         { path: 'api-keys', element: <Navigate replace to={API_KEYS_PAGE_PATH} /> },
         {
-          // Every screen with the rail, or that opens a section, waits for the sections (VEL-586).
+          // Every screen with the rail, or that opens a section, waits for the sections.
           element: <SectionsRoot />,
           children: [
             { index: true, element: <FirstWorkspaceRedirect /> },

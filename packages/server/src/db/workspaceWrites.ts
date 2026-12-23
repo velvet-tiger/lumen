@@ -49,7 +49,7 @@ export async function lockMembershipForShare(
 
 /**
  * The role an actor holds in a workspace, locked for share until the transaction
- * ends (VEL-542, ADR-0015). For a key, its row is locked first and then its person's
+ * ends (ADR-0015). For a key, its row is locked first and then its person's
  * membership, so a revoke, a removal or a demotion waits for the write. A key
  * that is disabled, or whose person is not in the workspace, holds no role.
  * An OAuth grant locks its connection and the workspace's place on it the

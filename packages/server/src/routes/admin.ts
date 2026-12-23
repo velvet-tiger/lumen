@@ -33,8 +33,8 @@ import { idSchema, invalidRequest, noStore, readBody, requireSameOriginForCookie
  *   POST  /v1/admin/accounts/invite                       invite an address to sign in
  *   POST  /v1/admin/accounts/revoke                       revoke an address's access
  *   POST  /v1/admin/accounts/reinstate                    reinstate it
- *   POST  /v1/admin/workspaces/:slug/records/:id/revisions/:revision/redact   remove one revision's content (VEL-578, ADR-0021)
- *   POST  /v1/admin/contracting-entities                  add a contracting entity (VEL-601, ADR-0025)
+ *   POST  /v1/admin/workspaces/:slug/records/:id/revisions/:revision/redact   remove one revision's content (ADR-0021)
+ *   POST  /v1/admin/contracting-entities                  add a contracting entity (ADR-0025)
  *   PATCH /v1/admin/contracting-entities/:id              rename it; the key never changes
  *   POST  /v1/admin/contracting-entities/:id/archive      archive it
  *   POST  /v1/admin/contracting-entities/:id/restore      restore it

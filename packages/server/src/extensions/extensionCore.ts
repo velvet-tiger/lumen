@@ -17,7 +17,7 @@ import { ExtensionCaller, handled } from './operationLife.ts'
 import type { OperationLife } from './operationLife.ts'
 
 /**
- * The part of core an extension's services may call (VEL-762, ADR-0033). The
+ * The part of core an extension's services may call (ADR-0033). The
  * services are the ones core's own routes use, so records keep their scope,
  * roles, revisions and audit entries.
  *

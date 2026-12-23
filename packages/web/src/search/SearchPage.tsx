@@ -27,7 +27,7 @@ const ANY = ''
 
 /**
  * The search section: full-text search over every record the person can
- * read, in every workspace they reach unless they choose one (VEL-538). The
+ * read, in every workspace they reach unless they choose one. The
  * query and filters live in the URL, so a search can be shared, reloaded and
  * reached with Back.
  */

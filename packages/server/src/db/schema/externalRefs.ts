@@ -4,7 +4,7 @@ import { check, foreignKey, index, pgTable, text, timestamp, unique } from 'driz
 import { record } from './records.ts'
 
 /**
- * External references (VEL-557, ADR-0026): a record points at an item in an
+ * External references (ADR-0026): a record points at an item in an
  * outside system, such as a company in Kelpie, through a provider. Lumen
  * keeps the provider, the object type and the outside id, and a small
  * snapshot to show without calling the outside system: a name, a summary and
@@ -29,7 +29,7 @@ export const EXTERNAL_REF_DISPLAY_NAME_MAX_CHARACTERS = 200
 /** The longest summary a snapshot keeps. Longer summaries are cut. */
 export const EXTERNAL_REF_SUMMARY_MAX_CHARACTERS = 500
 
-/** The longest stage or status a snapshot keeps, such as a Kelpie pipeline stage label (VEL-560). Longer ones are cut. */
+/** The longest stage or status a snapshot keeps, such as a Kelpie pipeline stage label. Longer ones are cut. */
 export const EXTERNAL_REF_STATUS_MAX_CHARACTERS = 100
 
 /** The longest outside id Lumen stores. */
@@ -57,7 +57,7 @@ export const externalRef = pgTable(
     source: text(),
     displayName: text().notNull(),
     summary: text(),
-    // Cached like the summary, and not kept in revisions (VEL-560).
+    // Cached like the summary, and not kept in revisions.
     status: text(),
     url: text().notNull(),
     goneAt: timestamp({ withTimezone: true }),

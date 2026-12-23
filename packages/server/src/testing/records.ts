@@ -153,7 +153,7 @@ export function testAttachmentService(db: Database, store: ObjectStore = createM
 /**
  * A clock that starts now and moves on one millisecond each time it is read,
  * so changes written one after another never share a time. Two changes in
- * the same millisecond have no set order (a known limit of VEL-581), which a
+ * the same millisecond have no set order (a known limit of link history), which a
  * test of order must not depend on.
  */
 export function steppingClock(): () => Date {

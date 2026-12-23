@@ -11,7 +11,7 @@ import { revisionEditorOnlyForViewer, withinScope } from './workspaceScope.ts'
 import type { WorkspaceScope } from './workspaceScope.ts'
 
 /**
- * Reads of a workspace's activity (VEL-551): its revisions in one time window,
+ * Reads of a workspace's activity: its revisions in one time window,
  * newest first, across every record the caller can see. Each read takes the
  * workspace and record conditions from the scope module, so a revision outside
  * the caller's reach is never read. A viewer never reads a draft-era revision

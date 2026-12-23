@@ -16,8 +16,8 @@ import { idSchema, invalidRequest, requireSameOriginForCookies, slugSchema } fro
 import { WORKSPACES_PATH } from './workspaces.ts'
 
 /**
- * Attachment routes: thin adapters over `services/attachments.ts` (VEL-530,
- * ADR-0023).
+ * Attachment routes: thin adapters over `services/attachments.ts`
+ * (ADR-0023).
  *
  *   GET    /v1/workspaces/:slug/records/:id/attachments                  the record's attachments, oldest first, with the size limit
  *   POST   /v1/workspaces/:slug/records/:id/attachments                  upload one file: multipart/form-data, one `file` field

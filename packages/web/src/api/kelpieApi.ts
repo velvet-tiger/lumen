@@ -4,8 +4,8 @@ import { callApiFor } from './request.ts'
 import type { ApiResult } from './request.ts'
 
 /**
- * The Kelpie Cloud connection routes the UI uses (`packages/server/src/routes/kelpieConnections.ts`,
- * VEL-556). Only an owner of the workspace reaches them. An answer never holds
+ * The Kelpie Cloud connection routes the UI uses (`packages/server/src/routes/kelpieConnections.ts`).
+ * Only an owner of the workspace reaches them. An answer never holds
  * the key, only its last four characters.
  */
 
@@ -16,7 +16,7 @@ const kelpieSchema = z.object({
   kelpieWorkspace: z.object({ id: z.string().min(1), name: z.string().min(1) }).nullable(),
   lastError: z.string().min(1).nullable(),
   lastCheckedAt: z.iso.datetime().nullable(),
-  // Whether Kelpie tells Lumen when items change (VEL-562). The webhook's secret is never sent.
+  // Whether Kelpie tells Lumen when items change. The webhook's secret is never sent.
   webhookStatus: z.enum(['registered', 'failing', 'none']),
   webhookFailure: z.string().min(1).nullable(),
 })
@@ -27,7 +27,7 @@ const oneKelpieSchema = z.object({ kelpie: kelpieSchema })
 
 const memberSchema = z.object({ name: z.string(), email: z.string().nullable(), role: z.string().nullable() })
 
-// The people with no match between Lumen and the connected Kelpie workspace (VEL-561). Persons by id and name only.
+// The people with no match between Lumen and the connected Kelpie workspace. Persons by id and name only.
 const memberMatchesSchema = z.discriminatedUnion('kind', [
   z.object({ kind: z.literal('not_connected') }),
   z.object({ kind: z.literal('unavailable'), reason: z.string(), message: z.string() }),

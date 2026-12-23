@@ -4,7 +4,7 @@ import { callApiFor } from './request.ts'
 import type { ApiResult } from './request.ts'
 
 /**
- * The coverage route the UI uses (`packages/server/src/routes/coverage.ts`, VEL-567):
+ * The coverage route the UI uses (`packages/server/src/routes/coverage.ts`):
  * how ready one Framework's obligations are for one contracting entity on one
  * date. Records the caller cannot reach are only counted, never shown.
  */

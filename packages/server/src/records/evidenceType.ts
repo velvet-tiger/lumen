@@ -19,9 +19,9 @@ import { webAddressSchema } from './webAddress.ts'
  * date, never a status.
  *
  * Evidence never holds secrets, credentials or data the instance keeps out
- * of Lumen, in the body or in a file. Until the content guardrails (VEL-548)
- * and the virus scan (VEL-574) exist, the type's description says so.
- * TODO(VEL-539): the needs-attention view shows evidence whose expiry is past
+ * of Lumen, in the body or in a file. Until the content guardrails
+ * and the virus scan exist, the type's description says so.
+ * TODO: the needs-attention view shows evidence whose expiry is past
  * or within the warning window of the controls it supports.
  */
 

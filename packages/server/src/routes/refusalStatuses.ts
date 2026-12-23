@@ -48,11 +48,11 @@ export const RECORD_REFUSAL_STATUSES = {
   page_has_children: 409,
   provenance_required: 422,
   no_change: 409,
-  // A revert to a revision whose content a platform admin removed (VEL-578, ADR-0021).
+  // A revert to a revision whose content a platform admin removed (ADR-0021).
   revision_redacted: 409,
   // Only a write given an abort signal can be cancelled. The routes pass none yet, so this is unused here.
   cancelled: 408,
-  // Only a create with an idempotency key, which the routes do not take yet (VEL-531).
+  // Only a create with an idempotency key, which the routes do not take yet.
   idempotency_key_reused: 422,
 } as const satisfies Record<RecordRefusal, number>
 

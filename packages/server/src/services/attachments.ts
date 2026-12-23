@@ -25,7 +25,7 @@ import type { RecordCaller } from './records.ts'
 import { writeRoute } from './writeRoute.ts'
 
 /**
- * Files on a record (VEL-530, plan §5.5, ADR-0023). Knows nothing about HTTP:
+ * Files on a record (plan §5.5, ADR-0023). Knows nothing about HTTP:
  * the REST routes call it, and the UI reaches it through them.
  *
  * Anyone who can see a record can list and download its attachments, through
@@ -465,7 +465,7 @@ async function uploadTarget(dependencies: AttachmentServiceDependencies, caller:
   }
 
   if (writeRoute(caller, record.type) !== 'direct') {
-    throw new Error(`Only direct writes exist until proposals (VEL-569); an attachment on record ${record.id} was routed elsewhere`)
+    throw new Error(`Only direct writes exist until proposals are built; an attachment on record ${record.id} was routed elsewhere`)
   }
 
   return reached
@@ -597,7 +597,7 @@ async function remove(dependencies: AttachmentServiceDependencies, caller: Recor
   }
 
   if (writeRoute(caller, record.type) !== 'direct') {
-    throw new Error(`Only direct writes exist until proposals (VEL-569); an attachment delete on record ${record.id} was routed elsewhere`)
+    throw new Error(`Only direct writes exist until proposals are built; an attachment delete on record ${record.id} was routed elsewhere`)
   }
 
   const committed = await db.transaction(async (tx): Promise<Committed> => {

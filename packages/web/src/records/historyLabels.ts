@@ -100,7 +100,7 @@ export const NO_LINK_CHANGES_LABEL = 'No link changes.'
 
 const REMOVED_DATE_FORMAT = new Intl.DateTimeFormat(undefined, { dateStyle: 'medium' })
 
-/** On a revision whose content a platform admin removed. Names the date only, never the admin (VEL-578, ADR-0021). */
+/** On a revision whose content a platform admin removed. Names the date only, never the admin (ADR-0021). */
 export function contentRemovedLabel(redactedAt: string): string {
   return `Content removed on ${REMOVED_DATE_FORMAT.format(new Date(redactedAt))} by a platform admin.`
 }

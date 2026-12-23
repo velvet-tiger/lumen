@@ -39,7 +39,7 @@ function componentsFor(shown: ShownRecord | null): Components {
     // An image from another site would load in every reader's browser, which
     // tells that site who read the record and when. So only the shown
     // record's own attachments load, from Lumen with its permissions
-    // (VEL-530, ADR-0023). Every other image is shown as text naming its address.
+    // (ADR-0023). Every other image is shown as text naming its address.
     img: ({ src, alt }) => {
       const address = typeof src === 'string' && src !== '' ? src : null
       const label = alt === undefined || alt === '' ? 'Image' : `Image: ${alt}`

@@ -12,7 +12,7 @@ import type { SessionCheckDependencies, SessionVariables } from './requireSessio
 import { invalidRequest, noStore, requireSameOriginForCookies } from './requestRules.ts'
 
 /**
- * Search routes (VEL-538): thin adapters over `services/search.ts`.
+ * Search routes: thin adapters over `services/search.ts`.
  *
  *   GET /v1/search?q=&workspace=&type=&status=&owner=&tag=&includeArchived=&cursor=&limit=
  *       a page of matches, the best first; `workspace` is a slug, and with none
@@ -20,7 +20,7 @@ import { invalidRequest, noStore, requireSameOriginForCookies } from './requestR
  *       and needs `workspace`
  *   GET /v1/search/suggest?q=&workspace=&type=
  *       at most 8 titles that start with what was typed, for typeahead;
- *       `type` keeps one record type, as the Links panel's picker needs (VEL-600)
+ *       `type` keeps one record type, as the Links panel's picker needs
  *
  * A session and an API key reach them, as they reach the record routes, under
  * the same rate limits. An OAuth access token works on `/mcp` only, so it gets

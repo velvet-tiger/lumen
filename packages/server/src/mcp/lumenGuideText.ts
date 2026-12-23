@@ -3,11 +3,10 @@ import { KELPIE_PROVIDER_NAME } from '../externalRefs/kelpieProvider.ts'
 import { wordList } from './externalRefWords.ts'
 
 /**
- * The text `lumen_guide` answers, and the MCP resource `lumen://guide` holds
- * (VEL-564). It is the minimal guide: the references to other systems and how
- * an agent follows one. VEL-546 writes the full guide and may move this text
- * into a markdown file. It names the systems the instance has and no other
- * (VEL-763).
+ * The text `lumen_guide` answers, and the MCP resource `lumen://guide` holds.
+ * It is the minimal guide: the references to other systems and how
+ * an agent follows one. A full guide is still to be written, and may move this text
+ * into a markdown file. It names the systems the instance has and no other.
  */
 
 export const LUMEN_GUIDE_URI = 'lumen://guide'

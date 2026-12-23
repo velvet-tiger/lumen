@@ -317,7 +317,7 @@ function ContractingEntitiesInput({
 }
 
 /**
- * A choice of one current contracting entity (VEL-608). An archived entry, or
+ * A choice of one current contracting entity. An archived entry, or
  * a key the list no longer holds, shows only when the record held it when the
  * form opened or holds it now, so saving does not change it by accident
  * (ADR-0025). "Now" covers a newer version loaded into the open form.

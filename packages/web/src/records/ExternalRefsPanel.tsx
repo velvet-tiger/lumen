@@ -38,12 +38,12 @@ const ADDRESS_MAX_CHARACTERS = 2_000
  * record, see no add or remove controls. A reference to a system the instance
  * no longer has keeps its snapshot and can be removed, and cannot be refreshed.
  *
- * When the provider can search, an item is added by finding it by name
- * (VEL-558), with pasting an id or address one click away. Otherwise the
+ * When the provider can search, an item is added by finding it by name,
+ * with pasting an id or address one click away. Otherwise the
  * id or address is pasted.
  *
  * A reference whose kind has contacts, such as a Vendor's Kelpie company, offers
- * them on demand. They are read live and never stored (VEL-559).
+ * them on demand. They are read live and never stored.
  */
 export function ExternalRefsPanel({
   workspaceSlug,
@@ -192,7 +192,7 @@ function RefGroups({
   const groups = groupRefs(refs)
   const { externalRefProviders } = useRail()
 
-  // A kind the type no longer declares has no contacts to show here (VEL-559).
+  // A kind the type no longer declares has no contacts to show here.
   const takesContacts = (ref: ExternalRef): boolean =>
     declared.some((entry) => entry.provider === ref.provider && entry.objectType === ref.objectType && entry.contacts)
 

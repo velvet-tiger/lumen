@@ -4,7 +4,7 @@ import { callApiFor } from '../api/request.ts'
 import type { ApiResult } from '../api/request.ts'
 
 /**
- * The search routes the UI uses (`packages/server/src/routes/search.ts`, VEL-538):
+ * The search routes the UI uses (`packages/server/src/routes/search.ts`):
  * the same ones an agent uses. A snippet comes as segments of plain text,
  * never HTML, so the screen marks each match itself.
  */

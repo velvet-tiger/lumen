@@ -100,7 +100,7 @@ function LayoutSection({ heading, children }: { readonly heading: string | undef
 }
 
 /**
- * Draws a record layout (VEL-649): each section, with its heading when it has
+ * Draws a record layout: each section, with its heading when it has
  * one, as a grid of its columns. Below the `md` breakpoint the columns stack
  * into one, in column order, so the reading order follows the layout. A
  * section with nothing to draw is left out, its heading too.

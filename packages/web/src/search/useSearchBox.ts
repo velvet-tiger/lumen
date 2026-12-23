@@ -9,7 +9,7 @@ import { nextActive, useSuggestions } from './useSuggestions.ts'
 import type { Suggestions } from './useSuggestions.ts'
 
 /**
- * The search box's behaviour (VEL-538): what each key and choice does, over
+ * The search box's behaviour: what each key and choice does, over
  * the suggestions from `useSuggestions.ts`. `SearchBox.tsx` only draws it.
  */
 

@@ -4,7 +4,7 @@ import { callApi, callApiFor } from './request.ts'
 import type { ApiResult } from './request.ts'
 
 /**
- * The OAuth routes the UI uses (`packages/server/src/routes/oauth.ts`, VEL-550,
+ * The OAuth routes the UI uses (`packages/server/src/routes/oauth.ts`,
  * ADR-0019): the consent page for an MCP client, and the person's connected
  * apps.
  */

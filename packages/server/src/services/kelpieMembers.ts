@@ -22,7 +22,7 @@ import type { RecordTypeRegistry } from '../records/recordTypes.ts'
 import { isStorableId } from '../records/textRules.ts'
 
 /**
- * Lumen Persons matched to Kelpie users (VEL-561, docs/architecture/kelpie-api.md §7).
+ * Lumen Persons matched to Kelpie users (docs/architecture/kelpie-api.md §7).
  *
  * A Person matches a member of a connected Kelpie workspace by work email,
  * ignoring case and spaces (`kelpie/memberMatch.ts`). The match is worked out

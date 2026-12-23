@@ -3,7 +3,7 @@ import { z } from 'zod'
 import { visibleText } from './textRules.ts'
 
 /**
- * The contract terms a Vendor and a Contract share (VEL-608): how often we
+ * The contract terms a Vendor and a Contract share: how often we
  * are billed, how we pay, the currency, and the limits on a term and a notice
  * period. Each type keeps its own field names and titles; only the rules live
  * here, so the two never drift apart.

@@ -5,7 +5,7 @@ import type { SnippetSegment } from './snippet.ts'
  * What search asks of an index (ADR-0022). The search service
  * (`services/search.ts`) checks the caller's input and reach, then asks an
  * index for one page. Full-text search in Postgres is the one index today
- * (`postgresSearchIndex.ts`). Semantic search (VEL-572) can replace it behind
+ * (`postgresSearchIndex.ts`). Semantic search can replace it behind
  * this interface without changing the service, the routes or the tool.
  *
  * An index reads only what the scope reaches: every query takes its

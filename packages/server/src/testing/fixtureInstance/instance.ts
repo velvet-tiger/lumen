@@ -20,7 +20,7 @@ export const fixtureInstanceWithoutTables: ServerInstance = {
 /**
  * The neutral instance core tests pass in, so no core test asserts an
  * adopter's facts. It has one table and one extension of its own, so the tests
- * of extensions run against an instance's real shape (VEL-762).
+ * of extensions run against an instance's real shape.
  */
 export const fixtureInstance: ServerInstance & { readonly migrationsFolder: string } = {
   ...fixtureInstanceWithoutTables,

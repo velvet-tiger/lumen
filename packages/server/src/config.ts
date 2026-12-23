@@ -150,8 +150,8 @@ const attachmentMaxBytes = z
   .optional()
 
 /**
- * The key that seals the Kelpie workspace keys Lumen must send again (VEL-556,
- * ADR-0024): 32 random bytes, base64 encoded. Losing it makes every saved Kelpie
+ * The key that seals the Kelpie workspace keys Lumen must send again
+ * (ADR-0024): 32 random bytes, base64 encoded. Losing it makes every saved Kelpie
  * key unreadable, so each connection must be made again.
  */
 const secretEncryptionKey = z
@@ -163,7 +163,7 @@ const secretEncryptionKey = z
 const unneededSecretEncryptionKey = z.preprocess((value) => (value === '' ? undefined : value), secretEncryptionKey.optional())
 
 /**
- * The address that becomes the first platform admin (VEL-652). Optional. An
+ * The address that becomes the first platform admin. Optional. An
  * empty value counts as unset, because `.env.example` lists it empty.
  */
 const bootstrapAdminEmail = z
@@ -182,7 +182,7 @@ const serverSchema = databaseSchema
     BOOTSTRAP_ADMIN_EMAIL: bootstrapAdminEmail,
   })
 
-// The worker opens the sealed Kelpie keys too, to refresh references when Kelpie's webhook says an item changed (VEL-562).
+// The worker opens the sealed Kelpie keys too, to refresh references when Kelpie's webhook says an item changed.
 const workerSchema = databaseSchema.extend(storageShape).extend({ SECRET_ENCRYPTION_KEY: secretEncryptionKey })
 
 const serverSchemaWithoutKey = serverSchema.extend({ SECRET_ENCRYPTION_KEY: unneededSecretEncryptionKey })
@@ -218,7 +218,7 @@ export interface AuthConfig {
   /**
    * BOOTSTRAP_ADMIN_EMAIL, normalised, or null when unset. While no platform
    * admin has ever been granted, this address may sign in without an
-   * invitation and becomes the first platform admin (VEL-652).
+   * invitation and becomes the first platform admin.
    */
   readonly bootstrapAdminEmail: string | null
 }
@@ -256,7 +256,7 @@ export interface WorkerConfig extends DatabaseConfig {
 }
 
 export interface ServiceConfigOptions {
-  /** False for an instance without Kelpie, the one thing the key seals for (VEL-763). A key that is set is still checked. */
+  /** False for an instance without Kelpie, the one thing the key seals for. A key that is set is still checked. */
   readonly encryptionKeyRequired?: boolean
 }
 

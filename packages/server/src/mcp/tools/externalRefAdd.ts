@@ -12,7 +12,7 @@ import { staleText } from './staleAnswer.ts'
 
 /**
  * `external_ref_add`: adds a reference from a record to an item in another
- * system, through the external reference service's `add` (VEL-564, ADR-0026).
+ * system, through the external reference service's `add` (ADR-0026).
  * It is a write like any other: it makes a revision, so it needs the revision
  * the agent read and a summary with sources.
  */

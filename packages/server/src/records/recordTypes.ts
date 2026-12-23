@@ -19,7 +19,7 @@ import type { RecordSort } from './recordSorts.ts'
  *
  * The registry is the one source for validation, the links each type may
  * make, the OpenAPI document
- * (VEL-531) and the MCP tools `types_list` and `type_describe` (L2).
+ * and the MCP tools `types_list` and `type_describe` (L2).
  */
 
 /** A value JSON can hold. `fields` is stored as JSONB, so a type's fields must be made of these. */
@@ -51,14 +51,14 @@ export interface RecordLinkDefinition {
   readonly inverseLabel: string
   /**
    * True: a record makes at most one link of this kind to a record of the
-   * target type, such as a Contract "For" one Vendor (VEL-608). The link
+   * target type, such as a Contract "For" one Vendor. The link
    * service refuses a second as `link_limit_reached`. Left out: no limit.
    */
   readonly single?: boolean
 }
 
 /**
- * An external reference a type allows (VEL-557, ADR-0026): a record of this
+ * An external reference a type allows (ADR-0026): a record of this
  * type may point at items of `objectType` in the outside system `provider`.
  * The registry checks both against the providers it is built with.
  */
@@ -71,7 +71,7 @@ export interface RecordExternalRefDefinition {
   readonly label: string
   /**
    * The most references of this kind one record may hold, from 1 to
-   * EXTERNAL_REFS_PER_RECORD_MAX (VEL-559). A Vendor holds one Kelpie company.
+   * EXTERNAL_REFS_PER_RECORD_MAX. A Vendor holds one Kelpie company.
    * Left out: the record-wide limit alone.
    */
   readonly limit?: number
@@ -81,9 +81,9 @@ export interface RecordExternalRefDefinition {
 export interface RecordExternalRefSummary extends RecordExternalRefDefinition {
   readonly providerDisplayName: string
   readonly objectTypeDisplayName: string
-  /** True when the provider can search for items, so a person can pick one by name (VEL-558). */
+  /** True when the provider can search for items, so a person can pick one by name. */
   readonly searchable: boolean
-  /** True when the provider can list the people at items of this kind (VEL-559). */
+  /** True when the provider can list the people at items of this kind. */
   readonly contacts: boolean
 }
 
@@ -179,18 +179,18 @@ export interface RecordTypeDefinition {
   readonly bodyRequired?: boolean
   /**
    * False: records of this type take no attachments, so no file is uploaded
-   * to one (VEL-530, ADR-0023). Person sets it, since files about a person
+   * to one (ADR-0023). Person sets it, since files about a person
    * invite HR data, which Lumen never holds. Left out: they take attachments.
    */
   readonly acceptsAttachments?: boolean
   /**
-   * The kinds of outside item a record of this type may point at (VEL-557,
-   * ADR-0026), such as a Kelpie company. Left out: none.
+   * The kinds of outside item a record of this type may point at
+   * (ADR-0026), such as a Kelpie company. Left out: none.
    */
   readonly externalRefs?: readonly RecordExternalRefDefinition[]
   /**
-   * Where each item of the record page and the create and edit form goes
-   * (VEL-649): sections of one to three columns. It must place every item
+   * Where each item of the record page and the create and edit form goes:
+   * sections of one to three columns. It must place every item
    * the type has exactly once: the envelope items, the body, the record
    * page's panels and each top-level field as `field:<key>`. Left out: the
    * default layout, one column in the order the screens have always used.
@@ -226,7 +226,7 @@ export interface RecordTypeSummary {
   readonly bodyRequired: boolean
   readonly acceptsAttachments: boolean
   readonly externalRefs: readonly RecordExternalRefSummary[]
-  /** The declared layout, or the default one, so the screens never handle a missing layout (VEL-649). */
+  /** The declared layout, or the default one, so the screens never handle a missing layout. */
   readonly layout: RecordLayout
 }
 
@@ -331,7 +331,7 @@ function keywordPaths(node: unknown, path: string, keyword: string): readonly st
 
 /**
  * A top-level field that holds contracting entity keys (ADR-0025): a list of
- * them, or one key (VEL-608).
+ * them, or one key.
  */
 export interface ContractingEntityField {
   readonly key: string

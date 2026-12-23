@@ -10,7 +10,7 @@ import { staleText } from './staleAnswer.ts'
 
 /**
  * `external_ref_remove`: removes a reference from a record, through the
- * external reference service's `remove` (VEL-564, ADR-0026). The item in the
+ * external reference service's `remove` (ADR-0026). The item in the
  * other system is not changed. The removal is a revision, so it needs the
  * revision the agent read and a summary with sources.
  */

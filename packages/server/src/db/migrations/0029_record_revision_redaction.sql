@@ -3,7 +3,7 @@ ALTER TABLE "record_revision" ADD COLUMN "redacted_by_account_id" text;--> state
 ALTER TABLE "record_revision" ADD CONSTRAINT "record_revision_redacted_check" CHECK ((redacted_at is null) = (redacted_by_account_id is null));--> statement-breakpoint
 -- Hand-written from here: drizzle-kit cannot express a trigger or a function.
 --
--- Removes the content of one revision (ADR-0021, VEL-578). Revisions are still
+-- Removes the content of one revision (ADR-0021). Revisions are still
 -- kept as written, except for this one change. The trigger refuses every
 -- UPDATE that is not the one redact_record_revision() makes, as migration 0016
 -- left it, and refuses any change to a column other than the content and the
@@ -21,7 +21,7 @@ ALTER TABLE "record_revision" ADD CONSTRAINT "record_revision_redacted_check" CH
 -- workspace's own areas, not content (ADR-0021, decision D1).
 --
 -- This is a guard against mistakes by Lumen's own code, not against someone
--- holding the app's credentials. Until VEL-511 gives the app a role that does
+-- holding the app's credentials. Until the app has a role that does
 -- not own the table, the app connects as the owner, and the owner can set the
 -- setting and update the row. SECURITY DEFINER runs the function as its owner,
 -- so it stops the app's role only once the owner and the app are separate

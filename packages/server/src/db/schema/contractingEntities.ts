@@ -2,7 +2,7 @@ import { sql } from 'drizzle-orm'
 import { check, pgTable, text, timestamp, uniqueIndex, uuid } from 'drizzle-orm/pg-core'
 
 /**
- * Contracting entities (VEL-601, ADR-0025): the legal entities a Vendor's
+ * Contracting entities (ADR-0025): the legal entities a Vendor's
  * contract or a policy Page names. A platform admin keeps the list, so a new
  * company needs no deploy.
  *

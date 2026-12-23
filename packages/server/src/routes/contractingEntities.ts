@@ -8,7 +8,7 @@ import type { SessionCheckDependencies, SessionVariables } from './requireSessio
 import { invalidRequest, noStore, requireSameOriginForCookies } from './requestRules.ts'
 
 /**
- * The contracting entity list (VEL-601, ADR-0025): a thin adapter over
+ * The contracting entity list (ADR-0025): a thin adapter over
  * `services/contractingEntities.ts`.
  *
  *   GET /v1/contracting-entities   every current entry; `includeArchived=true` adds archived ones

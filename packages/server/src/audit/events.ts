@@ -18,7 +18,7 @@ const apiKeyRoleSchema = z.enum(API_KEY_ROLES)
  * it is about nothing in particular.
  *
  * Details hold flat values only: strings, numbers, booleans and null. Email
- * addresses are allowed here (owner decision, VEL-519). The log stream carries
+ * addresses are allowed here (owner decision). The log stream carries
  * ids only.
  */
 
@@ -65,10 +65,10 @@ const externalRefDetails = z
 /** What an attachment entry holds: its record, and the file's size and type. Never its name. Flat, as every detail is. */
 const attachmentDetails = z.object({ recordId: z.string().min(1), sizeBytes: z.number().int().nonnegative(), contentType: z.string().min(1) }).strict()
 
-/** Which first-admin path an entry came from (VEL-652): `lumen bootstrap` or BOOTSTRAP_ADMIN_EMAIL. */
+/** Which first-admin path an entry came from: `lumen bootstrap` or BOOTSTRAP_ADMIN_EMAIL. */
 const bootstrapVia = z.enum(['bootstrap_command', 'bootstrap_setting'])
 
-/** An extension's name for what happened, such as `shift_added` (VEL-762). */
+/** An extension's name for what happened, such as `shift_added`. */
 export const EXTENSION_ACTION_PATTERN = /^[a-z][a-z0-9_]{0,49}$/u
 
 const linkDetails = z.object({ kind: z.string().min(1), sourceId: z.string().min(1), targetId: z.string().min(1) }).strict()
@@ -141,7 +141,7 @@ export const AUDIT_EVENTS = {
   },
   'workspace.member_removed': { target: 'account', details: z.object({ role: workspaceRoleSchema }).strict() },
 
-  // Record writes (VEL-526). The type and the revision the write made. Never
+  // Record writes. The type and the revision the write made. Never
   // the title, the slug, the fields or the body: a slug is usually made from
   // the title, which can be a person's name, and this log outlives a hard
   // delete. The target id names the record. A deleted record's entry is in
@@ -150,13 +150,13 @@ export const AUDIT_EVENTS = {
   'record.updated': { target: 'record', details: recordDetails },
   'record.archived': { target: 'record', details: recordDetails },
   'record.restored': { target: 'record', details: recordDetails },
-  // A revert (VEL-527, ADR-0013): `revision` is the new revision the revert
+  // A revert (ADR-0013): `revision` is the new revision the revert
   // made, `revertedFrom` the earlier one whose content it restored.
   'record.reverted': { target: 'record', details: recordDetails.extend({ revertedFrom: z.number().int().positive() }).strict() },
   // `links`: how many links touching the record the delete removed (ADR-0008).
   'record.deleted': { target: 'record', details: recordDetails.extend({ links: z.number().int().nonnegative() }).strict() },
 
-  // A platform admin removed one revision's content (VEL-578, ADR-0021). The
+  // A platform admin removed one revision's content (ADR-0021). The
   // target id names the record, and `revision` is the revision whose content
   // went. Never the content, nor its title or slug. The reason is one of a
   // fixed list.
@@ -165,7 +165,7 @@ export const AUDIT_EVENTS = {
     details: z.object({ revision: z.number().int().positive(), reason: revisionRedactionReasonSchema }).strict(),
   },
 
-  // A handbook Page moved in its workspace's tree (VEL-533, ADR-0012): the
+  // A handbook Page moved in its workspace's tree (ADR-0012): the
   // revision the move made and the parent before and after, as ids, null
   // for the top of the tree. Never a title. The target id names the Page.
   'page.moved': {
@@ -175,13 +175,13 @@ export const AUDIT_EVENTS = {
       .strict(),
   },
 
-  // Links between records (VEL-528, ADR-0008). The kind and both ends' ids,
+  // Links between records (ADR-0008). The kind and both ends' ids,
   // never a title or the note. The entry is in the source record's
   // workspace, which the link belongs to. The target id names the link.
   'link.created': { target: 'record_link', details: linkDetails },
   'link.deleted': { target: 'record_link', details: linkDetails },
 
-  // Files on a record (VEL-530, ADR-0023). The target id names the
+  // Files on a record (ADR-0023). The target id names the
   // attachment; `recordId` names its record. The entry is in the record's
   // workspace. Like a record's title, the file name is left out: a person
   // typed it, and the log outlives the file. The bytes and the storage key
@@ -189,7 +189,7 @@ export const AUDIT_EVENTS = {
   'attachment.uploaded': { target: 'attachment', details: attachmentDetails },
   'attachment.deleted': { target: 'attachment', details: attachmentDetails },
 
-  // External references on a record (VEL-557, ADR-0026). The target id names
+  // External references on a record (ADR-0026). The target id names
   // the reference; `recordId` names its record, and `revision` the revision
   // the change made. The provider and object type say what kind of item it
   // points at. Never the outside id, the name or the summary: they come from
@@ -199,7 +199,7 @@ export const AUDIT_EVENTS = {
   'external_ref.removed': { target: 'external_ref', details: externalRefDetails },
 
   // A change an instance's own extension made to one of its own tables
-  // (VEL-762, ADR-0033). One event for every extension, so this registry
+  // (ADR-0033). One event for every extension, so this registry
   // stays closed. `extension` is its namespace, `action` its own word for the
   // change, and the target id names the item. Nothing else about the item.
   'extension.changed': {
@@ -207,7 +207,7 @@ export const AUDIT_EVENTS = {
     details: z.object({ extension: z.string().min(1), action: z.string().regex(EXTENSION_ACTION_PATTERN) }).strict(),
   },
 
-  // A workspace's tags (VEL-529, ADR-0009). Nothing but the target id, which
+  // A workspace's tags (ADR-0009). Nothing but the target id, which
   // names the tag: like a record's title, a tag's name is left out of the log.
   // Putting a tag on a record, or taking it off, is a `record.updated`.
   'tag.created': { target: 'tag', details: z.object({}).strict() },
@@ -216,7 +216,7 @@ export const AUDIT_EVENTS = {
   'tag.restored': { target: 'tag', details: z.object({}).strict() },
   'tag.deleted': { target: 'tag', details: z.object({}).strict() },
 
-  // The organisation's contracting entities (VEL-601, ADR-0025). A platform
+  // The organisation's contracting entities (ADR-0025). A platform
   // admin, or `lumen seed` as operator, changes them. Not in a workspace. The
   // target id names the entry; `key`, which never changes, says which it is.
   // Never the name.
@@ -225,7 +225,7 @@ export const AUDIT_EVENTS = {
   'contracting_entity.archived': { target: 'contracting_entity', details: z.object({ key: z.string().min(1) }).strict() },
   'contracting_entity.restored': { target: 'contracting_entity', details: z.object({ key: z.string().min(1) }).strict() },
 
-  // Workspace API keys (VEL-542). The target id is the key's id. The log never
+  // Workspace API keys. The target id is the key's id. The log never
   // holds the secret, the key's name or its hash, only the role, which is what
   // a reader needs to tell what the key could do.
   'api_key.created': { target: 'api_key', details: z.object({ role: apiKeyRoleSchema }).strict() },
@@ -234,7 +234,7 @@ export const AUDIT_EVENTS = {
   // same statement that sets `first_used_at` (services/apiKeys.ts).
   'api_key.first_used': { target: 'api_key', details: z.object({}).strict() },
 
-  // MCP clients connected with OAuth (VEL-550, ADR-0019). The target id is the
+  // MCP clients connected with OAuth (ADR-0019). The target id is the
   // connection's id, the person's approval of one client. Details hold the
   // client's id and, for an approval, the workspace ids ticked (comma-separated:
   // details hold flat values only) and the access level. Never a token.
@@ -250,7 +250,7 @@ export const AUDIT_EVENTS = {
   // The first request a token of the connection authenticates. Written once per connection.
   'oauth_grant.first_used': { target: 'oauth_connection', details: z.object({ clientId: z.string().min(1) }).strict() },
 
-  // A workspace's Kelpie Cloud connection (VEL-556, ADR-0024). The target id is
+  // A workspace's Kelpie Cloud connection (ADR-0024). The target id is
   // the workspace's id, one connection per workspace. Details name what changed,
   // never the key, its last four characters or the Kelpie workspace's name.
   'kelpie_connection.connected': { target: 'kelpie_connection', details: z.object({}).strict() },
@@ -259,7 +259,7 @@ export const AUDIT_EVENTS = {
     details: z.object({ baseUrlChanged: z.boolean(), keyReplaced: z.boolean() }).strict(),
   },
   'kelpie_connection.removed': { target: 'kelpie_connection', details: z.object({}).strict() },
-  // Lumen's webhook in Kelpie (VEL-562, ADR-0028). Details hold Kelpie's id for
+  // Lumen's webhook in Kelpie (ADR-0028). Details hold Kelpie's id for
   // the webhook, never its secret. A removal says why: the key or address
   // changed, the workspace was disconnected, or a working check found Kelpie no
   // longer has it, it points at an old Lumen address, or its secret will not open.
@@ -269,7 +269,7 @@ export const AUDIT_EVENTS = {
     details: z.object({ kelpieWebhookId: z.string().min(1), reason: z.enum(['connection_changed', 'disconnected', 'not_in_kelpie', 'address_changed', 'secret_unreadable']) }).strict(),
   },
 
-  // A credential went over its request or write limit (VEL-549). The actor is
+  // A credential went over its request or write limit. The actor is
   // the credential. Written once per credential, per limit, per one-minute
   // window, on the first refused request, not on every refusal
   // (rateLimit/rateLimitRefusal.ts). The log has a line for each refusal.
@@ -296,9 +296,9 @@ export type AuditDetails<Action extends AuditAction> = z.input<(typeof AUDIT_EVE
 /** Who acted. Each kind matches one in `AUDIT_ACTOR_KINDS`, which the database checks. */
 export type AuditActor =
   | { readonly kind: 'account'; readonly accountId: string; readonly email: string }
-  /** A person's API key (VEL-542, ADR-0015). It acts for its person, whose id is recorded; the key's address is not. */
+  /** A person's API key (ADR-0015). It acts for its person, whose id is recorded; the key's address is not. */
   | { readonly kind: 'api_key'; readonly keyId: string; readonly accountId: string }
-  /** An MCP client acting through a person's approval (VEL-550, ADR-0019). The connection id is the credential. */
+  /** An MCP client acting through a person's approval (ADR-0019). The connection id is the credential. */
   | { readonly kind: 'oauth_grant'; readonly connectionId: string; readonly accountId: string }
   /** Someone at the command line. The `make` commands have no account. */
   | { readonly kind: 'operator' }

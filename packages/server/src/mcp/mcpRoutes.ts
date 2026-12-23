@@ -37,14 +37,14 @@ import type { ToolCallLog } from './toolCallLog.ts'
  *
  * Each POST counts against its credential's request limit, before the body is
  * read. A `tools/call` naming a tool that is not read-only also counts against
- * the write limit, once the message is parsed and before any server is built
- * (VEL-549). A call naming an unknown tool counts as a read.
+ * the write limit, once the message is parsed and before any server is built.
+ * A call naming an unknown tool counts as a read.
  */
 
 export const MCP_PATH = '/mcp'
 
 /**
- * The largest request body read. MCP write tools (VEL-545) carry a whole record,
+ * The largest request body read. MCP write tools carry a whole record,
  * so this matches the record routes' limit rather than being smaller.
  */
 export const MCP_REQUEST_MAX_BYTES = RECORD_REQUEST_MAX_BYTES
@@ -61,7 +61,7 @@ export const MCP_CLOSE_GRACE_MS = 5_000
 export interface McpRouteDependencies {
   readonly logger: Logger
   readonly apiKeys: Pick<ApiKeyService, 'authenticate'>
-  /** Checks OAuth access tokens issued to MCP clients (VEL-550). */
+  /** Checks OAuth access tokens issued to MCP clients. */
   readonly oauthConnections: Pick<OAuthConnectionService, 'authenticate'>
   /** Resolves a workspace tool's `workspace_id`. */
   readonly workspaces: Pick<WorkspaceService, 'listForActor'>
@@ -73,7 +73,7 @@ export interface McpRouteDependencies {
   readonly publicOrigin: string
   /** `MCP_REQUEST_TIMEOUT_MS` in the app. Tests pass a short one. */
   readonly requestTimeoutMs: number
-  /** Per-credential request limits (VEL-549). */
+  /** Per-credential request limits. */
   readonly rateLimits: RateLimiting
 }
 

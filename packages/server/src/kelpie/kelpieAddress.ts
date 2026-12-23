@@ -1,5 +1,5 @@
 /**
- * Where a Kelpie connection may point (VEL-556, ADR-0024). Lumen sends the
+ * Where a Kelpie connection may point (ADR-0024). Lumen sends the
  * workspace key to this address, so it is checked before anything is sent.
  *
  * Two kinds of address pass:
@@ -12,7 +12,7 @@
  * so the key is never sent to a place the owner did not mean.
  */
 
-/** Kelpie Cloud's Australian host (plan §8). The Kelpie docs name a host that does not resolve; VEL-555 found this. */
+/** Kelpie Cloud's Australian host (plan §8). The Kelpie docs name a host that does not resolve. */
 export const KELPIE_CLOUD_HOST = 'au.kelpiecrm.com'
 
 const LOOPBACK_HOSTS: ReadonlySet<string> = new Set(['localhost', '127.0.0.1'])

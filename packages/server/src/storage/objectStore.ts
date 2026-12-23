@@ -1,7 +1,7 @@
 import type { Readable } from 'node:stream'
 
 /**
- * Where attachment bytes live (VEL-530, ADR-0023): an S3-compatible bucket
+ * Where attachment bytes live (ADR-0023): an S3-compatible bucket
  * in production and development (`s3ObjectStore.ts`), and memory in tests
  * (`memoryObjectStore.ts`). Services take an `ObjectStore` as a dependency,
  * so nothing outside this folder knows which.

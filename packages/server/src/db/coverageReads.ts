@@ -6,7 +6,7 @@ import { farEndOutsideScope, linksIntoAny, withinScope } from './workspaceScope.
 import type { VisibleRecord, WorkspaceScope } from './workspaceScope.ts'
 
 /**
- * Reads for the coverage view (VEL-567, decision 131): the links of one kind
+ * Reads for the coverage view (decision 131): the links of one kind
  * into several visible records, split into those from records the caller can
  * read and a count of those from records they cannot, and the readable
  * records at their sources. Archived readable sources never count, so they

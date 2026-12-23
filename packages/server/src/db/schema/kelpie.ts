@@ -4,7 +4,7 @@ import { check, index, pgTable, primaryKey, text, timestamp } from 'drizzle-orm/
 import { workspace } from './workspaces.ts'
 
 /**
- * A workspace's connection to Kelpie Cloud (VEL-556, plan §8, ADR-0024). One
+ * A workspace's connection to Kelpie Cloud (plan §8, ADR-0024). One
  * row per workspace, so a workspace has at most one connection.
  *
  * `sealed_key` holds the Kelpie workspace key, encrypted under
@@ -15,7 +15,7 @@ import { workspace } from './workspaces.ts'
  * `status` is what the last check found. `last_failure` holds the code of the
  * last failed check, never a message or the key.
  *
- * The webhook columns (VEL-562, ADR-0028) hold the webhook Lumen registered in
+ * The webhook columns (ADR-0028) hold the webhook Lumen registered in
  * Kelpie, so Kelpie tells Lumen when an item changes. `webhook_status` is
  * `registered` while Lumen holds a webhook's id and its signing secret, sealed
  * like the key. It is `failing` when the last registration failed, with the
@@ -85,7 +85,7 @@ export const kelpieConnection = pgTable(
 )
 
 /**
- * The Kelpie webhook deliveries a workspace has accepted (VEL-562, ADR-0028),
+ * The Kelpie webhook deliveries a workspace has accepted (ADR-0028),
  * by the id inside each signed body. Kelpie sends a failed delivery again
  * with the same id, so a repeat finds its row and queues nothing. The row is
  * written in the same transaction as the refresh job it queues.

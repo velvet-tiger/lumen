@@ -5,7 +5,7 @@ import type { ExternalContact } from '../../externalRefs/provider.ts'
 /**
  * The fixture instance's own external reference provider: a help desk that
  * lives in memory. It searches and lists contacts, so core's tests cover every
- * method an instance can write (VEL-763).
+ * method an instance can write.
  */
 
 const ORIGIN = 'https://desk.example.com'

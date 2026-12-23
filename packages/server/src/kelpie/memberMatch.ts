@@ -1,8 +1,8 @@
 import { hasInvisibleCharacter } from '../records/textRules.ts'
 
 /**
- * Matching Lumen Persons to Kelpie members by work email (VEL-561,
- * docs/architecture/kelpie-api.md §7). Pure: nothing here reads or stores.
+ * Matching Lumen Persons to Kelpie members by work email
+ * (docs/architecture/kelpie-api.md §7). Pure: nothing here reads or stores.
  *
  * Two addresses match when they are the same after trimming and lower-casing.
  * Matching uses the address as Kelpie sent it, never a copy cleaned for

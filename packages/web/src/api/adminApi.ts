@@ -116,7 +116,7 @@ export type RedactionReason = (typeof REDACTION_REASONS)[number]
 
 const removedRevisionSchema = z.object({ revision: z.number().int().positive(), redactedAt: z.iso.datetime() })
 
-/** Removes one revision's content (VEL-578, ADR-0021). The answer names the revision and the time, never the content. */
+/** Removes one revision's content (ADR-0021). The answer names the revision and the time, never the content. */
 export function removeRevisionContent(
   slug: string,
   recordId: string,

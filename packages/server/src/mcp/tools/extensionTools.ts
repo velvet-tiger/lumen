@@ -11,7 +11,7 @@ import { WORKSPACE_ID_ARGUMENT, workspaceArgumentShape } from '../workspaceArgum
 import { provenanceArguments } from './recordAnswers.ts'
 
 /**
- * The MCP tools of an instance's extensions (VEL-762, ADR-0033), built from
+ * The MCP tools of an instance's extensions (ADR-0033), built from
  * the operations that ask for one. A tool goes through the same wrapper as
  * core's: it takes `workspace_id`, a write takes `change_summary` and
  * `sources`, and a failure is logged and told to the agent as `internal_error`.

@@ -126,7 +126,7 @@ export function externalRefRefusalMessage(code: string): string {
   return EXTERNAL_REF_MESSAGES.get(code) ?? recordRefusalMessage(code)
 }
 
-/** What to say when contacts cannot be shown: the outside system's own words when it gave some (VEL-559). Pure. */
+/** What to say when contacts cannot be shown: the outside system's own words when it gave some. Pure. */
 export function contactsFailureMessage(error: string, detail: string | null): string {
   return `Contacts can’t be shown right now. ${detail ?? externalRefRefusalMessage(error)}`
 }

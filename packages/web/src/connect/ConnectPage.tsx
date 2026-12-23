@@ -15,8 +15,8 @@ import { connectionLabels } from './connectionLabels.ts'
 import { CONNECTED_APPS_PAGE_PATH, oauthQueryFrom } from './connectPaths.ts'
 
 /**
- * `/connect`: where an MCP client sends a person to approve it (VEL-550,
- * ADR-0019). The server's OAuth plugin sends the browser here with a signed
+ * `/connect`: where an MCP client sends a person to approve it
+ * (ADR-0019). The server's OAuth plugin sends the browser here with a signed
  * query; a signed-out person signs in first, and comes back here.
  *
  * The person sees the client's host, which they can check, ticks the

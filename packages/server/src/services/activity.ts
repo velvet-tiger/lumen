@@ -15,7 +15,7 @@ import { REVISION_NUMBER_MAX, storedExternalRefs, toSummaryView } from './revisi
 import type { RevisionSummaryView } from './revisionHistory.ts'
 
 /**
- * The activity feed (VEL-551, plan §7.1): what changed in one workspace, newest
+ * The activity feed (plan §7.1): what changed in one workspace, newest
  * first, from revisions (ADR-0013). It is built on revisions, not the audit log,
  * so it shows only the records the caller can see. Knows nothing about HTTP;
  * `routes/activity.ts` is the adapter.

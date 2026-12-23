@@ -19,7 +19,7 @@ import type { QueryField } from './queryFields.ts'
 import { isCoreRefusal, ROUTE_ERROR_CODES } from './refusals.ts'
 
 /**
- * The start-up check of an instance's extensions (VEL-762, ADR-0033). It
+ * The start-up check of an instance's extensions (ADR-0033). It
  * reports every problem it finds, naming the extension and the operation, so a
  * person fixes them in one go.
  */

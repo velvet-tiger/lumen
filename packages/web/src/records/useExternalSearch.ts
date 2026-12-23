@@ -6,7 +6,7 @@ import type { ExternalSearchItem } from './recordApi.ts'
 import { externalRefRefusalMessage } from './recordMessages.ts'
 
 /**
- * Items in an outside system, found by name as a person types (VEL-558),
+ * Items in an outside system, found by name as a person types,
  * for the External references panel's picker. Like `search/useSuggestions.ts`:
  * it asks once typing pauses, and aborts a read still in flight when the
  * text, the kind of item or the version changes, so an old answer never

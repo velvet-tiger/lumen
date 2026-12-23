@@ -22,7 +22,7 @@ type Reported = { readonly onChanged: (message: string) => void; readonly onFail
 
 /**
  * A workspace's Kelpie Cloud connection, in its Settings section. Only an owner
- * sees it (VEL-556, ADR-0024). The owner saves an address and a workspace key,
+ * sees it (ADR-0024). The owner saves an address and a workspace key,
  * and Lumen checks the key. The saved key is never shown again: the field
  * clears after each save, and the page shows only its last four characters.
  */
@@ -175,8 +175,8 @@ function KelpieConnectionControls({
 }
 
 /**
- * Current Persons with no Kelpie user, and Kelpie users with no Person
- * (VEL-561). Lumen matches by work email when the section loads, and stores
+ * Current Persons with no Kelpie user, and Kelpie users with no Person.
+ * Lumen matches by work email when the section loads, and stores
  * nothing. Persons are named only: their emails are not shown here. The read
  * is keyed on the last check, so a test or a new key reads it again.
  */
@@ -276,7 +276,7 @@ function StatusLine({ connection }: { readonly connection: KelpieConnection }) {
 }
 
 /**
- * Whether Lumen's webhook in Kelpie is registered (VEL-562). With it, Kelpie
+ * Whether Lumen's webhook in Kelpie is registered. With it, Kelpie
  * tells Lumen when an item changes, and references refresh on their own. A
  * working check registers it; a failure says why, and Test connection tries again.
  */

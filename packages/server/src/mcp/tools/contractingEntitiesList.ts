@@ -5,7 +5,7 @@ import type { McpTool } from '../mcpServer.ts'
 
 /**
  * `contracting_entities_list`: the organisation's contracting entities
- * (VEL-601, ADR-0025), the values a field marked with the contracting entity
+ * (ADR-0025), the values a field marked with the contracting entity
  * hint takes. Global: the list belongs to no workspace. A read, so it records
  * no audit entry.
  */

@@ -35,8 +35,8 @@ import { assessSession } from './session.ts'
 import type { SessionAccessRules } from './session.ts'
 
 /**
- * A person's connected apps: MCP clients they approved with OAuth (VEL-550,
- * ADR-0019).
+ * A person's connected apps: MCP clients they approved with OAuth
+ * (ADR-0019).
  *
  * The OAuth provider plugin issues the tokens. Lumen keeps the approvals:
  * each approval is its own connection, with the access level, the workspaces

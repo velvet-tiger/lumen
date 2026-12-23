@@ -15,7 +15,7 @@
 --    is a header the client chooses.
 --
 -- The IP the session trigger copies comes from a header the client chooses
--- too, until LIT-5 sets Better Auth's ipAddressHeaders and trustedProxies.
+-- too, until Better Auth's ipAddressHeaders and trustedProxies are set.
 -- The API names it clientReportedIp for that reason.
 CREATE FUNCTION public.audit_entry_set_occurred_at() RETURNS trigger
 LANGUAGE plpgsql
@@ -61,7 +61,7 @@ END;
 $$;
 --> statement-breakpoint
 -- NEW.ip_address is what Better Auth read from the request headers. Until
--- LIT-5 sets ipAddressHeaders and trustedProxies, the client chooses it.
+-- ipAddressHeaders and trustedProxies are set, the client chooses it.
 CREATE OR REPLACE FUNCTION public.audit_signed_in() RETURNS trigger
 LANGUAGE plpgsql
 SET search_path = public

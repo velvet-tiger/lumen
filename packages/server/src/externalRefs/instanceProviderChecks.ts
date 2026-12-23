@@ -11,7 +11,7 @@ import { createExternalRefProviderRegistry, InvalidExternalRefProviderError } fr
 import type { ExternalRefProvider, ExternalRefProviderDeclaration } from './provider.ts'
 
 /**
- * The start-up check of an instance's external reference providers (VEL-763).
+ * The start-up check of an instance's external reference providers.
  * It names every problem it finds, so a person fixes them in one go.
  */
 

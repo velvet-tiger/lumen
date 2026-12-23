@@ -1,5 +1,5 @@
 /**
- * Record layouts (VEL-649). A type may declare where each item of its record
+ * Record layouts. A type may declare where each item of its record
  * page and its create and edit form goes: sections, each with an optional
  * heading and one to three columns of items. The record page and the form
  * both follow it. A type that declares none gets the default layout, the

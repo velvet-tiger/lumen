@@ -1,5 +1,5 @@
 /**
- * Where the OAuth pages live (VEL-550). `/connect` is the page the server's
+ * Where the OAuth pages live. `/connect` is the page the server's
  * OAuth plugin sends the browser to (`OAUTH_CONSENT_PAGE` in
  * `packages/server/src/auth/oauthProviderPlugin.ts`); the two must match.
  */

@@ -93,7 +93,7 @@ export interface ExternalItemInWorkspace {
 
 /**
  * Applies a refresh to every reference in one workspace to one outside item,
- * and gives back the rows changed (VEL-562). For the webhook refresh job,
+ * and gives back the rows changed. For the webhook refresh job,
  * which has no caller and so no scope: Kelpie's signed delivery named the
  * workspace. The workspace id is in the query, so no other workspace's
  * reference changes, and no record is read.

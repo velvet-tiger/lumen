@@ -5,7 +5,7 @@ import type { ApiResult } from '../api/request.ts'
 
 /**
  * The workspace activity feed as `GET /v1/workspaces/:slug/activity` serves it
- * (`packages/server/src/routes/activity.ts`, VEL-551). The feed is built on revisions,
+ * (`packages/server/src/routes/activity.ts`). The feed is built on revisions,
  * so it shows only the changes a person can see.
  */
 

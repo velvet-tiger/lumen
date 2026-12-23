@@ -12,7 +12,7 @@ import { grantPlatformAdmin } from './platformAdmins.ts'
 import { isAllowedDomain, normaliseEmail } from './signInPolicy.ts'
 
 /**
- * The first platform admin (VEL-652). A new Lumen lets nobody in, because
+ * The first platform admin. A new Lumen lets nobody in, because
  * sign-in needs an invitation and only a platform admin can invite from the
  * screens. Two ways out, both resting on the invitation's pending admin grant:
  *

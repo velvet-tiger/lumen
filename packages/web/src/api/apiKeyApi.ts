@@ -4,7 +4,7 @@ import { callApiFor } from './request.ts'
 import type { ApiResult } from './request.ts'
 
 /**
- * The API key routes the UI uses (`packages/server/src/routes/apiKeys.ts`, VEL-542,
+ * The API key routes the UI uses (`packages/server/src/routes/apiKeys.ts`,
  * ADR-0015). A person makes and revokes their own keys. An owner of a workspace
  * sees and revokes the keys of its members.
  */

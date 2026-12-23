@@ -5,7 +5,7 @@ import { callApiFor } from './request.ts'
 
 /**
  * The instance's rail, as `GET /v1/sections` serves it
- * (`packages/server/src/routes/sections.ts`, VEL-586). The web keeps no list of its
+ * (`packages/server/src/routes/sections.ts`). The web keeps no list of its
  * own: every entry, its icon, what it shows and the landing section come from
  * here. An entry is a section, or a group of records sections (no icon).
  */
@@ -94,7 +94,7 @@ const sectionsSchema = z
   .object({
     sections: z.array(railEntrySchema).min(1).readonly(),
     landingSection: slugSchema,
-    /** The names of the outside systems the instance can point at, such as `kelpie` (VEL-763). Left out: none. */
+    /** The names of the outside systems the instance can point at, such as `kelpie`. Left out: none. */
     externalRefProviders: z.array(z.string().min(1)).readonly().optional(),
     /** The keys of the instance's own panels that a type's layout places (ADR-0034). Left out: none. */
     panels: z.array(slugSchema).readonly().optional(),

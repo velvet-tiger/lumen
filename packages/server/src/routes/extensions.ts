@@ -15,7 +15,7 @@ import { requireCaller, surfaceOf } from './requireSession.ts'
 import type { SessionCheckDependencies, SessionVariables } from './requireSession.ts'
 
 /**
- * The REST routes of an instance's extensions (VEL-762, ADR-0033), built from
+ * The REST routes of an instance's extensions (ADR-0033), built from
  * their operations:
  *
  *   <method> /v1/ext/<namespace>/workspaces/:slug<path>

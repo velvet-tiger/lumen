@@ -11,8 +11,8 @@ import type { Context } from 'hono'
  *
  * The MCP authorization spec also wants `resource_metadata`, pointing at the
  * protected resource metadata document (RFC 9728 §5.1), and `scope`, the
- * scopes to ask for. A client with neither starts OAuth from there (VEL-550,
- * ADR-0019). A token that may only read, calling a tool that writes, gets
+ * scopes to ask for. A client with neither starts OAuth from there
+ * (ADR-0019). A token that may only read, calling a tool that writes, gets
  * 403 with `error="insufficient_scope"` (RFC 6750 §3.1), so the client can
  * ask the person for write access.
  */

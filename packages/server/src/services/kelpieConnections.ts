@@ -19,7 +19,7 @@ import type { KelpieCheck, KelpieClient, KelpieFailure, KelpieWorkspace } from '
 import type { Logger } from '../logger.ts'
 
 /**
- * A workspace's connection to Kelpie Cloud (VEL-556, plan §8, ADR-0024).
+ * A workspace's connection to Kelpie Cloud (plan §8, ADR-0024).
  *
  * Only an owner of the workspace connects, changes, tests and disconnects.
  * Anyone the workspace reaches to is refused as `forbidden`, and one it does
@@ -36,7 +36,7 @@ import type { Logger } from '../logger.ts'
  * characters.
  *
  * A check that finds the key working also registers Lumen's webhook in
- * Kelpie, when none is held (VEL-562, ADR-0028). It first deletes any webhook
+ * Kelpie, when none is held (ADR-0028). It first deletes any webhook
  * in Kelpie already pointing at Lumen's address, because Kelpie gives out a
  * webhook's secret only once: a webhook whose secret Lumen lost is no use. So
  * a registration that failed half way is safe to run again. The secret is
@@ -66,7 +66,7 @@ export interface KelpieConnectionView {
   /** The message for the last failed check. Null when the last check worked, or none has run. */
   readonly lastError: string | null
   readonly lastCheckedAt: Date | null
-  /** Whether Kelpie tells Lumen when items change (VEL-562). Never the webhook's secret. A registration under way shows as none. */
+  /** Whether Kelpie tells Lumen when items change. Never the webhook's secret. A registration under way shows as none. */
   readonly webhookStatus: KelpieWebhookViewStatus
   /** The message for the last failed webhook registration. Null unless the webhook is failing. */
   readonly webhookFailure: string | null
@@ -115,7 +115,7 @@ export function kelpieWebhookSecretContext(workspaceId: string): string {
   return `kelpie-webhook:${workspaceId}`
 }
 
-/** Kelpie's workspace key format: its `kp_` prefix, then at least 8 characters. Verified on Kelpie Cloud (VEL-555). */
+/** Kelpie's workspace key format: its `kp_` prefix, then at least 8 characters. Verified on Kelpie Cloud. */
 const KELPIE_KEY_PATTERN = /^kp_[A-Za-z0-9_]{8,200}$/u
 
 const connectInputSchema = z.object({ baseUrl: z.string().min(1).max(300), apiKey: z.string().min(1).max(300) })

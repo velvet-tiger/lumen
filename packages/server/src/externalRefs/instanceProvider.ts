@@ -13,8 +13,8 @@ import type {
 } from './provider.ts'
 
 /**
- * How an instance chooses its external reference providers (VEL-763,
- * ADR-0026). It lists `KELPIE_PROVIDER` to turn Kelpie on, and adds its own
+ * How an instance chooses its external reference providers
+ * (ADR-0026). It lists `KELPIE_PROVIDER` to turn Kelpie on, and adds its own
  * with `defineExternalRefProvider`. An instance that lists none has none.
  *
  * What a provider of the instance's own answers is not trusted: core wraps

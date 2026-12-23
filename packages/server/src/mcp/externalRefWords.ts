@@ -1,8 +1,8 @@
 import type { ExternalObjectTypeDeclaration, ExternalRefProviderDeclaration } from '../externalRefs/provider.ts'
 
 /**
- * How the tools and the guide name the outside systems this instance has
- * (VEL-763). Every name comes from a provider's declaration, so an agent is
+ * How the tools and the guide name the outside systems this instance has.
+ * Every name comes from a provider's declaration, so an agent is
  * never told about a system it cannot use. Pure.
  */
 

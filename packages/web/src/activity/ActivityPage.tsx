@@ -131,7 +131,7 @@ function ChangeEntry({ change, workspaceSlug, rail }: { readonly change: Activit
 }
 
 /**
- * What changed in one workspace, newest first (VEL-551). A person sees the
+ * What changed in one workspace, newest first. A person sees the
  * changes to records they can see, and can filter them by type, surface, who
  * made them and a date window. Keyed by workspace in the screen that shows it.
  */

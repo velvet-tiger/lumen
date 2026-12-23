@@ -6,7 +6,7 @@ import { bootstrapPlatformAdmin, describeBootstrapOutcome } from './bootstrapAdm
 /**
  * The command behind `lumen bootstrap <email>`.
  * Invites the address and makes it a platform admin, at once or at its first
- * sign-in (VEL-652). Exits 0 when the address is or will be an admin, and 1
+ * sign-in. Exits 0 when the address is or will be an admin, and 1
  * when it is refused.
  */
 

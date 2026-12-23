@@ -20,12 +20,12 @@ import { formatTime } from './recordLabels.ts'
 import { attachmentRefusalMessage } from './recordMessages.ts'
 
 /**
- * A record's files (VEL-530, ADR-0023): each with its size, who added it and
+ * A record's files (ADR-0023): each with its size, who added it and
  * when, and a link that downloads it through Lumen. Anyone who can see the
  * record sees them. Editors and owners add and remove files; viewers, and
  * anyone on an archived record, see no controls. A type that takes no files,
  * such as a Person, offers no upload. A file is added from a dialog that the
- * button beside the heading opens (VEL-650).
+ * button beside the heading opens.
  */
 export function AttachmentsPanel({
   workspaceSlug,

@@ -3,7 +3,7 @@ import type { BetterAuthOptions, BetterAuthPlugin, DBTransactionAdapter } from '
 import type { AuditRow, AuditWriter } from '../audit/record.ts'
 
 /**
- * Lets an audit entry join Better Auth's transaction (VEL-519).
+ * Lets an audit entry join Better Auth's transaction.
  *
  * A workspace change goes through the organization plugin, which writes
  * through Better Auth's adapter. To commit the change and its audit entry

@@ -9,7 +9,7 @@
 --
 -- The database owner can still drop the trigger. Stopping that needs the app
 -- to connect as a role that does not own the table, which is a hosting
--- decision (LIT-5).
+-- decision.
 CREATE FUNCTION audit_entry_append_only() RETURNS trigger
 LANGUAGE plpgsql AS $$
 BEGIN

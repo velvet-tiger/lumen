@@ -1,6 +1,6 @@
 /**
  * A type description for UI tests, with the layout the server gives a type
- * that declares none (VEL-649): one column of every item in the record
+ * that declares none: one column of every item in the record
  * page's order, worked out from the description's own fields. A test that
  * changes a type's fields or references gets a layout that places them.
  */

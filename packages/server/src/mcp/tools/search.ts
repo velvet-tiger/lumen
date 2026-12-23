@@ -13,7 +13,7 @@ import { recordTypeArgument, refusalText, typeNames } from './recordAnswers.ts'
 
 /**
  * `search`: full-text search over every record the credential can read,
- * through the search service, as the REST search route does (VEL-538). A
+ * through the search service, as the REST search route does. A
  * global tool: with no `workspace` it searches every workspace the credential
  * reaches, so it cannot take `workspace_id`, which the registry keeps for
  * workspace-scoped tools. `workspace` takes the same id.

@@ -121,8 +121,8 @@ export const invitation = pgTable('invitation', {
   // a workspace, is refused. Keeping the row, rather than deleting it, is what
   // stops a new invitation quietly restoring the person's old memberships.
   revokedAt: timestamp({ withTimezone: true }),
-  // Set when this address is to become a platform admin at its next sign-in
-  // (VEL-652): `command` by `lumen bootstrap`, `setting` by BOOTSTRAP_ADMIN_EMAIL.
+  // Set when this address is to become a platform admin at its next sign-in:
+  // `command` by `lumen bootstrap`, `setting` by BOOTSTRAP_ADMIN_EMAIL.
   // The sign-in that grants it clears it, so it applies once.
   pendingAdminGrant: text({ enum: PENDING_ADMIN_GRANTS }),
 }, (table) => [check('invitation_pending_admin_grant_check', sql`${table.pendingAdminGrant} in ('command', 'setting')`)])

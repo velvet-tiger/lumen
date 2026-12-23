@@ -21,16 +21,16 @@ import type { KelpieClient } from './kelpieClient.ts'
 
 /**
  * Everything the web service runs for Kelpie. None of it starts for an
- * instance that does not list `KELPIE_PROVIDER` (VEL-763).
+ * instance that does not list `KELPIE_PROVIDER`.
  */
 
 /** The services behind Kelpie's own routes. They come together or not at all. */
 export interface KelpieServices {
-  /** A workspace's Kelpie Cloud connection, for owners (VEL-556, ADR-0024). Session cookie only. */
+  /** A workspace's Kelpie Cloud connection, for owners (ADR-0024). Session cookie only. */
   readonly kelpie: KelpieConnectionService
-  /** Persons matched to the members of each connected Kelpie workspace, read live (VEL-561). */
+  /** Persons matched to the members of each connected Kelpie workspace, read live. */
   readonly kelpieMembers: KelpieMemberService
-  /** Signed deliveries from Lumen's webhook in Kelpie, which queue reference refreshes (VEL-562, ADR-0028). No session: the signature is the credential. */
+  /** Signed deliveries from Lumen's webhook in Kelpie, which queue reference refreshes (ADR-0028). No session: the signature is the credential. */
   readonly kelpieWebhooks: KelpieWebhookService
 }
 

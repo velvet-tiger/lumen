@@ -48,7 +48,7 @@ export interface SignInGateDependencies {
   /** The client IP of the request, read as Better Auth reads it for a session. */
   readonly clientIpOf: (headers: Headers) => string | null
   /**
-   * BOOTSTRAP_ADMIN_EMAIL (VEL-652): the address, normalised, and the step
+   * BOOTSTRAP_ADMIN_EMAIL: the address, normalised, and the step
    * that invites it while no platform admin has ever been granted. Null when
    * the setting is off.
    */
@@ -102,8 +102,8 @@ export function createSignInGate(dependencies: SignInGateDependencies) {
       return undefined
     }
 
-    // The same headers Better Auth reads a session's IP from. Until VEL-511 the
-    // IP is whatever the client claims. The audit log keeps the address
+    // The same headers Better Auth reads a session's IP from. Until trusted
+    // proxies are configured, the IP is whatever the client claims. The audit log keeps the address
     // tried; the log stream does not.
     const headers = context?.headers ?? context?.request?.headers
     await recordAudit({

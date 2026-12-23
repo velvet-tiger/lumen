@@ -99,7 +99,7 @@ The example is 0.1.0. Run each step from the repository root, on `main`, with no
    make verify-packages
    ```
 
-   `make audit` is needed because `npm audit` alone never reports an advisory against the fork. `make verify-packages` fails if a packed file names an app, a path on this machine or a secret. If the fork changed, `make verify-packages` also proves what it holds, and compares it with npm.
+   `make audit` is needed because `npm audit` alone never reports an advisory against the fork. `make verify-packages` fails if a packed file names an app, a path on this machine, a ticket number or a secret. If the fork changed, `make verify-packages` also proves what it holds, and compares it with npm.
 
 4. Check that the date in the changelog is today's. Commit as `VEL-n: Release 0.1.0`, and merge to `main`.
 

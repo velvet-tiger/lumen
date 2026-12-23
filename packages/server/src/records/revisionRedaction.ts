@@ -1,7 +1,7 @@
 import { z } from 'zod'
 
 /**
- * Removing one revision's content (VEL-578, ADR-0021). The reasons a platform
+ * Removing one revision's content (ADR-0021). The reasons a platform
  * admin gives, which the audit log keeps, and the rule for which revision may
  * be removed. Pure.
  *

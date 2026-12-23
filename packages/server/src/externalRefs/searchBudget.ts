@@ -1,10 +1,10 @@
 /**
  * How many searches one Lumen workspace may make of one provider in a minute
- * (VEL-558, ADR-0026 "Search"). The picker searches as a person types, and
+ * (ADR-0026 "Search"). The picker searches as a person types, and
  * everyone in a workspace shares one key to the outside system, so a budget
  * keeps Lumen well under Kelpie's documented 600 requests a minute per key.
  * Each provider has a budget of its own. An instance's provider has the same
- * limits as Kelpie (VEL-763).
+ * limits as Kelpie.
  *
  * A fixed one-minute window, counted in process memory, like the request
  * limits in `rateLimit/credentialLimiter.ts`: right for one server instance,

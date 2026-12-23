@@ -93,7 +93,7 @@ const personFieldsSchema = z
     }
   })
 
-/** The status of a Person who still works here. Only these are matched to Kelpie members (VEL-561). */
+/** The status of a Person who still works here. Only these are matched to Kelpie members. */
 export const ACTIVE_PERSON_STATUS = 'active'
 
 export const PERSON_TYPE: RecordTypeDefinition = {
@@ -110,6 +110,6 @@ export const PERSON_TYPE: RecordTypeDefinition = {
   ownerRequired: false,
   // The manager stays in the typed fields for now (decision 24). Moving it to a link is a follow-up.
   links: [{ kind: 'works_on', targetType: 'project', label: 'Works on', inverseLabel: 'People on it' }],
-  // Files about a person invite HR data, which Lumen never holds (VEL-530, ADR-0023).
+  // Files about a person invite HR data, which Lumen never holds (ADR-0023).
   acceptsAttachments: false,
 }

@@ -5,7 +5,7 @@ import type { JobDefinition } from './queue.ts'
 
 /**
  * Deletes the record of Kelpie webhook deliveries Kelpie can no longer send
- * again (VEL-562, ADR-0028). Kelpie retries for about four minutes, and Lumen
+ * again (ADR-0028). Kelpie retries for about four minutes, and Lumen
  * refuses a delivery more than five minutes old, so a row older than an hour
  * stops no repeat. This job keeps the table small.
  *
