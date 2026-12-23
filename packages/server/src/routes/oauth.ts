@@ -13,7 +13,7 @@ import type { SessionCheckDependencies, SessionVariables } from './requireSessio
 import { idSchema, invalidRequest, noStore, readBody, requireSameOriginForCookies } from './requestRules.ts'
 
 /**
- * OAuth routes for MCP clients (VEL-550, ADR-0019). Thin adapters over
+ * OAuth routes for MCP clients (ADR-0019). Thin adapters over
  * `services/oauthConnections.ts`.
  *
  * The consent and connected apps routes serve the UI. Only a signed-in person

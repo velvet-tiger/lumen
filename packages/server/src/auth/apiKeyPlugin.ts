@@ -1,7 +1,7 @@
 import { apiKey } from '@better-auth/api-key'
 
 /**
- * Workspace API keys (VEL-542) on Better Auth's API key plugin, pinned at 1.7.28
+ * Workspace API keys on Better Auth's API key plugin, pinned at 1.7.28
  * with `better-auth` (plan §7.4, ADR-0014).
  *
  * The plugin hashes a key's secret and checks each key on every request: it
@@ -23,7 +23,7 @@ export function apiKeyPlugin(): ReturnType<typeof apiKey> {
   return apiKey({
     defaultPrefix: API_KEY_PREFIX,
     // The plugin allows each key 10 requests a day unless told otherwise. Limits
-    // per credential belong to VEL-549, so the plugin's own limit stays off.
+    // per credential are in `rateLimit/`, so the plugin's own limit stays off.
     rateLimit: { enabled: false },
     // The plugin names its table `apikey` and its owner `referenceId`. Lumen names
     // them as it names every other workspace-owned table (ADR-0003).

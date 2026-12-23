@@ -24,7 +24,7 @@ export const INVITATIONS_PATH = '/v1/invitations'
 /**
  * The paths only a signed-in person reaches: a workspace, its members and
  * invitations, and the invitations a person receives. Listed one by one, since
- * the record routes sit under the same prefix and take workspace API keys (VEL-542).
+ * the record routes sit under the same prefix and take workspace API keys.
  */
 const WORKSPACE_PERSON_PATHS = [
   `${WORKSPACES_PATH}/:slug`,
@@ -102,7 +102,7 @@ export function workspaceRoutes(dependencies: WorkspaceRouteDependencies): Hono<
   // Every path here is a signed-in person's own, so each one takes a session
   // cookie and nothing else. The paths are listed one by one, not with `/*`:
   // the record routes sit under /v1/workspaces too, and a workspace API key
-  // must reach them (VEL-542). A test checks every route here refuses a key.
+  // must reach them. A test checks every route here refuses a key.
   for (const path of WORKSPACE_PERSON_PATHS) {
     routes.use(path, noStore, requireSession(dependencies), requireSameOriginForCookies(dependencies.publicOrigin))
   }

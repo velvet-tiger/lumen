@@ -89,8 +89,8 @@ export async function lockLinkEndForShare(tx: DatabaseExecutor, scope: Workspace
 }
 
 /**
- * Locks a link's source record `for no key update` until the transaction ends
- * (VEL-608). A create of a link its type allows only once takes it before
+ * Locks a link's source record `for no key update` until the transaction ends.
+ * A create of a link its type allows only once takes it before
  * counting the source's links. The lock conflicts with itself, so a second
  * such create from the same source waits for the first to commit, then counts
  * the link it made. It leaves the key-share locks that foreign key checks take

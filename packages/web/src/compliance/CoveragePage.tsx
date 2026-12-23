@@ -34,7 +34,7 @@ interface CoverageProps {
 }
 
 /**
- * How ready one Framework is for an audit (VEL-567, compliance design §7): a
+ * How ready one Framework is for an audit (compliance design §7): a
  * verdict, a count for each state, and its obligations by group with their
  * relevant controls. The contracting entity and the as-at date live in the
  * URL, so a view can be shared and reloaded. The picker shows only when

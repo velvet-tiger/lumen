@@ -46,7 +46,7 @@ export function invalidRequest(c: Context): Response {
 
 /**
  * Methods that change nothing: GET, HEAD and OPTIONS. Every other method is a
- * change. The rate limits count the same methods as reads (VEL-549).
+ * change. The rate limits count the same methods as reads.
  */
 const SAFE_METHODS: ReadonlySet<string> = new Set(['GET', 'HEAD', 'OPTIONS'])
 
@@ -65,7 +65,7 @@ function forbiddenOrigin(c: Context): Response {
  * True for a change, made with a session cookie, whose Origin is not
  * `ownOrigin`: what `requireSameOriginForCookies` refuses. The session guards
  * use it too, so a change about to be refused is not counted against the
- * person's rate limits (VEL-549).
+ * person's rate limits.
  */
 export function refusesCookieChange(method: string, originHeader: string | undefined, ownOrigin: string): boolean {
   return !isSafeMethod(method) && originHeader !== ownOrigin
@@ -76,7 +76,7 @@ export function refusesCookieChange(method: string, originHeader: string | undef
  * own. A browser sends the cookie whatever page started the request, so the
  * Origin is what shows the page was Lumen's. A missing Origin, or the literal
  * "null" a sandboxed page sends, is refused too. Other credentials, such as
- * API keys (VEL-542), are not sent by browsers on their own, so they skip this.
+ * API keys, are not sent by browsers on their own, so they skip this.
  */
 export function requireSameOriginForCookies(publicOrigin: string) {
   const origin = new URL(publicOrigin).origin

@@ -68,13 +68,13 @@ interface CoreDependencies {
   readonly sessionAccess: SessionAccessRules
   /** Workspaces, members and workspace invitations. */
   readonly workspaces: WorkspaceService
-  /** Workspace API keys: created by owners, checked on each request that carries one (VEL-542). */
+  /** Workspace API keys: created by owners, checked on each request that carries one. */
   readonly apiKeys: ApiKeyService
-  /** MCP clients a person connected with OAuth: consent, connected apps, and token checks on `/mcp` (VEL-550). */
+  /** MCP clients a person connected with OAuth: consent, connected apps, and token checks on `/mcp`. */
   readonly oauthConnections: OAuthConnectionService
   /** Reading the audit log. Writing it is part of each change, never a route. */
   readonly audit: AuditService
-  /** A workspace's activity feed: its changes in a time window, newest first (VEL-551). */
+  /** A workspace's activity feed: its changes in a time window, newest first. */
   readonly activity: ActivityService
   /** What a platform admin does from the admin screens. */
   readonly admin: PlatformAdminService
@@ -86,13 +86,13 @@ interface CoreDependencies {
   readonly recordTypes: RecordTypeRegistry
   /** Links between records, checked against `recordTypes`. */
   readonly links: LinkService
-  /** How ready a Framework's obligations are, from its records and links (VEL-567, decision 131). */
+  /** How ready a Framework's obligations are, from its records and links (decision 131). */
   readonly coverage: CoverageService
-  /** External references on records, such as a Vendor's Kelpie company (VEL-557, ADR-0026). */
+  /** External references on records, such as a Vendor's Kelpie company (ADR-0026). */
   readonly externalRefs: ExternalRefService
-  /** Full-text search and title suggestions over every record the caller can read (VEL-538). */
+  /** Full-text search and title suggestions over every record the caller can read. */
   readonly search: SearchService
-  /** Files on records, stored in object storage and served through Lumen (VEL-530, ADR-0023). */
+  /** Files on records, stored in object storage and served through Lumen (ADR-0023). */
   readonly attachments: AttachmentService
   /** The largest attachment, in bytes (ATTACHMENT_MAX_BYTES). The upload route caps its body from it. */
   readonly attachmentMaxBytes: number
@@ -102,12 +102,12 @@ interface CoreDependencies {
   readonly tags: TagService
   /** Each workspace's handbook tree. A Page's content changes through `records`. */
   readonly handbook: HandbookService
-  /** The instance's rail sections, which `/v1/sections` serves to the UI (VEL-586). */
+  /** The instance's rail sections, which `/v1/sections` serves to the UI. */
   readonly sections: InstanceSections
-  /** The instance's own routes and tools, connected to core's services (VEL-762, ADR-0033). */
+  /** The instance's own routes and tools, connected to core's services (ADR-0033). */
   readonly extensions: readonly RunningExtension[]
   /**
-   * Per-credential request limits on `/v1` and `/mcp` (VEL-549). Not on
+   * Per-credential request limits on `/v1` and `/mcp`. Not on
    * /healthz, and not on Better Auth's own paths, which have sign-in limits of
    * their own.
    */
@@ -118,7 +118,7 @@ interface CoreDependencies {
   readonly webDirectory: string | null
 }
 
-/** An instance without Kelpie has none of its services, and so none of its routes (VEL-763). */
+/** An instance without Kelpie has none of its services, and so none of its routes. */
 export type AppDependencies = CoreDependencies & (KelpieServices | typeof NO_KELPIE_SERVICES)
 
 /**
@@ -238,7 +238,7 @@ export function createApp(dependencies: AppDependencies): Hono {
   // Better Auth routes its own paths: sign-in, the Google callback, sign-out,
   // and its session endpoints. The guard first ends any session whose access
   // was withdrawn, which Better Auth itself would still accept.
-  // Open client registration needs no sign-in, so its body is capped before Better Auth reads it (VEL-550).
+  // Open client registration needs no sign-in, so its body is capped before Better Auth reads it.
   app.use(`${AUTH_BASE_PATH}/oauth2/register`, bodyLimit({ maxSize: OAUTH_REGISTRATION_MAX_BYTES, onError: (c) => c.json({ error: 'invalid_client_metadata', error_description: 'The request is too large.' }, 413) }))
   // The token and revocation endpoints need no sign-in either, so their bodies are capped the same way.
   for (const path of ['oauth2/token', 'oauth2/revoke']) {

@@ -1,5 +1,5 @@
 /**
- * Pure helpers for attachments in a record's body (VEL-530, ADR-0023): which
+ * Pure helpers for attachments in a record's body (ADR-0023): which
  * image addresses the body may load, the markdown a pasted image becomes,
  * and how a file size reads.
  */

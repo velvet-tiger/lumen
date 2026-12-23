@@ -13,7 +13,7 @@ import { PERSON_RECORD_TYPE } from '../records/recordTypes.ts'
 import type { RecordCaller } from './records.ts'
 
 /**
- * A record's history (VEL-527, ADR-0013): its revisions as callers see them,
+ * A record's history (ADR-0013): its revisions as callers see them,
  * and the provenance a write puts in the revision it makes. The record
  * service reaches the workspace and the record first; everything here works
  * inside that reach. Knows nothing about HTTP.
@@ -54,7 +54,7 @@ export interface RevisionSummaryView {
   readonly title: string
   readonly status: string
   readonly archived: boolean
-  /** Set when a platform admin removed this revision's content (VEL-578, ADR-0021). The content then reads as placeholders. */
+  /** Set when a platform admin removed this revision's content (ADR-0021). The content then reads as placeholders. */
   readonly redactedAt: Date | null
 }
 
@@ -69,7 +69,7 @@ export interface RevisionView extends RevisionSummaryView {
   readonly reviewBy: string | null
   /** With the names they had at the time. */
   readonly tags: readonly RevisionTag[]
-  /** The record's external references at the time, with the names their snapshots had (ADR-0026). Revisions made before VEL-557 hold none. */
+  /** The record's external references at the time, with the names their snapshots had (ADR-0026). Revisions made before Lumen had external references hold none. */
   readonly externalRefs: readonly RevisionExternalRef[]
 }
 
@@ -170,7 +170,7 @@ function credentialView(row: RevisionWithActorRow, kind: RevisionActorKind): Rev
   return null
 }
 
-/** A stored revision as a history list shows it. Pure. Shared with the activity feed (VEL-551). */
+/** A stored revision as a history list shows it. Pure. Shared with the activity feed. */
 export function toSummaryView(row: RevisionWithActorRow): RevisionSummaryView {
   const stored = row.revision
   const kind = parseStored(actorKindSchema, stored.actorKind, row, 'an actor kind')

@@ -6,7 +6,7 @@ import { nextActive, useSuggestions } from '../search/useSuggestions.ts'
 import type { Suggestions } from '../search/useSuggestions.ts'
 
 /**
- * The record picker's behaviour (VEL-600): suggestions of one type as the
+ * The record picker's behaviour: suggestions of one type as the
  * person types, and what each key does. `RecordPicker.tsx` only draws it.
  */
 

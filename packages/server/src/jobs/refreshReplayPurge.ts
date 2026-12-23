@@ -5,7 +5,7 @@ import type { JobDefinition } from './queue.ts'
 
 /**
  * Clears the OAuth plugin's stored refresh rotation answers once their
- * 30-second replay window has passed (VEL-550, ADR-0019). While the worker
+ * 30-second replay window has passed (ADR-0019). While the worker
  * runs, an encrypted copy of a token lives about two and a half minutes: the
  * window, the clock margin below, and up to a minute until the next run.
  * While the worker is down, copies stay until it runs again.

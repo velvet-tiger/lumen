@@ -8,7 +8,7 @@ import { APIError, createAuthMiddleware } from 'better-auth/api'
 import { z } from 'zod'
 
 /**
- * OAuth 2.1 for MCP clients (VEL-550, ADR-0019) on Better Auth's OAuth provider
+ * OAuth 2.1 for MCP clients (ADR-0019) on Better Auth's OAuth provider
  * plugin and its Client ID Metadata Document plugin, both at 1.7.28 with
  * `better-auth`.
  *
@@ -246,7 +246,7 @@ export function oauthProviderPlugins(publicUrl: URL) {
     // new tokens (owner decision, 2026-12-01). Used again after that, or with
     // other scopes or resources, it is refused; after the window the plugin
     // also ends every refresh-linked token of that token's connection, through
-    // Lumen's fork of the plugin (VEL-582, ADR-0019), which the name
+    // Lumen's fork of the plugin (ADR-0019), which the name
     // `@better-auth/oauth-provider` is an alias for.
     refreshTokenReuseInterval: OAUTH_REFRESH_REPLAY_SECONDS,
     allowDynamicClientRegistration: true,
@@ -263,7 +263,7 @@ export function oauthProviderPlugins(publicUrl: URL) {
     validateRedirectUri: (redirectUri, registered, defaultResult) => isAllowedRedirectUri(redirectUri, registered, defaultResult),
     prefix: { opaqueAccessToken: OAUTH_ACCESS_TOKEN_PREFIX, refreshToken: OAUTH_REFRESH_TOKEN_PREFIX },
     // Per client IP, in memory, like sign-in (see IP_ADDRESS in createAuth.ts
-    // for the VEL-511 caveat). Registration is open, so it gets the tightest.
+    // for how far to trust it). Registration is open, so it gets the tightest.
     rateLimit: {
       register: { window: 60, max: 5 },
       token: { window: 60, max: 20 },

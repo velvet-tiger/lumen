@@ -19,7 +19,7 @@ import type { OperationLife } from './operationLife.ts'
 import { isCoreRefusal } from './refusals.ts'
 
 /**
- * Runs an extension's operations (VEL-762, ADR-0033). The REST routes and the
+ * Runs an extension's operations (ADR-0033). The REST routes and the
  * MCP tools both call `run`, so the role, the provenance, the input and the
  * refusal codes are checked once, in the same order, for either.
  */

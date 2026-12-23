@@ -33,7 +33,7 @@ import type { RecordCaller } from './records.ts'
 import { revisionProvenance } from './revisionHistory.ts'
 
 /**
- * The handbook (VEL-533, plan §5.3, ADR-0012): a workspace's Pages as a tree,
+ * The handbook (plan §5.3, ADR-0012): a workspace's Pages as a tree,
  * and moving a Page within it. Knows nothing about HTTP. A Page's content
  * changes through the record service; a new Page is placed there too.
  *

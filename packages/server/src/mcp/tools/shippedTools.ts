@@ -60,7 +60,7 @@ export function shippedMcpTools(services: ShippedToolServices): readonly McpTool
     recordLinkHistoryTool(services.links),
     frameworkCoverageTool(services.coverage),
     searchTool(services.registry, services.search, services.workspaces),
-    // Write tools (VEL-545). Each is not read-only, so each call counts against the write limit (VEL-549).
+    // Write tools. Each is not read-only, so each call counts against the write limit.
     recordCreateTool(services.registry, services.records, services.links),
     recordUpdateTool(services.records, services.links),
     recordArchiveTool(services.records, services.links),

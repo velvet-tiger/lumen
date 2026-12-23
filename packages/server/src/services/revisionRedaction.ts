@@ -9,7 +9,7 @@ import { revisionRedactionRefusal } from '../records/revisionRedaction.ts'
 import type { RevisionRedactionReason, RevisionRedactionRefusal } from '../records/revisionRedaction.ts'
 
 /**
- * Removing one revision's content (VEL-578, ADR-0021). A platform admin does
+ * Removing one revision's content (ADR-0021). A platform admin does
  * this from the admin screens or the admin routes, with no membership in the
  * workspace, so nothing here reads the content. Knows nothing about HTTP.
  *

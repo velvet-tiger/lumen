@@ -18,10 +18,10 @@ import { linkGroups, ownerAnswer, refusalText, tagNames } from './recordAnswers.
  * cannot reach comes back restricted: its workspace only, Persons included.
  * Never its title (ADR-0008, ADR-0031).
  *
- * It also lists the record's attachments, as metadata only (VEL-530,
- * ADR-0023). No MCP tool uploads or downloads a file yet. And it lists its
+ * It also lists the record's attachments, as metadata only
+ * (ADR-0023). No MCP tool uploads or downloads a file yet. And it lists its
  * external references, such as Kelpie items, with the kinds its type takes
- * (VEL-564, ADR-0026).
+ * (ADR-0026).
  */
 
 const RECORD_GET_TOOL = 'record_get'

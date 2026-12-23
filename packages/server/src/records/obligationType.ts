@@ -18,7 +18,7 @@ import { webAddressSchema } from './webAddress.ts'
  * It is expected to have exactly one "Part of" link to a Framework. A link
  * can only be made once the record exists, so create does not check it, as
  * for a System's Projects (decision 47).
- * TODO(VEL-539): the needs-attention view shows an Obligation with no
+ * TODO: the needs-attention view shows an Obligation with no
  * Framework as a gap.
  *
  * `group` is free text. The coverage view groups by it after trimming and

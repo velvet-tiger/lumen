@@ -4,7 +4,7 @@ import type { DatabaseExecutor } from './connection.ts'
 import { record, recordRevision, workspace } from './schema/index.ts'
 
 /**
- * Writes and reads for removing one revision's content (VEL-578, ADR-0021).
+ * Writes and reads for removing one revision's content (ADR-0021).
  * Platform admins only: the callers have checked that inside the same
  * transaction. Nothing here reads the content, so an admin never sees it.
  */

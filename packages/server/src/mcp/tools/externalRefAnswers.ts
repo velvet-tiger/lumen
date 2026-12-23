@@ -4,7 +4,7 @@ import type { ExternalRefRefusal, ExternalRefView, ExternalUnavailable, RecordEx
 import { refusalText, WRITE_ARGUMENT_NAMES } from './recordAnswers.ts'
 
 /**
- * The compact shapes of external references (VEL-564), shared by record_get,
+ * The compact shapes of external references, shared by record_get,
  * external_ref_add and external_ref_remove. Keys are snake_case, like the rest
  * of the MCP tools. Pure.
  */

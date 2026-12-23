@@ -20,7 +20,7 @@ import { webAddressSchema } from './webAddress.ts'
  * The plan requires each System to belong to one or more Projects. That is
  * a "Belongs to" link, and a link can only be made once the record exists,
  * so it is not enforced on create (decision 47).
- * TODO(VEL-539): the needs-attention view shows a System with no "Belongs to"
+ * TODO: the needs-attention view shows a System with no "Belongs to"
  * link as a gap.
  *
  * The hosting provider is a "Hosted on" link to a Vendor, with the

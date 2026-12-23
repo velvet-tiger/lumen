@@ -4,7 +4,7 @@ import { check, index, pgTable, primaryKey, text, timestamp } from 'drizzle-orm/
 import { workspace } from './workspaces.ts'
 
 /**
- * Idempotency keys (VEL-545, ADR-0018): what a create made for a key, so the
+ * Idempotency keys (ADR-0018): what a create made for a key, so the
  * same create sent again makes nothing new and answers with what it made.
  *
  * A key belongs to the credential that sent it. The primary key is the pair
@@ -34,7 +34,7 @@ export const idempotencyKey = pgTable(
   'idempotency_key',
   {
     // The credential that sent it: an API key's id, or an OAuth connection's
-    // id (VEL-550, ADR-0019). Both are random UUIDs, so they never collide. No
+    // id (ADR-0019). Both are random UUIDs, so they never collide. No
     // foreign key, since it names one of two tables. Triggers (migration 0022)
     // delete a credential's keys with it, as the old cascade did.
     credentialId: text().notNull(),

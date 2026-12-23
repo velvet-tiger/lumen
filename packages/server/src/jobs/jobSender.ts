@@ -6,7 +6,7 @@ import type { DatabaseExecutor } from '../db/connection.ts'
 
 /**
  * Queues a background job from the web service, inside the caller's own
- * transaction (VEL-562, ADR-0028). The job's row is written through the same
+ * transaction (ADR-0028). The job's row is written through the same
  * transaction as the caller's other writes, so the two commit or roll back
  * together: no job without its row, and no row without its job.
  */

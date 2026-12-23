@@ -65,7 +65,7 @@ function entryJson(entry: AuditEntryRow) {
     workspace: entry.workspaceId === null ? null : { id: entry.workspaceId, slug: entry.workspaceSlug },
     target: entry.targetType === null || entry.targetId === null ? null : { type: entry.targetType, id: entry.targetId },
     details: entry.details,
-    // Until VEL-511 configures Better Auth's trusted proxies, this is whatever
+    // Until Better Auth's trusted proxies are configured, this is whatever
     // IP the client claimed in its headers. The name says so.
     clientReportedIp: entry.ipAddress,
   }

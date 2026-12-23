@@ -11,8 +11,8 @@ import { recordIdArgument } from './recordAnswers.ts'
 
 /**
  * `framework_coverage`: how ready one Framework's obligations are for one
- * contracting entity on one date, through the coverage service (VEL-567,
- * decision 131). The same read as `GET .../records/:id/coverage`. Records
+ * contracting entity on one date, through the coverage service
+ * (decision 131). The same read as `GET .../records/:id/coverage`. Records
  * the credential cannot reach are only counted, never shown.
  */
 

@@ -16,7 +16,7 @@ import type { TestWorkspace } from './workspaces.ts'
 import { FIXTURE_RECORD_TYPES } from './fixtureInstance/instance.ts'
 
 /**
- * Records and callers for search tests, with the production types (VEL-538).
+ * Records and callers for search tests, with the production types.
  *
  * The test database is shared, and search spans every workspace a caller
  * reaches. So each test searches for words it made up (`uniqueWord`), which

@@ -33,10 +33,10 @@ import type {
 } from './provider.ts'
 
 /**
- * Kelpie, the CRM, as an external reference provider (VEL-557, plan §8,
+ * Kelpie, the CRM, as an external reference provider (plan §8,
  * ADR-0026). A Kelpie reference points at a company, deal, opportunity or
  * partnership in the Kelpie workspace the Lumen workspace is connected to
- * (VEL-556, ADR-0024).
+ * (ADR-0024).
  *
  * A fetch reads one record with the workspace's saved key. The key is opened
  * for the one request and goes nowhere else: not into an answer, a log line
@@ -57,12 +57,12 @@ import type {
  * the write and a text-direction override cannot reach a page.
  *
  * A deal, opportunity or partnership names its pipeline stage by id. The
- * fetch reads that stage once and keeps its label as the snapshot's status
- * (VEL-560), cleaned like a name. When the stage read fails for any reason,
+ * fetch reads that stage once and keeps its label as the snapshot's status,
+ * cleaned like a name. When the stage read fails for any reason,
  * the whole fetch answers `unavailable`, so a refresh never wipes a stage
  * Lumen already knows. A company has no stage, so its status is null.
  *
- * A search (VEL-558) asks Kelpie's `GET /v1/search` for one collection with
+ * A search asks Kelpie's `GET /v1/search` for one collection with
  * the same connection and key. Its results are cleaned the same way and
  * never stored. Each Lumen workspace has a budget of searches a minute, and
  * each caller a share of it (`searchBudget.ts`), checked before the
@@ -72,7 +72,7 @@ import type {
  * list, where Kelpie's Add button is (Source: Kelpie's web app routes, not
  * seen live).
  *
- * A contacts read (VEL-559) lists the people at a company, with the titles
+ * A contacts read lists the people at a company, with the titles
  * they hold there. It reads Kelpie live, on the record page's own request, and
  * holds a successful answer for one minute in memory. Nothing is stored as a
  * Lumen record. The connection and source checks run before the cache, so a
@@ -416,7 +416,7 @@ async function searchKelpie(dependencies: KelpieProviderDependencies, request: E
 }
 
 /**
- * The people at a company, read live and cached for one minute (VEL-559). The
+ * The people at a company, read live and cached for one minute. The
  * connection and source checks run before the cache, so a cached list is never
  * served to a connection that has gone or reaches another Kelpie workspace.
  */
@@ -528,7 +528,7 @@ function searchItems(items: readonly KelpieSearchItem[]): readonly ExternalSearc
   })
 }
 
-/** A name on one line, with hidden characters removed and spaces collapsed. Also cleans Kelpie member names (VEL-561). Pure. */
+/** A name on one line, with hidden characters removed and spaces collapsed. Also cleans Kelpie member names. Pure. */
 export function cleanName(text: string): string {
   // Line breaks and tabs become spaces first, so stripping them does not join two words.
   return stripHiddenCharacters(text.replace(/\s+/gu, ' ')).replace(/ {2,}/gu, ' ').trim()

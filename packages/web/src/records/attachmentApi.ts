@@ -5,7 +5,7 @@ import type { ApiResult } from '../api/request.ts'
 import { attachmentRefusalMessage } from './recordMessages.ts'
 
 /**
- * The attachment routes (VEL-530, ADR-0023): a record's files, listed,
+ * The attachment routes (ADR-0023): a record's files, listed,
  * uploaded, downloaded and removed through Lumen, never from the bucket.
  */
 

@@ -13,13 +13,13 @@ import { WORKSPACES_PATH } from './workspaces.ts'
 
 /**
  * Kelpie connection routes: thin adapters over `services/kelpieConnections.ts`
- * (VEL-556, ADR-0024).
+ * (ADR-0024).
  *
  *   GET    /v1/workspaces/:slug/kelpie        the connection's status. Never the key.
  *   PUT    /v1/workspaces/:slug/kelpie        connect, or change: { baseUrl, apiKey }. Then a check runs.
  *   POST   /v1/workspaces/:slug/kelpie/test   check the saved key again.
  *   DELETE /v1/workspaces/:slug/kelpie        remove the saved key. The address stays.
- *   GET    /v1/workspaces/:slug/kelpie/member-matches  current Persons and Kelpie members with no match (VEL-561).
+ *   GET    /v1/workspaces/:slug/kelpie/member-matches  current Persons and Kelpie members with no match.
  *                                            Persons by id and name only. Read live; nothing is stored.
  *
  * Owners only, and a session cookie only. A workspace API key never reaches
@@ -94,7 +94,7 @@ export function kelpieRoutes(dependencies: KelpieRouteDependencies): Hono<Env> {
 
   // Each path takes a session cookie and nothing else. The paths are listed one
   // by one, not with `/*`, because the record routes sit under the same prefix
-  // and take a workspace key (VEL-542). A test checks every route here refuses a key.
+  // and take a workspace key. A test checks every route here refuses a key.
   for (const path of [KELPIE_PATH, KELPIE_TEST_PATH, KELPIE_MEMBER_MATCHES_PATH]) {
     routes.use(path, noStore, requireSession(dependencies), requireSameOriginForCookies(dependencies.publicOrigin), limitBody)
   }

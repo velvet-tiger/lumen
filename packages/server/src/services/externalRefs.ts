@@ -34,9 +34,9 @@ import { revisionProvenance } from './revisionHistory.ts'
 import { writeRoute } from './writeRoute.ts'
 
 /**
- * External references on records (VEL-557, ADR-0026): list, add, remove and
+ * External references on records (ADR-0026): list, add, remove and
  * refresh. Knows nothing about HTTP: the REST routes call it, and the MCP
- * tools will (VEL-564).
+ * tools will.
  *
  * A reference points at an item in an outside system through a provider,
  * such as a Kelpie company. Lumen keeps a small snapshot of the item, so
@@ -60,13 +60,13 @@ import { writeRoute } from './writeRoute.ts'
  * says is gone is marked gone and kept. When the outside system cannot
  * answer, nothing changes and the caller is told why.
  *
- * A search (VEL-558) asks the provider for items of one object type by
+ * A search asks the provider for items of one object type by
  * name, so an editor can pick one instead of pasting its id. It needs editor
  * or owner on an active record whose type takes that kind of item. Results
  * are never stored, and each says whether the record already points at it.
  * Picking one adds it through `add`, like a paste.
  *
- * `refreshItem` (VEL-562, ADR-0028) is the one call with no caller. The
+ * `refreshItem` (ADR-0028) is the one call with no caller. The
  * Kelpie webhook refresh job runs it when Kelpie says an item changed. It
  * fetches the item once and refreshes every reference to it in one
  * workspace, with the same snapshot rules as `refresh`. Kelpie's signed
@@ -136,7 +136,7 @@ export interface ExternalRefView {
   readonly externalId: string
   readonly displayName: string
   readonly summary: string | null
-  /** The item's stage or status, from the last snapshot. Null when it has none, or no snapshot since VEL-560 has read it. */
+  /** The item's stage or status, from the last snapshot. Null when it has none, or its snapshot was taken before Lumen read stages. */
   readonly status: string | null
   readonly url: string
   /** When the provider first said the item no longer exists. Null while it exists. */
@@ -512,7 +512,7 @@ async function writeInTransaction(
   const { scope, workspace, row } = reached
 
   if (writeRoute(caller, row.type) !== 'direct') {
-    throw new Error(`Only direct writes exist until proposals (VEL-569); a reference change to record ${row.id} was routed elsewhere`)
+    throw new Error(`Only direct writes exist until proposals are built; a reference change to record ${row.id} was routed elsewhere`)
   }
 
   try {
@@ -905,7 +905,7 @@ function refusalOfFetch(fetched: { readonly kind: 'unavailable'; readonly reason
 }
 
 /**
- * Reads the people at a reference's item, live from the provider (VEL-559).
+ * Reads the people at a reference's item, live from the provider.
  * Reads only: nothing is stored, and no transaction is open while the provider
  * answers. Any role that reads the record may read its contacts.
  */

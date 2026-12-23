@@ -2,7 +2,7 @@ import { createCipheriv, createDecipheriv, randomBytes } from 'node:crypto'
 
 /**
  * Seals a secret that Lumen must send again, such as a Kelpie workspace key
- * (VEL-556, ADR-0024). A hash cannot do that job, so this is encryption.
+ * (ADR-0024). A hash cannot do that job, so this is encryption.
  *
  * AES-256-GCM under one 32-byte key from the environment. Each seal draws a
  * new 96-bit IV. The context, which is the workspace id, is bound as

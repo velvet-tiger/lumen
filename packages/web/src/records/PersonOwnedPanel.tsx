@@ -14,7 +14,7 @@ import { humanise } from './fieldControls.ts'
 /**
  * A Person's page (plan §5.3): whether a member of their workspace signs in
  * with their work email, their Kelpie user in their own workspace's
- * connection, shown to that workspace's owners only (VEL-561, ADR-0031), and
+ * connection, shown to that workspace's owners only (ADR-0031), and
  * every current record they own in the workspaces the reader can reach. A
  * record in a workspace the reader cannot reach is never listed.
  */

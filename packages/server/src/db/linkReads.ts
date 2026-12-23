@@ -122,7 +122,7 @@ export async function countLinksForPlatformAdmin(db: DatabaseExecutor, recordId:
 /**
  * The targets of the links of `kind` from `seen` to records of `targetType`,
  * in any workspace, archived far ends and far ends hidden from the caller
- * included (VEL-608). The link service reads them for a link a type allows
+ * included. The link service reads them for a link a type allows
  * only once. Gives back ids only, which the caller compares and never shows.
  */
 export async function listLinkTargetsFromOfKind(

@@ -13,8 +13,8 @@ import type { ExtensionCaller } from './operationLife.ts'
 import type { CoreRefusal } from './refusals.ts'
 
 /**
- * How an instance adds REST routes and MCP tools of its own (VEL-762,
- * ADR-0033).
+ * How an instance adds REST routes and MCP tools of its own
+ * (ADR-0033).
  *
  * An extension declares operations. Each operation has one REST route and may
  * have an MCP tool. Core builds both from the one declaration

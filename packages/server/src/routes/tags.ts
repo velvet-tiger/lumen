@@ -12,7 +12,7 @@ import { idSchema, invalidRequest, noStore, readBody, requireSameOriginForCookie
 import { WORKSPACES_PATH } from './workspaces.ts'
 
 /**
- * Tag routes: thin adapters over `services/tags.ts` (VEL-529, ADR-0009).
+ * Tag routes: thin adapters over `services/tags.ts` (ADR-0009).
  *
  *   GET    /v1/workspaces/:slug/tags                  the workspace's tags; `archived=true` adds archived ones
  *   POST   /v1/workspaces/:slug/tags                  create one

@@ -51,7 +51,7 @@ import type { WorkspaceRefusal } from './workspacePlugin.ts'
 export type { WorkspaceRefusal } from './workspacePlugin.ts'
 
 /**
- * Builds Lumen's sign-in on Better Auth 1.7.28 (pinned for VEL-513).
+ * Builds Lumen's sign-in on Better Auth, pinned at exactly 1.7.28.
  *
  * Google is the only way in. Email and password are off. Every Google
  * identity passes `signInGate` before Better Auth creates an account, links
@@ -76,16 +76,16 @@ export const SESSION_LIFETIME_SECONDS = 12 * 60 * 60
  * Where Better Auth reads the client IP from. Empty for now, which means a
  * single-value x-forwarded-for.
  *
- * TODO(VEL-511): set ipAddressHeaders and trustedProxies to match the host's
- * proxy before the staging deploy (VEL-517). Until then a client can set
+ * TODO: set ipAddressHeaders and trustedProxies to match the host's
+ * proxy before the staging deploy. Until then a client can set
  * x-forwarded-for itself and pick its own rate-limit bucket. Worse, behind a
  * proxy that appends to the header, Better Auth finds no client IP at all,
  * every client lands in one shared bucket per path, and one client can lock
  * everyone out of sign-in.
  *
  * The audit log depends on this too. Sessions, and so `auth.signed_in`
- * entries, and refused sign-ins store the IP read here. Until VEL-511 it is
- * whatever the client claims, so the API calls it `clientReportedIp`.
+ * entries, and refused sign-ins store the IP read here. Until trusted
+ * proxies are configured it is whatever the client claims, so the API calls it `clientReportedIp`.
  */
 const IP_ADDRESS: NonNullable<BetterAuthAdvancedOptions['ipAddress']> = {}
 
@@ -288,7 +288,7 @@ export interface Authenticator {
   readonly workspaces: WorkspaceChanges
   /** Checks a key's secret. Refuses a key that is disabled, deleted or unknown. */
   readonly verifyApiKey: (secret: string) => Promise<ApiKeyCheck>
-  /** The OAuth provider plugin's part of consent and discovery (VEL-550, ADR-0019). */
+  /** The OAuth provider plugin's part of consent and discovery (ADR-0019). */
   readonly oauth: OAuthAuthority
 }
 
@@ -404,7 +404,7 @@ function authOptions(dependencies: AuthDependencies) {
     // to workspaces, and they call the plugin server-side (ADR-0003).
     // update-user is closed too: a person's name comes from Google, and
     // other members see it, so nobody may set their own.
-    // The OAuth plugin keeps only the paths an MCP client needs (VEL-550).
+    // The OAuth plugin keeps only the paths an MCP client needs.
     disabledPaths: [...workspacePluginPaths(workspaces), ...apiKeyPluginPaths(apiKeys), ...oauthClosedPaths(oauth.provider), ...CLOSED_CORE_PATHS],
     emailAndPassword: { enabled: false },
     session: {
@@ -472,7 +472,7 @@ function authOptions(dependencies: AuthDependencies) {
               // nothing, so a failure here is put right by the next sign-in.
               if (email !== null) {
                 await invitations.markAccepted(email, now())
-                // `lumen bootstrap` or BOOTSTRAP_ADMIN_EMAIL (VEL-652). Like the
+                // `lumen bootstrap` or BOOTSTRAP_ADMIN_EMAIL. Like the
                 // line above, a failure is put right by the next sign-in.
                 const grant = await applyPendingAdminGrant(db, { accountId: started.userId, email })
 
@@ -517,7 +517,7 @@ function authOptions(dependencies: AuthDependencies) {
       // a server cannot disable it.
       disableOriginCheck: false,
       disableCSRFCheck: false,
-      // See IP_ADDRESS for the TODO(VEL-511) and the lockout risk.
+      // See IP_ADDRESS for the TODO and the lockout risk.
       ipAddress: IP_ADDRESS,
     },
     // Better Auth's usage reporting is off by default. Say so explicitly, so a

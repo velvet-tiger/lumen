@@ -5,7 +5,7 @@ import { AUDIT_ACTOR_KINDS, AUDIT_SURFACES } from './audit.ts'
 import { record } from './records.ts'
 
 /**
- * Attachments (VEL-530, ADR-0023): files on a record, such as a contract PDF
+ * Attachments (ADR-0023): files on a record, such as a contract PDF
  * or an image pasted into the body. The bytes live in S3-compatible object
  * storage under `storage_key`. This row says what the file is, whose record
  * it is on, and who put it there.

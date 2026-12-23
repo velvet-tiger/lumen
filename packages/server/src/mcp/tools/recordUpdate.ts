@@ -11,8 +11,8 @@ import { writtenRecordAnswer } from './recordGet.ts'
 import { staleText } from './staleAnswer.ts'
 
 /**
- * `record_update`: changes a record through the record service's `update`
- * (VEL-545). It names the revision it was based on. When the record has moved
+ * `record_update`: changes a record through the record service's `update`.
+ * It names the revision it was based on. When the record has moved
  * on, nothing changes and the refusal holds the record as it is now, so the
  * agent re-reads rather than overwrites (plan §9.1). It needs a change
  * summary and sources (decision 63).

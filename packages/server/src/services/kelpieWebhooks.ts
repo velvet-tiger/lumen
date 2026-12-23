@@ -16,7 +16,7 @@ import { isStorableId } from '../records/textRules.ts'
 import { kelpieWebhookSecretContext } from './kelpieConnections.ts'
 
 /**
- * Receiving Kelpie webhook deliveries (VEL-562, ADR-0028). Knows nothing
+ * Receiving Kelpie webhook deliveries (ADR-0028). Knows nothing
  * about HTTP: the route hands it the workspace id from the path, the raw body
  * and the signature header.
  *

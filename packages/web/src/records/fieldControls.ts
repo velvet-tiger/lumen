@@ -57,7 +57,7 @@ export type FieldControl =
    * screen fills it from the list (`withContractingEntities`).
    */
   | (ControlBase & { readonly kind: 'contractingEntities'; readonly entities: readonly ContractingEntityOption[] })
-  /** One contracting entity key, chosen from the managed list (VEL-608). Filled like `contractingEntities`. */
+  /** One contracting entity key, chosen from the managed list. Filled like `contractingEntities`. */
   | (ControlBase & { readonly kind: 'contractingEntity'; readonly entities: readonly ContractingEntityOption[] })
   | (ControlBase & { readonly kind: 'unsupported'; readonly reason: string })
 

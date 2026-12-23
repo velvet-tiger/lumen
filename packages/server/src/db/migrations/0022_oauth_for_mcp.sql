@@ -186,7 +186,7 @@ ALTER TABLE "record_revision" ADD CONSTRAINT "record_revision_actor_kind_check" 
 -- Hand-written: drizzle-kit cannot express a trigger in the schema.
 --
 -- An idempotency key now belongs to an API key or an OAuth connection
--- (LIT-44, ADR-0019), so its credential_id has no foreign key. These
+-- (ADR-0019), so its credential_id has no foreign key. These
 -- triggers keep what the key's cascade did: a credential's keys go with it.
 CREATE OR REPLACE FUNCTION public.idempotency_key_credential_gone() RETURNS trigger
 LANGUAGE plpgsql

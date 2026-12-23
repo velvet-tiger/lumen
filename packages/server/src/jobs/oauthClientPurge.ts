@@ -5,7 +5,7 @@ import type { JobDefinition } from './queue.ts'
 
 /**
  * Deletes OAuth clients that registered but were never approved, once they
- * are 30 days old (VEL-550, ADR-0019). Open registration needs no sign-in, so
+ * are 30 days old (ADR-0019). Open registration needs no sign-in, so
  * this keeps the table to clients people actually use. A client that comes
  * back registers again; a CIMD client is fetched again.
  *

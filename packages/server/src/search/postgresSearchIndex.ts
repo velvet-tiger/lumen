@@ -10,7 +10,7 @@ import type { SearchFilters, SearchHit, SearchHitPage, SearchIndex, SearchQuery,
 import { SNIPPET_START, SNIPPET_STOP, snippetSegments } from './snippet.ts'
 
 /**
- * Full-text search in Postgres (VEL-538, ADR-0022), over the generated
+ * Full-text search in Postgres (ADR-0022), over the generated
  * `record.search_vector` (migration 0030): title at weight A, string fields
  * at B, the start of the body at C, with the english configuration.
  *

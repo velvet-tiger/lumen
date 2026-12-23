@@ -6,8 +6,8 @@ import type { Logger } from '../logger.ts'
 import { safeErrorMessage } from '../safeErrorMessage.ts'
 
 /**
- * Warns when an instance without Kelpie still holds sealed Kelpie keys
- * (VEL-763). No screen or route shows them while Kelpie is off, so the log is
+ * Warns when an instance without Kelpie still holds sealed Kelpie keys.
+ * No screen or route shows them while Kelpie is off, so the log is
  * the only place that says so. It gives the count, and names no workspace.
  *
  * A check that fails is logged and nothing more: it must not stop start-up.

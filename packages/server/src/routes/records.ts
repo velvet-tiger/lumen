@@ -25,14 +25,14 @@ import { WORKSPACES_PATH } from './workspaces.ts'
 
 /**
  * Record routes: thin adapters over `services/records.ts`, for every type in
- * the registry. The part of the REST API (VEL-531) the record screens need.
+ * the registry. The part of the REST API the record screens need.
  *
  *   GET   /v1/record-types                                 every type, without its fields
  *   GET   /v1/record-types/:name                           one type, with the JSON Schema of its fields
  *   GET   /v1/workspaces/:slug/owner-candidates            current Persons in the workspace the caller may choose as an owner
  *   GET   /v1/people/:id                                   a Person in any workspace the caller reaches, what they own,
  *                                                          whether an account matches, and their match in their own
- *                                                          workspace's Kelpie connection (VEL-561, ADR-0031),
+ *                                                          workspace's Kelpie connection (ADR-0031),
  *                                                          when the instance has Kelpie
  *   GET   /v1/workspaces/:slug/records                     a page of records; `tag=<id>` keeps those with that tag;
  *                                                          `tagName=<name>` keeps those with the tag of that name,
@@ -65,8 +65,8 @@ import { WORKSPACES_PATH } from './workspaces.ts'
  *
  * Not here: hard delete, which is for platform admins only and has no screen
  * yet.
- * TODO(VEL-531): the OpenAPI document, idempotency keys on create, and API
- * keys (VEL-542) as a credential.
+ * TODO: the OpenAPI document, idempotency keys on create, and API
+ * keys as a credential.
  */
 
 export const RECORD_TYPES_PATH = '/v1/record-types'
@@ -77,9 +77,9 @@ const OWNER_CANDIDATES_PATH = `${WORKSPACES_PATH}/:slug/owner-candidates`
 export interface RecordRouteDependencies extends SessionCheckDependencies {
   readonly records: RecordService
   readonly registry: RecordTypeRegistry
-  /** A Person's Kelpie matches, for the Person page (VEL-561). Null for an instance without Kelpie, whose page has no `kelpie`. */
+  /** A Person's Kelpie matches, for the Person page. Null for an instance without Kelpie, whose page has no `kelpie`. */
   readonly kelpieMembers: Pick<KelpieMemberService, 'matchesForPerson'> | null
-  /** A record's external references, read with the record (VEL-564). */
+  /** A record's external references, read with the record. */
   readonly externalRefs: Pick<ExternalRefService, 'list'>
   /** The public origin. Changes made with a session cookie must come from it. */
   readonly publicOrigin: string
@@ -414,7 +414,7 @@ export function recordRoutes(dependencies: RecordRouteDependencies): Hono<Env> {
   const routes = new Hono<Env>()
   const { records, registry, externalRefs } = dependencies
   const recordBodyLimit = bodyLimit({ maxSize: RECORD_REQUEST_MAX_BYTES, onError: (c) => c.json({ error: 'too_large' }, 413) })
-  // Attachments sit under the record paths, and their own routes cap a body at the attachment limit (VEL-530).
+  // Attachments sit under the record paths, and their own routes cap a body at the attachment limit.
   const limitBody = createMiddleware(async (c, next) => (isAttachmentPath(c.req.path) ? next() : recordBodyLimit(c, next)))
 
   // `/*` also matches the bare path in Hono. Under /v1/workspaces the
@@ -511,7 +511,7 @@ export function recordRoutes(dependencies: RecordRouteDependencies): Hono<Env> {
       return invalidRequest(c)
     }
 
-    // TODO(VEL-531): take an Idempotency-Key header and call `records.createIdempotent`, as the MCP `record_create` tool does.
+    // TODO: take an Idempotency-Key header and call `records.createIdempotent`, as the MCP `record_create` tool does.
     const outcome = await records.create(caller(c), slug.data, body)
 
     return outcome.kind === 'refused' ? refusal(c, outcome.refusal, outcome.issues) : recordResponse(c, outcome.value, 201)
@@ -536,7 +536,7 @@ export function recordRoutes(dependencies: RecordRouteDependencies): Hono<Env> {
       return externalRefRefusal(c, references)
     }
 
-    // The record and its references in one answer, so an agent reads both together (VEL-564).
+    // The record and its references in one answer, so an agent reads both together.
     c.header('ETag', etag(outcome.value.revision))
     return c.json({ record: { ...recordJson(outcome.value), externalRefs: references.value.refs.map(externalRefJson) } }, 200)
   })

@@ -192,7 +192,7 @@ const WEBHOOK_PATH = /^\/v1\/webhooks\/([^/]+)$/u
 
 /**
  * A stand-in for Kelpie Cloud's four checked endpoints, its record and stage
- * reads (VEL-560), its search, and the people and positions lists behind a contacts read (VEL-559).
+ * reads, its search, and the people and positions lists behind a contacts read.
  * Any other request rejects, so a call that strays off its path fails the test.
  */
 export function fakeKelpie(options: FakeKelpieOptions = {}): FakeKelpie {

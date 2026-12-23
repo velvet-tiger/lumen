@@ -91,6 +91,7 @@ const NOT_FOR_RELEASE = [/\.test\./u, /fixture/iu, /(^|\/)design\//u, /_snapshot
 /** Text no published file may hold. */
 const FORBIDDEN_TEXT: readonly (readonly [string, RegExp])[] = [
   ['an organisation that uses Lumen', /literad|nextrad|aurabox/iu],
+  ['a ticket number, which a reader outside cannot look up', /\b(?:VEL|LIT)-\d/u],
   ['a path on this machine', new RegExp([homedir(), REPOSITORY, '/Users/[a-z]', '/home/[a-z]'].map((path) => path.replaceAll('.', '\\.')).join('|'), 'u')],
   ['a private key', /-----BEGIN [A-Z ]*PRIVATE KEY-----/u],
   ['a secret', /\b(?:AKIA[0-9A-Z]{16}|gh[pousr]_[A-Za-z0-9]{20,}|npm_[A-Za-z0-9]{30,}|sk-[A-Za-z0-9_-]{20,}|xox[abprs]-[A-Za-z0-9-]{10,}|GOCSPX-[A-Za-z0-9_-]{10,}|eyJ[A-Za-z0-9_-]{20,}\.eyJ)/u],

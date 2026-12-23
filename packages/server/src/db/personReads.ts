@@ -171,7 +171,7 @@ export async function hasMemberAccountWithEmail(db: DatabaseExecutor, workspaceI
   return rows.length > 0
 }
 
-/** A current Person and their work email, for matching to Kelpie members (VEL-561). */
+/** A current Person and their work email, for matching to Kelpie members. */
 export interface PersonForMatching {
   readonly id: string
   readonly title: string

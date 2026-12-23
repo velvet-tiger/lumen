@@ -75,7 +75,7 @@ export type PlatformAdminRefusal =
   | 'cannot_revoke_self'
   /** The address is the last platform admin who can sign in. */
   | 'last_platform_admin'
-  /** The record is at this revision now, so its content cannot be removed yet (VEL-578). */
+  /** The record is at this revision now, so its content cannot be removed yet. */
   | 'current_revision'
   /** This revision's content was removed before. */
   | 'already_redacted'
@@ -170,7 +170,7 @@ export interface PlatformAdminService {
     caller: PlatformAdminCaller,
     email: string,
   ) => Promise<PlatformAdminOutcome<{ readonly changed: boolean; readonly email: string }>>
-  /** Removes one revision's content (VEL-578, ADR-0021). The admin reads no content, and the entry names the record, the revision and a reason. */
+  /** Removes one revision's content (ADR-0021). The admin reads no content, and the entry names the record, the revision and a reason. */
   readonly redactRevision: (
     caller: PlatformAdminCaller,
     input: RedactRevisionInput,

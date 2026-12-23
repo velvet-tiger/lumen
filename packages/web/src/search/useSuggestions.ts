@@ -6,8 +6,8 @@ import type { SearchSuggestion } from './searchApi.ts'
 import { searchRefusalMessage } from './searchMessages.ts'
 
 /**
- * Title suggestions as a person types (VEL-538), shared by the search box
- * and the Links panel's record picker (VEL-600). Each draws its own list.
+ * Title suggestions as a person types, shared by the search box
+ * and the Links panel's record picker. Each draws its own list.
  */
 
 /** How long typing must pause before suggestions are asked for. */

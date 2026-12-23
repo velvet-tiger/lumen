@@ -111,7 +111,7 @@ export interface McpTool {
   readonly name: string
   /** The tool's own input shape, before any `workspace_id` its scope adds. */
   readonly declaredShape: z.ZodRawShape
-  /** From the spec. A call to a tool that is not read-only counts against the write limit (VEL-549). */
+  /** From the spec. A call to a tool that is not read-only counts against the write limit. */
   readonly readOnly: boolean
   readonly register: (server: McpServer, context: McpRequestContext) => void
 }
@@ -265,7 +265,7 @@ export function createLumenMcpServer(tools: readonly McpTool[], guide: LumenGuid
 
   server.server.onerror = onError
 
-  // The guide reads the same for every caller, so the resource needs no context (VEL-564).
+  // The guide reads the same for every caller, so the resource needs no context.
   server.registerResource(
     'lumen_guide',
     LUMEN_GUIDE_URI,

@@ -12,7 +12,7 @@ export type SectionShowsView =
   | { readonly kind: 'records'; readonly recordType: string }
   | { readonly kind: 'search' }
   | { readonly kind: 'settings' }
-  /** The workspace's activity feed (VEL-551). */
+  /** The workspace's activity feed. */
   | { readonly kind: 'activity' }
   /** A screen of the instance's own, whose component the web holds under this key (ADR-0034). */
   | { readonly kind: 'screen'; readonly screen: string }

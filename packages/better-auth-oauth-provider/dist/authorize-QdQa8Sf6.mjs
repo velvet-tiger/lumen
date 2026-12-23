@@ -1781,7 +1781,7 @@ function grantRevokedDuringIssuance() {
 * Access tokens are deleted first so the parent rows' foreign-key children
 * do not block the refresh-row delete.
 *
-* Lumen patch (LIT-76): when the reused token has an `authorizationCodeId`,
+* Lumen patch: when the reused token has an `authorizationCodeId`,
 * every delete also matches it, so only that token's connection ends. With
 * no code, the (client, user) teardown above runs unchanged.
 *

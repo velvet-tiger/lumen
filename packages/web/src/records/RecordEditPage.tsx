@@ -906,7 +906,7 @@ const NO_LIMIT_READ = { kind: 'ok', status: 200, value: null } as const
 /**
  * The markdown body, with a preview. On a saved record whose type takes
  * attachments, pasting or dropping a PNG, JPEG, GIF or WebP image uploads it
- * (VEL-530) and puts `![name](path)` where the cursor was. The text is
+ * and puts `![name](path)` where the cursor was. The text is
  * read-only until the upload ends, so that place cannot move. A record being
  * created has nowhere to store an image yet, so the editor says to save first.
  */

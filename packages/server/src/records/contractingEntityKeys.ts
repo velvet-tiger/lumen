@@ -6,7 +6,7 @@ import type { ContractingEntityField, RecordFields } from './recordTypes.ts'
 
 /**
  * A record field that names contracting entities (ADR-0025): a list of their
- * keys, at least one and none twice, or a single key (VEL-608). The schema
+ * keys, at least one and none twice, or a single key. The schema
  * checks only the shape. The record service checks each key names an entry in
  * the managed list, which lives in the database, not in code.
  */
@@ -32,7 +32,7 @@ export function contractingEntityKeysSchema(meta: { readonly title: string; read
     .meta(meta)
 }
 
-/** A required single contracting entity key, with the field's title and help text (VEL-608). */
+/** A required single contracting entity key, with the field's title and help text. */
 export function contractingEntityKeyField(meta: { readonly title: string; readonly description: string }) {
   return contractingEntityKeySchema.meta({ ...CONTRACTING_ENTITY_PICKER, ...meta })
 }
@@ -45,7 +45,7 @@ export interface ContractingEntityKeyAt {
 
 /**
  * The keys a contracting entity field holds, with the path of each: each item
- * of a list field, or the one key of a single field (VEL-608). A value of the
+ * of a list field, or the one key of a single field. A value of the
  * other shape holds no key, such as one text value a list field held before
  * ADR-0025. Anything that is not text is left out. Pure.
  */

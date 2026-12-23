@@ -9,7 +9,7 @@ import type { ObjectStore, StoredObjectSummary } from './objectStore.ts'
  * The `ObjectStore` on an S3-compatible bucket (ADR-0023), through the AWS
  * SDK v3. The endpoint, region, keys and path style come from config, so
  * the same code talks to the local SeaweedFS emulator and to whichever
- * provider VEL-511 chooses.
+ * provider hosts the bucket.
  *
  * Verified against SeaweedFS 4.56 by `s3ObjectStore.test.ts`: put, get,
  * delete of a missing key, paged listing, and a missing key read as

@@ -1,5 +1,5 @@
 /**
- * External references (VEL-557, ADR-0026): a Lumen record points at an item
+ * External references (ADR-0026): a Lumen record points at an item
  * in an outside system, without copying it. A **provider** knows one outside
  * system. It names the kinds of item it can point at (its object types),
  * fetches a small snapshot of one item, and may read a pasted address.
@@ -10,7 +10,7 @@
  * provider's fetch runs only when a person adds or refreshes a reference.
  * Lists and record pages read the stored snapshot, never the outside system.
  *
- * A provider may also search the outside system (VEL-558), so a person can
+ * A provider may also search the outside system, so a person can
  * find an item by name instead of pasting its id. Results are never stored:
  * only picking one adds a reference, through the same fetch as a paste.
  */
@@ -21,7 +21,7 @@ export interface ExternalObjectTypeDeclaration {
   readonly name: string
   /** What a person reads, such as "Company". */
   readonly displayName: string
-  /** True when a provider can list the people at an item of this kind (VEL-559). Left out: none. */
+  /** True when a provider can list the people at an item of this kind. Left out: none. */
   readonly contacts?: boolean
 }
 
@@ -141,7 +141,7 @@ export interface ExternalRefProvider extends ExternalRefProviderDeclaration {
    */
   readonly search?: (request: ExternalSearchRequest) => Promise<ExternalSearchResult>
   /**
-   * Lists the people at one item, read live from the outside system (VEL-559).
+   * Lists the people at one item, read live from the outside system.
    * Every answer is a value. Never holds a database transaction. Left out by a
    * provider with no object type that declares `contacts`. A record page calls
    * it on its own request, so it never delays the record.

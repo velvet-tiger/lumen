@@ -7,18 +7,18 @@ import type { RecordTypeDefinition } from './recordTypes.ts'
 import { storableDateSchema } from './textRules.ts'
 
 /**
- * Contract: one agreement we hold with a Vendor (VEL-608), such as a
+ * Contract: one agreement we hold with a Vendor, such as a
  * subscription, a statement of work or a support agreement. The name is the
  * record's title, so it is not a field. One contracting entity holds it.
  *
  * The Vendor is a "For" link, at most one per contract. A link can only be
  * made once the record exists, so it is not required on create (decision 47).
- * TODO(VEL-539): the needs-attention view shows a Contract with no "For" link
+ * TODO: the needs-attention view shows a Contract with no "For" link
  * as a gap.
  *
  * The signed contract and any schedules are attachments on the record
- * (VEL-530, ADR-0023), not fields here.
- * TODO(VEL-610): a Contract keeps notes, not a body.
+ * (ADR-0023), not fields here.
+ * TODO: a Contract keeps notes, not a body.
  *
  * Fields are flat, not grouped into objects, because the generic form shows
  * top-level fields and lists of rows only. The rules for the terms a Vendor
@@ -31,7 +31,7 @@ import { storableDateSchema } from './textRules.ts'
 /** The field that names who holds the contract: one key from the managed list of contracting entities (ADR-0025). */
 export const CONTRACT_CONTRACTING_ENTITY_FIELD = 'contractingEntity'
 
-/** The field every contract list sorts on by default, and the needs-attention view reads (VEL-539). */
+/** The field every contract list sorts on by default, and the needs-attention view reads. */
 export const CONTRACT_RENEWAL_DATE_FIELD = 'renewalDate'
 
 /** The link from a Contract to its Vendor. */

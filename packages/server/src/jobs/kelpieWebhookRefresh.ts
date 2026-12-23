@@ -7,7 +7,7 @@ import type { JobDefinition, JobQueueSettings } from './queue.ts'
 
 /**
  * Refreshes the references to one Kelpie item after Kelpie said it changed
- * (VEL-562, ADR-0028). The webhook route queues it in the same transaction as
+ * (ADR-0028). The webhook route queues it in the same transaction as
  * the delivery's row, and answers Kelpie at once. This job does the slow part:
  * one read from Kelpie, then every reference to the item in that workspace
  * gets the new snapshot, or is marked gone when Kelpie no longer has it.
@@ -25,7 +25,7 @@ export const KELPIE_WEBHOOK_REFRESH_JOB = 'kelpie.webhook_refresh'
 
 /**
  * Five tries over about a quarter of an hour. Kelpie's own limit answers 429
- * for a minute at most, and the nightly reconcile (VEL-563) catches anything
+ * for a minute at most, and the nightly reconcile catches anything
  * still stale after that.
  */
 export const KELPIE_WEBHOOK_REFRESH_QUEUE: JobQueueSettings = { retryLimit: 4, retryDelay: 30, retryBackoff: true, expireInSeconds: 120 }

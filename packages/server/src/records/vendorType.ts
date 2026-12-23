@@ -22,9 +22,9 @@ import { webAddressSchema } from './webAddress.ts'
  * each belongs to.
  *
  * Documents (contract, DPA, SOC 2 report, quotes) are attachments on the
- * record (VEL-530, ADR-0023), not fields here.
- * The vendor's Company in Kelpie (VEL-559) will be a Kelpie reference on the
- * record (VEL-557), not a field here.
+ * record (ADR-0023), not fields here.
+ * The vendor's Company in Kelpie will be a Kelpie reference on the
+ * record, not a field here.
  */
 
 /** The field that names who holds the contract: keys from the managed list of contracting entities (ADR-0025). */
@@ -34,7 +34,7 @@ export const DUE_DILIGENCE_STATUSES = ['not_started', 'in_review', 'approved', '
 export const RISK_RATINGS = ['low', 'medium', 'high'] as const
 export const CERTIFICATION_KINDS = ['iso_27001', 'soc_2', 'other'] as const
 
-/** The field every vendor list sorts on by default, and the needs-attention view reads (VEL-539). */
+/** The field every vendor list sorts on by default, and the needs-attention view reads. */
 export const VENDOR_RENEWAL_DATE_FIELD = 'renewalDate'
 
 const TEXT_MAX_CHARACTERS = 200

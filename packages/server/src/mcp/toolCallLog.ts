@@ -17,7 +17,7 @@ import type { Logger } from '../logger.ts'
  * a second line, prefixed `late_`.
  */
 
-/** `rate_limited`: the call was a write over its credential's write limit, so it never reached the server (VEL-549). */
+/** `rate_limited`: the call was a write over its credential's write limit, so it never reached the server. */
 export type ToolCallOutcome = 'ok' | 'refused' | 'invalid_arguments' | 'unknown_tool' | 'rejected' | 'rate_limited' | 'error'
 
 export type AbandonedOutcome = 'timeout' | 'aborted'

@@ -67,7 +67,7 @@ import type { ApiKeyRole, OAuthAccessLevel } from './schema/index.ts'
  * credential's rows. The record a replay answers with is then read through
  * the scope, so a key never shows a record the caller cannot reach.
  *
- * The Kelpie webhook path (VEL-562, ADR-0028) has no caller: Kelpie signs
+ * The Kelpie webhook path (ADR-0028) has no caller: Kelpie signs
  * each delivery, and the signature is the credential. The route reads one
  * workspace's Kelpie connection by the workspace id in its path, to check
  * the signature, and records the delivery's id in that workspace
@@ -84,7 +84,7 @@ import type { ApiKeyRole, OAuthAccessLevel } from './schema/index.ts'
  * An instance's own tables are not core's, so `withinScope` does not take
  * them. A query on one gets its workspace condition from
  * `withinExtensionWorkspace`, and only `db/extensionData.ts` runs such a query
- * (VEL-762, ADR-0033).
+ * (ADR-0033).
  */
 
 /**
@@ -113,11 +113,11 @@ export const WORKSPACE_OWNED_TABLES = [
   idempotencyKey,
   // Read by connection, never by workspace: it narrows what a connection reaches (ADR-0019), in `grantWorkspaceRows`.
   oauthConnectionWorkspace,
-  // One Kelpie connection per workspace (VEL-556). Only owners reach it, through the service.
+  // One Kelpie connection per workspace. Only owners reach it, through the service.
   kelpieConnection,
-  // A record's external references (VEL-557, ADR-0026). Read after the record itself, through the scope.
+  // A record's external references (ADR-0026). Read after the record itself, through the scope.
   externalRef,
-  // Kelpie webhook deliveries already accepted (VEL-562, ADR-0028). Written and purged by the webhook path, which has no caller.
+  // Kelpie webhook deliveries already accepted (ADR-0028). Written and purged by the webhook path, which has no caller.
   kelpieWebhookDelivery,
 ] as const
 
@@ -185,7 +185,7 @@ interface ScopeRow {
   readonly id: string
   readonly slug: string
   readonly name: string
-  /** Null only for a key whose creating transaction has not committed (VEL-542). Such a row reaches nothing. */
+  /** Null only for a key whose creating transaction has not committed. Such a row reaches nothing. */
   readonly role: string | null
 }
 
@@ -360,12 +360,12 @@ export function revisionEditorOnlyForViewer(scope: WorkspaceScope): SQL {
   return sql`(${inArray(recordRevision.workspaceId, viewerWorkspaces)} and ${editorOnly})`
 }
 
-/** One of an instance's own tables whose rows belong to a workspace. Start-up checks that the column is NOT NULL and references `workspace` (VEL-762). */
+/** One of an instance's own tables whose rows belong to a workspace. Start-up checks that the column is NOT NULL and references `workspace`. */
 export type ExtensionTable = PgTable & { readonly workspaceId: PgColumn }
 
 /**
  * The condition on every statement an extension runs on one of its own tables
- * (VEL-762, ADR-0033): rows in this one workspace, which core has already
+ * (ADR-0033): rows in this one workspace, which core has already
  * found in the caller's scope, and the extension's own `where` within them.
  *
  * The parentheses matter. Drizzle's `and()` does not add them around a raw
@@ -411,7 +411,7 @@ export function linksTouching(scope: WorkspaceScope, seen: VisibleRecord): SQL {
 /**
  * The links into any of several visible records, on `record_link`: the
  * same exception as `linksTouching`, read in one statement for the coverage
- * view (VEL-567, decision 131). A query under this condition may read the
+ * view (decision 131). A query under this condition may read the
  * link row and its source's id, type and workspace, nothing else. The
  * source's title, status and fields are read with `withinScope`, so a source
  * outside the scope is counted as a restricted reference.
@@ -426,7 +426,7 @@ export function linksIntoAny(scope: WorkspaceScope, seen: readonly VisibleRecord
 }
 
 /**
- * The link changes touching a visible record (VEL-581, ADR-0018), on
+ * The link changes touching a visible record (ADR-0018), on
  * `record_link_change`: the same exception as `linksTouching`, for links
  * that were made or removed. A row for a link from another record is in that
  * record's workspace, which may be outside the caller's scope. A query under
@@ -468,7 +468,7 @@ export function farEndNotHiddenInScope(scope: WorkspaceScope): SQL {
  * A record hidden in a workspace they reach, such as a draft a viewer cannot
  * see, is left out too, as `farEndNotHiddenInScope` does, so its existence is
  * never told (ADR-0011). Lets the coverage view count restricted references
- * apart from the records it reads (VEL-567).
+ * apart from the records it reads.
  */
 export function farEndOutsideScope(scope: WorkspaceScope): SQL {
   const reachable = scope.workspaces.map((candidate) => candidate.id)
@@ -478,7 +478,7 @@ export function farEndOutsideScope(scope: WorkspaceScope): SQL {
 
 /**
  * For a link change's far end, joined with a left join so a far end that no
- * longer exists comes back with a null id (VEL-581). Leaves out a far end
+ * longer exists comes back with a null id. Leaves out a far end
  * hidden in the caller's own workspace, as `farEndNotHiddenInScope` does.
  *
  * A far end that no longer exists is shown only to a caller who is editor or

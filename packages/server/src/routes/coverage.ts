@@ -13,8 +13,8 @@ import { idSchema, invalidRequest, noStore, requireSameOriginForCookies, slugSch
 import { WORKSPACES_PATH } from './workspaces.ts'
 
 /**
- * The coverage route: a thin adapter over `services/coverage.ts` (VEL-567,
- * decision 131).
+ * The coverage route: a thin adapter over `services/coverage.ts`
+ * (decision 131).
  *
  *   GET /v1/workspaces/:slug/records/:id/coverage   `contractingEntity`, `asAt` (YYYY-MM-DD)
  *

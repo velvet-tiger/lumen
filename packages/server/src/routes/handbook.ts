@@ -13,7 +13,7 @@ import { idSchema, invalidRequest, noStore, readBody, requireSameOriginForCookie
 import { WORKSPACES_PATH } from './workspaces.ts'
 
 /**
- * Handbook routes: thin adapters over `services/handbook.ts` (VEL-533, ADR-0012).
+ * Handbook routes: thin adapters over `services/handbook.ts` (ADR-0012).
  *
  *   GET  /v1/workspaces/:slug/handbook               the tree; `tag=<id>` gives the Pages with that tag
  *                                                    as a flat list by title; `archived=true` adds archived Pages

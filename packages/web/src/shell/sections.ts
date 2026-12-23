@@ -6,7 +6,7 @@ import { SECTION_ICONS } from './sectionIcons.ts'
 
 /**
  * The areas of a workspace, in rail order (plan §7.1). The server serves them
- * from the instance's rail (VEL-586); the web keeps no list of its own. A
+ * from the instance's rail; the web keeps no list of its own. A
  * section's slug is the URL segment after the workspace:
  * `/w/:workspaceSlug/:section`.
  */
@@ -44,7 +44,7 @@ export type Rail = {
   readonly settings: Section
   /** Null when the instance has no search section. */
   readonly search: Section | null
-  /** The names of the outside systems the instance can point at now (VEL-763). A stored reference may name one it no longer has. */
+  /** The names of the outside systems the instance can point at now. A stored reference may name one it no longer has. */
   readonly externalRefProviders: readonly string[]
   /** The keys of the instance's own panels that some type's layout places (ADR-0034). */
   readonly panels: readonly string[]

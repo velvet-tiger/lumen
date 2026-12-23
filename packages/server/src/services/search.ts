@@ -18,7 +18,7 @@ import type { SnippetSegment } from '../search/snippet.ts'
 import type { RecordService } from './records.ts'
 
 /**
- * Search (VEL-538, ADR-0022): full-text search over every record the caller
+ * Search (ADR-0022): full-text search over every record the caller
  * can read, and title suggestions for typeahead. Knows nothing about HTTP:
  * the REST routes, the MCP `search` tool and the UI share it.
  *
@@ -30,7 +30,7 @@ import type { RecordService } from './records.ts'
  * status: a person searching for a name wants to find it.
  *
  * The index is a dependency (`search/searchIndex.ts`), so semantic search
- * (VEL-572) can replace full-text search without changing this service.
+ * can replace full-text search without changing this service.
  */
 
 export type SearchRefusal =

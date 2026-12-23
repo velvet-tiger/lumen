@@ -1,8 +1,8 @@
 -- Hand-written: drizzle-kit cannot express an expression index on a SQL
 -- function, nor a collation inside an index expression.
 --
--- Indexes for the vendor dates the needs-attention view (LIT-33) will read
--- (LIT-28, ADR-0010). A vendor's next due-diligence review is the record's
+-- Indexes for the vendor dates the needs-attention view will read
+-- (ADR-0010). A vendor's next due-diligence review is the record's
 -- review date, which `record_review_by_idx` already covers (decision 43).
 --
 -- Dates in `fields` are stored as YYYY-MM-DD text. Compared with the "C"

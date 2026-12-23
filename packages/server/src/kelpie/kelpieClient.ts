@@ -1,28 +1,28 @@
 import { z } from 'zod'
 
 /**
- * Checks a Kelpie Cloud workspace key (VEL-556, plan §8, docs/architecture/kelpie-api.md).
+ * Checks a Kelpie Cloud workspace key (plan §8, docs/architecture/kelpie-api.md).
  *
  * The check reads only. It calls `workspace_get` over MCP to learn which
  * Kelpie workspace the key reaches. Then it lists members, companies and
  * pipeline stages once each. Those answer 403 when the key lacks
  * `members:read`, `read:objects` or `pipeline_stages:read`. Kelpie's
- * `read:objects` does not include `pipeline_stages:read` (VEL-560).
+ * `read:objects` does not include `pipeline_stages:read`.
  * `webhooks:write` is not checked here, because checking it would write. The
- * connection service checks it when it registers Lumen's webhook (VEL-562).
+ * connection service checks it when it registers Lumen's webhook.
  *
  * The key goes only to the origin the owner saved. Redirects are not followed,
  * so the key never reaches a second host. Every failure becomes a value, so the
  * caller can save it as the connection's last error. Nothing here logs the key.
  *
- * It also reads one record by id, for an external reference's snapshot
- * (VEL-557), and searches one collection, for the picker (VEL-558), under
+ * It also reads one record by id, for an external reference's snapshot,
+ * and searches one collection, for the picker, under
  * the same rules. It also lists the people at a company, with the titles they
- * hold there, for a Vendor's contacts (VEL-559). It also reads one pipeline
- * stage by id, for a reference's stage (VEL-560). It also lists the members
- * of the key's Kelpie workspace, to match them to Lumen Persons (VEL-561).
+ * hold there, for a Vendor's contacts. It also reads one pipeline
+ * stage by id, for a reference's stage. It also lists the members
+ * of the key's Kelpie workspace, to match them to Lumen Persons.
  *
- * It also lists, registers and deletes webhooks (VEL-562, ADR-0028), under
+ * It also lists, registers and deletes webhooks (ADR-0028), under
  * the same rules. Registering is the one write Lumen makes in Kelpie. Its
  * answer holds the webhook's signing secret, once. The client hands it to the
  * caller, which seals it, and never logs it.
@@ -75,7 +75,7 @@ export interface KelpieWorkspace {
 export type KelpieCheck = { readonly kind: 'working'; readonly workspace: KelpieWorkspace } | { readonly kind: 'failing'; readonly failure: KelpieFailure }
 
 /**
- * The Kelpie collections Lumen reads one record from (VEL-557). Each is a REST
+ * The Kelpie collections Lumen reads one record from. Each is a REST
  * path, `GET /v1/<collection>/:id`, and a path in Kelpie's web app,
  * `/<collection>/:id` (Source: Kelpie's routes and `KelpieApp.tsx`, not seen live).
  */
@@ -275,7 +275,7 @@ export interface KelpieClientOptions {
 /** How long one Kelpie request may take. A check is a button press, so it does not wait long. */
 export const KELPIE_CHECK_TIMEOUT_MS = 10_000
 
-/** The MCP revision Kelpie's `workspace_get` is verified on (VEL-555). */
+/** The MCP revision Kelpie's `workspace_get` is verified on. */
 const MCP_PROTOCOL_VERSION = '2026-07-28'
 
 const mcpAnswerSchema = z.object({
@@ -365,7 +365,7 @@ export function createKelpieClient(options: KelpieClientOptions): KelpieClient {
         return { kind: 'failing', failure: companiesFailure }
       }
 
-      // A reference's stage needs `pipeline_stages:read`, which `read:objects` does not give (VEL-560).
+      // A reference's stage needs `pipeline_stages:read`, which `read:objects` does not give.
       const stages = await send(options, `${origin}/v1/pipeline_stages?limit=1`, bearerGet(apiKey))
 
       if (stages.kind === 'failed') {

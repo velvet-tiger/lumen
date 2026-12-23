@@ -7,7 +7,7 @@ import { useExternalSearch } from './useExternalSearch.ts'
 import type { ExternalSearch } from './useExternalSearch.ts'
 
 /**
- * The external reference picker's behaviour (VEL-558): the search as the
+ * The external reference picker's behaviour: the search as the
  * person types, and what each key does. `ExternalRefPicker.tsx` only draws
  * it, as `RecordPicker.tsx` draws `useRecordPicker.ts`.
  */

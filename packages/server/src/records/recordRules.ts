@@ -97,7 +97,7 @@ export function checkFields(definition: RecordTypeDefinition, fields: unknown): 
 /**
  * The longest body a record may have, in characters. Far above any handbook
  * page, but it stops one write from filling the database or the log of
- * revisions (VEL-527).
+ * revisions.
  */
 export const RECORD_BODY_MAX_CHARACTERS = 1_000_000
 
@@ -129,7 +129,7 @@ export function recordCheckIssues(definition: RecordTypeDefinition, record: Reco
  * The review interval in months for a record with these fields: the value
  * of the type's `reviewIntervalField` when the record sets it, and the
  * type's `reviewIntervalMonths` otherwise (decision 127). Shared by create
- * and, later, marking a record reviewed (VEL-547). Throws for a value the
+ * and, later, marking a record reviewed. Throws for a value the
  * type's schema would never let through, such as a fraction. Pure.
  */
 export function reviewIntervalMonthsOf(definition: RecordTypeDefinition, fields: RecordFields): number {

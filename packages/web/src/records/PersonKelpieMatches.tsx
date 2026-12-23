@@ -2,7 +2,7 @@ import type { PersonKelpieMatch } from './recordApi.ts'
 
 /**
  * A Person's Kelpie user in their own workspace's Kelpie connection
- * (VEL-561, ADR-0031). Lumen matches by work email when the page loads and
+ * (ADR-0031). Lumen matches by work email when the page loads and
  * stores nothing. Only an owner of the Person's workspace gets the match. A
  * connection Lumen cannot read says why, in its own line, so the rest of the
  * page still shows. Nothing shows when there is no match to give.

@@ -30,7 +30,7 @@ import type { ExtensionTable } from './workspaceScope.ts'
 import { lockActorForShare } from './workspaceWrites.ts'
 
 /**
- * The only way an extension reaches its own tables (VEL-762, ADR-0033).
+ * The only way an extension reaches its own tables (ADR-0033).
  *
  * The helpers are made for one operation and one caller, and bound to one
  * workspace core has already resolved. Every statement takes its condition

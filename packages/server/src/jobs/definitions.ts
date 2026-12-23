@@ -20,7 +20,7 @@ export interface JobDependencies {
   readonly now: () => Date
   /** Where attachment objects live, for the orphan sweep. */
   readonly store: ObjectStore
-  /** Refreshes references when Kelpie's webhook says an item changed (VEL-562). Null for an instance without Kelpie, which has none of its jobs. */
+  /** Refreshes references when Kelpie's webhook says an item changed. Null for an instance without Kelpie, which has none of its jobs. */
   readonly externalRefs: Pick<ExternalRefService, 'refreshItem'> | null
 }
 
@@ -28,8 +28,8 @@ const KELPIE_JOB_NAMES: readonly string[] = [KELPIE_WEBHOOK_REFRESH_JOB, KELPIE_
 
 /**
  * Every job the worker processes. Add each definition here and the worker
- * picks it up. The plan also names Kelpie reconcile (VEL-563), reminders
- * (VEL-570) and PDF text extraction (VEL-573).
+ * picks it up. The plan also names Kelpie reconcile, reminders
+ * and PDF text extraction.
  */
 export function jobDefinitions(dependencies: JobDependencies): readonly JobDefinition<object>[] {
   const { externalRefs } = dependencies

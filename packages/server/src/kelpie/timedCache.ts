@@ -1,5 +1,5 @@
 /**
- * An in-memory cache whose entries expire after a fixed lifetime (VEL-559).
+ * An in-memory cache whose entries expire after a fixed lifetime.
  * It holds what the outside system said for a short time, so a busy page does
  * not call Kelpie for every view. Nothing is written to disk, so a restart
  * empties it.

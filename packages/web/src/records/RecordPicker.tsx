@@ -22,7 +22,7 @@ export interface RecordPickerProps {
 }
 
 /**
- * Picks one record of a type by typing part of its title (VEL-600). Offers
+ * Picks one record of a type by typing part of its title. Offers
  * matches from every workspace the person reaches, through the search
  * suggest route, so no record is out of reach however many there are.
  * A combobox with a listbox popup (WAI-ARIA combobox pattern), like the

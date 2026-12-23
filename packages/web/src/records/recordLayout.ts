@@ -1,5 +1,5 @@
 /**
- * Item ids of a record layout (VEL-649), as the server's type registry names
+ * Item ids of a record layout, as the server's type registry names
  * them: the envelope items, the body, the record page's panels, and each
  * top-level field as `field:<key>`. A panel of the instance's own is
  * `panel:<key>` (ADR-0034).

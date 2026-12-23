@@ -1,7 +1,7 @@
 import { LINK_REFUSAL_STATUSES, RECORD_REFUSAL_STATUSES, SEARCH_REFUSAL_STATUSES } from '../routes/refusalStatuses.ts'
 
 /**
- * The refusal codes core gives an extension's operations (VEL-762, ADR-0033):
+ * The refusal codes core gives an extension's operations (ADR-0033):
  * every code of the services an extension may call, with the status their own
  * routes answer, and `conflict`. An operation may answer any of these, so it
  * can pass a service's refusal on. It declares every other code it uses.

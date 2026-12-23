@@ -10,7 +10,7 @@ import type { ApiResult } from '../api/request.ts'
  */
 
 /**
- * Where each item of a record's page and form goes (VEL-649): sections of
+ * Where each item of a record's page and form goes: sections of
  * one to three columns of item ids. The server always sends one, the type's
  * own or the default, and it places every item the type has exactly once.
  */
@@ -67,11 +67,11 @@ const recordTypeSchema = z.object({
         objectType: z.string().min(1),
         objectTypeDisplayName: z.string().min(1),
         label: z.string().min(1),
-        // The provider can search for items, so the panel offers a picker (VEL-558).
+        // The provider can search for items, so the panel offers a picker.
         searchable: z.boolean(),
-        // The most references of this kind one record may hold. Absent or null for the record-wide limit alone (VEL-559).
+        // The most references of this kind one record may hold. Absent or null for the record-wide limit alone.
         limit: z.number().int().positive().nullish(),
-        // The provider can list the people at items of this kind, so the panel shows them (VEL-559).
+        // The provider can list the people at items of this kind, so the panel shows them.
         contacts: z.boolean(),
       }),
     )
@@ -147,7 +147,7 @@ const ownedRecordSchema = z.object({
   reviewBy: z.string().nullable(),
 })
 
-// A Person's match in one Kelpie connection (VEL-561). Read live on each request, never stored.
+// A Person's match in one Kelpie connection. Read live on each request, never stored.
 const personKelpieMatchSchema = z.object({
   workspace: z.object({ slug: z.string().min(1), name: z.string().min(1) }),
   kelpieWorkspaceName: z.string().min(1).nullable(),
@@ -164,7 +164,7 @@ const personPageSchema = z.object({
   owned: z.array(ownedRecordSchema).readonly(),
   ownedTruncated: z.boolean(),
   hasAccount: z.boolean(),
-  // Left out by an instance without Kelpie (VEL-763).
+  // Left out by an instance without Kelpie.
   kelpie: z.array(personKelpieMatchSchema).readonly().optional(),
 })
 
@@ -486,7 +486,7 @@ const revisionSummarySchema = z.object({
   title: z.string(),
   status: z.string(),
   archived: z.boolean(),
-  // Set when a platform admin removed this revision's content (VEL-578, ADR-0021).
+  // Set when a platform admin removed this revision's content (ADR-0021).
   redactedAt: z.iso.datetime().nullable(),
 })
 
@@ -617,7 +617,7 @@ const externalRefSchema = z.object({
   externalId: z.string().min(1),
   displayName: z.string().min(1),
   summary: z.string().nullable(),
-  // The item's stage or status, such as a Kelpie pipeline stage (VEL-560). Null when it has none.
+  // The item's stage or status, such as a Kelpie pipeline stage. Null when it has none.
   status: z.string().nullable(),
   url: z.string().min(1),
   // When the outside system first said the item no longer exists.
@@ -707,7 +707,7 @@ export async function refreshExternalRef(workspaceSlug: string, recordId: string
 
 /**
  * Items an outside system holds, found by name for the picker
- * (`.../external-refs/search`, VEL-558). Nothing is stored; picking one adds
+ * (`.../external-refs/search`). Nothing is stored; picking one adds
  * it with `addExternalRef`.
  */
 const externalSearchSchema = z.object({
@@ -756,7 +756,7 @@ export async function searchExternalRefs(workspaceSlug: string, recordId: string
 
 /**
  * The people at a reference's item, read live from the outside system
- * (`.../external-refs/:refId/contacts`, VEL-559). Nothing is stored, and the
+ * (`.../external-refs/:refId/contacts`). Nothing is stored, and the
  * answer is never a record.
  */
 const externalContactsSchema = z.object({

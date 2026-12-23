@@ -20,7 +20,7 @@ export interface Invitation {
   readonly acceptedAt: Date | null
   /** Set by revoking access, from the command line or the admin screens. A revoked invitation counts as no invitation. */
   readonly revokedAt: Date | null
-  /** Set when the address becomes a platform admin at its next sign-in (VEL-652). */
+  /** Set when the address becomes a platform admin at its next sign-in. */
   readonly pendingAdminGrant: PendingAdminGrant | null
 }
 
@@ -103,7 +103,7 @@ export function invitationAdmits(found: Invitation | null): boolean {
 export async function revokeInvitation(db: DatabaseExecutor, email: string, revokedAt: Date): Promise<boolean> {
   const updated = await db
     .update(invitation)
-    // A pending admin grant ends with the access (VEL-652). Reinstating does
+    // A pending admin grant ends with the access. Reinstating does
     // not bring it back, so a revoked person never returns as an admin.
     .set({ revokedAt, pendingAdminGrant: null })
     .where(and(eq(invitation.email, normaliseEmail(email)), isNull(invitation.revokedAt)))

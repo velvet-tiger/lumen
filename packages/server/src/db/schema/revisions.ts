@@ -79,7 +79,7 @@ export const recordRevision = pgTable(
     externalRefs: jsonb().notNull().default(sql`'[]'::jsonb`),
     actorKind: text().notNull(),
     actorAccountId: text(),
-    // An API key or OAuth client id, once those exist (VEL-542, L2).
+    // An API key or OAuth client id, once those exist (L2).
     actorCredentialId: text(),
     surface: text().notNull(),
     summary: text(),
@@ -110,7 +110,7 @@ export const recordRevision = pgTable(
     check('record_revision_fields_check', sql`jsonb_typeof(fields) = 'object'`),
     check('record_revision_reverted_from_check', sql`reverted_from is null or (reverted_from >= 1 and reverted_from < revision)`),
     check('record_revision_redacted_check', sql`(redacted_at is null) = (redacted_by_account_id is null)`),
-    // The activity feed reads one workspace's revisions newest first, in the order of this index (VEL-551).
+    // The activity feed reads one workspace's revisions newest first, in the order of this index.
     index('record_revision_workspace_feed_idx').on(table.workspaceId, table.createdAt.desc(), table.recordId.desc(), table.revision.desc()),
   ],
 )

@@ -18,7 +18,7 @@ import { createProviderSearchBudget } from './searchBudget.ts'
 import type { SearchBudget } from './searchBudget.ts'
 
 /**
- * The wrapper around every provider an instance writes (VEL-763). Its answers
+ * The wrapper around every provider an instance writes. Its answers
  * are untrusted: they hold another system's text, and its code may be wrong.
  *
  * Every answer is parsed and built again field by field. Text is cleaned and

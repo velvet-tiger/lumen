@@ -43,7 +43,7 @@ ALTER TABLE "record_revision" ADD CONSTRAINT "record_revision_record_fk" FOREIGN
 -- audit log's (migration 0005).
 --
 -- TRUNCATE is refused too. As with the audit log, the database owner can still
--- drop the trigger; stopping that is a hosting decision (LIT-5).
+-- drop the trigger; stopping that is a hosting decision.
 CREATE FUNCTION record_revision_kept() RETURNS trigger
 LANGUAGE plpgsql AS $$
 BEGIN

@@ -1,7 +1,7 @@
 /**
  * Paths to the record screens, and the core record types some screens treat
  * specially. Which section lists which type comes from the served rail
- * (`shell/sections.ts`, VEL-586), so every record screen reads it from there
+ * (`shell/sections.ts`), so every record screen reads it from there
  * and from the types API.
  */
 

@@ -3,7 +3,7 @@ import type { ScopedWorkspace } from '../db/workspaceScope.ts'
 
 /**
  * One run of an extension's operation, from its first line to its answer
- * (VEL-762, ADR-0033).
+ * (ADR-0033).
  *
  * The data helpers and core's services both make their calls through it, so
  * the rules are in one place:

@@ -4,7 +4,7 @@ import type { McpTool } from '../mcpServer.ts'
 
 /**
  * `lumen_guide`: how to use Lumen, starting with its references to other
- * systems (VEL-564). It reads no record and needs no workspace. The same text
+ * systems. It reads no record and needs no workspace. The same text
  * is the MCP resource `lumen://guide`.
  */
 export function lumenGuideTool(guide: LumenGuide): McpTool {

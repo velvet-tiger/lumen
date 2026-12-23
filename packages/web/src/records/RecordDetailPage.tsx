@@ -46,7 +46,7 @@ interface DetailProps {
 
 /**
  * One record of any type: its fields, markdown body, links, external
- * references, attachments and history, placed by the type's layout (VEL-649).
+ * references, attachments and history, placed by the type's layout.
  * Editors and owners can revert to an earlier revision from the history. The owner reads from the owner
  * candidates, or from the record's owner link when the candidates leave the
  * owner out, as they do an archived Person. Editors and owners can edit, archive
@@ -240,7 +240,7 @@ function RecordDetail({
   }
 
   const described = type.described.type
-  // Stays true once a reference is seen, so removing the last one leaves the panel and its notice on screen (VEL-763).
+  // Stays true once a reference is seen, so removing the last one leaves the panel and its notice on screen.
   const [heldExternalRefs, setHeldExternalRefs] = useState(record.holdsExternalRefs)
 
   if (record.holdsExternalRefs && !heldExternalRefs) {
@@ -351,7 +351,7 @@ function RecordDetail({
           </section>
         )}
       />
-      {/* A type that takes no references has no place for them in its layout, but a record may hold some from before (VEL-763). */}
+      {/* A type that takes no references has no place for them in its layout, but a record may hold some from before. */}
       {described.externalRefs.length === 0 && heldExternalRefs ? externalRefs : null}
     </div>
   )

@@ -7,7 +7,7 @@ import type { ExternalContact, ExternalContacts } from './recordApi.ts'
 import { contactsFailureMessage } from './recordMessages.ts'
 
 /**
- * The people at an outside item, such as a Vendor's Kelpie company (VEL-559).
+ * The people at an outside item, such as a Vendor's Kelpie company.
  * They are read live when a person opens the list, and they leave the page
  * when it closes. Lumen never stores them. A refused read says so under the
  * reference, and the rest of the record still loads.
