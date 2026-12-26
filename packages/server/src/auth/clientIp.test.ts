@@ -146,20 +146,20 @@ describe('over a real connection', () => {
     await database.close()
   })
 
-  /** Serves the test app and answers with its port. */
-  async function listen(source: ClientIpSource): Promise<number> {
+  /** Serves the test app on a loopback address and answers with its port. */
+  async function listen(source: ClientIpSource, hostname: string = '127.0.0.1'): Promise<number> {
     const app = createTestApp(database.db, silentLogger, undefined, undefined, undefined, undefined, undefined, undefined, undefined, undefined, undefined, undefined, source)
 
     return new Promise((resolve) => {
-      const server = serve({ fetch: app.fetch, port: 0, hostname: '127.0.0.1' }, (info: AddressInfo) => resolve(info.port))
+      const server = serve({ fetch: app.fetch, port: 0, hostname }, (info: AddressInfo) => resolve(info.port))
       closers.push(() => new Promise((done, reject) => server.close((error) => (error ? reject(error) : done()))))
     })
   }
 
   /** One HTTP request. Not `fetch`, which the sign-in helper stubs. */
-  function send(port: number, path: string, init: { readonly method: string; readonly headers: Readonly<Record<string, string>>; readonly body: string }): Promise<Response> {
+  function send(port: number, path: string, init: { readonly method: string; readonly headers: Readonly<Record<string, string>>; readonly body: string }, host: string = '127.0.0.1'): Promise<Response> {
     return new Promise((resolve, reject) => {
-      const outgoing = request({ host: '127.0.0.1', port, path, method: init.method, headers: init.headers, agent: false }, (incoming) => {
+      const outgoing = request({ host, port, path, method: init.method, headers: init.headers, agent: false }, (incoming) => {
         const chunks: Buffer[] = []
         incoming.on('data', (chunk: Buffer) => chunks.push(chunk))
         incoming.on('error', reject)
@@ -178,14 +178,43 @@ describe('over a real connection', () => {
     })
   }
 
-  async function startSignIn(port: number, sent: Readonly<Record<string, string>>): Promise<number> {
+  async function startSignIn(port: number, sent: Readonly<Record<string, string>>, host?: string): Promise<number> {
     const response = await send(port, '/v1/auth/sign-in/social', {
       method: 'POST',
       headers: { 'content-type': 'application/json', origin: testAuthConfig.url, ...sent },
       body: JSON.stringify({ provider: 'google', callbackURL: '/' }),
-    })
+    }, host)
 
     return response.status
+  }
+
+  /** Something in front of the server that sends on the sign-in helper's requests, with `rewrite` applied to their x-forwarded-for. */
+  function inFront(port: number, rewrite: (forwardedFor: string) => Readonly<Record<string, string>>, host?: string): Hono {
+    const front = new Hono()
+    front.all('*', async (c) => {
+      const url = new URL(c.req.url)
+      const headers = { ...c.req.header(), ...rewrite(c.req.header('x-forwarded-for') ?? '') }
+
+      return send(port, `${url.pathname}${url.search}`, { method: c.req.method, headers, body: await c.req.text() }, host)
+    })
+
+    return front
+  }
+
+  /** Signs an invited person in, and has one who is not invited refused. Gives the address each left: in the audit entry, the session, and the refusal. */
+  async function recordedAddresses(app: Hono, clientIp: string): Promise<readonly unknown[]> {
+    const invited = uniqueEmail('client-ip')
+    const refused = uniqueEmail('client-ip-refused')
+    await createInvitation(database.db, { email: invited, invitedBy: null })
+
+    expect((await signInWithGoogle(app, workspaceClaims(invited), { clientIp })).location.searchParams.get('error')).toBeNull()
+    expect((await signInWithGoogle(app, workspaceClaims(refused), { clientIp })).location.searchParams.get('error')).toBe('not_invited')
+
+    const signedIn = (await auditEntriesMentioning(database.db, invited)).find((entry) => entry.action === 'auth.signed_in')
+    const [stored] = await database.db.select({ ipAddress: session.ipAddress }).from(session).where(eq(session.id, signedIn?.targetId ?? ''))
+    const refusal = (await auditEntriesMentioning(database.db, refused)).find((entry) => entry.action === 'auth.sign_in_refused')
+
+    return [signedIn?.ipAddress, stored?.ipAddress, refusal?.ipAddress]
   }
 
   const behindProxies: ClientIpSource = { kind: 'trusted_proxies', header: 'x-forwarded-for', proxies: ['127.0.0.1', '192.0.2.0/24'] }
@@ -237,47 +266,38 @@ describe('over a real connection', () => {
 
   it('records the same resolved address for a session and a refused sign-in', async () => {
     const port = await listen(behindProxies)
-    // A proxy that appends: the sign-in helper's address becomes the client it saw, after one the client forged.
-    const proxy = new Hono()
-    proxy.all('*', async (c) => {
-      const forwarded = `198.51.100.99, ${c.req.header('x-forwarded-for') ?? ''}, 192.0.2.10`
-      const url = new URL(c.req.url)
-
-      return send(port, `${url.pathname}${url.search}`, { method: c.req.method, headers: { ...c.req.header(), 'x-forwarded-for': forwarded }, body: await c.req.text() })
-    })
-    const invited = uniqueEmail('client-ip')
-    const refused = uniqueEmail('client-ip-refused')
     const clientIp = testClientIp()
-    await createInvitation(database.db, { email: invited, invitedBy: null })
+    // Appends to what the client sent, whose first entry is forged.
+    const proxy = inFront(port, (forwardedFor) => ({ 'x-forwarded-for': `198.51.100.99, ${forwardedFor}, 192.0.2.10` }))
 
-    expect((await signInWithGoogle(proxy, workspaceClaims(invited), { clientIp })).location.searchParams.get('error')).toBeNull()
-    expect((await signInWithGoogle(proxy, workspaceClaims(refused), { clientIp })).location.searchParams.get('error')).toBe('not_invited')
-
-    const signedIn = (await auditEntriesMentioning(database.db, invited)).find((entry) => entry.action === 'auth.signed_in')
-    const [stored] = await database.db.select({ ipAddress: session.ipAddress }).from(session).where(eq(session.id, signedIn?.targetId ?? ''))
-    const refusal = (await auditEntriesMentioning(database.db, refused)).find((entry) => entry.action === 'auth.sign_in_refused')
-
-    expect([signedIn?.ipAddress, stored?.ipAddress, refusal?.ipAddress]).toEqual([clientIp, clientIp, clientIp])
+    expect(await recordedAddresses(proxy, clientIp)).toEqual([clientIp, clientIp, clientIp])
   })
 
-  // Last: these two fill the bucket every request without a usable address shares.
-  it('counts by the connection with no proxy, so a forged header does not change the bucket', async () => {
-    const port = await listen({ kind: 'connection' })
-    const statuses: number[] = []
+  /** Every header a client could try, naming the same forged address. */
+  const forging = (forged: string) => ({ 'x-forwarded-for': forged, [CLIENT_IP_HEADER_INTERNAL]: forged })
 
-    // The connection is loopback, which has the higher shared limit.
-    for (let attempt = 0; attempt <= SIGN_IN_LIMITS.shared.sign_in; attempt += 1) {
-      const forged = testClientIp()
-      statuses.push(await startSignIn(port, { 'x-forwarded-for': forged, [CLIENT_IP_HEADER_INTERNAL]: forged }))
+  // On ::1, because under NODE_ENV=test Better Auth reads a missing address
+  // as 127.0.0.1. Only a connection's address that Lumen passed on is ::1.
+  it('uses the connection’s address with no proxy, whatever the client sends, and gives ::1 the shared limit', async () => {
+    const port = await listen({ kind: 'connection' }, '::1')
+    // ::1 as Better Auth stores it: in full, with its /64 network only.
+    const connection = '0000:0000:0000:0000:0000:0000:0000:0000'
+
+    expect(await recordedAddresses(inFront(port, forging, '::1'), testClientIp())).toEqual([connection, connection, connection])
+
+    // Those were two sign-in starts. The rest of the shared limit is left.
+    for (let attempt = 2; attempt < SIGN_IN_LIMITS.shared.sign_in; attempt += 1) {
+      expect(await startSignIn(port, forging(testClientIp()), '::1')).toBe(200)
     }
 
-    expect(statuses.slice(0, -1).every((status) => status === 200)).toBe(true)
-    expect(statuses.at(-1)).toBe(429)
+    expect(await startSignIn(port, forging(testClientIp()), '::1')).toBe(429)
   })
 
-  it('puts every request in the shared bucket when no setting describes the proxy', async () => {
-    const port = await listen({ kind: 'unknown' })
+  it('passes no address on when no setting describes the proxy', async () => {
+    const port = await listen({ kind: 'unknown' }, '::1')
+    // What Better Auth makes of a missing address under NODE_ENV=test. In production it is null.
+    const missing = '127.0.0.1'
 
-    expect(await startSignIn(port, { 'x-forwarded-for': testClientIp(), [CLIENT_IP_HEADER_INTERNAL]: testClientIp() })).toBe(429)
+    expect(await recordedAddresses(inFront(port, forging, '::1'), testClientIp())).toEqual([missing, missing, missing])
   })
 })

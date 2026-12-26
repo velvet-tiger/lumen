@@ -6,6 +6,7 @@ import type { AddressInfo, Server } from 'node:net'
 
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest'
 
+import { SIGN_IN_LIMITS } from './auth/createAuth.ts'
 import { createSecretCipher } from './crypto/secretCipher.ts'
 import { runMigrations } from './db/migrations.ts'
 import { kelpieConnection } from './db/schema/index.ts'
@@ -162,6 +163,8 @@ describe('the client IP settings', () => {
 
   it('startLumenServer does not warn once a setting describes it', async () => {
     expect((await run(START, { ...HTTPS, TRUSTED_PROXIES: '192.0.2.1' })).stdout).not.toContain('TRUSTED_PROXIES')
+    // It got past the settings, so the silence is not a refusal.
+    expect(connections).toBeGreaterThan(0)
   })
 
   it('startLumenServer refuses a malformed one before it opens the database', async () => {
@@ -258,6 +261,34 @@ describe('on a migrated database', () => {
 
     return String(address.port)
   }
+
+  it('startLumenServer limits each client behind the proxy TRUSTED_PROXIES names on its own', async () => {
+    const port = await freePort()
+    const startSignIn = async (client: string): Promise<number> => {
+      const response = await fetch(`http://127.0.0.1:${port}/v1/auth/sign-in/social`, {
+        method: 'POST',
+        headers: { 'content-type': 'application/json', origin: testAuthConfig.url, 'x-forwarded-for': `203.0.113.200, ${client}` },
+        body: JSON.stringify({ provider: 'google', callbackURL: '/' }),
+      })
+      await response.text()
+
+      return response.status
+    }
+
+    await whileRunning(
+      "await lumen.startLumenServer({ instance, webDirectory: '/nowhere' })",
+      '"listening"',
+      async () => {
+        for (let attempt = 0; attempt < SIGN_IN_LIMITS.perClient.sign_in; attempt += 1) {
+          expect(await startSignIn('198.51.100.1')).toBe(200)
+        }
+
+        expect(await startSignIn('198.51.100.1')).toBe(429)
+        expect(await startSignIn('198.51.100.2')).toBe(200)
+      },
+      { PORT: port, TRUSTED_PROXIES: '127.0.0.1' },
+    )
+  })
 
   it.each([
     ['with Kelpie', 'instance', 6],

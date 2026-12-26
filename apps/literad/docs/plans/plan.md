@@ -2,7 +2,7 @@
 title: Lumen plan
 description: What Lumen is, its information model, surfaces, phases, and every decision so far.
 status: draft
-updated: 2026-12-15
+updated: 2026-12-26
 type: Plan
 ---
 
@@ -668,6 +668,8 @@ L1 and L2 can overlap: an early read-only MCP server helps seed content.
 | 195 | **ADR-0001 and ADR-0007 are Literad's. Every other ADR up to 0033 is Lumen's**, with no change of number. The plan, the state tracker, `docs/context/product.md` and section 10 of the compliance design also move to `apps/literad/docs/`. The move is VEL-590 (decided 2026-12-22) |
 | 196 | **An instance lists its own reference providers, and turns Kelpie on.** A provider gets a logger and a clock only, so it cannot store a secret. Lumen checks every answer, waits 10 seconds at most and limits searches. A reference outlives its provider, and turning Kelpie off deletes no key (ADR-0026 "Providers from an instance", decided 2026-12-22) |
 | 197 | **An instance passes its own screens and record panels as React components, by key.** The server names a key and the web checks at sign-in that each has a component. The web package exports a small kit and types of its own. Buttons, form fields, a panel on the form and `If-Match` are left out for now (ADR-0034, decided 2026-12-23) |
+| 198 | **Lumen works out a client's IP address itself.** It uses the network connection, and reads a proxy header only as `TRUSTED_PROXIES` and `CLIENT_IP_HEADER` allow. Better Auth reads only the result (VEL-789, owner decision 2026-12-26) |
+| 199 | **With an https `BETTER_AUTH_URL` and neither proxy setting, the server logs a warning and starts.** It does not refuse to start (VEL-789, owner decision 2026-12-26) |
 
 ### To decide
 

@@ -14,13 +14,13 @@ Versions follow [Semantic Versioning](https://semver.org). Before 1.0, a minor v
 
 ### Fixed
 
-- A client can no longer choose its own sign-in rate limit by sending `X-Forwarded-For`. With no proxy, Lumen uses the address of the network connection. Behind a proxy, it reads a header only as the two settings allow.
+- A client can no longer choose its own rate limit on sign-in, or on OAuth registration, authorisation and tokens, by sending `X-Forwarded-For`. With no proxy, Lumen uses the address of the network connection. Behind a proxy, it reads a header only as the two settings allow.
 - Behind a proxy that adds to `X-Forwarded-For`, each client has its own limit once `TRUSTED_PROXIES` is set. Sessions and the audit log record the same address.
 
 ### When you update
 
-- If `BETTER_AUTH_URL` is `https`, set `TRUSTED_PROXIES` or `CLIENT_IP_HEADER`. Without either, the server starts and logs a warning, all clients share one sign-in limit, and new sessions and audit entries hold no address. This applies even if your proxy already sent one address in `X-Forwarded-For`, which 0.1.0 read without a setting.
-- If `BETTER_AUTH_URL` is `http` and a proxy is in front, set one of them too. Lumen cannot detect that proxy, so it does not warn.
+- If `BETTER_AUTH_URL` is `https`, set `TRUSTED_PROXIES` or `CLIENT_IP_HEADER`. Without either, the server starts and logs a warning, all clients share one limit on each sign-in and OAuth path, and new sessions and audit entries hold no address. This applies even if your proxy already sent one address in `X-Forwarded-For`, which 0.1.0 read without a setting.
+- If `BETTER_AUTH_URL` is `http` and a proxy is in front, set one of them too. Lumen cannot detect that proxy, so it does not warn, and counts everyone behind it as one client.
 - `X-Lumen-Client-IP` is now Lumen's own header. It removes any copy a client sends to the sign-in paths.
 
 ## 0.1.0 (2026-12-26)

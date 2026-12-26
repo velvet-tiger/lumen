@@ -106,6 +106,10 @@ describe('parseServerConfig', () => {
     expect(sourceOf({ TRUSTED_PROXIES: '10.0.0.0/8, 2001:db8::1' })).toEqual({ kind: 'trusted_proxies', header: 'x-forwarded-for', proxies: ['10.0.0.0/8', '2001:db8::1'] })
   })
 
+  it.each(['0.0.0.0/0', '::/0', '192.0.2.1, 10.0.0.0/00'])('refuses TRUSTED_PROXIES=%s, which trusts every address, and says what to do', (proxies) => {
+    expect(() => parseServerConfig({ ...valid, TRUSTED_PROXIES: proxies })).toThrow(/TRUSTED_PROXIES: must not trust every address.*CLIENT_IP_HEADER/u)
+  })
+
   it('names the TRUSTED_PROXIES entries it refuses', () => {
     expect(() => parseServerConfig({ ...valid, TRUSTED_PROXIES: '10.0.0.0/8,10.0.0.0/33' })).toThrow(/TRUSTED_PROXIES: .*Not valid: "10\.0\.0\.0\/33"/u)
   })

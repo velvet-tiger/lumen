@@ -1,6 +1,6 @@
 import { z } from 'zod'
 
-import { CLIENT_IP_HEADER_INTERNAL, clientIpSourceOf, invalidTrustedProxies } from './auth/clientIp.ts'
+import { CLIENT_IP_HEADER_INTERNAL, boundlessTrustedProxies, clientIpSourceOf, invalidTrustedProxies } from './auth/clientIp.ts'
 import type { ClientIpSource } from './auth/clientIp.ts'
 import { isAllowedDomain } from './auth/signInPolicy.ts'
 
@@ -197,7 +197,7 @@ const clientIpHeader = z
 /**
  * The proxies whose header is believed: IP addresses and CIDR ranges,
  * comma-separated. Optional, and empty counts as unset. An empty entry
- * between commas is a typo, and is refused.
+ * between commas is a typo, and is refused. So is a range of every address.
  */
 const trustedProxies = z
   .string()
@@ -205,9 +205,14 @@ const trustedProxies = z
   .transform((value) => (value === undefined || value.trim().length === 0 ? [] : value.split(',').map((entry) => entry.trim())))
   .superRefine((entries, context) => {
     const invalid = invalidTrustedProxies(entries)
+    const boundless = boundlessTrustedProxies(entries)
 
     if (invalid.length > 0) {
       context.addIssue({ code: 'custom', message: `each entry must be an IP address or a CIDR range such as 10.0.0.0/8. Not valid: ${invalid.map((entry) => JSON.stringify(entry)).join(', ')}` })
+    }
+
+    if (boundless.length > 0) {
+      context.addIssue({ code: 'custom', message: `must not trust every address, as ${boundless.join(', ')} does. List your proxies, or set only CLIENT_IP_HEADER if you do not know their addresses` })
     }
   })
 

@@ -195,7 +195,7 @@ The server speaks plain HTTP. So an app with an `https` address has a proxy in f
 | `TRUSTED_PROXIES` | The IP addresses and CIDR ranges of your proxies, separated by commas, such as `10.0.0.5,192.0.2.0/24` |
 | `CLIENT_IP_HEADER` | The header your proxy writes the client's address in. With `TRUSTED_PROXIES` set, it is `x-forwarded-for` unless you name another |
 
-**Set `TRUSTED_PROXIES` if you know your proxies' addresses.** Lumen reads the header only on a connection from one of them. It reads the addresses from the right, skips your proxies, and takes the first other address. An address the client added on the left changes nothing. List every proxy in the chain. Keep each range as narrow as you can, because any machine inside it can claim any address.
+**Set `TRUSTED_PROXIES` if you know your proxies' addresses.** Lumen reads the header only on a connection from one of them. It reads the addresses from the right, skips your proxies, and takes the first other address. An address the client added on the left changes nothing. List every proxy in the chain. Keep each range as narrow as you can, because any machine inside it can claim any address. The server refuses a range that holds every address, such as `0.0.0.0/0` or `::/0`.
 
 **Set only `CLIENT_IP_HEADER` if you do not know them.** Lumen then reads that header on every connection, and only when it holds one address. This is safe only when both are true:
 
@@ -204,7 +204,14 @@ The server speaks plain HTTP. So an app with an `https` address has a proxy in f
 
 Your host's documentation says which header its proxy writes, and whether it replaces or adds to it. Lumen does not read the `Forwarded` header.
 
-With an `https` address and neither setting, the server starts and logs a warning. It cannot tell clients apart, so they all share one limit, and one client can lock everyone out of sign-in. The same happens to a request whose header holds no valid address.
+With an `https` address and neither setting, the server starts and logs a warning. It cannot tell clients apart, so they all share one limit on each path. That covers sign-in, and also the OAuth paths MCP clients use: registration (5 requests a minute), tokens (20) and authorisation (30). One client can lock everyone out of sign-in, and stop connected apps from getting or refreshing a token. The same happens to requests whose header holds no valid address.
+
+Two mistakes give no warning:
+
+- A proxy in front of an `http` address, with neither setting.
+- A proxy that is missing from `TRUSTED_PROXIES`.
+
+Lumen then takes that proxy for the client. Everyone behind it is recorded with its address, and shares one client's limits, such as 10 sign-in attempts a minute.
 
 To check your settings, sign in from a network whose public address you know. Then open the audit log. The entry must show that address. For IPv6, it shows only the first half, which names the network.
 

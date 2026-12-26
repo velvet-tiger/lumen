@@ -53,6 +53,11 @@ export function invalidTrustedProxies(entries: readonly string[]): readonly stri
   return findInvalidTrustedProxies([...entries])
 }
 
+/** The ranges with a prefix length of 0. They hold every address, so with one, a client could be taken for a proxy and choose its own address. */
+export function boundlessTrustedProxies(entries: readonly string[]): readonly string[] {
+  return entries.filter((entry) => /\/0+$/u.test(entry))
+}
+
 /** Reads one request's client address. Null when none can be trusted. */
 export type ClientIpResolver = (connectionAddress: string | undefined, headers: Headers) => string | null
 
@@ -123,7 +128,7 @@ export function connectionAddressOf(bindings: unknown): string | undefined {
 export function warnOfUnknownClientIp(source: ClientIpSource, logger: Logger): void {
   if (source.kind === 'unknown') {
     logger.warn(
-      'BETTER_AUTH_URL is https, so a proxy is in front of this server, but neither TRUSTED_PROXIES nor CLIENT_IP_HEADER is set. Lumen cannot tell clients apart, so they share one sign-in limit, and one client can lock everyone out of sign-in. Set one of them',
+      'BETTER_AUTH_URL is https, so a proxy is in front of this server, but neither TRUSTED_PROXIES nor CLIENT_IP_HEADER is set. Lumen cannot tell clients apart, so they share one limit on each sign-in and OAuth path. One client can lock everyone out of sign-in, and stop connected MCP apps from getting tokens. Set one of them',
     )
   }
 }
