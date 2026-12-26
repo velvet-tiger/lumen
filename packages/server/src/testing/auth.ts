@@ -27,6 +27,7 @@ import type { RecordTypeRegistry } from '../records/recordTypes.ts'
 import { createActivityService } from '../services/activity.ts'
 import type { ActivityService } from '../services/activity.ts'
 import { createApiKeyService } from '../services/apiKeys.ts'
+import type { ClientIpSource } from '../auth/clientIp.ts'
 import { createAuditService } from '../services/audit.ts'
 import type { ApiKeyService } from '../services/apiKeys.ts'
 import { createAttachmentService } from '../services/attachments.ts'
@@ -100,6 +101,9 @@ export const testAuthConfig: AuthConfig = {
   allowedDomains: [TEST_ALLOWED_DOMAIN],
   bootstrapAdminEmail: null,
 }
+
+/** Tests name a client by its `x-forwarded-for`, because `app.request` has no connection. */
+export const TEST_CLIENT_IP_SOURCE: ClientIpSource = { kind: 'header', header: 'x-forwarded-for' }
 
 const GOOGLE_TOKEN_ENDPOINT = 'https://oauth2.googleapis.com/token'
 
@@ -277,6 +281,8 @@ export function createTestApp(
   extensions: readonly Extension[] = fixtureInstance.extensions ?? [],
   /** The instance's external reference providers. Left out: the fixture instance's. Without `KELPIE_PROVIDER`, the app has no Kelpie. */
   externalRefProviders: readonly InstanceProvider[] = fixtureInstance.externalRefProviders ?? [],
+  /** Where a client's IP address comes from. Left out: `x-forwarded-for`, because `app.request` has no connection. */
+  clientIpSource: ClientIpSource = TEST_CLIENT_IP_SOURCE,
 ): Hono {
   // Checked for each app, because one check starts once.
   const { checked: providers, problems } = checkProviders(externalRefProviders, { createProviders: true })
@@ -339,6 +345,7 @@ export function createTestApp(
     ...instanceRail,
     rateLimits,
     publicOrigin: config.url,
+    clientIpSource,
     webDirectory: null,
   })
 }

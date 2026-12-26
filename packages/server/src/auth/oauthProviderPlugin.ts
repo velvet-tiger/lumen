@@ -262,8 +262,8 @@ export function oauthProviderPlugins(publicUrl: URL) {
     enforcePerClientResources: true,
     validateRedirectUri: (redirectUri, registered, defaultResult) => isAllowedRedirectUri(redirectUri, registered, defaultResult),
     prefix: { opaqueAccessToken: OAUTH_ACCESS_TOKEN_PREFIX, refreshToken: OAUTH_REFRESH_TOKEN_PREFIX },
-    // Per client IP, in memory, like sign-in (see IP_ADDRESS in createAuth.ts
-    // for how far to trust it). Registration is open, so it gets the tightest.
+    // Per client IP, in memory, like sign-in (clientIp.ts
+    // decides the address). Registration is open, so it gets the tightest.
     rateLimit: {
       register: { window: 60, max: 5 },
       token: { window: 60, max: 20 },

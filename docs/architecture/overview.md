@@ -91,4 +91,4 @@ Where an app is hosted is its own choice.
 
 ## Not built yet
 
-[The state tracker](../../apps/literad/docs/plans/state-tracker.md) lists what is built and what is next. One gap stops a real deployment behind a proxy: an app cannot yet tell Lumen which proxy header holds a client's IP address (VEL-511).
+[The state tracker](../../apps/literad/docs/plans/state-tracker.md) lists what is built and what is next. An app behind a proxy tells Lumen how to find a client's IP address with `TRUSTED_PROXIES` or `CLIENT_IP_HEADER` (VEL-789). The rule is in `packages/server/src/auth/clientIp.ts`. No deployment has tried it behind a real host's proxy yet (VEL-517).

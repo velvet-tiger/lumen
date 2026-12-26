@@ -2,8 +2,6 @@
 
 The server half of Lumen, a context layer that people and agents share. It holds the REST API, the MCP endpoint, the job worker, the database migrations and the `lumen` command. `@velvet-tiger/lumen-web` is the UI.
 
-> **For testing only.** Do not run a real service on this version. You cannot yet tell Lumen which proxy header holds a client's IP address. A client can choose its own sign-in rate limit. Behind a proxy that appends to `X-Forwarded-For`, one client can lock everyone out of sign-in.
-
 ## What you need
 
 - Node 24 or later
@@ -152,6 +150,8 @@ Put these in `.env`, one `NAME=value` on each line. Never commit it. A missing o
 
 An app that turns on Kelpie needs one more setting. See [Kelpie](#kelpie).
 
+An app behind a proxy needs one more too. See [Run behind a proxy](#run-behind-a-proxy). These steps use no proxy.
+
 ### 7. Migrate, seed and start
 
 Use an address in one of your allowed domains.
@@ -183,6 +183,39 @@ node --env-file=.env --env-file-if-exists=.env.local src/server/worker.ts
    ```
 
 3. Load the page again. It opens on Vendors.
+
+## Run behind a proxy
+
+Lumen limits sign-in attempts and new OAuth clients by IP address. It also records the address of each sign-in. With no proxy, it uses the address of the network connection and ignores any header a client sends.
+
+The server speaks plain HTTP. So an app with an `https` address has a proxy in front, and the connection's address is the proxy's. Tell Lumen how to find the client's address. Both settings are optional, and an empty value counts as not set:
+
+| Setting | Holds |
+|---|---|
+| `TRUSTED_PROXIES` | The IP addresses and CIDR ranges of your proxies, separated by commas, such as `10.0.0.5,192.0.2.0/24` |
+| `CLIENT_IP_HEADER` | The header your proxy writes the client's address in. With `TRUSTED_PROXIES` set, it is `x-forwarded-for` unless you name another |
+
+**Set `TRUSTED_PROXIES` if you know your proxies' addresses.** Lumen reads the header only on a connection from one of them. It reads the addresses from the right, skips your proxies, and takes the first other address. An address the client added on the left changes nothing. List every proxy in the chain. Keep each range as narrow as you can, because any machine inside it can claim any address. The server refuses a range that holds every address, such as `0.0.0.0/0` or `::/0`.
+
+**Set only `CLIENT_IP_HEADER` if you do not know them.** Lumen then reads that header on every connection, and only when it holds one address. This is safe only when both are true:
+
+- The proxy replaces the header, whatever the client sent.
+- Your network lets nobody reach the server except through the proxy. Anyone who can reach it directly can claim any address.
+
+Your host's documentation says which header its proxy writes, and whether it replaces or adds to it. Lumen does not read the `Forwarded` header.
+
+With an `https` address and neither setting, the server starts and logs a warning. It cannot tell clients apart, so they all share one limit on each path. That covers sign-in, and also the OAuth paths MCP clients use: registration (5 requests a minute), tokens (20) and authorisation (30). One client can lock everyone out of sign-in, and stop connected apps from getting or refreshing a token. The same happens to requests whose header holds no valid address.
+
+Two mistakes give no warning:
+
+- A proxy in front of an `http` address, with neither setting.
+- A proxy that is missing from `TRUSTED_PROXIES`.
+
+Lumen then takes that proxy for the client. Everyone behind it is recorded with its address, and shares one client's limits, such as 10 sign-in attempts a minute. A proxy on the same machine, which connects from `127.0.0.1` or `::1`, gets the higher shared sign-in limit of 60.
+
+To check your settings, sign in from a network whose public address you know. Then open the audit log. The entry must show that address. For IPv6, it shows only the first half, which names the network.
+
+The limits are counted in the server's memory. Two server processes count separately.
 
 ## Add a table
 
