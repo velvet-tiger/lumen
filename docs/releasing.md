@@ -62,7 +62,7 @@ git diff v0.1.0 -- packages/server/src/db/migrations packages/server/src/routes/
 
 - A new project outside this repository installs from npm, and uses each extension point (VEL-765).
 
-The server's README tells people not to run a real service on it, until an app can say which proxy header holds a client's IP address (VEL-511). Settle that before 1.0, or ask the owner whether 1.0 may go out with the warning.
+The READMEs of 0.1.0 tell people not to run a real service on it, because an app could not say which proxy header holds a client's IP address. VEL-789 fixed that and removed the warning. The settings are not yet tried behind a real host's proxy (VEL-517).
 
 ## Publish
 

@@ -149,6 +149,30 @@ describe('the entry functions', () => {
   })
 })
 
+describe('the client IP settings', () => {
+  const START = "await lumen.startLumenServer({ instance, webDirectory: '/nowhere' })"
+  const HTTPS = { BETTER_AUTH_URL: 'https://lumen.example.com', LOG_LEVEL: 'warn' }
+
+  it('startLumenServer warns, and goes on, when the address is https and no setting describes the proxy', async () => {
+    const result = await run(START, HTTPS)
+
+    expect(result.stdout).toContain('neither TRUSTED_PROXIES nor CLIENT_IP_HEADER is set')
+    expect(connections).toBeGreaterThan(0)
+  })
+
+  it('startLumenServer does not warn once a setting describes it', async () => {
+    expect((await run(START, { ...HTTPS, TRUSTED_PROXIES: '192.0.2.1' })).stdout).not.toContain('TRUSTED_PROXIES')
+  })
+
+  it('startLumenServer refuses a malformed one before it opens the database', async () => {
+    const result = await run(START, { TRUSTED_PROXIES: 'proxy.internal' })
+
+    expect(result.code).toBe(1)
+    expect(result.stderr).toContain('TRUSTED_PROXIES')
+    expect(connections).toBe(0)
+  })
+})
+
 describe('SECRET_ENCRYPTION_KEY', () => {
   const STARTS = [
     ['startLumenServer', (instance: string) => `await lumen.startLumenServer({ instance: ${instance}, webDirectory: '/nowhere' })`],

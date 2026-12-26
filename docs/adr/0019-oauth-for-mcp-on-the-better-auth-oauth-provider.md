@@ -76,7 +76,7 @@ Lumen already signs people in with Better Auth 1.7.28 (ADR-0002). Its OAuth prov
 ### Risks
 
 - **Open registration.** Anyone can register a client. It reaches nothing without a person's approval, and the consent page names the host the code goes to. Registration is limited per IP, in memory.
-- **Client IP (VEL-511).** Until the proxy headers are set, a client chooses its own rate limit bucket with `x-forwarded-for`.
+- **Client IP (VEL-511).** Until the proxy headers are set, a client chooses its own rate limit bucket with `x-forwarded-for`. *Update, 2026-12-26 (VEL-789):* no longer. Lumen resolves the address itself (`auth/clientIp.ts`), and the OAuth limits use it. Behind a proxy that no setting describes, all clients share one bucket per path.
 - **In-memory limits** are lost on restart and counted per instance (ADR-0017).
 - **Not tried with every real client.** Claude.ai works (2026-12-02). ChatGPT and Claude Code may register or authorise in ways the tests do not cover, such as leaving out `resource`, which Lumen refuses, or registering redirect URIs on two hosts.
 - **Rotating the auth secret.** Confidential clients' secrets are encrypted with `BETTER_AUTH_SECRET`. Lumen refuses `BETTER_AUTH_SECRETS`, the rotation list, so changing the secret makes every stored client secret unreadable, and those clients must register again. Public clients are not affected.

@@ -2,8 +2,6 @@
 
 The web UI of Lumen, a context layer that people and agents share, as a React library. `@velvet-tiger/lumen-server` serves it and holds the API it calls.
 
-> **For testing only.** Do not run a real service on this version. The README of `@velvet-tiger/lumen-server` gives the reason: a client can get around the limit on sign-in attempts, or lock others out.
-
 ## Set up
 
 You build the UI with your own Vite and Tailwind. Start with steps 1 to 3 in the README of `@velvet-tiger/lumen-server`. They make the app these files go in.

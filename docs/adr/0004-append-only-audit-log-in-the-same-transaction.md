@@ -72,7 +72,7 @@ Assumed, not verified:
 
 ### Risks
 
-- **The client IP can be spoofed until VEL-511.** `ip_address` comes from a header the client controls until `ipAddressHeaders` and `trustedProxies` are set. Entries cannot be corrected, so the API calls it `clientReportedIp`. VEL-511 must be done before VEL-517.
+- **The client IP can be spoofed until VEL-511.** `ip_address` comes from a header the client controls until `ipAddressHeaders` and `trustedProxies` are set. Entries cannot be corrected, so the API calls it `clientReportedIp`. VEL-511 must be done before VEL-517. *Update, 2026-12-26 (VEL-789):* Lumen now works the address out from the network connection, and reads a proxy header only as `TRUSTED_PROXIES` and `CLIENT_IP_HEADER` allow. With an https address and neither set, new entries hold no address. Older entries keep what the client claimed, so the API keeps the name `clientReportedIp`.
 - **The database owner can drop the triggers.** Stopping that needs the app to connect as a role with only INSERT and SELECT on `audit_entry`. That is a hosting decision (VEL-511).
 
 ### Known limits
@@ -83,7 +83,7 @@ Lumen is internal, with about 5 users. These are accepted, not fixed:
 - On a role change through the API, a concurrent change can make the recorded `from` role stale. `make member CHANGE=yes` reads it with a row lock.
 - Break-glass sign-ins will look like Google sign-ins until VEL-520 records the sign-in method.
 - Sign-out and session expiry are not recorded. The ticket does not ask for them.
-- Refused sign-ins add entries that cannot be deleted for 7 years. Each needs a real Google round trip, and the rate limit bounds them once VEL-511 fixes the client IP.
+- Refused sign-ins add entries that cannot be deleted for 7 years. Each needs a real Google round trip, and the rate limit bounds them once VEL-511 fixes the client IP. *Update, 2026-12-26 (VEL-789):* it does, once a deployment behind a proxy has set how to find the client's address.
 - The sign-in gate writes its refusal on a second pool connection while Better Auth holds one. The rate limit makes pool exhaustion unlikely.
 
 ## Alternatives considered

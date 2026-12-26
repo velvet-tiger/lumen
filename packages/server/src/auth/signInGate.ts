@@ -102,9 +102,8 @@ export function createSignInGate(dependencies: SignInGateDependencies) {
       return undefined
     }
 
-    // The same headers Better Auth reads a session's IP from. Until trusted
-    // proxies are configured, the IP is whatever the client claims. The audit log keeps the address
-    // tried; the log stream does not.
+    // The same headers Better Auth reads a session's IP from. The audit log
+    // keeps the address tried; the log stream does not.
     const headers = context?.headers ?? context?.request?.headers
     await recordAudit({
       action: 'auth.sign_in_refused',

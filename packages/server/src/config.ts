@@ -1,5 +1,7 @@
 import { z } from 'zod'
 
+import { CLIENT_IP_HEADER_INTERNAL, clientIpSourceOf, invalidTrustedProxies } from './auth/clientIp.ts'
+import type { ClientIpSource } from './auth/clientIp.ts'
 import { isAllowedDomain } from './auth/signInPolicy.ts'
 
 /**
@@ -172,6 +174,43 @@ const bootstrapAdminEmail = z
   .transform((value) => (value === undefined || value.trim().length === 0 ? null : value.trim().toLowerCase()))
   .pipe(z.email('must be an email address').nullable())
 
+/** An HTTP header name: a token of RFC 9110. */
+const HEADER_NAME_PATTERN = /^[!#$%&'*+.^_`|~0-9a-z-]+$/u
+
+/**
+ * The header a proxy writes the client's address in, lowercased. Optional. An
+ * empty value counts as unset, because `.env.example` lists it empty.
+ */
+const clientIpHeader = z
+  .string()
+  .optional()
+  .transform((value) => (value === undefined || value.trim().length === 0 ? null : value.trim().toLowerCase()))
+  .pipe(
+    z
+      .string()
+      .regex(HEADER_NAME_PATTERN, 'must be one header name, such as x-forwarded-for')
+      .refine((name) => name !== CLIENT_IP_HEADER_INTERNAL, `must not be ${CLIENT_IP_HEADER_INTERNAL}, which Lumen writes itself`)
+      .refine((name) => name !== 'forwarded', 'must not be Forwarded, whose format Lumen does not read. Use a header that holds only addresses')
+      .nullable(),
+  )
+
+/**
+ * The proxies whose header is believed: IP addresses and CIDR ranges,
+ * comma-separated. Optional, and empty counts as unset. An empty entry
+ * between commas is a typo, and is refused.
+ */
+const trustedProxies = z
+  .string()
+  .optional()
+  .transform((value) => (value === undefined || value.trim().length === 0 ? [] : value.split(',').map((entry) => entry.trim())))
+  .superRefine((entries, context) => {
+    const invalid = invalidTrustedProxies(entries)
+
+    if (invalid.length > 0) {
+      context.addIssue({ code: 'custom', message: `each entry must be an IP address or a CIDR range such as 10.0.0.0/8. Not valid: ${invalid.map((entry) => JSON.stringify(entry)).join(', ')}` })
+    }
+  })
+
 const serverSchema = databaseSchema
   .extend(authSchema.shape)
   .extend(storageShape)
@@ -180,6 +219,8 @@ const serverSchema = databaseSchema
     ATTACHMENT_MAX_BYTES: attachmentMaxBytes,
     SECRET_ENCRYPTION_KEY: secretEncryptionKey,
     BOOTSTRAP_ADMIN_EMAIL: bootstrapAdminEmail,
+    CLIENT_IP_HEADER: clientIpHeader,
+    TRUSTED_PROXIES: trustedProxies,
   })
 
 // The worker opens the sealed Kelpie keys too, to refresh references when Kelpie's webhook says an item changed.
@@ -241,6 +282,8 @@ export interface AttachmentConfig {
 
 export interface ServerConfig extends DatabaseConfig {
   readonly port: number
+  /** Where a client's IP address comes from: CLIENT_IP_HEADER, TRUSTED_PROXIES and whether BETTER_AUTH_URL is https. */
+  readonly clientIpSource: ClientIpSource
   readonly auth: AuthConfig
   readonly storage: ObjectStorageConfig
   readonly attachments: AttachmentConfig
@@ -380,6 +423,7 @@ export function parseServerConfig(source: EnvironmentSource, { encryptionKeyRequ
     databaseUrl: parsed.DATABASE_URL,
     logLevel: parsed.LOG_LEVEL,
     port: parsed.PORT,
+    clientIpSource: clientIpSourceOf({ publicUrl: parsed.BETTER_AUTH_URL, header: parsed.CLIENT_IP_HEADER, trustedProxies: parsed.TRUSTED_PROXIES }),
     storage: storageOf(parsed, parsed.S3_BUCKET),
     attachments: { maxBytes: parsed.ATTACHMENT_MAX_BYTES ?? ATTACHMENT_MAX_BYTES_DEFAULT },
     secretEncryptionKey: parsed.SECRET_ENCRYPTION_KEY ?? null,

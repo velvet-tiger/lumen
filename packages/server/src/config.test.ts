@@ -47,6 +47,7 @@ describe('parseServerConfig', () => {
       databaseUrl: valid.DATABASE_URL,
       logLevel: 'info',
       port: 3000,
+      clientIpSource: { kind: 'connection' },
       auth: {
         secret: valid.BETTER_AUTH_SECRET,
         url: 'http://localhost:5173',
@@ -93,6 +94,20 @@ describe('parseServerConfig', () => {
   it('reads ATTACHMENT_MAX_BYTES, and uses 25 MiB when it is not set', () => {
     expect(ATTACHMENT_MAX_BYTES_DEFAULT).toBe(25 * 1024 * 1024)
     expect(parseServerConfig({ ...valid, ATTACHMENT_MAX_BYTES: '1048576' }).attachments.maxBytes).toBe(1_048_576)
+  })
+
+  it('reads CLIENT_IP_HEADER and TRUSTED_PROXIES, and treats empty values as unset', () => {
+    const https = { ...valid, BETTER_AUTH_URL: 'https://lumen.example.com' }
+    const sourceOf = (settings: Readonly<Record<string, string>>) => parseServerConfig({ ...https, ...settings }).clientIpSource
+
+    expect(sourceOf({})).toEqual({ kind: 'unknown' })
+    expect(sourceOf({ CLIENT_IP_HEADER: '', TRUSTED_PROXIES: ' ' })).toEqual({ kind: 'unknown' })
+    expect(sourceOf({ CLIENT_IP_HEADER: ' X-Real-IP ' })).toEqual({ kind: 'header', header: 'x-real-ip' })
+    expect(sourceOf({ TRUSTED_PROXIES: '10.0.0.0/8, 2001:db8::1' })).toEqual({ kind: 'trusted_proxies', header: 'x-forwarded-for', proxies: ['10.0.0.0/8', '2001:db8::1'] })
+  })
+
+  it('names the TRUSTED_PROXIES entries it refuses', () => {
+    expect(() => parseServerConfig({ ...valid, TRUSTED_PROXIES: '10.0.0.0/8,10.0.0.0/33' })).toThrow(/TRUSTED_PROXIES: .*Not valid: "10\.0\.0\.0\/33"/u)
   })
 
   it('reads S3_FORCE_PATH_STYLE=false', () => {
@@ -155,6 +170,11 @@ describe('parseServerConfig', () => {
     ['S3_ENDPOINT is missing', { ...valid, S3_ENDPOINT: undefined }],
     ['S3_ENDPOINT is plain http on a real host', { ...valid, S3_ENDPOINT: 'http://storage.example.com' }],
     ['S3_ENDPOINT has credentials', { ...valid, S3_ENDPOINT: 'https://key:secret@storage.example.com' }],
+    ['TRUSTED_PROXIES holds a host name', { ...valid, TRUSTED_PROXIES: 'proxy.internal' }],
+    ['TRUSTED_PROXIES has an empty entry', { ...valid, TRUSTED_PROXIES: '10.0.0.1,,10.0.0.2' }],
+    ['CLIENT_IP_HEADER is not one header name', { ...valid, CLIENT_IP_HEADER: 'x-real-ip, x-forwarded-for' }],
+    ['CLIENT_IP_HEADER is the header Lumen writes itself', { ...valid, CLIENT_IP_HEADER: 'X-Lumen-Client-IP' }],
+    ['CLIENT_IP_HEADER is Forwarded', { ...valid, CLIENT_IP_HEADER: 'Forwarded' }],
     ['S3_REGION is missing', { ...valid, S3_REGION: undefined }],
     ['S3_BUCKET is missing', { ...valid, S3_BUCKET: undefined }],
     ['S3_BUCKET is not a bucket name', { ...valid, S3_BUCKET: 'Lumen_Files' }],

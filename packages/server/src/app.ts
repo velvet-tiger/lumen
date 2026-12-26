@@ -1,6 +1,8 @@
 import { Hono } from 'hono'
 import { bodyLimit } from 'hono/body-limit'
 
+import { connectionAddressOf, createClientIpResolver, withClientIp } from './auth/clientIp.ts'
+import type { ClientIpSource } from './auth/clientIp.ts'
 import { AUTH_BASE_PATH } from './auth/createAuth.ts'
 import type { Authenticator } from './auth/createAuth.ts'
 import { OAUTH_REGISTRATION_MAX_BYTES, OAUTH_TOKEN_REQUEST_MAX_BYTES } from './auth/oauthProviderPlugin.ts'
@@ -114,6 +116,8 @@ interface CoreDependencies {
   readonly rateLimits: RateLimiting
   /** The public origin (BETTER_AUTH_URL). Changes with a session cookie must come from it. */
   readonly publicOrigin: string
+  /** Where a client's IP address comes from, for the sign-in limits, sessions and the audit log. */
+  readonly clientIpSource: ClientIpSource
   /** Directory of the built UI to serve, or null to serve the API only (development, tests). */
   readonly webDirectory: string | null
 }
@@ -127,6 +131,7 @@ export type AppDependencies = CoreDependencies & (KelpieServices | typeof NO_KEL
  */
 export function createApp(dependencies: AppDependencies): Hono {
   const app = new Hono()
+  const clientIpOf = createClientIpResolver(dependencies.clientIpSource)
 
   app.onError((error, c) => {
     dependencies.logger.error('unhandled request error', {
@@ -244,7 +249,9 @@ export function createApp(dependencies: AppDependencies): Hono {
   for (const path of ['oauth2/token', 'oauth2/revoke']) {
     app.use(`${AUTH_BASE_PATH}/${path}`, bodyLimit({ maxSize: OAUTH_TOKEN_REQUEST_MAX_BYTES, onError: (c) => c.json({ error: 'invalid_request', error_description: 'The request is too large.' }, 413) }))
   }
-  app.on(['GET', 'POST'], `${AUTH_BASE_PATH}/*`, guardAuthEndpoints(sessionChecks), (c) => dependencies.auth.handle(c.req.raw))
+  app.on(['GET', 'POST'], `${AUTH_BASE_PATH}/*`, guardAuthEndpoints(sessionChecks), (c) =>
+    dependencies.auth.handle(withClientIp(c.req.raw, clientIpOf(connectionAddressOf(c.env), c.req.raw.headers))),
+  )
 
   if (dependencies.webDirectory === null) {
     app.notFound((c) => c.json({ error: 'not_found' }, 404))

@@ -4,6 +4,7 @@ import { serve } from '@hono/node-server'
 
 import { createApp } from './app.ts'
 import { checkBetterAuthInstall } from './auth/betterAuthInstall.ts'
+import { warnOfUnknownClientIp } from './auth/clientIp.ts'
 import { createAuth } from './auth/createAuth.ts'
 import { mcpResourceOf } from './auth/oauthProviderPlugin.ts'
 import { createInvitationLookup } from './auth/invitations.ts'
@@ -70,6 +71,7 @@ async function serveInstance(instance: CheckedServerInstance, webDirectory: stri
     extensions: instance.extensions.length,
     externalRefProviders: instance.externalRefProviders.declarations.length,
   })
+  warnOfUnknownClientIp(config.clientIpSource, logger)
   const connection = connectDatabase(config.databaseUrl)
 
   const hasBuild = existsSync(webDirectory)
@@ -165,6 +167,7 @@ async function serveInstance(instance: CheckedServerInstance, webDirectory: stri
       recordExceeded: databaseRateLimitRecorder(connection.db),
     },
     publicOrigin: config.auth.url,
+    clientIpSource: config.clientIpSource,
     webDirectory: hasBuild ? webDirectory : null,
   })
 

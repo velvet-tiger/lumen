@@ -37,6 +37,7 @@ import type { WorkspaceRole } from '../workspaceRole.ts'
 import { apiKeyPlugin, apiKeyPluginPaths } from './apiKeyPlugin.ts'
 import { adapterAuditWriter, AUDIT_MODEL, auditLogPlugin } from './auditLogPlugin.ts'
 import { createBetterAuthLogger } from './betterAuthLogger.ts'
+import { CLIENT_IP_HEADER_INTERNAL } from './clientIp.ts'
 import { applyPendingAdminGrant, openBootstrapInvitation } from './bootstrapAdmin.ts'
 import type { InvitationLookup } from './invitations.ts'
 import { oauthClosedPaths, oauthProviderPlugins } from './oauthProviderPlugin.ts'
@@ -73,21 +74,13 @@ export const AUTH_BASE_PATH = '/v1/auth'
 export const SESSION_LIFETIME_SECONDS = 12 * 60 * 60
 
 /**
- * Where Better Auth reads the client IP from. Empty for now, which means a
- * single-value x-forwarded-for.
- *
- * TODO: set ipAddressHeaders and trustedProxies to match the host's
- * proxy before the staging deploy. Until then a client can set
- * x-forwarded-for itself and pick its own rate-limit bucket. Worse, behind a
- * proxy that appends to the header, Better Auth finds no client IP at all,
- * every client lands in one shared bucket per path, and one client can lock
- * everyone out of sign-in.
- *
- * The audit log depends on this too. Sessions, and so `auth.signed_in`
- * entries, and refused sign-ins store the IP read here. Until trusted
- * proxies are configured it is whatever the client claims, so the API calls it `clientReportedIp`.
+ * Where Better Auth reads the client IP from: only the header Lumen writes on
+ * each request to these endpoints, after removing any copy the client sent
+ * (`clientIp.ts`). It holds one address, or is absent when none can be
+ * trusted. Sessions, and so `auth.signed_in` entries, and refused sign-ins
+ * store the IP read here.
  */
-const IP_ADDRESS: NonNullable<BetterAuthAdvancedOptions['ipAddress']> = {}
+const IP_ADDRESS: NonNullable<BetterAuthAdvancedOptions['ipAddress']> = { ipAddressHeaders: [CLIENT_IP_HEADER_INTERNAL] }
 
 /** Limits on starting sign-in and on Google's callback, per minute. */
 export const SIGN_IN_LIMITS = {
@@ -95,22 +88,27 @@ export const SIGN_IN_LIMITS = {
   perClient: { sign_in: 10, callback: 20 },
   /**
    * For requests with no client IP, which all share one bucket per path. A
-   * lockout then hits everyone, so the limit is higher. A client that wants
-   * more can already send its own x-forwarded-for (see IP_ADDRESS), so the
-   * higher shared limit gives an attacker nothing new.
+   * lockout then hits everyone, so the limit is higher. They share it when a
+   * proxy is in front and no setting describes it, or when an allowed header
+   * holds no valid address.
    */
   shared: { sign_in: 60, callback: 60 },
 } as const
 
+/** ::1 as Better Auth's getIP returns it: written in full, with only its /64 network kept (1.7.28). */
+const LOOPBACK_IPV6_NORMALISED = '0000:0000:0000:0000:0000:0000:0000:0000'
+
 /**
  * True when Better Auth cannot tell this client apart from others. getIP
  * returns null then, or 127.0.0.1 when NODE_ENV is "development" or "test"
- * (checked in 1.7.28), and both mean the shared bucket. ::1 is loopback too.
+ * (checked in 1.7.28), and both mean the shared bucket. A real loopback
+ * connection counts the same: it is the Vite proxy or the developer's own
+ * browser. ::1 is loopback too, and Better Auth writes it in full.
  */
 function sharesRateLimitBucket(request: Request): boolean {
   const ip = getIP(request, { advanced: { ipAddress: IP_ADDRESS } })
 
-  return ip === null || ip === '127.0.0.1' || ip === '::1'
+  return ip === null || ip === '127.0.0.1' || ip === '::1' || ip === LOOPBACK_IPV6_NORMALISED
 }
 
 /**
@@ -517,7 +515,6 @@ function authOptions(dependencies: AuthDependencies) {
       // a server cannot disable it.
       disableOriginCheck: false,
       disableCSRFCheck: false,
-      // See IP_ADDRESS for the TODO and the lockout risk.
       ipAddress: IP_ADDRESS,
     },
     // Better Auth's usage reporting is off by default. Say so explicitly, so a

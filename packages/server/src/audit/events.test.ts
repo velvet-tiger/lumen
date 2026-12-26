@@ -190,7 +190,7 @@ describe('sign-in', () => {
       targetType: null,
       targetId: null,
       details: { reason: 'not_invited', hostedDomain: 'example.com' },
-      // The same IP a session would record: the client's own x-forwarded-for until VEL-511.
+      // The same IP a session would record.
       ipAddress: clientIp,
     })
   })
