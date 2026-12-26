@@ -211,7 +211,7 @@ Two mistakes give no warning:
 - A proxy in front of an `http` address, with neither setting.
 - A proxy that is missing from `TRUSTED_PROXIES`.
 
-Lumen then takes that proxy for the client. Everyone behind it is recorded with its address, and shares one client's limits, such as 10 sign-in attempts a minute.
+Lumen then takes that proxy for the client. Everyone behind it is recorded with its address, and shares one client's limits, such as 10 sign-in attempts a minute. A proxy on the same machine, which connects from `127.0.0.1` or `::1`, gets the higher shared sign-in limit of 60.
 
 To check your settings, sign in from a network whose public address you know. Then open the audit log. The entry must show that address. For IPv6, it shows only the first half, which names the network.
 
