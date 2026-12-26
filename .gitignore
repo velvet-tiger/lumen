@@ -16,19 +16,6 @@ coverage/
 .idea/
 .vscode/
 
-# BEGIN Automatic-managed
-# Files generated and managed by Automatic. Regenerated on sync; do not edit inside this block.
-/.agents/
-/.automatic/
-/.claude/
-/.cursor/
-/.mcp.json
-/.worktreeinclude
-/AGENTS.md
-/CLAUDE.local.md
-/CLAUDE.md
-# END Automatic-managed
-
 # Automatic currently ignores these by mistake. Re-include them until Automatic is fixed.
 !/AGENTS.md
 !/CLAUDE.md

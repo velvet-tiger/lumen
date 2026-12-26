@@ -485,7 +485,7 @@ These apply at every step of the Agent Problem-Solving Process.
 - If an instruction names a system but the route through it is not obvious, check what the system offers first. Report what you found before acting.
 - Choose the right approach, not the quickest plausible one. Weigh security, maintainability and scale. If the task is beyond what you know, say so.
 - If the plan changes or stops being valid, say so before you continue.
-- Change only what the task needs. In the same work, fix any defect of the same kind, any defect your change causes or exposes, and any review finding. Note unrelated defects and offer a ticket.
+- Change only what the task needs. In the same work, fix any defect your change causes. A defect that was there before is not part of the task, even when your change exposes it or a review finds it. Offer a ticket. If it loses data or opens a security hole, tell the user at once and ask whether to fix it now.
 - Errors and failing tests are defects. Fix the cause, not the test. Never call a broken state "expected".
 - Mark any stub with `TODO` and a reason, and say so in the report.
 - If the same error repeats 3 times, stop. Report what you tried and what you need.
@@ -509,7 +509,4 @@ Applies to everything a person reads, chat replies included.
 - Say it once. Link docs instead of paraphrasing them.
 - Cut: hedges ("arguably", "it's worth noting"), "really", "very", "just", hype words (powerful, robust, seamless, leverage), "not X but Y" lines, lists of three for rhythm, sentences that announce the next one ("The key thing is..."), signposts ("as discussed above", "see below"), and a last sentence that repeats the point.
 - Aim for a grade 8 to 9 reading level.
-
-# Managed .gitignore
-Automatic keeps a block in `.gitignore` between `# BEGIN Automatic-managed` and `# END Automatic-managed`. Do not edit or remove it. Do not commit the paths it lists, because sync regenerates them. Add your own entries outside the markers. To track agent config in git, turn off "Manage .gitignore" for the project in Automatic.
 <!-- automatic:rules:end -->

@@ -5,6 +5,7 @@
   ],
   "custom_agents": [],
   "custom_commands": [],
+  "custom_skills": [],
   "description": "",
   "file_rules": {
     "_project": [
@@ -19,11 +20,10 @@
     ]
   },
   "id": "1df6a9bd-008c-4812-b22b-cc642c7fc545",
-  "instruction_mode": "unified",
+  "instruction_mode": "per-agent",
   "instructions_index_mode": false,
-  "manage_gitignore": true,
+  "manage_gitignore": false,
   "mcp_servers": [
-    "automatic",
     "github",
     "linear-vt"
   ],
@@ -34,16 +34,7 @@
   ],
   "providers": [],
   "skills": [
-    "automatic",
     "subagent-coding-workflow",
-    "better-accessibility",
-    "better-colors",
-    "better-interface",
-    "better-layout",
-    "better-motion",
-    "better-typography",
-    "better-ui",
-    "better-writing",
     "upgrade-dependencies",
     "architecture-md",
     "automatic-code-review",
@@ -56,7 +47,5 @@
     "automatic-security-review",
     "automatic-testing"
   ],
-  "tools": [
-    "dev-servers"
-  ]
+  "tools": []
 }
