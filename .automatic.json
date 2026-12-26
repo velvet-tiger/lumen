@@ -25,7 +25,8 @@
   "manage_gitignore": false,
   "mcp_servers": [
     "github",
-    "linear-vt"
+    "linear-vt",
+    "automatic"
   ],
   "name": "lumen",
   "profiles": [
@@ -45,7 +46,8 @@
     "automatic-qa-review",
     "automatic-refactoring",
     "automatic-security-review",
-    "automatic-testing"
+    "automatic-testing",
+    "automatic"
   ],
   "tools": []
 }
