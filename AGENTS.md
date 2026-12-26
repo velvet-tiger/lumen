@@ -509,4 +509,7 @@ Applies to everything a person reads, chat replies included.
 - Say it once. Link docs instead of paraphrasing them.
 - Cut: hedges ("arguably", "it's worth noting"), "really", "very", "just", hype words (powerful, robust, seamless, leverage), "not X but Y" lines, lists of three for rhythm, sentences that announce the next one ("The key thing is..."), signposts ("as discussed above", "see below"), and a last sentence that repeats the point.
 - Aim for a grade 8 to 9 reading level.
+
+# Managed .gitignore
+Automatic keeps a block in `.gitignore` between `# BEGIN Automatic-managed` and `# END Automatic-managed`. Do not edit or remove it. Do not commit the paths it lists, because sync regenerates them. Add your own entries outside the markers. To track agent config in git, turn off "Manage .gitignore" for the project in Automatic.
 <!-- automatic:rules:end -->

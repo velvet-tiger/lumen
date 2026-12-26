@@ -22,7 +22,7 @@
   "id": "1df6a9bd-008c-4812-b22b-cc642c7fc545",
   "instruction_mode": "per-agent",
   "instructions_index_mode": false,
-  "manage_gitignore": false,
+  "manage_gitignore": true,
   "mcp_servers": [
     "github",
     "linear-vt",
