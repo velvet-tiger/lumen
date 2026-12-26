@@ -6,6 +6,8 @@ Versions follow [Semantic Versioning](https://semver.org). Before 1.0, a minor v
 
 **Read "When you update" for every version between yours and the new one.** A release without that part needs only the steps in "Update Lumen" in the server's README.
 
+## Unreleased
+
 ## 0.1.0 (2026-12-26)
 
 The first release.

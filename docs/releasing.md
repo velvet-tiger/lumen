@@ -2,7 +2,7 @@
 title: Publish a release
 description: How to version, check and publish Lumen's npm packages, and what the changelog must tell an app's developer.
 status: active
-updated: 2026-12-23
+updated: 2026-12-26
 type: Guide
 related:
   - adr/0032-lumen-as-npm-packages.md
@@ -132,6 +132,8 @@ The example is 0.1.0. Run each step from the repository root, on `main`, with no
    npm publish "$release"/velvet-tiger-lumen-server-0.1.0.tgz
    npm publish "$release"/velvet-tiger-lumen-web-0.1.0.tgz
    ```
+
+   A line such as `+ @velvet-tiger/lumen-server@0.1.0` means npm accepted the file. A new package can answer "not found" for some minutes after that. Wait, and do not publish again.
 
 8. Tag the commit from step 5, by its hash. `main` may have moved since:
 
