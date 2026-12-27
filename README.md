@@ -32,7 +32,7 @@ make dev
 
 `make dev` runs Literad's app. To sign in, set up a Google client first: see [`apps/literad/README.md`](apps/literad/README.md#set-up-google-sign-in).
 
-Before you commit, run `make test`, `make typecheck` and `make lint`. `make help` lists every command, and [`AGENTS.md`](AGENTS.md) explains them. Agents read that file first.
+Before you commit, run `make test`, `make typecheck` and `make lint`. `make help` lists every command, and [`AGENTS.md`](AGENTS.md) explains them. Agents read that file first. CI runs the same checks on every pull request.
 
 ## Licence
 

@@ -21,6 +21,7 @@ function readManifest(folder: string) {
 
 const VERSION = readManifest(FORK).version
 const UPSTREAM = readUpstreamVersion()
+const UPSTREAM_REPOSITORY = { type: 'git', url: 'git+https://github.com/better-auth/better-auth.git', directory: 'packages/oauth-provider' }
 
 function checkFork(folder: string, environment: Readonly<Record<string, string>> = {}): { readonly code: number | null; readonly output: string } {
   const { status, stdout, stderr } = spawnSync(process.execPath, [join(FORK, 'check-fork.ts')], { cwd: folder, encoding: 'utf8', env: { ...process.env, ...environment } })
@@ -87,6 +88,7 @@ describe('check-fork', () => {
   it.each([
     ['a dependency', { dependencies: { jose: '^6.2.3' } }, "differs from upstream's in: dependencies"],
     ['a field of its own', { scripts: { postinstall: 'node x.js' } }, 'must leave out: scripts'],
+    ['upstream’s repository', { repository: UPSTREAM_REPOSITORY }, 'must name Lumen’s repository'],
     ['a version npm would take for upstream’s', { version: UPSTREAM }, 'followed by two digits from 01'],
     ['a prerelease version', { version: `${UPSTREAM}-lumen.1` }, 'followed by two digits from 01'],
   ])('refuses a manifest with %s changed', (_what, fields, problem) => {

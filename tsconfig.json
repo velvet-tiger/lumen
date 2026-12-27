@@ -6,5 +6,5 @@
     "lib": ["ES2024"],
     "types": ["node"]
   },
-  "include": ["packages/better-auth-oauth-provider/*.ts", "vitest.config.ts", "build-package.ts", "build-package.test.ts", "release-version.test.ts", "verify-packages.ts", "verify-packages-app.ts", "verify-packages-page.ts", "verify-packages-registry.ts"]
+  "include": ["packages/better-auth-oauth-provider/*.ts", "vitest.config.ts", "build-package.ts", "build-package.test.ts", "release-version.test.ts", "publish-packages.ts", "publish-packages.test.ts", "verify-packages.ts", "verify-packages-app.ts", "verify-packages-page.ts", "verify-packages-registry.ts"]
 }

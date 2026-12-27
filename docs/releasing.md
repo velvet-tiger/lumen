@@ -2,7 +2,7 @@
 title: Publish a release
 description: How to version, check and publish Lumen's npm packages, and what the changelog must tell an app's developer.
 status: active
-updated: 2026-12-26
+updated: 2026-12-28
 type: Guide
 related:
   - adr/0032-lumen-as-npm-packages.md
@@ -11,9 +11,11 @@ related:
 
 # Publish a release
 
-Publishing is public and cannot be undone. npm never accepts the same version twice. So the owner approves each first publish: the fork, the first 0.x release and 1.0. **An agent never runs `npm publish`.** The owner runs it, from their own npm account. Never put an npm token in this repository.
+Publishing is public and cannot be undone. npm never accepts the same version twice. **Pushing a release tag publishes**, as soon as every check passes. Nobody is asked again.
 
-0.1.0 is prepared: steps 1 to 3 of "Publish" are done. Nothing is on npm yet.
+So only the owner pushes a `v*` tag, or runs the Publish workflow with "dry run" off. **An agent never does either, and never runs `npm publish`.**
+
+[`publish.yml`](../.github/workflows/publish.yml) publishes from GitHub Actions. It signs in to npm by trusted publishing, so there is no npm token. Never put one in this repository. npm shows each release's provenance: the commit and the workflow run it came from.
 
 ## The packages
 
@@ -66,7 +68,7 @@ The READMEs of 0.1.0 tell people not to run a real service on it, because an app
 
 ## Publish
 
-The example is 0.1.0. Run each step from the repository root, on `main`, with nothing uncommitted.
+The example is 0.1.0. Run each step from the repository root.
 
 1. Set the version:
 
@@ -101,50 +103,43 @@ The example is 0.1.0. Run each step from the repository root, on `main`, with no
 
    `make audit` is needed because `npm audit` alone never reports an advisory against the fork. `make verify-packages` fails if a packed file names an app, a path on this machine, a ticket number or a secret. If the fork changed, `make verify-packages` also proves what it holds, and compares it with npm.
 
-4. Check that the date in the changelog is today's. Commit as `VEL-n: Release 0.1.0`, and merge to `main`.
+4. Check that the date in the changelog is today's. Commit as `VEL-n: Release 0.1.0`, merge to `main` and push it.
 
-5. On `main`, make the files to publish. The first command must print nothing. The second prints the commit: keep it for step 8.
+5. Try it. On GitHub, open Actions, then Publish, then "Run workflow" on `main`, with "dry run" on. This publishes nothing. "Show what would be published" lists each package's files. A package npm already has is skipped.
 
-   ```bash
-   git status --porcelain -- packages verify-packages.ts build-package.ts package-lock.json
-   git rev-parse HEAD
-   npm ci
-   KEEP_VERIFY_FOLDER=1 make verify-packages
-   ```
-
-   It must end with `verify-packages passed`, then `kept` and a folder. The tarballs in that folder are the ones it tested. **Publish those, and never pack again**: a new build has been tested by nothing. Put the folder in your shell:
-
-   ```bash
-   release=/the/folder/it/printed
-   ```
-
-6. Look at what goes out. This publishes nothing. Leave the fork out here and in step 7 if it did not change:
-
-   ```bash
-   for file in "$release"/velvet-tiger-*.tgz; do npm publish --dry-run "$file"; done
-   ```
-
-7. **The owner publishes**, in this order. The server cannot be installed before the fork it names is on npm:
-
-   ```bash
-   npm login
-   npm publish "$release"/velvet-tiger-better-auth-oauth-provider-1.7.2801.tgz
-   npm publish "$release"/velvet-tiger-lumen-server-0.1.0.tgz
-   npm publish "$release"/velvet-tiger-lumen-web-0.1.0.tgz
-   ```
-
-   A line such as `+ @velvet-tiger/lumen-server@0.1.0` means npm accepted the file. A new package can answer "not found" for some minutes after that. Wait, and do not publish again.
-
-8. Tag the commit from step 5, by its hash. `main` may have moved since:
+6. **The owner tags** the release commit on `main`, and pushes the tag:
 
    ```bash
    git tag v0.1.0 <commit>
    git push origin v0.1.0
    ```
 
-9. Follow the two packages' READMEs in an empty folder, installing from npm. This is the only test of what people get. `make verify-packages` installs what it packed, from a registry of its own, and never asks npm for these packages.
+   The workflow stops if the tag is not the version in the packages, or the commit is not on `main`. It runs every check in step 3 again and packs. Then it publishes the files it tested: the fork, the server, then the web package. The server cannot be installed before the fork it names is on npm.
 
-10. Add an empty "Unreleased" section to the changelog. Update [the state tracker](../apps/literad/docs/plans/state-tracker.md).
+7. Read the run's warnings. "npm has this version with other contents" means a package changed and its version did not, so the change was not released. Only a new version can release it.
+
+   A new version can answer "not found" for some minutes. Wait.
+
+8. Follow the two packages' READMEs in an empty folder, installing from npm. This is the only test of what people get. `make verify-packages` installs what it packed, from a registry of its own, and never asks npm for these packages.
+
+9. Add an empty "Unreleased" section to the changelog. Update [the state tracker](../apps/literad/docs/plans/state-tracker.md).
+
+### If the run fails
+
+Run the failed jobs again from the run's page. `publish-packages.ts` skips each version npm already has, so this finishes a release that stopped halfway. If the fault is in the code and npm has none of the versions, fix it on `main`, delete the tag and tag the new commit. If npm has any of them, release a new patch.
+
+### Release the fork alone
+
+Give it a new version by [`REBASING.md`](../packages/better-auth-oauth-provider/REBASING.md) and merge to `main`. The owner then runs the Publish workflow on `main` with "dry run" off. The server and web versions are already on npm, so it skips them. It warns if `main` holds unreleased changes to them, which is not a fault here.
+
+### What the workflow needs
+
+| Where | Setting |
+|---|---|
+| npmjs.com, each package, Settings, Trusted Publisher | GitHub Actions. Organisation `velvet-tiger`, repository `lumen`, workflow `publish.yml`, environment `npm`, and `npm publish` allowed |
+| GitHub, Settings, Environments | `npm`, limited to the branch `main` and tags `v*` |
+
+`repository` in each package's `package.json` must name this repository, or npm refuses to publish. `publish-packages.test.ts` checks it. Moving the repository, or renaming the workflow or the environment, means changing these settings too.
 
 ## If a release is bad
 

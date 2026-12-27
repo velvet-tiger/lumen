@@ -1,0 +1,26 @@
+version: 2
+
+updates:
+  - package-ecosystem: npm
+    directory: /
+    schedule:
+      interval: weekly
+    cooldown:
+      default-days: 3
+    # The Better Auth family is pinned to 1.7.28, alongside the
+    # @velvet-tiger/better-auth-oauth-provider fork. Bumping one of them alone
+    # trips the server's duplicate-copy check. They move together, by
+    # packages/better-auth-oauth-provider/REBASING.md.
+    #
+    # Better Auth is watched separately: `ignore` stops security updates too, so
+    # the daily `make audit` in ci.yml is what reports an advisory.
+    ignore:
+      - dependency-name: better-auth
+      - dependency-name: '@better-auth/*'
+
+  - package-ecosystem: github-actions
+    directory: /
+    schedule:
+      interval: weekly
+    cooldown:
+      default-days: 3
