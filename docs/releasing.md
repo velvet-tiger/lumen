@@ -114,7 +114,7 @@ The example is 0.1.0. Run each step from the repository root.
    git push origin v0.1.0
    ```
 
-   The workflow stops if the tag is not the version in the packages, or the commit is not on `main`. It runs every check in step 3 again and packs. Then it publishes the files it tested: the fork, the server, then the web package. The server cannot be installed before the fork it names is on npm.
+   The workflow stops if the tag is not the version in the packages, or the commit is not on `main`. It packs in one job, then runs every check in step 3 in another. That job must pack the same files, byte for byte. Then it publishes the packed files: the fork, the server, then the web package. The server cannot be installed before the fork it names is on npm.
 
 7. Read the run's warnings. "npm has this version with other contents" means a package changed and its version did not, so the change was not released. Only a new version can release it.
 
@@ -138,6 +138,9 @@ Give it a new version by [`REBASING.md`](../packages/better-auth-oauth-provider/
 |---|---|
 | npmjs.com, each package, Settings, Trusted Publisher | GitHub Actions. Organisation `velvet-tiger`, repository `lumen`, workflow `publish.yml`, environment `npm`, and `npm publish` allowed |
 | GitHub, Settings, Environments | `npm`, limited to the branch `main` and tags `v*` |
+| GitHub, Settings, Rules, a tag ruleset | Only the owner may create, update or delete `v*` tags |
+
+**The tag ruleset is required.** Without it, anyone who can push to the repository can publish. A tag runs the workflow file of the commit it points at, so a check in that file does not stop them.
 
 `repository` in each package's `package.json` must name this repository, or npm refuses to publish. `publish-packages.test.ts` checks it. Moving the repository, or renaming the workflow or the environment, means changing these settings too.
 

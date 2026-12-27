@@ -4,7 +4,7 @@ import { readdirSync, readFileSync } from 'node:fs'
 import { join, resolve } from 'node:path'
 
 /**
- * Publishes the tarballs `make verify-packages` tested:
+ * Publishes tarballs that are already packed and tested:
  * `node publish-packages.ts <folder> [--dry-run]`. It never packs, because a
  * new build has been tested by nothing. `.github/workflows/publish.yml` runs
  * it, and signs in to npm.

@@ -6,9 +6,15 @@
 # environment. Renaming the file or the environment stops publishing until
 # those settings match again.
 #
-# `verify` runs every release check and packs. `publish` sends npm those same
-# files. Only `publish` can sign in to npm, and it installs no dependencies, so
-# no package's code runs beside that right.
+# `pack` makes the files, with the lockfile's packages and no install scripts.
+# `verify` runs every release check. Its test app installs the newest packages in
+# each range, which no lockfile holds, so what it packs is never published. It
+# must only be the same, byte for byte, as what `pack` made. `publish` sends npm
+# the files from `pack`, and checks them against the digest `pack` gave. Only
+# `publish` can sign in to npm, and it installs no dependencies.
+#
+# Whoever pushes a tag also chooses the copy of this file that runs. So the rule
+# on who may push a `v*` tag is a setting on GitHub, and not a step here.
 #
 # Publishing cannot be undone. A run that failed halfway is safe to run again:
 # publish-packages.ts skips each version npm already has.
@@ -35,10 +41,12 @@ concurrency:
   cancel-in-progress: false
 
 jobs:
-  verify:
-    name: Verify and pack
+  pack:
+    name: Pack
     runs-on: ubuntu-latest
-    timeout-minutes: 45
+    timeout-minutes: 15
+    outputs:
+      digest: ${{ steps.pack.outputs.digest }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -69,20 +77,19 @@ jobs:
             exit 1
           fi
 
-      - run: npm ci
-      - run: make audit
-      - run: make typecheck
-      - run: make lint
-      - run: make test
-      - run: make build
+      - run: npm ci --ignore-scripts
 
-      # The script makes its folder in TMPDIR, and keeps it.
-      - name: Build, pack and verify the packages
+      - name: Build and pack
+        id: pack
         run: |
-          mkdir "$RUNNER_TEMP/verify"
-          TMPDIR="$RUNNER_TEMP/verify" KEEP_VERIFY_FOLDER=1 make verify-packages
           mkdir "$RUNNER_TEMP/release"
-          cp "$RUNNER_TEMP"/verify/lumen-packages-*/velvet-tiger-*.tgz "$RUNNER_TEMP/release/"
+          for package in better-auth-oauth-provider server web; do
+            npm run build --if-present --workspace "packages/$package"
+            npm pack --workspace "packages/$package" --pack-destination "$RUNNER_TEMP/release"
+          done
+          cd "$RUNNER_TEMP/release"
+          sha256sum -- *.tgz
+          echo "digest=$(sha256sum -- *.tgz | sha256sum | cut -d ' ' -f 1)" >> "$GITHUB_OUTPUT"
 
       - name: Show what would be published
         run: node publish-packages.ts "$RUNNER_TEMP/release" --dry-run
@@ -93,9 +100,47 @@ jobs:
           path: ${{ runner.temp }}/release/*.tgz
           if-no-files-found: error
 
+  verify:
+    name: Verify
+    needs: pack
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 24
+          check-latest: true
+          package-manager-cache: false
+      - run: npm ci
+      - run: make audit
+      - run: make typecheck
+      - run: make lint
+      - run: make test
+      - run: make build
+
+      # The script makes its folder in TMPDIR, and keeps it.
+      - name: Verify the packages
+        run: |
+          mkdir "$RUNNER_TEMP/verify"
+          TMPDIR="$RUNNER_TEMP/verify" KEEP_VERIFY_FOLDER=1 make verify-packages
+
+      - name: Check the verified files are the packed ones
+        env:
+          DIGEST: ${{ needs.pack.outputs.digest }}
+        run: |
+          cd "$RUNNER_TEMP"/verify/lumen-packages-*/
+          sha256sum -- velvet-tiger-*.tgz
+          if [ "$(sha256sum -- velvet-tiger-*.tgz | sha256sum | cut -d ' ' -f 1)" != "$DIGEST" ]; then
+            echo "::error::These are not the files the pack job made."
+            exit 1
+          fi
+
   publish:
     name: Publish to npm
-    needs: verify
+    needs: [pack, verify]
     if: github.ref_type == 'tag' && github.event_name == 'push' || github.event_name == 'workflow_dispatch' && !inputs.dry_run
     runs-on: ubuntu-latest
     timeout-minutes: 15
@@ -114,9 +159,17 @@ jobs:
           node-version: 24
           check-latest: true
           package-manager-cache: false
-      # Fails when a file is not the one `verify` uploaded.
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
           name: release
           path: ${{ runner.temp }}/release
+      - name: Check these are the files the pack job made
+        env:
+          DIGEST: ${{ needs.pack.outputs.digest }}
+        run: |
+          cd "$RUNNER_TEMP/release"
+          if [ "$(sha256sum -- *.tgz | sha256sum | cut -d ' ' -f 1)" != "$DIGEST" ]; then
+            echo "::error::The release files changed after they were packed."
+            exit 1
+          fi
       - run: node publish-packages.ts "$RUNNER_TEMP/release"

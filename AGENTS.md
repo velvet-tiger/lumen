@@ -141,7 +141,7 @@ lumen/
 ├── package.json       # The npm workspaces, and the scripts `make` runs
 ├── build-package.ts   # Builds one package into its `dist/`. Each package's `build` script runs it
 ├── release-version.test.ts # Fails when a release misses a file that holds the version (docs/releasing.md)
-├── publish-packages.ts # Publishes the tarballs `make verify-packages` tested, and skips versions npm has. Only `.github/workflows/publish.yml` runs it for real
+├── publish-packages.ts # Publishes tarballs already packed and tested, and skips versions npm has. Only `.github/workflows/publish.yml` runs it for real
 ├── verify-packages.ts # `make verify-packages`. verify-packages-app.ts reads the app it installs into from the packages' READMEs, verify-packages-page.ts runs the built page in jsdom, and verify-packages-registry.ts stands in for npm, so the app gets what was just packed
 ├── vitest.config.ts   # One config for every test, as three projects: `server`, `instance` and `web`
 ├── packages/
