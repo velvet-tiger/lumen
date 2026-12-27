@@ -26,9 +26,9 @@ function check(passed: boolean, problem: string): asserts passed {
 }
 
 /** What the fork's package.json says for itself. Every other field must equal upstream's. */
-const OWN_FIELDS = ['name', 'version', 'private', 'description'] as const
-/** Upstream's fields the fork leaves out. They point at upstream's repository, or serve its build. */
-const DROPPED_FIELDS = ['homepage', 'repository', 'keywords', 'scripts', 'devDependencies'] as const
+const OWN_FIELDS = ['name', 'version', 'private', 'description', 'repository'] as const
+/** Upstream's fields the fork leaves out. They point at upstream's site, or serve its build. */
+const DROPPED_FIELDS = ['homepage', 'keywords', 'scripts', 'devDependencies'] as const
 
 type Manifest = Readonly<Record<string, unknown>>
 
@@ -88,6 +88,9 @@ function checkManifest(own: Manifest, upstream: Manifest): void {
   check(changed.length === 0, `package.json differs from upstream's in: ${changed.join(', ')}.`)
   const kept = DROPPED_FIELDS.filter((field) => field in own)
   check(kept.length === 0, `package.json must leave out: ${kept.join(', ')}.`)
+
+  // npm refuses to publish when this is not the repository the workflow runs in.
+  check(!isDeepStrictEqual(own.repository, upstream.repository), 'package.json must name Lumen’s repository, not upstream’s.')
 
   const base = String(upstream.version)
   const version = String(own.version)

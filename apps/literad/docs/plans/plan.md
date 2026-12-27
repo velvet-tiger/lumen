@@ -2,7 +2,7 @@
 title: Lumen plan
 description: What Lumen is, its information model, surfaces, phases, and every decision so far.
 status: draft
-updated: 2026-12-26
+updated: 2026-12-28
 type: Plan
 ---
 
@@ -396,7 +396,7 @@ We use **Kelpie Cloud** (decided), which runs on Fly.io in Sydney (`kelpie/docs/
 
 ### 9.2 Agents build and maintain the code
 
-Lumen's repository is `literad/lumen` on GitHub (private), cloned at `projects/lumen/lumen`. It is set up so an agent can pick up any task cold:
+Lumen's repository is `velvet-tiger/lumen` on GitHub (public), cloned at `projects/lumen/lumen`. It is set up so an agent can pick up any task cold:
 
 - `AGENTS.md` (and `CLAUDE.md` importing it) with stack, commands, layout, domain names and rules, kept current.
 - A `docs/` tree: context, architecture, ADRs, plans, and a **state tracker** saying what is built (the pattern the Ravana codebase uses).
@@ -431,7 +431,7 @@ Each phase ends with something usable.
 
 **L0: Foundation**
 - Linear project Lumen (P-VEL-8) exists, with L0 to L4 as milestones. File L0 issues there.
-- Repository (`literad/lumen` on GitHub, created; docs added in VEL-514), agent instructions, docs tree, CI, `render.yaml`, staging deploy.
+- Repository (`velvet-tiger/lumen` on GitHub, created as `literad/lumen`; docs added in VEL-514), agent instructions, docs tree, CI, `render.yaml`, staging deploy.
 - Better Auth: Google sign-in, invitations, workspaces, roles. Platform admin screens.
 - Audit log, and the access-review export (§5.6).
 - Done when: a platform admin can create the Company, Nextrad and Literad workspaces and invite people, and each person sees only the workspaces they belong to.
@@ -485,7 +485,7 @@ L1 and L2 can overlap: an early read-only MCP server helps seed content.
 | 12 | The platform admin has a **break-glass passkey** sign-in, logged on every use (§3) |
 | 13 | The audit log is kept for **7 years** (§5.6) |
 | 14 | There is **no parent entity**. Contracting entity is Literad, Nextrad or both (§3). Decision 133 makes the entities a managed list |
-| 15 | The code lives in the private GitHub repository **`literad/lumen`** (https://github.com/literad/lumen), cloned locally at `projects/lumen/lumen` in the Literad working folder. Default branch `main` |
+| 15 | The code lives in the GitHub repository **`velvet-tiger/lumen`** (https://github.com/velvet-tiger/lumen). It began as the private `literad/lumen`, and is public since December 2026. It is cloned locally at `projects/lumen/lumen` in the Literad working folder. Default branch `main` |
 | 16 | The audit log is written in the **same transaction** as each change, and the database keeps it append-only (§5.6, ADR-0004) |
 | 17 | Changes made with `make` commands are recorded with surface **`cli`** and actor **`operator`**, alongside UI, API and MCP (§5.6) |
 | 18 | The audit log holds **email addresses** of actors and invitees. The log stream carries ids only (§5.6) |
@@ -670,6 +670,7 @@ L1 and L2 can overlap: an early read-only MCP server helps seed content.
 | 197 | **An instance passes its own screens and record panels as React components, by key.** The server names a key and the web checks at sign-in that each has a component. The web package exports a small kit and types of its own. Buttons, form fields, a panel on the form and `If-Match` are left out for now (ADR-0034, decided 2026-12-23) |
 | 198 | **Lumen works out a client's IP address itself.** It uses the network connection, and reads a proxy header only as `TRUSTED_PROXIES` and `CLIENT_IP_HEADER` allow. Better Auth reads only the result (VEL-789, owner decision 2026-12-26) |
 | 199 | **With an https `BETTER_AUTH_URL` and neither proxy setting, the server logs a warning and starts.** It does not refuse to start (VEL-789, owner decision 2026-12-26) |
+| 200 | **Pushing a `v*` tag publishes the npm packages**, once every check passes, with no further approval. Only the owner pushes one. GitHub Actions signs in to npm by trusted publishing (VEL-516, owner decision 2026-12-28) |
 
 ### To decide
 

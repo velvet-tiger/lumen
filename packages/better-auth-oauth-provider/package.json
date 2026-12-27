@@ -4,6 +4,11 @@
   "description": "Better Auth's OAuth provider with one change for Lumen: reusing a refresh token ends only that token's connection.",
   "type": "module",
   "license": "MIT",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/velvet-tiger/lumen.git",
+    "directory": "packages/better-auth-oauth-provider"
+  },
   "publishConfig": {
     "access": "public"
   },
